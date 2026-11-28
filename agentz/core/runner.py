@@ -18,6 +18,7 @@ from typing import Any, Optional
 import yaml
 
 from agentz.core.credentials import check_all
+from agentz.core.containment import live_dispatch_denial
 from agentz.core.modes import ExecutionContext, Mode
 
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "workflows" / "registry.yaml"
@@ -122,6 +123,23 @@ def execute(
     started = time.time()
     started_iso = datetime.now(timezone.utc).isoformat()
 
+    def containment_block() -> RunResult | None:
+        reason = live_dispatch_denial(wf, mode.value, parameters)
+        if reason is None:
+            return None
+        return RunResult(
+            workflow_id=wf.id,
+            status="blocked",
+            started_at=started_iso,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            duration_s=time.time() - started,
+            notes=reason,
+        )
+
+    blocked = containment_block()
+    if blocked is not None:
+        return blocked
+
     # 1. Rate limit check
     if wf.max_runs_per_day is not None and audit_log_path.exists():
         recent_count = _count_recent_runs(wf.id, audit_log_path)
@@ -187,6 +205,10 @@ def execute(
         except Exception as e:
             print(f"   [!] Context fetcher failed: {e}")
 
+    blocked = containment_block()
+    if blocked is not None:
+        return blocked
+
     try:
         module = importlib.import_module(f"agentz.workflows.{wf.handler}")
     except ImportError as e:
@@ -213,6 +235,9 @@ def execute(
     max_attempts = wf.max_retries + 1
     
     while attempts < max_attempts:
+        blocked = containment_block()
+        if blocked is not None:
+            return blocked
         attempts += 1
         try:
             outcome = module.run(ctx)
