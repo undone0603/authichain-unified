@@ -1,11 +1,13 @@
 import { createClient } from '@/utils/supabase/server';
 import { NextResponse } from 'next/server';
 import { NextRequest } from 'next/server';
+import { safeNextPath } from '../../../lib/auth-next';
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get('code');
-  const next = requestUrl.searchParams.get('next') ?? '/';
+  // Same-origin relative path only; anything else (absolute URL, //host, /\\host) becomes '/'.
+  const next = safeNextPath(requestUrl.searchParams.get('next'), '/');
 
   if (code) {
     const supabase = await createClient();
@@ -23,5 +25,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.redirect(new URL(next, requestUrl.origin));
+  const destination = new URL(next, requestUrl.origin);
+  // Belt and braces: never leave this origin.
+  if (destination.origin !== requestUrl.origin) {
+    return NextResponse.redirect(new URL('/', requestUrl.origin));
+  }
+  return NextResponse.redirect(destination);
 }

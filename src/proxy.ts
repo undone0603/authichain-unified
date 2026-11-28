@@ -76,9 +76,18 @@ export function proxy(req: NextRequest) {
         ? '/authichain'
         : null;
 
+  // /founders (DreamDash) is a real app route on the apex. Without this the
+  // authichain.com brand rewrite turned /founders into /authichain/founders,
+  // which does not exist (prerendered 404). Scoped to authichain.com so other
+  // brand hosts keep their rewrite behaviour.
+  const isApexFounders =
+    hostname === 'authichain.com' &&
+    (req.nextUrl.pathname === '/founders' ||
+      req.nextUrl.pathname.startsWith('/founders/'));
+
   // Keep the original query string and decorate only the response we return.
   let res: NextResponse;
-  if (routePrefix && !isSystemRoute && !isAppRoute) {
+  if (routePrefix && !isSystemRoute && !isAppRoute && !isApexFounders) {
     const destination = new URL(req.url);
     destination.pathname =
       req.nextUrl.pathname === '/' ? routePrefix : `${routePrefix}${req.nextUrl.pathname}`;
