@@ -2131,6 +2131,10 @@ test("founders paths forward to authichain-app (VERIFY_APP) on the apex only, un
     "/api/founders/leads",
     "/api/founders/agentz",
     "/_next/static/chunks/app.js",
+    "/login",
+    "/login/",
+    "/auth/callback",
+    "/auth/callback/",
   ]) {
     const res = await apex(path);
     assert.equal(res.status, 200, path);
@@ -2141,9 +2145,30 @@ test("founders paths forward to authichain-app (VERIFY_APP) on the apex only, un
   assert.ok(seen.includes("POST /api/founders/leads?x=1"), "method and query pass through");
 
   // Lookalike paths and other hosts are untouched.
-  for (const path of ["/foundersx", "/api/foundersx", "/founder", "/api/founders-x", "/_nextx"]) {
+  for (const path of [
+    "/foundersx", "/api/foundersx", "/founder", "/api/founders-x", "/_nextx",
+    "/loginx", "/login-something-unrelated", "/login/extra", "/login.html",
+    "/auth", "/auth/", "/auth/callbackx", "/auth/callback/extra", "/auth/other",
+    "/logout", "/signup", "/authenticate",
+  ]) {
     const res = await apex(path);
     assert.notEqual(await res.text(), "next-app", `${path} must not forward`);
+  }
+  const loginQuery = await apex("/login?next=%2Ffounders");
+  assert.equal(await loginQuery.text(), "next-app", "login with query forwards");
+  assert.ok(seen.includes("GET /login?next=%2Ffounders"), "query preserved on /login");
+  const cb = await apex("/auth/callback?code=abc&next=%2Ffounders");
+  assert.equal(await cb.text(), "next-app");
+  assert.ok(seen.includes("GET /auth/callback?code=abc&next=%2Ffounders"), "query preserved on callback");
+  // Unchanged old path: the rest of the previously forwarded app paths still use the edge router.
+  for (const path of ["/auth/other", "/auth/callbackx", "/login/extra", "/logout", "/signup", "/authenticate"]) {
+    const res = await apex(path);
+    assert.equal(await res.text(), "edge-router", `${path} still goes to the edge router`);
+  }
+  // Not an app prefix today, so these stay the landing Worker's own 404.
+  for (const path of ["/loginx", "/login-something-unrelated", "/login.html"]) {
+    const res = await apex(path);
+    assert.equal(res.status, 404, `${path} stays a landing 404`);
   }
   const other = await worker.fetch(new Request("https://authichain.govchain.us/founders"), env);
   assert.equal(other.status, 404);
