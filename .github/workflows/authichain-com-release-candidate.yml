@@ -1,6 +1,11 @@
 name: AuthiChain Worker release candidate (no deployment)
 
 on:
+  # A workflow-file change creates a push check. Keep that check explicitly
+  # non-deploying; only workflow_dispatch can run the protected candidate.
+  push:
+    paths:
+      - .github/workflows/authichain-com-release-candidate.yml
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -15,6 +20,15 @@ permissions:
   deployments: read
 
 jobs:
+  workflow-change-check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm candidate workflow changes do not release
+        run: echo "Manual-only AuthiChain candidate workflow; no deployment on push."
+
   candidate:
     if: >-
       github.ref == 'refs/heads/main' &&
