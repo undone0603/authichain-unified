@@ -1,23 +1,45 @@
 name: Deploy verifier-web (verify.authichain.com)
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "apps/verifier-web/**"
-      - "packages/verifier/**"
-      - ".github/workflows/deploy-verifier-web.yml"
+    inputs:
+      expected_sha:
+        description: "Exact current protected main SHA."
+        required: true
+        type: string
 permissions:
+  actions: read
   contents: read
+  statuses: read
+  deployments: read
 concurrency:
   group: deploy-verifier-web
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && github.sha == inputs.expected_sha
+    environment:
+      name: production-cloudflare
     runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
+      - name: Verify exact protected main and release policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TARGET_SHA: ${{ inputs.expected_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          node --input-type=module -e '
+            import { verifyLive } from "./scripts/ci/autonomous-release-gate.mjs";
+            console.log(await verifyLive(process.env));
+          '
+
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         timeout-minutes: 15
         with:
@@ -34,6 +56,9 @@ jobs:
       - name: Build
         working-directory: apps/verifier-web
         run: pnpm build
+      - name: Smoke verifier-web public route
+        run: curl --fail --silent --show-error --max-time 20 https://verify.authichain.com/ -o /dev/null
+
       - name: Publish verifier-web
         working-directory: apps/verifier-web
         env:
