@@ -506,6 +506,13 @@ export async function resolvePaidSealVerify(input: {
   if (!creds) {
     return input.hasVerifyApp ? { action: "forward" } : { action: "unbound" };
   }
+  // Paid calls must read and write the shared daily-spend ledger. An anon key
+  // can read public registry rows but cannot reliably record spend; accepting
+  // it here would let later calls bypass the per-payer cap. Forward to the
+  // privileged verifier when available, otherwise fail closed before settle.
+  if (creds.role !== "service") {
+    return input.hasVerifyApp ? { action: "forward" } : { action: "unbound" };
+  }
 
   const fetchImpl = input.fetchImpl ?? fetch;
   const required = buildPaymentRequired({
