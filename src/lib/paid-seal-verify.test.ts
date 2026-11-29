@@ -36,11 +36,18 @@ function proof(extra: Record<string, unknown> = {}): string {
 
 function callsOf(
   handler: (url: string, init?: RequestInit) => Response | Promise<Response>
-): { fetchImpl: typeof fetch; calls: Array<{ url: string; method: string }> } {
-  const calls: Array<{ url: string; method: string }> = [];
+): {
+  fetchImpl: typeof fetch;
+  calls: Array<{ url: string; method: string; body?: string }>;
+} {
+  const calls: Array<{ url: string; method: string; body?: string }> = [];
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, method: (init?.method ?? "GET").toUpperCase() });
+    calls.push({
+      url,
+      method: (init?.method ?? "GET").toUpperCase(),
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
     return handler(url, init);
   }) as typeof fetch;
   return { fetchImpl, calls };
@@ -649,12 +656,17 @@ describe("resolvePaidSealVerify", () => {
         }
         const lookup = calls.find(call => call.url.includes("auth_seals"));
         expect(lookup?.url).toContain("qr_payload");
-        expect(
-          calls.some(
-            call =>
-              call.method === "POST" && call.url.includes("automation_logs")
-          )
-        ).toBe(false);
+        const ledgerWrites = calls.filter(
+          call =>
+            call.method === "POST" && call.url.includes("automation_logs")
+        );
+        expect(ledgerWrites).toHaveLength(1);
+        expect(JSON.parse(ledgerWrites[0].body ?? "{}")).toMatchObject({
+          workflow_name: "x402_spend",
+          trigger_type: "event",
+          status: "success",
+          payload: PAYER,
+        });
       } finally {
         globalThis.fetch = original;
       }
