@@ -3,14 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       worker:
-        description: "Specific worker dir to deploy (e.g. authichain-api). Leave blank for all."
-        required: false
+        description: "Single worker directory under workers/ to deploy."
+        required: true
         type: string
-      deploy_agentz_containers:
-        description: "Deploy authichain-agentz (Cloudflare Containers / Workers Paid). Default off — $0 path uses Tunnel and leaves Containers undeployed."
-        required: false
-        type: boolean
-        default: false
+      expected_sha:
+        description: "Exact current protected main commit SHA."
+        required: true
+        type: string
 concurrency:
   # Prevent overlapping worker deployments from concurrent pushes/dispatches.
   group: deploy-workers-${{ github.head_ref || github.ref }}
@@ -19,7 +18,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
+  actions: read
   contents: read
+  statuses: read
   id-token: write
   deployments: write
 jobs:
@@ -77,7 +78,7 @@ jobs:
   deploy-matrix:
     name: Build worker matrix
     runs-on: ${{ vars.AUTHICHAIN_DEPLOY_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux","ARM64","authichain-ops"]') || 'ubuntu-24.04' }}
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     timeout-minutes: 5
     outputs:
       workers: ${{ steps.build.outputs.workers }}
@@ -98,11 +99,12 @@ jobs:
       - name: Select workers ($0 default; AgentZ opt-in; auto-deploy narrows on a plain push)
         id: build
         env:
-          DEPLOY_AGENTZ: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_agentz_containers == 'true' }}
           EVENT_NAME: ${{ github.event_name }}
           DISPATCH_WORKER: ${{ github.event.inputs.worker }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_SHA: ${{ github.sha }}
+          EXPECTED_SHA: ${{ github.event.inputs.expected_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          REF_PROTECTED: ${{ github.ref_protected }}
         run: |
           set -euo pipefail
           # Keep this list aligned with workers/* that should auto-deploy on
@@ -133,7 +135,6 @@ jobs:
             "authichain-qron-provenance",
             "authichain-scan-validate",
             "authichain-telegram",
-            "authichain-verify-worker",
             "stripe-webhook",
             "authichain-openclaw",
             "authichain-infra",
@@ -154,59 +155,42 @@ jobs:
             "qfs-adapter",
             "authichain-bridge"
           ]')
-          if [ "${DEPLOY_AGENTZ}" = "true" ]; then
-            workers=$(jq -nc --argjson w "${workers}" '$w + ["authichain-agentz"]')
-          fi
-
-          # Only a deliberate manual dispatch may expand to the full matrix.
-          # A legacy CLOUDFLARE_DEPLOY_ENABLED repo variable cannot override a push.
+          # Every manual dispatch names one worker and pins the exact protected main SHA.
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
-            # workflow_dispatch with a specific worker must not expand the
-            # full ~40-job matrix (install + checkout per skipped row).
-            # Validate against the known list, then emit a one-element matrix.
+            test "${REF}" = "refs/heads/main" || { echo "::error::dispatch must target refs/heads/main"; exit 1; }
+            test "${REF_PROTECTED}" = "true" || { echo "::error::main is not protected"; exit 1; }
+            test "${EXPECTED_SHA}" = "${DISPATCH_SHA}" || { echo "::error::expected_sha must equal the dispatch SHA"; exit 1; }
             target="${DISPATCH_WORKER:-}"
             target="${target#"${target%%[![:space:]]*}"}"
             target="${target%"${target##*[![:space:]]}"}"
-          if [ "${target}" = "authichain-com" ]; then
-            echo "::error::authichain-com is only released through the protected dedicated workflow"
-            exit 1
-          fi
-            if [ -n "${target}" ]; then
-              if ! echo "${workers}" | jq -e --arg t "${target}" 'index($t) != null' >/dev/null; then
-                echo "::error::Unknown worker '${target}'. Pass a directory under workers/ from the deploy matrix (or leave blank for all)."
+            if [ -z "${target}" ]; then
+              echo "::error::worker is required; broad matrix deployment is disabled"
+              exit 1
+            fi
+            case "${target}" in
+              authichain-com|authichain-agentz|authichain-verify-worker|authichain-edge-router)
+                echo "::error::${target} has a dedicated protected release path; generic deployment is forbidden"
                 exit 1
-              fi
-              workers=$(jq -nc --arg t "${target}" '[$t]')
-              echo "workers=${workers}" >> "${GITHUB_OUTPUT}"
-              echo "deploy matrix (workflow_dispatch single worker): ${workers}"
-              exit 0
+                ;;
+            esac
+            if ! echo "${workers}" | jq -e --arg t "${target}" 'index($t) != null' >/dev/null; then
+              echo "::error::Unknown or protected worker '${target}'"
+              exit 1
             fi
+            workers=$(jq -nc --arg t "${target}" '[$t]')
             echo "workers=${workers}" >> "${GITHUB_OUTPUT}"
-            if [ "${DEPLOY_AGENTZ}" = "true" ]; then
-              echo "deploy matrix (agentz opt-in): ${workers}"
-            else
-              echo "deploy matrix (\$0 default, agentz omitted): ${workers}"
-            fi
+            echo "deploy matrix (one exact-main worker): ${workers}"
             exit 0
           fi
 
-          # Auto-deploy path: every push, independent of repository variables.
-          # Only an explicitly allow-listed worker (see above and
-          # scripts/ci/select-autodeploy-workers.mjs, which owns the
-          # allowlist and is unit-tested) may deploy, and only if it
-          # actually changed in this push. That script never throws -- a
-          # shallow clone missing PUSH_BEFORE, a force-push, anything falls
-          # back to an empty matrix, "nothing auto-deploys this round",
-          # never a job failure that could be confused with a real deploy
-          # problem -- so no `|| true` / `2>/dev/null` fallback is needed
-          # here.
-          eligible=$(node scripts/ci/select-autodeploy-workers.mjs)
-          echo "workers=${eligible}" >> "${GITHUB_OUTPUT}"
-          echo "deploy matrix (auto-deploy, narrowed to changed allow-listed workers): ${eligible}"
+          echo "::error::unsupported deployment event"
+          exit 1
 
   deploy:
-    runs-on: ${{ matrix.worker == 'authichain-agentz' && 'ubuntu-24.04' || (vars.AUTHICHAIN_DEPLOY_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux","ARM64","authichain-deploy"]') || 'ubuntu-24.04') }}
+    runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 45
+    environment:
+      name: production-cloudflare
     needs: [secret-scan, deploy-matrix]
     # GitHub fails the whole workflow when `strategy.matrix` expands to an
     # empty array, even if the job is then shown as skipped. The selector
@@ -221,6 +205,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
       - name: Restore full tree after sparse checkout
         # Self-hosted runners share a work dir; another workflow's sparse
         # checkout persists and hid .gitleaks.toml from the secret scan.
@@ -230,6 +217,20 @@ jobs:
           git sparse-checkout disable
           git reset --hard HEAD
           test -z "$(git ls-files -v | awk '$1 == "S" { print }')"
+
+      - name: Verify exact protected main and release policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TARGET_SHA: ${{ inputs.expected_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          node --input-type=module -e '
+            import { verifyLive } from "./scripts/ci/autonomous-release-gate.mjs";
+            console.log(await verifyLive(process.env));
+          '
       - name: Setup pnpm
         timeout-minutes: 15
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
@@ -284,15 +285,46 @@ jobs:
           docker buildx version
           docker buildx ls
 
+      - name: Require Cloudflare deployment credentials
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "${CF_TOKEN:-}" || { echo "::error::CLOUDFLARE_API_TOKEN is required"; exit 1; }
+          test -n "${CF_ACCOUNT:-}" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is required"; exit 1; }
+
+      - name: Run sister-site acceptance tests
+        if: matrix.worker == 'qron-space' || matrix.worker == 'strainchain-io' || matrix.worker == 'govchain-us'
+        env:
+          WORKER: ${{ matrix.worker }}
+        run: |
+          set -euo pipefail
+          case "$WORKER" in
+            qron-space|strainchain-io|govchain-us) pnpm --filter "$WORKER" test ;;
+            *) echo "::error::unknown sister-site acceptance target"; exit 1 ;;
+          esac
+
+      - name: Dry-run selected Worker
+        working-directory: workers/${{ matrix.worker }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -f wrangler.jsonc ]; then CONFIG=wrangler.jsonc
+          elif [ -f wrangler.json ]; then CONFIG=wrangler.json
+          else CONFIG=wrangler.toml
+          fi
+          npx --yes wrangler@4.149.0 deploy --dry-run --minify --keep-vars --config "$CONFIG"
+
       # Promote path. Cloudflare Workers Builds on PRs for qron-space and
       # govchain-us runs `npx wrangler versions upload`, which stores a new
       # version but leaves custom-domain traffic on the last `wrangler deploy`.
       # Email-capture pricing HTML reaches qron.space / govchain.us / strainchain.io
       # / authichain.com only after this step on main.
       - name: Deploy Worker
-        if: |
-          env.CLOUDFLARE_ACCOUNT_ID != '' && env.COMPATIBILITY_DATE != '' &&
-          (github.event.inputs.worker == '' || github.event.inputs.worker == matrix.worker)
+        if: github.event_name == 'workflow_dispatch'
         run: |
           if [ -f wrangler.jsonc ]; then
             CONFIG=wrangler.jsonc
@@ -310,36 +342,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           COMPATIBILITY_DATE: "2026-06-29"
-
-      - name: Bind agentz secrets
-        if: |
-          github.event_name == 'workflow_dispatch' &&
-          matrix.worker == 'authichain-agentz' &&
-          env.CLOUDFLARE_ACCOUNT_ID != '' &&
-          (github.event.inputs.worker == '' || github.event.inputs.worker == 'authichain-agentz')
-        working-directory: workers/authichain-agentz
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          AGENT_SECRET: ${{ secrets.AGENT_SECRET }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          set -euo pipefail
-          missing=0
-          for name in AGENT_SECRET SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY; do
-            if [ -z "${!name:-}" ]; then
-              echo "::error::GitHub secret $name is empty — cannot bind on authichain-agentz"
-              missing=1
-            fi
-          done
-          if [ "$missing" -ne 0 ]; then
-            exit 1
-          fi
-          printf '%s' "$AGENT_SECRET" | npx wrangler secret put AGENT_SECRET --name authichain-agentz
-          printf '%s' "$SUPABASE_URL" | npx wrangler secret put SUPABASE_URL --name authichain-agentz
-          printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --name authichain-agentz
-          echo "bound AGENT_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY on authichain-agentz"
 
       # Command Center reads live data. Each secret is optional: a missing one
       # shows "not connected" on the page instead of failing the deploy.
@@ -394,30 +396,6 @@ jobs:
           # Empty AGENT_SECRET: warn + skip AGENTZ_API_KEY ($0 path). Do not
           # continue-on-error this step — a real wrangler failure must still fail.
           bash ../../scripts/ci/bind-openclaw-agentz-secrets.sh
-
-      - name: Bind Stripe secret on authichain-com
-        if: |
-          github.event_name == 'workflow_dispatch' &&
-          matrix.worker == 'authichain-com' &&
-          env.CLOUDFLARE_ACCOUNT_ID != '' &&
-          (github.event.inputs.worker == '' || github.event.inputs.worker == 'authichain-com')
-        working-directory: workers/authichain-com
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-          STRIPE_PRICE_ID: ${{ secrets.STRIPE_PRICE_ID }}
-        run: |
-          set -euo pipefail
-          if [ -z "${STRIPE_SECRET_KEY:-}" ]; then
-            echo "::error::GitHub secret STRIPE_SECRET_KEY is empty — checkout will 500"
-            exit 1
-          fi
-          printf '%s' "$STRIPE_SECRET_KEY" | npx wrangler secret put STRIPE_SECRET_KEY --name authichain-com
-          if [ -n "${STRIPE_PRICE_ID:-}" ]; then
-            printf '%s' "$STRIPE_PRICE_ID" | npx wrangler secret put STRIPE_PRICE_ID --name authichain-com
-          fi
-          echo "bound STRIPE_SECRET_KEY on authichain-com from GitHub secrets"
 
       # ISSUE_SECRET is never generated or rotated here -- only propagated
       # from a value the owner set by hand (gh secret set

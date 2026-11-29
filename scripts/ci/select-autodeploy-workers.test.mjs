@@ -79,11 +79,11 @@ test("the production allowlist ships the public workers and not paid or archived
     "govchain-us",
     "gs1-resolver",
     "dpp-fulfillment",
-    "authichain-verify-worker",
   ]) {
     assert.equal(AUTO_DEPLOY_ALLOWLIST.includes(worker), true, worker);
   }
   assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("authichain-agentz"), false);
+  assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("authichain-verify-worker"), false);
   assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("passport-demo"), false);
   const shipped = selectAutoDeployWorkers(
     ["authichain-com", "passport-demo", "gs1-resolver"],
@@ -108,4 +108,21 @@ test("a legacy repo variable cannot expand push deploys to the full matrix", () 
   assert.doesNotMatch(source, /if \[ "\$\{CLOUDFLARE_DEPLOY_ENABLED\}"/);
   assert.match(source, /eligible=\$\(node scripts\/ci\/select-autodeploy-workers\.mjs\)/);
   assert.match(source, /"stripe-webhook"/); // explicitly selected manual release remains available
+});
+
+test("generic worker deployment is one exact-main target behind the protected environment", () => {
+  const source = readFileSync(
+    new URL("../../.github/workflows/deploy-workers.yml", import.meta.url),
+    "utf8"
+  );
+  assert.ok(source.includes('description: "Single worker directory under workers/ to deploy."'));
+  assert.ok(source.includes("expected_sha:"));
+  assert.ok(source.includes("github.ref == 'refs/heads/main'"));
+  assert.ok(source.includes("github.ref_protected"));
+  assert.ok(source.includes("verifyLive"));
+  assert.ok(source.includes("name: production-cloudflare"));
+  assert.ok(source.includes("authichain-verify-worker"));
+  assert.ok(source.includes("authichain-agentz"));
+  assert.equal(source.includes("deploy_agentz_containers"), false);
+  assert.ok(source.includes("worker is required; broad matrix deployment is disabled"));
 });
