@@ -104,12 +104,13 @@ test("generic worker deployment is manual-only and requires one exact-main targe
     new URL("../../.github/workflows/deploy-workers.yml", import.meta.url),
     "utf8"
   );
-  const onStart = source.indexOf("on:\\n");
-  const onEnd = source.indexOf("\\nconcurrency:", onStart);
+  const newline = String.fromCharCode(10);
+  const onStart = source.indexOf("on:" + newline);
+  const onEnd = source.indexOf(newline + "concurrency:", onStart);
   assert.ok(onStart >= 0 && onEnd > onStart);
   const onBlock = source.slice(onStart, onEnd);
-  assert.match(onBlock, /^on:\\n  workflow_dispatch:/);
-  assert.doesNotMatch(onBlock, /^on:\\n  push:/);
+  assert.ok(onBlock.includes("  workflow_dispatch:"));
+  assert.equal(onBlock.includes("  push:"), false);
   assert.ok(source.includes("expected_sha:"));
   assert.ok(source.includes('test "${REF}" = "refs/heads/main"'));
   assert.ok(source.includes("REF_PROTECTED"));
