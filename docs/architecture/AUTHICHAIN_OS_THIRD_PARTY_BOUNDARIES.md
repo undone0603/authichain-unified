@@ -12,6 +12,19 @@ The practical target is **no single-vendor dependency** and **portable operation
 
 The repository architecture map dated 2026-10-22 describes Cloudflare Workers as the public routing layer, Supabase as the primary database/auth service, Stripe and Paddle as payment integrations, GitHub Actions as source/CI, and additional AI, email, CRM, storage, identity, and chain connections. It describes 61 Wrangler configurations, but explicitly says whether each Worker is live is unverified. Package manifests and committed configs are not proof of current production bindings.
 
+## Live read-only observations — 2026-11-29
+
+These observations come from connected account APIs, not from committed configuration. They are intentionally narrow and do not reveal credential values.
+
+- **Cloudflare:** the authenticated account returned 78 Worker script names. A script listing does not prove each script has traffic, a custom-domain route, current source parity, or product ownership. The source map’s 61 Wrangler configurations and the live count of 78 scripts describe different inventories.
+- **Supabase:** the repository’s QRON-v2 project reports `ACTIVE_HEALTHY` on Postgres 17. This proves project availability at observation time, not recoverability or portability.
+- **Vercel:** the `authichain-unified` project is connected. The most recent production-target deployment returned by the 40-record query was `READY` at 2026-10-28T15:52:58Z, source `f67fdfda`. Preview deployments appeared in the listing later. This is not a live health check of the bounded daemon, nor proof of its current execution.
+- **GitHub:** the unified repository is connected and supports source review. It remains an external source/CI dependency until a verified mirror and independently reproducible release flow exist.
+- **Stripe:** no account-context or financial read was made for this inventory. This pass does not prove product, endpoint, balance, or payment configuration.
+- **Local AgentZ/CHAT runner and laptop FastAPI:** no live process or secret-presence check was made in this pass.
+
+No secret values were read, compared, or copied. No provider resources were modified. These observations do not authorize disconnecting or replacing a production provider.
+
 Current owner constraints that this design preserves:
 
 - Keep the existing Vercel daemon for bounded background work; it is dry-run only.
