@@ -18,7 +18,7 @@ const SEAL = "11111111-1111-4111-8111-111111111111";
 const PAY_TO = "0xabc0000000000000000000000000000000000001";
 const CREDS = {
   SUPABASE_URL: "https://example.supabase.co",
-  SUPABASE_ANON_KEY: "anon-test",
+  SUPABASE_SERVICE_ROLE_KEY: "service-test",
 };
 
 function proof(extra: Record<string, unknown> = {}): string {
@@ -733,6 +733,46 @@ describe("resolvePaidSealVerify", () => {
       bodyText: "{}",
     });
     expect(decision).toEqual({ action: "forward" });
+  });
+
+  it("forwards anon-only registry credentials to VERIFY_APP without direct settlement", async () => {
+    const { fetchImpl, calls } = callsOf(() => {
+      throw new Error("anon-only credentials must not read the ledger or settle directly");
+    });
+    const decision = await resolvePaidSealVerify({
+      replayStore: kvStub(),
+      ...bound,
+      hasVerifyApp: true,
+      env: {
+        SUPABASE_URL: "https://example.supabase.co",
+        SUPABASE_ANON_KEY: "anon-test",
+      },
+      proofHeader: proof(),
+      bodyText: JSON.stringify({ sealId: SEAL }),
+      fetchImpl,
+    });
+    expect(decision).toEqual({ action: "forward" });
+    expect(calls).toEqual([]);
+  });
+
+  it("fails closed for anon-only registry credentials without VERIFY_APP", async () => {
+    const { fetchImpl, calls } = callsOf(() => {
+      throw new Error("anon-only credentials must not read the ledger or settle");
+    });
+    const decision = await resolvePaidSealVerify({
+      replayStore: kvStub(),
+      ...bound,
+      hasVerifyApp: false,
+      env: {
+        SUPABASE_URL: "https://example.supabase.co",
+        SUPABASE_ANON_KEY: "anon-test",
+      },
+      proofHeader: proof(),
+      bodyText: JSON.stringify({ sealId: SEAL }),
+      fetchImpl,
+    });
+    expect(decision).toEqual({ action: "unbound" });
+    expect(calls).toEqual([]);
   });
 
   it("keeps the settled answer when the post-settlement spend log aborts", async () => {
