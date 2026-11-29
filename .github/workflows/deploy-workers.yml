@@ -53,28 +53,10 @@ jobs:
           tar --no-same-owner -xzf gitleaks.tgz gitleaks
           ./gitleaks detect --no-git --source . --config .gitleaks.toml --redact --verbose
 
-  # GitHub evaluates jobs.<id>.if BEFORE strategy expands, so a job-level
-  # `if: matrix.worker != 'authichain-agentz'` fails the entire workflow graph
-  # (Unrecognized named-value: 'matrix', 0 jobs, "This workflow graph cannot
-  # be shown."). Build the list here instead: $0 default omits agentz;
-  # workflow_dispatch + deploy_agentz_containers=true appends it (Workers Paid).
-  #
-  # Every plain push, regardless of deployment repo variables, narrows
-  # `workers` down to whichever
-  # AUTO_DEPLOY_ALLOWLIST worker(s) actually changed -- or to `[]` if none
-  # did, or if the diff step below hits any error (a shallow-clone edge
-  # case, a force-push, anything). An allow-listed worker earns its place by
-  # having its own local test suite covering an external judge's checks
-  # (gs1-resolver's is workers/gs1-resolver/src/conformance.test.ts,
-  # mirroring GS1's hosted suite) -- not just CI type/lint, which every
-  # worker already has. `deploy` below consumes whatever this outputs
-  # unchanged: a full list (blank workflow_dispatch), a single-worker
-  # list (workflow_dispatch with inputs.worker set), or a narrowed
-  # one-or-few-worker list (auto-deploy),
-  # or an empty one (a plain push touching no allow-listed worker) --
-  # so no per-step gating anywhere below this job needs to change, and no
-  # *other* worker's bind step can ever run on the auto-deploy path, because
-  # no other worker is ever in that path's matrix.
+  # The generic dispatcher accepts one named Worker per run. AgentZ and all
+  # products with dedicated protected workflows are deliberately excluded.
+  # Exact current-main and the production-cloudflare environment are required
+  # before the single-target matrix can reach the deploy job.
   deploy-matrix:
     name: Build worker matrix
     runs-on: ${{ vars.AUTHICHAIN_DEPLOY_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux","ARM64","authichain-ops"]') || 'ubuntu-24.04' }}
@@ -96,7 +78,7 @@ jobs:
           git sparse-checkout disable
           git reset --hard HEAD
           test -z "$(git ls-files -v | awk '$1 == "S" { print }')"
-      - name: Select workers ($0 default; AgentZ opt-in; auto-deploy narrows on a plain push)
+      - name: Select one exact-main worker
         id: build
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -107,9 +89,8 @@ jobs:
           REF_PROTECTED: ${{ github.ref_protected }}
         run: |
           set -euo pipefail
-          # Keep this list aligned with workers/* that should auto-deploy on
-          # main. Do not add authichain-agentz — Cloudflare Containers stay
-          # opt-in so a push never enables Workers Paid.
+          # Keep this list aligned with workers/* eligible for the generic
+          # single-target path. AgentZ and dedicated protected Workers stay out.
           workers=$(jq -nc '[
             "authichain-api",
             "authichain-api-gateway",
@@ -250,8 +231,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Cloudflare Containers (wrangler.jsonc "containers") need a Docker
-      # builder on the runner. Without Buildx, authichain-agentz fails mid-deploy
-      # after the Worker script is created (script exists; image/build fails).
+      # builder on the runner. Only explicitly selected, non-protected targets
+      # can reach this step.
       - name: Detect Containers config
         id: containers
         working-directory: workers/${{ matrix.worker }}

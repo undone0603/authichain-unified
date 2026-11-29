@@ -99,15 +99,19 @@ test("stripe-webhook is not in the push auto-deploy allowlist", () => {
   assert.deepEqual(selectAutoDeployWorkers(["stripe-webhook"], AUTO_DEPLOY_ALLOWLIST), []);
 });
 
-test("a legacy repo variable cannot expand push deploys to the full matrix", () => {
+test("generic worker deployment is manual-only and requires one exact-main target", () => {
   const source = readFileSync(
     new URL("../../.github/workflows/deploy-workers.yml", import.meta.url),
     "utf8"
   );
-  assert.match(source, /if \[ "\$\{EVENT_NAME\}" = "workflow_dispatch" \]; then/);
-  assert.doesNotMatch(source, /if \[ "\$\{CLOUDFLARE_DEPLOY_ENABLED\}"/);
-  assert.match(source, /eligible=\$\(node scripts\/ci\/select-autodeploy-workers\.mjs\)/);
-  assert.match(source, /"stripe-webhook"/); // explicitly selected manual release remains available
+  const onBlock = source.match(/^on:\\n([\\s\\S]*?)(?=^(?:concurrency|permissions|jobs):)/m)?.[1];
+  assert.ok(onBlock);
+  assert.match(onBlock, /^  workflow_dispatch:/m);
+  assert.doesNotMatch(onBlock, /^  push:/m);
+  assert.match(source, /expected_sha:/);
+  assert.match(source, /REF_PROTECTED/);
+  assert.match(source, /worker is required; broad matrix deployment is disabled/);
+  assert.doesNotMatch(source, /deploy_agentz_containers/);
 });
 
 test("generic worker deployment is one exact-main target behind the protected environment", () => {

@@ -22,7 +22,6 @@ jobs:
     environment:
       name: production-cloudflare
     # Defense in depth against any future event trigger being added.
-    if: github.event_name == 'workflow_dispatch'
     # Publish runner only: authichain-deploy (wsl-deploy-arm64), never CI or PR jobs.
     runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 30
