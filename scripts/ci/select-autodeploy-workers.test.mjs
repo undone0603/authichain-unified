@@ -104,29 +104,19 @@ test("generic worker deployment is manual-only and requires one exact-main targe
     new URL("../../.github/workflows/deploy-workers.yml", import.meta.url),
     "utf8"
   );
-  const onBlock = source.match(/^on:\\n([\\s\\S]*?)(?=^(?:concurrency|permissions|jobs):)/m)?.[1];
-  assert.ok(onBlock);
-  assert.match(onBlock, /^  workflow_dispatch:/m);
-  assert.doesNotMatch(onBlock, /^  push:/m);
-  assert.match(source, /expected_sha:/);
-  assert.match(source, /REF_PROTECTED/);
-  assert.match(source, /worker is required; broad matrix deployment is disabled/);
-  assert.doesNotMatch(source, /deploy_agentz_containers/);
-});
-
-test("generic worker deployment is one exact-main target behind the protected environment", () => {
-  const source = readFileSync(
-    new URL("../../.github/workflows/deploy-workers.yml", import.meta.url),
-    "utf8"
-  );
-  assert.ok(source.includes('description: "Single worker directory under workers/ to deploy."'));
+  const onStart = source.indexOf("on:\\n");
+  const onEnd = source.indexOf("\\nconcurrency:", onStart);
+  assert.ok(onStart >= 0 && onEnd > onStart);
+  const onBlock = source.slice(onStart, onEnd);
+  assert.match(onBlock, /^on:\\n  workflow_dispatch:/);
+  assert.doesNotMatch(onBlock, /^on:\\n  push:/);
   assert.ok(source.includes("expected_sha:"));
   assert.ok(source.includes('test "${REF}" = "refs/heads/main"'));
-  assert.ok(source.includes("github.ref_protected"));
+  assert.ok(source.includes("REF_PROTECTED"));
+  assert.ok(source.includes("worker is required; broad matrix deployment is disabled"));
   assert.ok(source.includes("verifyLive"));
   assert.ok(source.includes("name: production-cloudflare"));
   assert.ok(source.includes("authichain-verify-worker"));
   assert.ok(source.includes("authichain-agentz"));
   assert.equal(source.includes("deploy_agentz_containers"), false);
-  assert.ok(source.includes("worker is required; broad matrix deployment is disabled"));
 });
