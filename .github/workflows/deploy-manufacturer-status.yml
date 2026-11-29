@@ -69,7 +69,6 @@ jobs:
 
       - name: Install
         timeout-minutes: 15
-        if: steps.secrets_check.outputs.skip != 'true'
         run: pnpm install --no-frozen-lockfile
 
       - name: Dry-run manufacturer-status
@@ -87,7 +86,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Set public RPC secret if needed
-        if: steps.secrets_check.outputs.skip != 'true'
         working-directory: workers/manufacturer-status
         run: |
           printf '%s' "https://polygon.drpc.org" | npx wrangler secret put POLYGON_RPC

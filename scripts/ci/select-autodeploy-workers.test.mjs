@@ -121,7 +121,7 @@ test("generic worker deployment is one exact-main target behind the protected en
   );
   assert.ok(source.includes('description: "Single worker directory under workers/ to deploy."'));
   assert.ok(source.includes("expected_sha:"));
-  assert.ok(source.includes("github.ref == 'refs/heads/main'"));
+  assert.ok(source.includes('test "${REF}" = "refs/heads/main"'));
   assert.ok(source.includes("github.ref_protected"));
   assert.ok(source.includes("verifyLive"));
   assert.ok(source.includes("name: production-cloudflare"));
