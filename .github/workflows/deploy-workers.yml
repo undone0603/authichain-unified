@@ -11,11 +11,10 @@ on:
         required: true
         type: string
 concurrency:
-  # Prevent overlapping worker deployments from concurrent pushes/dispatches.
-  group: deploy-workers-${{ github.head_ref || github.ref }}
-  # Only PR runs are superseded; a push to main must never cancel a running
-  # deploy/check mid-way (PM-328). Newer main runs queue behind it instead.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Manual releases are serialized per ref; an in-flight production release
+  # is never cancelled by another dispatch.
+  group: deploy-workers-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   actions: read
@@ -173,11 +172,8 @@ jobs:
     environment:
       name: production-cloudflare
     needs: [secret-scan, deploy-matrix]
-    # GitHub fails the whole workflow when `strategy.matrix` expands to an
-    # empty array, even if the job is then shown as skipped. The selector
-    # prints `[]` on a plain push that changed no allow-listed worker
-    # (CLOUDFLARE_DEPLOY_ENABLED stays off). Skip this job before strategy
-    # expansion in that case. A non-empty list still deploys.
+    # The matrix contains exactly one worker because the dispatch selector
+    # rejects blank targets and any dedicated protected release path.
     if: ${{ needs.deploy-matrix.outputs.workers != '[]' && needs.deploy-matrix.outputs.workers != '' }}
     strategy:
       fail-fast: false
@@ -236,8 +232,7 @@ jobs:
       - name: Detect Containers config
         id: containers
         working-directory: workers/${{ matrix.worker }}
-        if: |
-          github.event.inputs.worker == '' || github.event.inputs.worker == matrix.worker
+        if: matrix.worker == github.event.inputs.worker
         run: |
           set -euo pipefail
           NEEDS=false
@@ -251,9 +246,7 @@ jobs:
           echo "containers needed for ${{ matrix.worker }}:$NEEDS"
 
       - name: Set up Docker Buildx
-        if: |
-          steps.containers.outputs.needs == 'true' &&
-          (github.event.inputs.worker == '' || github.event.inputs.worker == matrix.worker)
+        if: steps.containers.outputs.needs == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Docker info (Containers workers)

@@ -76,6 +76,13 @@ jobs:
       - name: Site-specific qron-space acceptance
         run: pnpm --filter qron-space test
 
+      - name: Dry-run qron-space
+        working-directory: workers/qron-space
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.149.0 deploy --dry-run --minify --keep-vars --config wrangler.toml
+
       - name: Publish qron-space
         working-directory: workers/qron-space
         env:
