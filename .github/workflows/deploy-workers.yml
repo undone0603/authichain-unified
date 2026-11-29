@@ -54,6 +54,8 @@ jobs:
 
   # The generic dispatcher accepts one named Worker per run. AgentZ and all
   # products with dedicated protected workflows are deliberately excluded.
+  # authichain-com is only released through the protected dedicated workflow;
+  # the edge router and Verify Worker likewise use their dedicated paths.
   # Exact current-main and the production-cloudflare environment are required
   # before the single-target matrix can reach the deploy job.
   deploy-matrix:
