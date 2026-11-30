@@ -23,6 +23,7 @@ jobs:
   workflow-change-check:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -101,7 +102,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Remove local build and evidence files
-        if: always() && steps.bundle.outputs.directory != ""
+        if: always() && steps.bundle.outputs.directory != ''
         env:
           CANDIDATE_DIR: ${{ steps.bundle.outputs.directory }}
         run: |
