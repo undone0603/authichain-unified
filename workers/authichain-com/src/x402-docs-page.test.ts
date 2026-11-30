@@ -84,7 +84,7 @@ describe("x402 public docs page", () => {
     expect(html).toContain(X402_PUBLIC.catalogUrl);
     expect(html).toContain(X402_PUBLIC.fanoutUrl);
     expect(html).toContain(X402_PUBLIC.openApiUrl);
-    expect(html).toContain("<dt>Fan-out</dt>");
+    expect(html).toContain("<dt>Well-known (no extension)</dt>");
     expect(html).toContain("<dt>OpenAPI</dt>");
     expect(html).not.toContain("github.com/undone0603");
     expect(html).toContain("<dt>Wallets</dt><dd class=\"mono\"><a href=\"" + X402_PUBLIC.wellKnownUrl);

@@ -190,7 +190,7 @@ export function renderX402DocsPage(): string {
       mono: true,
     },
     {
-      label: "Fan-out",
+      label: "Well-known (no extension)",
       value: p.fanoutUrl,
       href: p.fanoutUrl,
       mono: true,
