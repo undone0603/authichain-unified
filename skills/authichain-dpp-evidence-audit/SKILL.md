@@ -1,13 +1,16 @@
 ---
 name: authichain-dpp-evidence-audit
 description: Uses TinyFish Search and Fetch to assemble a source-attributed, hash-verifiable evidence packet for EU Digital Product Passport readiness, then uses AuthiChain's free MCP tools to appraise readiness and verify existing records or Living QR presentations. Use when users ask for DPP evidence, supplier documentation, product-passport readiness, or verification of an existing AuthiChain record. It does not certify legal compliance or physical authenticity.
-compatibility: Requires TinyFish Search and Fetch (MCP or CLI), the AuthiChain free MCP endpoint, and Python 3.9+ for the optional evidence-manifest script.
 metadata:
   author: AuthiChain
   version: "1.0"
 ---
 
 # AuthiChain DPP Evidence Audit
+
+## Prerequisites
+
+Requires TinyFish Search and Fetch (MCP or CLI), the AuthiChain free MCP endpoint, and Python 3.9+ for the optional evidence-manifest script.
 
 ## Purpose and boundaries
 
