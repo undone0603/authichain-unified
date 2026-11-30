@@ -128,7 +128,7 @@ async function createCandidateEvidence({bundleDir, evidenceDir, sourceRoot = pro
   return {manifestSha, tarSha, fileCount: files.length, receipt};
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const [bundleDir, evidenceDir, sourceRoot] = process.argv.slice(2);
   if (!bundleDir || !evidenceDir || !sourceRoot) {
     console.error("usage: create-authichain-candidate-receipt.mjs <bundle-dir> <evidence-dir> <source-root>");
