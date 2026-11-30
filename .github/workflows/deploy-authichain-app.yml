@@ -54,17 +54,21 @@ jobs:
           RELEASE_MODE: ${{ inputs.release_mode }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = 'refs/heads/main'
-          [[ "$RELEASE_MODE" == 'attestation-bootstrap' || "$RELEASE_MODE" == 'dpp-email' ]]
+          fail() { echo "::error title=Invalid dispatch inputs::$*"; exit 1; }
+          test "$GITHUB_REF" = 'refs/heads/main' || fail "dispatch from refs/heads/main (got $GITHUB_REF)"
+          [[ "$RELEASE_MODE" == 'attestation-bootstrap' || "$RELEASE_MODE" == 'dpp-email' ]] || fail "release_mode must be attestation-bootstrap or dpp-email"
           if [ -n "$ROLLBACK_VERSION" ]; then
-            test -z "$EXPECTED_SHA"
-            test -z "$EXPECTED_SUPABASE_REF"
-            [[ "$ROLLBACK_VERSION" =~ ^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12}|[a-f0-9]{8,32})$ ]]
+            # Rollback mode: rollback_version alone. A forward deploy and a rollback
+            # are separate dispatches, so the forward-release inputs must be empty.
+            test -z "$EXPECTED_SHA" || fail "rollback_version is set, so expected_sha must be empty (rollback and deploy are separate dispatches)"
+            test -z "$EXPECTED_SUPABASE_REF" || fail "rollback_version is set, so supabase_project_ref must be empty"
+            [[ "$ROLLBACK_VERSION" =~ ^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12}|[a-f0-9]{8,32})$ ]] || fail "rollback_version must be a Cloudflare Worker version ID (lowercase UUID or 8-32 char hex prefix, e.g. 9aedb978) from wrangler deployments list"
+            echo "mode: rollback to $ROLLBACK_VERSION"
             exit 0
           fi
-          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
-          test "$EXPECTED_SHA" = "$DISPATCH_SHA"
-          [[ "$EXPECTED_SUPABASE_REF" =~ ^[a-z0-9]{20}$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]] || fail "expected_sha must be a full 40-char lowercase hex SHA (or set rollback_version instead)"
+          test "$EXPECTED_SHA" = "$DISPATCH_SHA" || fail "expected_sha $EXPECTED_SHA is not the dispatched main SHA $DISPATCH_SHA"
+          [[ "$EXPECTED_SUPABASE_REF" =~ ^[a-z0-9]{20}$ ]] || fail "supabase_project_ref must be the 20-char production Supabase project ref"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ inputs.rollback_version == '' }}
         with:
