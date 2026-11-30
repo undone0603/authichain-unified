@@ -106,7 +106,7 @@ export function gapReportIntakeEmail(order: GapReportOrder & { email: string }):
     "",
     intakeQuestionnaire().trimEnd(),
     "",
-    "To answer, reply to this email. Plain text is fine: number your answers to match the list, and repeat 1-7 for each additional model. You don't need to attach the documents themselves.",
+    "To answer, reply to this email. Plain text is fine: number your answers to match the list, and answer every question, including document availability, for each additional model. You don't need to attach the documents themselves.",
     "",
     `Order reference: ${order.sessionId}`,
     "",
