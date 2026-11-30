@@ -28,6 +28,11 @@ overrides:
   'form-data@>=4.0.0 <4.0.6': 4.0.6
   # GHSA high: js-cookie per-instance prototype hijack in assign().
   'js-cookie@<=3.0.5': 3.0.7
+  # GHSA medium x2 (6.2.4 MLSD __proto__, 6.2.6 downloadToDir traversal): fixes
+  # exist only on basic-ftp 6.x. get-uri@6 (via webdriverio > proxy-agent) pins
+  # ^5, so Dependabot cannot bump it; 6.0.0's only breaking change (no separate
+  # FTP transfer host by default) does not affect get-uri.
+  'basic-ftp@<6.2.6': 6.2.6
   # GHSA high: ws memory-exhaustion DoS from tiny fragments (8.x only).
   # Bumped 2026-09-11 (Blocker Register recuyUrMAPEEwQIr1): 8.18.0 was itself
   # vulnerable by the time this was re-audited. 8.21.3 dedupes onto a version
