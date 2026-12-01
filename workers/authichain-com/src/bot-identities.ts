@@ -1459,6 +1459,70 @@ export const BOT_IDENTITIES = {
           "proofValue": "z4XDmDHXpLJ8NhcDmjaCH3xTHriMD4tuZte4VRZpaZBxgH29XVXViSj1Bvbd7gUJFdgSAazadgm5Ek7ETEkM7PdsF"
         }
       }
+    },
+    {
+      "name": "AgentZ",
+      "slug": "agentz",
+      "role": "Operator-authorized AI agent for AuthiChain brand publishing and directory submissions within stated $0 scope",
+      "did": "did:web:authichain.com:agents:agentz",
+      "didKey": "did:key:z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9",
+      "publicKeyMultibase": "z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9",
+      "publicKeyJwkX": "QFYCXXer7VMTagUEObxFbfRuvVlVGeSepAgV65MSDZo",
+      "kid": "-gqzTWHGEvPu2QjwGWdD_-q_QZqEu8COvRAShrU2lOY",
+      "record": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://authichain.com/protocol/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "AgentIdentityRecord"
+        ],
+        "issuer": "did:key:z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9",
+        "validFrom": "2026-11-19T00:00:00Z",
+        "validUntil": "2027-11-19T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:authichain.com:agents:agentz",
+          "name": "AgentZ",
+          "role": "Operator-authorized AI agent for AuthiChain brand publishing and directory submissions within stated $0 scope",
+          "operator": "AuthiChain",
+          "isHuman": false,
+          "agentKey": "did:key:z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9",
+          "profile": "https://authichain.com/agents/agentz"
+        },
+        "proof": {
+          "type": "Ed25519Signature2020",
+          "created": "2026-11-19T00:00:00Z",
+          "verificationMethod": "did:key:z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9#z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3SibrYTwong5xRsNkjBuphL1e4SX6r4D8mpP4bzCJXh3umPejeq2wwxdgubJh5umYegWp8UwN2Xo1H7n1whNTByE"
+        }
+      },
+      "selfStatement": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://authichain.com/protocol/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "AgentKeyControlStatement"
+        ],
+        "issuer": "did:key:z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9",
+        "validFrom": "2026-11-19T00:00:00Z",
+        "validUntil": "2027-11-19T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:authichain.com:agents:agentz",
+          "statement": "I am AgentZ, an AI agent operated by AuthiChain. I am not a person."
+        },
+        "proof": {
+          "type": "Ed25519Signature2020",
+          "created": "2026-11-19T00:00:00Z",
+          "verificationMethod": "did:key:z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9#z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2AMiy7TBbN8WB8sdVAhh1tgRrDFuE1GcqJCoYfgUGesv82oTwL1eYpPY66tQ3csgp4QwdbNbt4ZWUaid4pR8ZWZ4"
+        }
+      },
+      "selfIssued": true
     }
   ]
 };
