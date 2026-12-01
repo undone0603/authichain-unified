@@ -27,7 +27,7 @@ concurrency:
 jobs:
   verify:
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 10
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
@@ -42,7 +42,7 @@ jobs:
           [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]
           test "$EXPECTED_SHA" = "$DISPATCH_SHA"
           echo "sha=$EXPECTED_SHA" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.pin.outputs.sha }}
           persist-credentials: false
@@ -94,12 +94,12 @@ jobs:
     name: Deploy one verified Worker
     needs: verify
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 30
     environment:
       name: production-cloudflare-verify-worker
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify.outputs.sha }}
           persist-credentials: false
@@ -130,6 +130,7 @@ jobs:
           test "$(pnpm --version)" = "10.28.2"
           echo "PATH=$PATH" >> "$GITHUB_ENV"
       - name: Install locked verify-worker dependencies
+        timeout-minutes: 15
         env:
           npm_config_build_from_source: "false"
         run: pnpm install --frozen-lockfile --filter 'authichain-verify-worker...' --prefer-offline --config.minimumReleaseAge=0
