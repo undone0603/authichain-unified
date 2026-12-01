@@ -75,8 +75,7 @@ export const PLANS: Plan[] = [
     id: "starter",
     name: "Starter Pack",
     price: 29,
-    description:
-      "100 AI QR generations for $29, paid once. No subscription. Starting a monthly plan replaces unused pack credits.",
+    description: "100 AI QR generations for $29, paid once. No subscription.",
     generations: 100,
     stripe_price_id: "price_1UIoEVGqTruSqV8T61lp48wB",
     stripe_payment_link: "https://buy.stripe.com/eVq3cv2N3bVA8umazy1ND3E",
@@ -85,7 +84,7 @@ export const PLANS: Plan[] = [
     features: [
       "100 generations for $29, paid once",
       "No subscription, no renewal",
-      "Starting a monthly plan replaces unused pack credits",
+      "Starter and Creator include one-time pack credits.",
     ],
     cta: "Get 100 generations for $29",
     listed: true,
@@ -199,8 +198,14 @@ export const PLANS: Plan[] = [
       "One-time checkout that opens an AuthiChain workspace. Not an audit, not a certification, not legal advice.",
     generations: 50,
     stripe_price_id: "price_1TwmD8GqTruSqV8TpAF8dfyA",
+    // 2026-11-02: the earlier link was deleted and every card rendered dead.
+    // This one is active on the same $299 one-time price (verified live in
+    // Stripe: active=true, line item price_1TwmD8GqTruSqV8TpAF8dfyA), so the
+    // workspace can be sold again without creating a new Stripe object.
+    stripe_payment_link: "https://buy.stripe.com/5kQdR9fzP4t85iaePO1ND43",
     stripe_mode: "payment",
     tier: "pro",
+    listed: true,
     features: [
       "AuthiChain workspace",
       "Self-serve activation",
