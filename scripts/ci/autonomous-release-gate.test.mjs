@@ -177,8 +177,8 @@ test('candidate gate independently requires both runtime database and AuthiChain
     'ci/circleci: authichain-quality-gate',
   ]) {
     const x = candidateFixture();
-    x.statuses.statuses = x.statuses.statuses.filter(status => status.context !== context);
-    x.statuses.total_count = x.statuses.statuses.length;
+    // Keep the response complete while removing the specific required context.
+    x.statuses.statuses.find(status => status.context === context).context = 'ci/unrelated';
     assert.throws(() => assertReleasePolicy({...x, candidate: true}), new RegExp(context.replaceAll("-", "\\-")));
   }
 });
