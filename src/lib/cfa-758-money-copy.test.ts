@@ -1,6 +1,6 @@
 /**
  * CFA-758: money-route HTML/JS must not ship "50 workspace generation(s)"
- * or never-expire / no-expiry pack-credit claims.
+ * or any credit-expiry promise ("never expire", "no expiry").
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -11,8 +11,10 @@ const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
 const BANNED = [
   /50 workspace generations?/i,
-  /never[- ]expire/i,
+  /Pack credits never expire\./,
+  /never[- ]expir(?:e|es|ing)\b/i,
   /no[- ]expiry/i,
+  /\b(?:don['’]?t|do not|won['’]?t|will not)\s+expire\b/i,
 ];
 
 const MONEY_SOURCES = [
@@ -27,6 +29,7 @@ const MONEY_SOURCES = [
   "worker-app/dynamic-pages.ts",
   "workers/authichain-api-gateway/src/index.ts",
   "workers/authichain-com/src/index.ts",
+  "workers/authichain-com/src/mcp-routes.ts",
   "workers/authichain-com/src/money-surfaces.ts",
   "workers/authichain-com/src/dpp-routes.ts",
   "workers/authichain-com/src/battery-passport-page.ts",
@@ -35,6 +38,8 @@ const MONEY_SOURCES = [
   "workers/authichain-com/src/desk.ts",
   "workers/authichain-com/src/legal-pages.ts",
   "workers/authichain-com/content/docs/public/dpp-architecture.md",
+  "workers/_shared/estate-pricing.ts",
+  "workers/qron-space/src/index.ts",
 ];
 
 describe("CFA-758 money-route copy", () => {
