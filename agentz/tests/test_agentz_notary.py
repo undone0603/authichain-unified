@@ -153,9 +153,28 @@ def client():
 
 
 def test_operator_stamp_requires_the_agent_token(client):
-    with patch.object(api, "get", lambda key, *a, **k: "s3cret" if key == "agent_secret" else None):
+    with patch("agentz.api.auth.get", side_effect=lambda key, *a, **k: "s3cret" if key == "agent_secret" else None):
         assert client.post("/agentz/notary", json={"sha256": DIGEST_HEX}).status_code == 401
         with patch("agentz.core.notary.notarize", return_value={"record": {"sha256": DIGEST_HEX}}):
             ok = client.post("/agentz/notary", json={"sha256": DIGEST_HEX},
                              headers={"Authorization": "Bearer s3cret"})
     assert ok.status_code == 200 and ok.json()["record"]["sha256"] == DIGEST_HEX
+
+
+def test_operator_stamp_fails_closed_without_configured_credentials(client):
+    with patch("agentz.api.auth.get", return_value=None):
+        with patch("agentz.core.notary.notarize") as handler:
+            response = client.post("/agentz/notary", json={"sha256": DIGEST_HEX},
+                                   headers={"Authorization": "Bearer synthetic-token"})
+            assert response.status_code == 503
+            handler.assert_not_called()
+
+
+def test_operator_stamp_rejects_read_scope_token(client):
+    secrets = {"agent_secret_run": "synthetic-run", "agent_secret_read": "synthetic-read"}
+    with patch("agentz.api.auth.get", side_effect=lambda key, *a, **k: secrets.get(key)):
+        with patch("agentz.core.notary.notarize") as handler:
+            response = client.post("/agentz/notary", json={"sha256": DIGEST_HEX},
+                                   headers={"Authorization": "Bearer synthetic-read"})
+            assert response.status_code == 401
+            handler.assert_not_called()
