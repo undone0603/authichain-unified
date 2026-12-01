@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolvePaidSealVerify } from "./paid-seal-verify";
+import { nonTrustlessAllowed, resolvePaidSealVerify } from "./paid-seal-verify";
 import fixture from "../../protocol/conformance/fixtures/valid-unanchored.json";
 import { verifyRecord } from "../../protocol/verifier.mjs";
 
@@ -197,23 +197,52 @@ describe("resolvePaidSealVerify", () => {
     expect(calls).toEqual([]);
   });
 
-  it("rejects the all-zero discovery example before lookup and settlement", async () => {
-    const { fetchImpl, calls } = callsOf(() => new Response("[]"));
-    const decision = await resolvePaidSealVerify({
-      replayStore: kvStub(),
-      ...bound,
-      proofHeader: proof({ signature: "0xdead" }),
-      bodyText: JSON.stringify({
-        sealId: "00000000-0000-4000-8000-000000000000",
-      }),
-      fetchImpl,
+  it("settles the bazaar nil UUID as missing-seal evidence", async () => {
+    process.env.X402_FACILITATOR_URL = "https://facilitator.example";
+    process.env.X402_NETWORK = "base";
+    const original = globalThis.fetch;
+    const { fetchImpl, calls } = callsOf(url => {
+      if (url.includes("/settle")) {
+        return new Response(
+          JSON.stringify({ success: true, txHash: "0xabc" }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response("[]", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
     });
-    expect(decision).toMatchObject({
-      action: "answer",
-      status: 400,
-      body: { error: "seal_id_nil", settled: false },
-    });
-    expect(calls).toEqual([]);
+    globalThis.fetch = fetchImpl;
+    try {
+      const decision = await resolvePaidSealVerify({
+        replayStore: kvStub(),
+        ...bound,
+        hasVerifyApp: false,
+        proofHeader: proof({ signature: "0xdead" }),
+        bodyText: JSON.stringify({
+          sealId: "00000000-0000-4000-8000-000000000000",
+        }),
+        fetchImpl,
+      });
+      expect(decision).toMatchObject({
+        action: "answer",
+        status: 200,
+        body: {
+          verified: false,
+          registered: false,
+          subject: "00000000-0000-4000-8000-000000000000",
+          baseline: {
+            verdict: "unsigned",
+            evidence: { record: null },
+          },
+          settlement: { trustless: true, txHash: "0xabc" },
+        },
+      });
+      expect(calls.some(call => call.url.includes("/settle"))).toBe(true);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   it("fails closed when the spend ledger cannot be read", async () => {
@@ -650,6 +679,28 @@ describe("resolvePaidSealVerify", () => {
       expect(decision).toMatchObject({ action: "answer", status: 402 });
       expect(calls.some(call => call.url.includes("/settle"))).toBe(false);
       expect(calls.some(call => call.url.includes("auth_seals"))).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("allows non-trustless settlement only when NODE_ENV is test or development", () => {
+    try {
+      for (const [mode, allowed] of [
+        ["test", true],
+        ["development", true],
+        ["production", false],
+        ["staging", false],
+        ["", false],
+      ] as const) {
+        vi.stubEnv("NODE_ENV", mode);
+        expect(nonTrustlessAllowed(), `NODE_ENV=${JSON.stringify(mode)}`).toBe(
+          allowed
+        );
+      }
+      // Unset must fail closed too (a public worker may not define NODE_ENV).
+      vi.stubEnv("NODE_ENV", undefined);
+      expect(nonTrustlessAllowed()).toBe(false);
     } finally {
       vi.unstubAllEnvs();
     }

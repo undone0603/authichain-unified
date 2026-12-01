@@ -554,6 +554,10 @@ workflows:
     estimated_minutes: 20
     requires: [supabase_url, supabase_service_key, openai_api_key]
     prerequisites: [authichain_terminal_ops]
+    risk_class: high
+    reputational_impact: high
+    requires_human_approval: true
+    rollback_strategy: "Live Supabase metadata writes require owner-approved execution; CI remains dry-run."
     description: |
       Autonomous Regulatory Compliance:
       1) Researches current EU Digital Product Passport (DPP) mandates.
@@ -1188,6 +1192,47 @@ workflows:
       Does not deploy, delete Workers, disable workflows, rotate tokens,
       publish, or merge.
 
+  - id: consequence_gate_selftest
+    title: "Self-test the consequence gate (pre-execute, judge effects, roll back)"
+    priority: low
+    blocks_revenue: false
+    handler: handlers.consequence_gate_selftest
+    type: shell
+    estimated_minutes: 1
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Runs six fixed scenarios through agentz.core.consequence_gate in a
+      temporary directory and an in-memory SQLite database, and fails if any
+      verdict is wrong or a blocked effect survives. Touches nothing outside
+      its temp dir in any mode. Sends, charges, and deploys nothing.
+
+  - id: ai_adapt_archive_health
+    title: "Check the AI Adapt archive and its bot (read-only)"
+    priority: low
+    blocks_revenue: false
+    handler: handlers.ai_adapt_archive_health
+    type: api
+    estimated_minutes: 1
+    requires: [supabase_url, supabase_service_key]
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Two PostgREST GETs on ai_adapt_archive and ops_bot_log. Red when the
+      archive bot has been silent for 36h or the pg_cron heartbeat fired in
+      the last 24h; warns on unavailable items, watch streaks at 3 or >= 7,
+      items unchecked for 8 days, and exhausted Software Heritage retries.
+      Writes nothing in any mode. From the 2026-10-14 archive v2 plan.
+
   - id: taskmarket_cycle
     title: "Taskmarket — pick one funded worker task"
     priority: high
@@ -1232,3 +1277,184 @@ workflows:
         5) Restate frozen gates (outreach, autopilot, no key rotation).
       Dry-run sends no HTTP. Never sends mail, deploys, merges, or rotates
       AUTHICHAIN_ATTESTATION_PRIVATE_KEY_B64.
+
+  - id: peer_feedback_learning
+    title: "AgentZ: triage public third-party review signals into safe learning actions"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.peer_learning
+    type: composite
+    estimated_minutes: 1
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    max_runs_per_day: 1
+    rollback_strategy: "Do not invoke this workflow; no external writes occur."
+    description: |
+      Offline-only curated GitHub/GitLab source snapshot to a local AgentZ
+      learning checkpoint. All peer test reports remain unverified until
+      independently reproduced. No network, outreach, paid API, deployments,
+      trust promotions, or changes to production_send/humanHold.
+
+  - id: tinyfish_a2a_scout
+    title: "TinyFish: discover public open A2A agent interoperability projects"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.tinyfish_a2a_scout
+    type: api
+    estimated_minutes: 1
+    requires: [tinyfish_api_key]
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    # runner.py treats financial_limit_usd 0 as *unlimited* (no cap), not $0.
+    # Live $0/free-tier is fail-closed in tinyfish_a2a_scout.run() via
+    # AGENTZ_TINYFISH_FREE_TIER_CONFIRMED=true. Paid/metered TinyFish is refused.
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    max_runs_per_day: 1
+    rollback_strategy: "Disable AGENTZ_TINYFISH_SCOUT_ENABLED; no external data is mutated."
+    description: |
+      Opt-in read-only A2A scout: one public TinyFish search, never browser
+      automation or any paid run. In dry-run, no HTTP. Live requires a
+      TinyFish key on the AgentZ host plus AGENTZ_TINYFISH_SCOUT_ENABLED
+      and AGENTZ_TINYFISH_FREE_TIER_CONFIRMED (handler-enforced $0/free-tier;
+      registry 0 is not a spend cap). Emits unverified source URLs only.
+      Sends 0 outbound messages, 0 comments, and 0 posts. Untrusted search
+      text is never executed (prompt-injection refusal). No hardcoded secrets.
+
+  - id: glama_browser_audit
+    title: "AgentZ: free, isolated Glama Inspector browser + MCP protocol audit"
+    priority: low
+    blocks_revenue: false
+    handler: handlers.glama_browser_audit
+    type: browser
+    estimated_minutes: 2
+    requires: []
+    prerequisites: []
+    confirm_before_run: true
+    risk_class: low
+    # financial_limit_usd: 0 is UNLIMITED in runner.py, not a $0 cap.
+    # This handler calls no billed services; its browser is strictly first-party,
+    # its MCP smoke has an allowlist and a clean subprocess environment.
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: true
+    max_runs_per_day: 1
+    rollback_strategy: "Do not dispatch this opt-in workflow; no external state is mutated."
+    description: |
+      Local Playwright/Chromium only; no paid browser provider, LLM, credentials,
+      authenticated profile, wallet, x402, Stripe or arbitrary navigation.
+      Read the public Glama Inspector page and execute only the existing
+      zero-payment AuthiChain MCP initialize/list/nonbinding-quote smoke.
+      In dry-run, do nothing; live runs require individual confirmation.
+      Persist redacted UTC evidence locally; unknown or failed checks fail.
+
+  - id: gha_honest_launch_gate
+    title: "Honest launch gate (ported from GitHub Actions)"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.gha_port
+    type: shell
+    estimated_minutes: 3
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Describes scripts/launch/honest-launch-gate.mjs in dry-run. Host
+      execution is disabled until an isolated executor and trusted immutable
+      source are verified. Keep the existing GitHub workflow in place.
+
+  - id: gha_autonomy_manifest_check
+    title: "Autonomy manifest check (ported from GitHub Actions)"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.gha_port
+    type: shell
+    estimated_minutes: 1
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Describes `node scripts/autonomy/reconcile.mjs --check` in dry-run.
+      Host execution is disabled until an isolated executor and trusted
+      immutable source are verified. Keep the existing GitHub workflow in place.
+
+  - id: ci_watch
+    title: "CI fleet and main gate watch (read-only)"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.ci_watch
+    type: api
+    estimated_minutes: 1
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Read-only. Checks the three self-hosted runner services on the AgentZ
+      host (systemctl --user is-active), ci/circleci: main-quality-gate on
+      main's head, and the newest Lint run on main. Reports green, amber or
+      red and checkpoints the verdict for transition alerts. Never cancels,
+      re-runs, restarts, merges or deploys. Run by the agentz-ci-watch
+      systemd user timer.
+
+  - id: verify_request
+    title: "Verify a record or asset through approved hosted AuthiChain tools"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.verify_request
+    type: api
+    estimated_minutes: 1
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Read-only. Validates a request (record_id, record + anchor, or asset_id),
+      calls only registry-approved hosted MCP tools (verify_record,
+      query_provenance, verify_attestation), combines verdicts conservatively,
+      and appends a receipt with an execution id and content digests to
+      agentz/logs/verification-receipts.jsonl. Demonstration records and
+      non-production issuers never count as verified. Never signs or pays.
+
+  - id: ghost_traffic_engine
+    title: "Ghost traffic: light health probes of the estate apexes"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.ghost_traffic_engine
+    type: shell
+    estimated_minutes: 2
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    max_runs_per_day: 4
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    rollback_strategy: "Read-only probes; nothing to roll back. Turn ghost-traffic.yml off in .github/autonomy.json."
+    description: |
+      GET-only probes of the four estate apexes and the
+      money and loop mounts. No paid APIs, no secrets, no writes. Called by
+      .github/workflows/ghost-traffic.yml through agentz.workflows.runner,
+      which refuses unregistered handlers outside dry-run (#2289).

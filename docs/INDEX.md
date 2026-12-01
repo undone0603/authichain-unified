@@ -45,6 +45,7 @@ _Navigable map of the documentation estate. The repo is `undone0603/authichain-u
 - [operations/stripe-webhook-signing-secret.md](operations/stripe-webhook-signing-secret.md)
 - [operations/stripe-webhook-setup.md](operations/stripe-webhook-setup.md)
 - [operations/stripe-webhook-checklist.md](operations/stripe-webhook-checklist.md)
+- [operations/SERVICE_ORDER_AMOUNT_MISMATCH_RUNBOOK.md](operations/SERVICE_ORDER_AMOUNT_MISMATCH_RUNBOOK.md) — read-only query for `paid_service_order_amount_mismatch` holds
 - [operations/SBA_Disaster_Loan_Template.md](operations/SBA_Disaster_Loan_Template.md)
 - [operations/autonomy-v7-gemini-spark-prompt.md](operations/autonomy-v7-gemini-spark-prompt.md) — Autonomy v7 setup prompt for Gemini Spark (Phase 0 = read-only audit)
 - [operations/remote-control.md](operations/remote-control.md) — steer a local Claude Code session from phone/browser (manual lane, not a loop)
@@ -76,7 +77,7 @@ _Navigable map of the documentation estate. The repo is `undone0603/authichain-u
 - [strategy/TECHNICAL_COMPETITIVE_SUPERIORITY.md](strategy/TECHNICAL_COMPETITIVE_SUPERIORITY.md)
 - [strategy/AUTHENTICITY_INDEX.md](strategy/AUTHENTICITY_INDEX.md)
 - [strategy/DELIVERABLES.md](strategy/DELIVERABLES.md) · [strategy/IMPLEMENTATION_MANIFEST.md](strategy/IMPLEMENTATION_MANIFEST.md) · [strategy/LEAD_SCORING_SUMMARY.md](strategy/LEAD_SCORING_SUMMARY.md)
-- Grants: [strategy/DHS_SVIP_Grant_Application.md](strategy/DHS_SVIP_Grant_Application.md) · [strategy/NSF_SBIR_Project_Pitch.md](strategy/NSF_SBIR_Project_Pitch.md)
+- Grants: [strategy/DHS_SVIP_Grant_Application.md](strategy/DHS_SVIP_Grant_Application.md)
 - Partnerships: [strategy/MI_CRA](strategy/MI_CRA_Partnership_Proposal.md) · [strategy/NY_OCM](strategy/NY_OCM_Partnership_Proposal.md) · [strategy/OH_DCC](strategy/OH_DCC_Partnership_Proposal.md)
 - More in `docs/strategy/` (DEMO_PROMPTS, DEPLOYMENT_LOG, FUNNEL_TRACKING_SUMMARY, MONUMENTAL_RELEASE, POSTAL_STRATEGY, SERIES_A_BOARDROOM_BRIEFING, SIGNATURE_MANIFEST, SIGNWELL_MIGRATION, STRATEGIC_EXPANSION, STRIPE_WEBHOOK_*, WORKSPACE, notes-progress, research-findings)
 
@@ -113,6 +114,23 @@ _Navigable map of the documentation estate. The repo is `undone0603/authichain-u
 
 - `agentz/` — Python workflow orchestrator. CLI: `python -m agentz.cli list` / `run <id> --mode dry-run`
 - Conventions: [../GEMINI.md](../GEMINI.md) · State: [strategy/SYSTEM_STATE.md](strategy/SYSTEM_STATE.md)
+
+## Governance & routing
+
+- [OPERATING_CHARTER.md](OPERATING_CHARTER.md) – operating charter and governance rules
+- [ROUTING.md](ROUTING.md) – routing rules and dispatch conventions
+- [UNIFIED_ARCHITECT_AGENT.md](UNIFIED_ARCHITECT_AGENT.md) – unified architect agent specification
+
+## Repository directory map
+
+- `apps/`, `packages/`, `libs/`, `shared/` – monorepo applications, shared packages, and libraries
+- `api/`, `server/`, `client/`, `src/` – core API, server, and frontend application code
+- `worker/`, `workers/`, `worker-app/` – Cloudflare Workers and background worker apps
+- `agentz/`, `mcp/` – AgentZ Python orchestrator and Model Context Protocol servers
+- `contracts/`, `protocol/`, `schemas/` – smart contracts, protocol definitions, and JSON/DB schemas
+- `supabase/`, `drizzle/` – database migrations, functions, and ORM definitions
+- `scripts/`, `ops/`, `automation/` – maintenance scripts, operations, and n8n workflows
+- `test/`, `tests/`, `fixtures/` – test suites and fixtures
 
 ---
 
