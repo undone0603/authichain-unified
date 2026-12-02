@@ -368,31 +368,40 @@ test("GET /api/x402/catalog is 200 with Farm+Passport+DPP Payment Links", async 
   }
 });
 
-test("GET /.well-known/x402.json is the catalog; /.well-known/x402 is fan-out", async () => {
+test("GET /.well-known/x402 and /.well-known/x402.json serve the same v2 catalog", async () => {
   const catalog = await tryHandleSisterX402(
     req("strainchain.io", "/.well-known/x402.json")
   );
-  assert.ok(catalog);
-  assert.equal(catalog.status, 200);
-  const catalogBody = (await catalog.json()) as { catalog: string };
-  assert.equal(catalogBody.catalog, "/api/x402/catalog");
-
-  const fanout = await tryHandleSisterX402(
-    req("govchain.us", "/.well-known/x402")
+  const bare = await tryHandleSisterX402(
+    req("strainchain.io", "/.well-known/x402")
   );
-  assert.ok(fanout);
-  assert.equal(fanout.status, 200);
-  const fanoutBody = (await fanout.json()) as {
-    version: number;
-    resources: string[];
-    protocol?: string;
+  assert.ok(catalog);
+  assert.ok(bare);
+  assert.equal(catalog.status, 200);
+  assert.equal(bare.status, 200);
+  const catalogBody = (await catalog.json()) as {
+    catalog: string;
+    x402Version: number;
+    protocol: string;
   };
-  assert.equal(fanoutBody.version, 1);
-  assert.deepEqual(fanoutBody.resources, [
-    "https://authichain.com/api/v1/agent-verify",
-    "https://govchain.us/api/x402",
-  ]);
-  assert.equal(fanoutBody.protocol, undefined);
+  const bareBody = (await bare.json()) as {
+    catalog: string;
+    x402Version: number;
+    protocol: string;
+  };
+  assert.equal(catalogBody.catalog, "/api/x402/catalog");
+  const { timestamp: catalogTs, ...catalogRest } = catalogBody as typeof catalogBody & {
+    timestamp?: string;
+  };
+  const { timestamp: bareTs, ...bareRest } = bareBody as typeof bareBody & {
+    timestamp?: string;
+  };
+  assert.deepEqual(bareRest, catalogRest);
+  assert.equal(typeof catalogTs, "string");
+  assert.equal(typeof bareTs, "string");
+  assert.equal(bareBody.x402Version, 2);
+  assert.equal(bareBody.protocol, "x402");
+  assert.equal("version" in bareBody, false);
 
   const post = await tryHandleSisterX402(
     req("qron.space", "/api/x402/catalog", { method: "POST" })
