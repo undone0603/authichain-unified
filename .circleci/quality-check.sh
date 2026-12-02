@@ -85,6 +85,7 @@ case "$task" in
     # The Node executor has an ephemeral, synthetic PostgreSQL sidecar.
     # Exercise actual committed PL/pgSQL and concurrency before wider tests.
     node scripts/ci/dpp-isolated-postgres-replay.mjs
+    node scripts/ci/galactic-isolated-postgres.mjs
     pnpm --filter agent-browser exec playwright install --with-deps chromium
     pnpm test --filter='!./workers/*' --continue=dependencies-successful
     # The root Vitest suites are excluded from turbo test --filter='!.'.
