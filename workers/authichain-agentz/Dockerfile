@@ -86,7 +86,9 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
 RUN useradd --create-home --uid ${AGENTZ_UID} --shell /usr/sbin/nologin agentz \
     && mkdir -p /app \
-    && chown -R agentz:agentz /app /opt/ms-playwright /home/agentz
+    && chown root:root /app \
+    && chmod 0755 /app \
+    && chown -R agentz:agentz /opt/ms-playwright /home/agentz
 
 WORKDIR /app
 COPY --chown=agentz:agentz requirements-agentz.txt .
@@ -116,5 +118,32 @@ RUN mkdir -p /app/agentz/logs \
     && find /app/agentz/logs /app/.xdg /tmp/agentz-runtime -type d -exec chmod 2770 {} +
 
 USER agentz
+# Build-time regression under the real default runtime UID, never root.
+RUN python - <<'EOF'
+import errno, os
+from pathlib import Path
+
+assert os.geteuid() != 0
+roster = Path("/app/workers/authichain-com/src/bot-identities.ts")
+assert roster.is_file() and os.access(roster, os.R_OK)
+for path in (roster, *roster.parents):
+    assert path.stat().st_uid == 0, path
+    assert not os.access(path, os.W_OK), path
+
+def denied(action):
+    try:
+        action()
+    except OSError as exc:
+        assert exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS), exc
+    else:
+        raise AssertionError("runtime mutation unexpectedly permitted")
+
+denied(lambda: roster.open("ab").close())
+denied(roster.unlink)
+for path in (roster, *list(roster.parents)[:3]):
+    denied(lambda: path.rename(path.with_name(path.name + ".regression")))
+for path in (Path("/app/agentz/logs"), Path("/app/.xdg/cache"), Path("/tmp/agentz-runtime")):
+    assert os.access(path, os.W_OK | os.X_OK), path
+EOF
 EXPOSE 8000
 CMD ["uvicorn", "agentz.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
