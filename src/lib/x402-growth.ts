@@ -56,9 +56,9 @@ export const GROWTH_DIRECTORIES: GrowthDirectory[] = [
     id: "x402scan",
     name: "x402scan",
     url: "https://www.x402scan.com",
-    probe: `GET ${GROWTH_ORIGIN}/.well-known/x402`,
+    probe: `GET ${GROWTH_ORIGIN}/openapi.json`,
     status: "live",
-    notes: "Fan-out lists POST https://authichain.com/api/x402.",
+    notes: "x402scan reads OpenAPI first: /openapi.json lists GET/POST /api/x402 and /api/v1/agent-verify with x-payment-info. /.well-known/x402 now serves the v2 catalog, not the v1 fan-out.",
   },
   {
     id: "payapi",
