@@ -50,6 +50,7 @@ import {
   type X402HealthEnv,
   type X402VerifyBinding,
 } from "../../../src/lib/x402";
+import { signalFanoutInstructions } from "./signal-link";
 import {
   A2A_RPC_PATH,
   a2aMethodList,
@@ -315,7 +316,9 @@ async function growthResponse(env?: X402Env): Promise<Response> {
 }
 
 function fanoutResponse(): Response {
-  return json(200, x402ScanFanout());
+  // resources stay this host's own paid endpoints; the signal origin is only
+  // linked through the optional x402scan `instructions` field.
+  return json(200, { ...x402ScanFanout(), instructions: signalFanoutInstructions() });
 }
 
 async function agentCardResponse(env?: X402Env): Promise<Response> {
