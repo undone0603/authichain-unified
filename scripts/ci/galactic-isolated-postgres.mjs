@@ -21,11 +21,17 @@ const key =
   "8453:0x" + "1".repeat(40) + ":0x" + "2".repeat(40) + ":0x" + "3".repeat(64);
 const tx = "0x" + "4".repeat(64);
 const sql = "SELECT public.x402_atomic_recovery($1,$2,$3,$4,$5) AS r";
-const call = async (op, b = "binding", challenge = null, body = null) => {
+const call = async (
+  op,
+  b = "binding",
+  challenge = null,
+  body = null,
+  k = key
+) => {
   const c = await open();
   try {
     await c.query("SET ROLE service_role");
-    return (await c.query(sql, [op, key, b, challenge, body])).rows[0].r;
+    return (await c.query(sql, [op, k, b, challenge, body])).rows[0].r;
   } finally {
     await c.end();
   }
@@ -46,8 +52,29 @@ try {
       "utf8"
     )
   );
+  await c.query(
+    "CREATE TABLE IF NOT EXISTS public.automation_logs (workflow_name text,payload text,created_at timestamp DEFAULT (now() AT TIME ZONE 'UTC'))"
+  );
+  const reservation = {
+    amountAtomic: "10000",
+    capAtomic: "40000",
+    verifyAtomic: "50000",
+  };
+  await assert.rejects(
+    call("claim", "binding", null, reservation),
+    /policy unavailable/
+  );
+  await c.query(
+    "INSERT INTO public.x402_atomic_policy(cap_atomic,verify_atomic) VALUES (40000,50000)"
+  );
+  await assert.rejects(
+    call("claim", "binding", null, { ...reservation, capAtomic: "99999999" }),
+    /policy unavailable/
+  );
   const claims = await Promise.all(
-    Array.from({ length: 24 }, () => call("claim"))
+    Array.from({ length: 24 }, () =>
+      call("claim", "binding", null, reservation)
+    )
   );
   assert.equal(claims.filter(Boolean).length, 1);
   const challenge = await call("issue");
@@ -59,6 +86,60 @@ try {
   assert.equal(attempts.filter(x => x.status === "fulfilled").length, 1);
   assert.deepEqual(await call("read"), { txHash: tx });
   assert.equal(await call("read", "wrong"), null);
+  assert.equal(await call("claim", "other-product", null, reservation), false);
+  await c.query(
+    "INSERT INTO public.automation_logs(workflow_name,payload) VALUES ($1,$2)",
+    ["x402_spend_ping", key.split(":")[2]]
+  );
+  const parallel = await Promise.all(
+    Array.from({ length: 24 }, (_, i) =>
+      call(
+        "claim",
+        "other-product",
+        null,
+        reservation,
+        key.slice(0, -64) + (100 + i).toString(16).padStart(64, "0")
+      )
+    )
+  );
+  assert.equal(parallel.filter(Boolean).length, 2);
+  assert.equal(
+    await call(
+      "claim",
+      "third-product",
+      null,
+      reservation,
+      key.slice(0, -64) + "f".repeat(64)
+    ),
+    false
+  );
+  await c.query(
+    "UPDATE public.x402_atomic_claims SET completed_at=now()-interval '25 hours' WHERE k=$1",
+    [key]
+  );
+  await c.query(
+    "UPDATE public.automation_logs SET created_at=now()-interval '25 hours'"
+  );
+  await c.query(
+    "UPDATE public.x402_atomic_claims SET created_at=now()-interval '25 hours' WHERE completed_at IS NULL"
+  );
+  const after = await Promise.all(
+    Array.from({ length: 12 }, (_, i) =>
+      call(
+        "claim",
+        "third-product",
+        null,
+        reservation,
+        key.slice(0, -64) + (200 + i).toString(16).padStart(64, "0")
+      )
+    )
+  );
+  assert.equal(
+    after.filter(Boolean).length,
+    2,
+    "unresolved reservations must remain counted"
+  );
+  console.log("CROSS_PRODUCT_ROLLING_CAP_AND_AMBIGUOUS_RESERVATION_PASS");
   for (const role of ["anon", "authenticated", "service_role"]) {
     const acl = (
       await c.query(

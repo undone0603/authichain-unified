@@ -21,7 +21,7 @@ it("binds only server configured shared store, fails closed on RPC outage", asyn
     f
   );
   f.mockResolvedValueOnce(new Response("true"));
-  expect(await store.claim("key", "binding")).toBe(true);
+  expect(await store.claim("key", "binding", "10000")).toBe(true);
   expect(String(f.mock.calls[0][0])).toBe(
     "https://fixture.invalid/rest/v1/rpc/x402_atomic_recovery"
   );
@@ -29,9 +29,10 @@ it("binds only server configured shared store, fails closed on RPC outage", asyn
     p_op: "claim",
     p_key: "key",
     p_binding: "binding",
+    p_body: { amountAtomic: "10000" },
   });
   f.mockResolvedValueOnce(new Response("unavailable", { status: 503 }));
-  await expect(store.claim("key", "binding")).rejects.toThrow(
+  await expect(store.claim("key", "binding", "10000")).rejects.toThrow(
     "atomic store unavailable"
   );
 });

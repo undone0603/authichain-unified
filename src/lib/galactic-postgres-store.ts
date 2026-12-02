@@ -1,4 +1,5 @@
 import type { GalacticRecoveryStore } from "./galactic-recovery";
+import { dailyCapUsd, usdToAtomic } from "./x402";
 import type { RecordBody } from "./galactic-settlement";
 // All origins must use the same trusted project; never accept client-supplied configuration.
 export class GalacticPostgresStore implements GalacticRecoveryStore {
@@ -24,7 +25,9 @@ export class GalacticPostgresStore implements GalacticRecoveryStore {
     k: string,
     binding: string,
     c?: string,
-    body?: RecordBody
+    body?:
+      | RecordBody
+      | { amountAtomic: string; capAtomic: string; verifyAtomic: string }
   ): Promise<unknown> {
     const r = await this.fetcher(
       new URL("/rest/v1/rpc/x402_atomic_recovery", this.url),
@@ -49,8 +52,18 @@ export class GalacticPostgresStore implements GalacticRecoveryStore {
     if (!r.ok) throw Error("atomic store unavailable");
     return r.json();
   }
-  async claim(k: string, b: string) {
-    return (await this.rpc("claim", k, b)) === true;
+  async claim(k: string, b: string, amountAtomic: string) {
+    const verifyUsd =
+      Number(process.env.X402_PRICE_USD) > 0
+        ? Number(process.env.X402_PRICE_USD)
+        : 0.05;
+    return (
+      (await this.rpc("claim", k, b, undefined, {
+        amountAtomic,
+        capAtomic: usdToAtomic(dailyCapUsd()),
+        verifyAtomic: usdToAtomic(verifyUsd),
+      })) === true
+    );
   }
   async read(k: string, b: string) {
     return (await this.rpc("read", k, b)) as RecordBody | null;

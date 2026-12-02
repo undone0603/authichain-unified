@@ -29,7 +29,7 @@ export type Auth = {
 export type RecordBody = { txHash: string; evidence: typeof GALACTIC_EVIDENCE };
 export interface GalacticStore {
   // Atomic insert-if-absent, permanent pending on uncertain settlement.
-  claim(key: string, binding: string): Promise<boolean>;
+  claim(key: string, binding: string, amountAtomic: string): Promise<boolean>;
   read(key: string, binding: string): Promise<RecordBody | null>;
   complete(key: string, body: RecordBody): Promise<void>;
 }
@@ -121,7 +121,8 @@ export async function deliverGalactic(input: {
     BigInt(a.validBefore) <= BigInt(now)
   )
     throw Error("expired authorization");
-  if (!(await input.store.claim(key, binding))) return { status: "pending" };
+  if (!(await input.store.claim(key, binding, r.maxAmountRequired)))
+    return { status: "pending" };
   // Never release on timeout, exception, or ambiguous outcome.
   const settlement = await settlePayment(input.header, r);
   if (
