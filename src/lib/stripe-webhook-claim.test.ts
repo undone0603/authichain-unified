@@ -8,7 +8,10 @@ type Row = { event_id: string; status: string | null; processed_at: string };
 
 /** In-memory stand-in for public.stripe_events (PRIMARY KEY event_id). */
 export function fakeStripeEvents(
-  opts: { upsertError?: { code: string; message: string } } = {}
+  opts: {
+    upsertError?: { code: string; message: string };
+    reclaimError?: { code: string; message: string };
+  } = {}
 ) {
   const rows = new Map<string, Row>();
   const supabase = {
@@ -38,6 +41,7 @@ export function fakeStripeEvents(
             eq: (_c: string, v: string) => ((id = v), chain),
             or: (f: string) => ((orFilter = f), chain),
             select: async () => {
+              if (opts.reclaimError) return { data: null, error: opts.reclaimError };
               const row = rows.get(id);
               const stale =
                 /processed_at\.lt\."([^"]+)"/.exec(orFilter)?.[1] ?? "";
@@ -99,7 +103,19 @@ describe("claimStripeEvent (stripe_events, on conflict do nothing)", () => {
     );
   });
 
-  it("fails open when the write errors or there is no client", async () => {
+  it("returns unavailable when the retry claim cannot be checked", async () => {
+    const { supabase, rows } = fakeStripeEvents({
+      reclaimError: { code: "08006", message: "connection lost" },
+    });
+    await claimStripeEvent(supabase, "evt_retry", "invoice.paid");
+    rows.get("evt_retry")!.status = "error";
+    expect(await claimStripeEvent(supabase, "evt_retry", "invoice.paid")).toBe(
+      "unavailable"
+    );
+    expect(rows.get("evt_retry")!.status).toBe("error");
+  });
+
+  it("returns unavailable when the write errors or there is no client", async () => {
     const { supabase } = fakeStripeEvents({
       upsertError: { code: "42703", message: "column missing" },
     });
