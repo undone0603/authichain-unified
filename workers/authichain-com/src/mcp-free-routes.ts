@@ -1,3 +1,4 @@
+import { withMcpOrigin } from "./mcp-origin";
 /**
  * /mcp/free — free-only sibling of /mcp for the xAI marketplace plugin
  * (AE Decision Advisor ruling B, Oct 23 2026).
@@ -125,7 +126,7 @@ async function handleFreeRpc(
   return rpcError(id, `Method not found: ${method}`);
 }
 
-export async function tryHandleMcpFree(
+async function tryHandleMcpFreeUnchecked(
   request: Request,
   env: Parameters<typeof tryHandleMcp>[1] = {}
 ): Promise<Response | null> {
@@ -167,4 +168,9 @@ export async function tryHandleMcpFree(
   }
   if (request.method === "POST") return handleFreeRpc(request, env);
   return json(405, { error: "method not allowed" });
+}
+
+export async function tryHandleMcpFree(request: Request, env: Parameters<typeof tryHandleMcp>[1] = {}): Promise<Response | null> {
+  if (!isMcpFreePath(new URL(request.url).pathname)) return tryHandleMcpFreeUnchecked(request, env);
+  return withMcpOrigin(request, () => tryHandleMcpFreeUnchecked(request, env));
 }

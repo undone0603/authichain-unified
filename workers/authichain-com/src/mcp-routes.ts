@@ -1,3 +1,4 @@
+import { withMcpOrigin } from "./mcp-origin";
 /**
  * Live /mcp and /api/mcp 404 today — landing 404s /mcp, APP_WORKER 404s
  * /api/mcp. Agents that probe those paths never see a pay rail.
@@ -2112,7 +2113,7 @@ export async function scanLivingQr(
   }
 }
 
-export async function tryHandleMcp(
+async function tryHandleMcpUnchecked(
   request: Request,
   env: McpEnv = {},
   verifyApp?: X402VerifyBinding
@@ -2175,4 +2176,9 @@ export async function tryHandleMcp(
   }
 
   return json(405, { error: "method not allowed" });
+}
+
+export async function tryHandleMcp(request: Request, env: McpEnv = {}, verifyApp?: X402VerifyBinding): Promise<Response | null> {
+  if (!isMcpPath(new URL(request.url).pathname)) return tryHandleMcpUnchecked(request, env, verifyApp);
+  return withMcpOrigin(request, () => tryHandleMcpUnchecked(request, env, verifyApp));
 }
