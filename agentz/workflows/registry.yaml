@@ -554,6 +554,10 @@ workflows:
     estimated_minutes: 20
     requires: [supabase_url, supabase_service_key, openai_api_key]
     prerequisites: [authichain_terminal_ops]
+    risk_class: high
+    reputational_impact: high
+    requires_human_approval: true
+    rollback_strategy: "Live Supabase metadata writes require owner-approved execution; CI remains dry-run."
     description: |
       Autonomous Regulatory Compliance:
       1) Researches current EU Digital Product Passport (DPP) mandates.
@@ -1188,6 +1192,47 @@ workflows:
       Does not deploy, delete Workers, disable workflows, rotate tokens,
       publish, or merge.
 
+  - id: consequence_gate_selftest
+    title: "Self-test the consequence gate (pre-execute, judge effects, roll back)"
+    priority: low
+    blocks_revenue: false
+    handler: handlers.consequence_gate_selftest
+    type: shell
+    estimated_minutes: 1
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Runs six fixed scenarios through agentz.core.consequence_gate in a
+      temporary directory and an in-memory SQLite database, and fails if any
+      verdict is wrong or a blocked effect survives. Touches nothing outside
+      its temp dir in any mode. Sends, charges, and deploys nothing.
+
+  - id: ai_adapt_archive_health
+    title: "Check the AI Adapt archive and its bot (read-only)"
+    priority: low
+    blocks_revenue: false
+    handler: handlers.ai_adapt_archive_health
+    type: api
+    estimated_minutes: 1
+    requires: [supabase_url, supabase_service_key]
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Two PostgREST GETs on ai_adapt_archive and ops_bot_log. Red when the
+      archive bot has been silent for 36h or the pg_cron heartbeat fired in
+      the last 24h; warns on unavailable items, watch streaks at 3 or >= 7,
+      items unchecked for 8 days, and exhausted Software Heritage retries.
+      Writes nothing in any mode. From the 2026-10-14 archive v2 plan.
+
   - id: taskmarket_cycle
     title: "Taskmarket — pick one funded worker task"
     priority: high
@@ -1347,3 +1392,69 @@ workflows:
       Describes `node scripts/autonomy/reconcile.mjs --check` in dry-run.
       Host execution is disabled until an isolated executor and trusted
       immutable source are verified. Keep the existing GitHub workflow in place.
+
+  - id: ci_watch
+    title: "CI fleet and main gate watch (read-only)"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.ci_watch
+    type: api
+    estimated_minutes: 1
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Read-only. Checks the three self-hosted runner services on the AgentZ
+      host (systemctl --user is-active), ci/circleci: main-quality-gate on
+      main's head, and the newest Lint run on main. Reports green, amber or
+      red and checkpoints the verdict for transition alerts. Never cancels,
+      re-runs, restarts, merges or deploys. Run by the agentz-ci-watch
+      systemd user timer.
+
+  - id: verify_request
+    title: "Verify a record or asset through approved hosted AuthiChain tools"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.verify_request
+    type: api
+    estimated_minutes: 1
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    description: |
+      Read-only. Validates a request (record_id, record + anchor, or asset_id),
+      calls only registry-approved hosted MCP tools (verify_record,
+      query_provenance, verify_attestation), combines verdicts conservatively,
+      and appends a receipt with an execution id and content digests to
+      agentz/logs/verification-receipts.jsonl. Demonstration records and
+      non-production issuers never count as verified. Never signs or pays.
+
+  - id: ghost_traffic_engine
+    title: "Ghost traffic: light health probes of the estate apexes"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.ghost_traffic_engine
+    type: shell
+    estimated_minutes: 2
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    max_runs_per_day: 4
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    rollback_strategy: "Read-only probes; nothing to roll back. Turn ghost-traffic.yml off in .github/autonomy.json."
+    description: |
+      GET-only probes of the four estate apexes and the
+      money and loop mounts. No paid APIs, no secrets, no writes. Called by
+      .github/workflows/ghost-traffic.yml through agentz.workflows.runner,
+      which refuses unregistered handlers outside dry-run (#2289).
