@@ -1171,8 +1171,8 @@ test("/mcp and /api/mcp discovery quotes the bound x402 $0.05 rail", async () =>
   }
 });
 
-test("GET /api/x402/catalog and /.well-known/x402.json are answered here", async () => {
-  for (const path of ["/api/x402/catalog", "/.well-known/x402.json"]) {
+test("GET /api/x402/catalog, /.well-known/x402.json, and /.well-known/x402 are answered here", async () => {
+  for (const path of ["/api/x402/catalog", "/.well-known/x402.json", "/.well-known/x402"]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
     const body = (await res.json()) as {
@@ -1192,20 +1192,32 @@ test("GET /api/x402/catalog and /.well-known/x402.json are answered here", async
   }
 });
 
-test("GET /.well-known/x402 is the x402scan fan-out, not the catalog", async () => {
-  const res = await get("/.well-known/x402");
-  assert.equal(res.status, 200);
-  const body = (await res.json()) as {
-    version: number;
-    resources: string[];
-    protocol?: string;
+test("GET /.well-known/x402 serves the same v2 catalog as /.well-known/x402.json", async () => {
+  const jsonRes = await get("/.well-known/x402.json");
+  const bareRes = await get("/.well-known/x402");
+  assert.equal(jsonRes.status, 200);
+  assert.equal(bareRes.status, 200);
+  const jsonBody = (await jsonRes.json()) as {
+    catalog: string;
+    x402Version: number;
+    protocol: string;
+    timestamp?: string;
   };
-  assert.equal(body.version, 1);
-  assert.deepEqual(body.resources, [
-    "https://authichain.com/api/v1/agent-verify",
-    "https://authichain.com/api/x402",
-  ]);
-  assert.equal(body.protocol, undefined);
+  const bareBody = (await bareRes.json()) as {
+    catalog: string;
+    x402Version: number;
+    protocol: string;
+    timestamp?: string;
+  };
+  const { timestamp: jsonTs, ...jsonRest } = jsonBody;
+  const { timestamp: bareTs, ...bareRest } = bareBody;
+  assert.deepEqual(bareRest, jsonRest);
+  assert.equal(typeof jsonTs, "string");
+  assert.equal(typeof bareTs, "string");
+  assert.equal(bareBody.catalog, "/api/x402/catalog");
+  assert.equal(bareBody.x402Version, 2);
+  assert.equal(bareBody.protocol, "x402");
+  assert.equal("version" in bareBody, false);
 });
 
 test("GET /.well-known/agent-card.json is the A2A Agent Card", async () => {
