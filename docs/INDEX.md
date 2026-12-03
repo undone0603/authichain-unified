@@ -19,6 +19,7 @@ _Navigable map of the documentation estate. The repo is `undone0603/authichain-u
 
 ## Architecture & design
 
+- [SYSTEM-MAP.md](SYSTEM-MAP.md) — canonical repo, app/AgentZ boundaries, trust/QRON, and ledger evidence
 - [NETWORK.md](NETWORK.md) — live deploy map (Vercel projects, CF workers, DB)
 - [CAPABILITIES.md](CAPABILITIES.md) — full capability catalog (tRPC routers, API routes, workers, schedulers, AgentZ)
 - [DEPLOY-RUNBOOK.md](DEPLOY-RUNBOOK.md) — one-command deploy paths + per-worker secrets
