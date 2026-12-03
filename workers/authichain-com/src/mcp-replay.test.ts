@@ -167,7 +167,7 @@ describe("MCP Supabase-settle path gets the replay store (CFA-356 P1)", () => {
         X402_PAY_TO: PAY_TO,
         X402_PRICE_USD: "0.05",
         SUPABASE_URL: "https://example.supabase.co",
-        SUPABASE_ANON_KEY: "anon-test",
+        SUPABASE_SERVICE_ROLE_KEY: "service-test",
         X402_REPLAY_KV: kv.store,
       };
       const first = await tryHandleMcp(call(), env);

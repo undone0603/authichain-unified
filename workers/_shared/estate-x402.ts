@@ -26,7 +26,6 @@ import {
   x402HealthReport,
   x402PaidVerifyStatus,
   x402PriceUsd,
-  x402ScanFanout,
   X402_PUBLISHED_PAY_TO,
   type X402EnvVars,
   type X402HealthEnv,
@@ -137,11 +136,11 @@ function isHealthPath(pathname: string): boolean {
 
 function isCatalogPath(pathname: string): boolean {
   const p = normalizePath(pathname);
-  return p === "/api/x402/catalog" || p === "/.well-known/x402.json";
-}
-
-function isFanoutPath(pathname: string): boolean {
-  return normalizePath(pathname) === "/.well-known/x402";
+  return (
+    p === "/api/x402/catalog" ||
+    p === "/.well-known/x402.json" ||
+    p === "/.well-known/x402"
+  );
 }
 
 function isPaidPath(pathname: string): boolean {
@@ -234,31 +233,6 @@ async function catalogResponse(
   return json(200, await sisterX402Catalog(brand, healthEnv(env, bound)));
 }
 
-const CANONICAL_AGENT_VERIFY = "https://authichain.com/api/v1/agent-verify";
-
-function fanoutResponse(request: Request): Response {
-  const url = new URL(request.url);
-  const origin = `${url.protocol}//${url.host}`;
-  const local = x402ScanFanout(origin);
-  // This worker does not serve /api/v1/agent-verify (sisters 404 that path).
-  // The seal registry is bound on authichain.com. List that absolute URL
-  // first, then this origin's /api/x402 so a scanner still sees the host
-  // it probed. Drop an origin-relative agent-verify entry so a shared
-  // fan-out helper cannot advertise the 404.
-  const resources = [CANONICAL_AGENT_VERIFY];
-  for (const resource of local.resources) {
-    if (resource === CANONICAL_AGENT_VERIFY) continue;
-    let pathname = "";
-    try {
-      pathname = new URL(resource).pathname;
-    } catch {
-      continue;
-    }
-    if (pathname === "/api/v1/agent-verify") continue;
-    resources.push(resource);
-  }
-  return json(200, { version: 1 as const, resources });
-}
 
 function parseJsonObject(text: string): Record<string, unknown> {
   if (!text.trim()) return {};
@@ -376,10 +350,6 @@ export async function tryHandleSisterX402(
 
   if (request.method === "GET" && isCatalogPath(url.pathname)) {
     return catalogResponse(request, env, !!canonical);
-  }
-
-  if (request.method === "GET" && isFanoutPath(url.pathname)) {
-    return fanoutResponse(request);
   }
 
   if (request.method === "GET" && isAgentCardPath(url.pathname)) {
