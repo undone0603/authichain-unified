@@ -197,6 +197,12 @@ jobs:
           git reset --hard HEAD
           test -z "$(git ls-files -v | awk '$1 == "S" { print }')"
 
+      - name: Initialize Node 22 for release policy verification
+        uses: actions/setup-node@v7
+        timeout-minutes: 15
+        with:
+          node-version: 22
+          package-manager-cache: false
       - name: Verify exact protected main and release policy
         env:
           GH_TOKEN: ${{ github.token }}

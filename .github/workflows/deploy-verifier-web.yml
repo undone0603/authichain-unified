@@ -26,6 +26,12 @@ jobs:
         with:
           ref: ${{ inputs.expected_sha }}
           persist-credentials: false
+      - name: Initialize Node 22 for release policy verification
+        uses: actions/setup-node@v7
+        timeout-minutes: 15
+        with:
+          node-version: 22
+          package-manager-cache: false
       - name: Verify exact protected main and release policy
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,4 +77,7 @@ jobs:
         run: npx wrangler deploy --keep-vars --config wrangler.toml
 
       - name: Smoke verifier-web public route
-        run: curl --fail --silent --show-error --max-time 20 https://verify.authichain.com/ -o /dev/null
+        run: |
+          set -euo pipefail
+          status=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' https://verify.authichain.com/)
+          test "$status" = 200 || { echo "::error::Expected HTTP 200; received $status"; exit 1; }
