@@ -1296,7 +1296,7 @@ export async function x402Catalog(
       free("/api/x402/health", "Public rail health (no secrets)"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents and MCP"),
       free("/.well-known/x402.json", "Well-known catalog document"),
-      free("/.well-known/x402", "x402scan fan-out (version + resources)"),
+      free("/.well-known/x402", "Well-known catalog document (same body as /.well-known/x402.json)"),
       free("/openapi.json", "OpenAPI 3.1 with x-payment-info for x402scan"),
       paid(
         "/api/x402",
@@ -1464,9 +1464,9 @@ export async function x402AgentCard(
 }
 
 /**
- * x402scan compatibility fan-out (`GET /.well-known/x402`). Keep this
- * document tiny — scanners expect `version` + `resources`, not the catalog.
- * Rich catalog stays at `/.well-known/x402.json`.
+ * Legacy x402scan fan-out document (`version` + `resources`). Kept as a
+ * helper for existing unit tests. Public `GET /.well-known/x402` now serves
+ * the same v2 catalog as `/.well-known/x402.json` (see x402Catalog).
  */
 export type X402ScanFanout = {
   version: 1;

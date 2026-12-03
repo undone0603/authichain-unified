@@ -1,6 +1,7 @@
 -- Shared, permanent authorization claim and receipt ledger. Apply only via protected release.
 -- Intentionally unseeded: an independently verified operator must configure
 -- the existing production cap and verify-tier price through protected review.
+-- supabase-grants-exempt: public.x402_atomic_policy SECURITY DEFINER RPC-only; direct table privileges intentionally revoked from all roles; access only through x402_atomic_recovery
 CREATE TABLE public.x402_atomic_policy (
  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
  cap_atomic bigint NOT NULL CHECK (cap_atomic>0),
@@ -8,6 +9,7 @@ CREATE TABLE public.x402_atomic_policy (
 );
 ALTER TABLE public.x402_atomic_policy ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.x402_atomic_policy FROM PUBLIC,anon,authenticated,service_role;
+-- supabase-grants-exempt: public.x402_atomic_claims SECURITY DEFINER RPC-only; direct table privileges intentionally revoked from all roles; access only through x402_atomic_recovery
 CREATE TABLE public.x402_atomic_claims (
  k text PRIMARY KEY CHECK (k ~ '^8453:0x[0-9a-f]{40}:0x[0-9a-f]{40}:0x[0-9a-f]{64}$'),
  amount_atomic bigint NOT NULL CHECK (amount_atomic > 0),
@@ -17,6 +19,7 @@ CREATE TABLE public.x402_atomic_claims (
  completed_at timestamptz,
  CHECK ((body IS NULL) = (tx IS NULL))
 );
+-- supabase-grants-exempt: public.x402_recovery_challenges SECURITY DEFINER RPC-only; direct table privileges intentionally revoked from all roles; access only through x402_atomic_recovery
 CREATE TABLE public.x402_recovery_challenges (
  c uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  k text NOT NULL REFERENCES public.x402_atomic_claims(k),

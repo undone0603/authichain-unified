@@ -140,17 +140,34 @@ try {
     "unresolved reservations must remain counted"
   );
   console.log("CROSS_PRODUCT_ROLLING_CAP_AND_AMBIGUOUS_RESERVATION_PASS");
+  const rpcOnlyTables = [
+    "public.x402_atomic_policy",
+    "public.x402_atomic_claims",
+    "public.x402_recovery_challenges",
+  ];
   for (const role of ["anon", "authenticated", "service_role"]) {
     const acl = (
       await c.query(
-        "SELECT has_function_privilege($1,'public.x402_atomic_recovery(text,text,text,uuid,jsonb)','EXECUTE') AS f,has_table_privilege($1,'public.x402_atomic_claims','SELECT') AS t",
+        "SELECT has_function_privilege($1,'public.x402_atomic_recovery(text,text,text,uuid,jsonb)','EXECUTE') AS f",
         [role]
       )
     ).rows[0];
     assert.equal(acl.f, role === "service_role");
-    assert.equal(acl.t, false);
+    const direct = await c.query(
+      `SELECT table_name, privilege
+       FROM unnest($2::text[]) AS tables(table_name)
+       CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']::text[]) AS privileges(privilege)
+       WHERE has_table_privilege($1, table_name, privilege)
+       ORDER BY table_name, privilege`,
+      [role, rpcOnlyTables]
+    );
+    assert.deepEqual(
+      direct.rows,
+      [],
+      `${role} must not have direct privileges on SECURITY DEFINER RPC-only recovery tables`
+    );
   }
-  console.log("GALACTIC_POSTGRES_24_CLAIMS_24_RECOVERIES_ACL_PASS");
+  console.log("GALACTIC_POSTGRES_24_CLAIMS_24_RECOVERIES_RPC_ONLY_ACL_PASS");
 } finally {
   await c.end();
 }
