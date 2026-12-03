@@ -7,9 +7,9 @@ touching AgentZ's own autonomous browsing.
 
 | Rule | How it holds |
 | --- | --- |
-| AgentZ's browser is never shared. | AgentZ keeps `isobrowser-chrome` on CDP `127.0.0.1:9222`. The operator gets a second Chromium, `isobrowser-operator-chrome`, on `127.0.0.1:9223`. `agentz-operator-browser test` proves a tab opened on one never shows on the other. |
+| AgentZ's browser is never shared. | AgentZ keeps `isobrowser-chrome` on CDP `127.0.0.1:9222`. The operator gets a second Chromium, `isobrowser-operator-chrome`, on `127.0.0.1:9223`. `agentz-operator-browser test` checks direct TCP separation with positive controls and verifies a tab opened on one never shows on the other. |
 | AgentZ's autonomy is not changed. | No AgentZ workflow, capability policy, wrapper or timer is edited. The operator browser is not started by `agentz-browser-stack.timer`, and the stack never starts or removes it. AgentZ tasks never read the handoff exchange, so an unanswered handoff cannot stall them. |
-| Same isolation as AgentZ's browser. | The operator browser sits on the same `--internal` network and leaves only through the same squid egress, which refuses private, loopback, link-local, CGNAT and metadata destinations after DNS resolution. Same container hardening: non-root, `--cap-drop ALL`, `no-new-privileges`, read-only root, tmpfs profile, memory and PID limits. |
+| Separate network isolation. | The operator browser sits on its own `--internal` network and leaves only through a separate squid egress, which refuses private, loopback, link-local, CGNAT and metadata destinations after DNS resolution. Same container hardening: non-root, `--cap-drop ALL`, `no-new-privileges`, read-only root, tmpfs profile, memory and PID limits. |
 | CDP stays on loopback. | The relay publishes `127.0.0.1:9223` only. CDP has no authentication: whoever reaches it controls the browser. Reaching it from another machine is an owner decision (below). |
 | Opt-in and short-lived. | `--restart no`: it does not return after a reboot or a Docker restart. The profile is on tmpfs, so `down` erases cookies and storage. Start it per use, then run `down`. |
 | A handoff carries no secrets. | A handoff is a public HTTPS URL plus a short note. URLs go through `validate_public_url`, the same check AgentZ uses for public navigation. Cookies, storage, credentials and CDP addresses are never part of it. |
@@ -20,8 +20,9 @@ touching AgentZ's own autonomous browsing.
 ```
 AgentZ (host net) --CDP 127.0.0.1:9222--> isobrowser-relay ----------> isobrowser-chrome          (AgentZ only)
 operator          --CDP 127.0.0.1:9223--> isobrowser-operator-relay -> isobrowser-operator-chrome (operator only)
-                                                   isobrowser-net: --internal, inhibit_ipv4
-                                           both browsers --proxy--> isobrowser-egress (squid) --> public internet
+AgentZ:   isobrowser-net          --proxy--> isobrowser-egress          --> public internet
+Operator: isobrowser-operator-net --proxy--> isobrowser-operator-egress --> public internet
+Separate internal and edge bridges; no shared browser or proxy network.
 ```
 
 ## The handoff exchange
@@ -73,7 +74,7 @@ To watch or drive it from the laptop:
 - **agent-browser:** `agent-browser --cdp http://127.0.0.1:9223 open https://example.com`
 - **Playwright:** `chromium.connect_over_cdp("http://127.0.0.1:9223")`
 
-Rollback is `agentz-operator-browser down`. Nothing else changed.
+Rollback is `agentz-operator-browser down` (removes only labeled operator containers and networks). The runtime acceptance test must pass on the actual Docker host before exposing CDP; separate network configuration alone is not proof of containment.
 
 ## Reaching it from another machine (owner decision)
 

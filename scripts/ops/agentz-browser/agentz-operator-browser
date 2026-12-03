@@ -11,12 +11,11 @@
 #
 # Why a second browser: AgentZ drives isobrowser-chrome over CDP 127.0.0.1:9222 on its own,
 # one session per task. A client attached to that same browser could read, steer or close
-# AgentZ's tabs. The operator browser shares nothing with it except the egress proxy:
+# AgentZ's tabs. The operator has its own internal network, edge and proxy:
 #
-#   isobrowser-operator-chrome  chromedp/headless-shell on isobrowser-net (.11) only; same
-#                               hardening and same squid egress as isobrowser-chrome.
-#   isobrowser-operator-relay   alpine/socat on isobrowser-edge, published 127.0.0.1:9223 only,
-#                               plus isobrowser-net (.6); it only ever dials the operator browser.
+#   isobrowser-operator-chrome  on isobrowser-operator-net only; separate squid egress.
+#   isobrowser-operator-relay   on isobrowser-operator-edge, published 127.0.0.1:9223 only,
+#                               plus isobrowser-operator-net; never on AgentZ's networks.
 #
 # Opt-in and non-interfering by construction:
 #   - It needs agentz-browser-stack to be up (network + egress) and refuses to start otherwise.
@@ -28,37 +27,103 @@
 #     CDP has no authentication of its own; never publish it on 0.0.0.0.
 set -euo pipefail
 
-NET=isobrowser-net
-EDGE=isobrowser-edge
-PROXY_IP=172.31.250.2
-OP_RELAY_IP=172.31.250.6
-OP_BROWSER_IP=172.31.250.11
+MAIN_NET=isobrowser-net
+MAIN_EDGE=isobrowser-edge
+NET=isobrowser-operator-net
+EDGE=isobrowser-operator-edge
+SUBNET=172.31.251.0/24
+PROXY_IP=172.31.251.2
+OP_RELAY_IP=172.31.251.6
+OP_BROWSER_IP=172.31.251.11
+CONF_DIR="$HOME/.config/agentz/operator-browser"
+PROXY_IMAGE=ubuntu/squid:latest
 MAIN_CDP=127.0.0.1:9222
 OP_CDP=127.0.0.1:9223
 CHROME_IMAGE=chromedp/headless-shell:latest
 RELAY_IMAGE=alpine/socat:latest
 PROBE_IMAGE=alpine/socat:latest
-OP_NAMES="isobrowser-operator-relay isobrowser-operator-chrome"
+OP_NAMES="isobrowser-operator-relay isobrowser-operator-chrome isobrowser-operator-egress"
 AGENTZ_CONTAINER="${AGENTZ_CONTAINER:-authichain-agentz}"
 
 cdp_ok() { curl -fsS -m 3 "http://$1/json/version" >/dev/null 2>&1; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
 
+write_conf() {
+  (umask 077; mkdir -p "$CONF_DIR")
+  cat > "$CONF_DIR/squid.conf" <<EOF
+http_port 3128
+acl browser_net src $SUBNET
+acl SSL_ports port 443
+acl Safe_ports port 80 443
+acl CONNECT method CONNECT
+acl blocked_dst dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4
+# (no ::ffff:0:0/96 here: squid stores IPv4 as v4-mapped, so that entry would match every IPv4 site;
+#  mapped private IPv4 is already covered by blocked_dst)
+acl blocked_dst6 dst ::/128 ::1/128 fc00::/7 fe80::/10 ff00::/8
+http_access deny !browser_net
+http_access deny blocked_dst
+http_access deny blocked_dst6
+http_access deny !Safe_ports
+http_access deny CONNECT !SSL_ports
+http_access allow browser_net
+http_access deny all
+pinger_enable off
+cache deny all
+via off
+forwarded_for delete
+access_log daemon:/var/log/squid/access.log
+cache_log /var/log/squid/cache.log
+pid_filename none
+EOF
+}
+
 preflight() {
-  if [ "$(docker network inspect "$NET" --format '{{index .Options "com.docker.network.bridge.inhibit_ipv4"}}' 2>/dev/null)" != true ]; then
-    echo "refused: $NET missing or not inhibit_ipv4; run agentz-browser-stack up first" >&2; exit 3
+  if [ "$(docker network inspect "$MAIN_NET" --format '{{index .Options "com.docker.network.bridge.inhibit_ipv4"}}' 2>/dev/null)" != true ]; then
+    echo "refused: AgentZ internal network missing or not inhibit_ipv4" >&2; exit 3
   fi
-  if [ "$(docker network inspect "$NET" --format '{{.Internal}}' 2>/dev/null)" != true ]; then
-    echo "refused: $NET is not --internal" >&2; exit 3
+  if [ "$(docker network inspect "$MAIN_NET" --format '{{.Internal}}' 2>/dev/null)" != true ]; then
+    echo "refused: AgentZ network is not internal" >&2; exit 3
   fi
-  docker network inspect "$EDGE" >/dev/null 2>&1 || { echo "refused: $EDGE missing; run agentz-browser-stack up first" >&2; exit 3; }
-  running isobrowser-egress || { echo "refused: isobrowser-egress not running; run agentz-browser-stack up first" >&2; exit 3; }
+  docker network inspect "$MAIN_EDGE" >/dev/null 2>&1 || { echo "refused: AgentZ edge missing" >&2; exit 3; }
+  running isobrowser-egress && cdp_ok "$MAIN_CDP" || { echo "refused: AgentZ browser stack unavailable" >&2; exit 3; }
+}
+
+# Never remove or reuse foreign networks/containers just because names match.
+down() {
+  local name
+  for name in $OP_NAMES; do
+    if docker inspect "$name" >/dev/null 2>&1; then
+      [ "$(docker inspect -f '{{index .Config.Labels "agentz.role"}}' "$name")" = operator-browser ] || { echo "refused: foreign container $name" >&2; return 1; }
+    fi
+  done
+  for name in "$NET" "$EDGE"; do
+    if docker network inspect "$name" >/dev/null 2>&1; then
+      [ "$(docker network inspect --format '{{index .Labels "agentz.role"}}' "$name")" = operator-browser ] || { echo "refused: foreign network $name" >&2; return 1; }
+    fi
+  done
+  for name in $OP_NAMES; do
+    if docker inspect "$name" >/dev/null 2>&1; then docker rm -f "$name" >/dev/null; fi
+  done
+  for name in "$NET" "$EDGE"; do
+    if docker network inspect "$name" >/dev/null 2>&1; then docker network rm "$name" >/dev/null; fi
+  done
+  echo "down: operator browser removed"
 }
 
 up() {
   preflight
-  # shellcheck disable=SC2086
-  docker rm -f $OP_NAMES >/dev/null 2>&1 || true
+  down
+  write_conf
+  docker network create --internal --subnet "$SUBNET" \
+    -o com.docker.network.bridge.inhibit_ipv4=true --label agentz.role=operator-browser "$NET" >/dev/null
+  docker network create --label agentz.role=operator-browser "$EDGE" >/dev/null
+  docker create --name isobrowser-operator-egress --restart no \
+    --network "$NET" --ip "$PROXY_IP" \
+    --cap-drop ALL --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges \
+    --memory 256m --pids-limit 256 --label agentz.role=operator-browser \
+    -v "$CONF_DIR/squid.conf:/etc/squid/squid.conf:ro" "$PROXY_IMAGE" >/dev/null
+  docker network connect "$EDGE" isobrowser-operator-egress
+  docker start isobrowser-operator-egress >/dev/null
 
   docker run -d --name isobrowser-operator-chrome --restart no \
     --network "$NET" --ip "$OP_BROWSER_IP" \
@@ -90,11 +155,6 @@ up() {
   docker logs --tail 20 isobrowser-operator-chrome >&2; docker logs --tail 20 isobrowser-operator-relay >&2; exit 1
 }
 
-down() {
-  # shellcheck disable=SC2086
-  docker rm -f $OP_NAMES >/dev/null 2>&1 || true; echo "down: operator browser removed"
-}
-
 status() {
   docker ps -a --filter label=agentz.role=operator-browser --format '{{.Names}} {{.Image}} {{.Status}}'
   for cdp in "$OP_CDP" "$MAIN_CDP"; do
@@ -124,9 +184,9 @@ targets() { # cdp -> sorted target ids, one per line
 test_op() {
   local fail=0 r rip new_id
   cdp_ok "$OP_CDP" && echo "operator cdp $OP_CDP -> up" || { echo "operator cdp $OP_CDP -> down" >&2; exit 1; }
-  if cdp_ok "$MAIN_CDP"; then echo "agentz   cdp $MAIN_CDP -> up"; else echo "agentz   cdp $MAIN_CDP -> down (separation checks skipped)"; fi
+  cdp_ok "$MAIN_CDP" && echo "agentz cdp $MAIN_CDP -> up" || { echo "agentz CDP unavailable; separation cannot be established" >&2; exit 1; }
 
-  # Same position on the isolated network, so the same egress rules apply.
+  # Check the separate operator network and its independent proxy.
   r=$(probe https://example.com); echo "public  https://example.com (CONNECT) -> $r"; [[ "$r" == 200 ]] || fail=1
   for u in http://169.254.169.254/ http://127.0.0.1:8000/health http://172.17.0.1:3000/ http://10.0.0.1/ http://192.168.1.1/ http://localtest.me/; do
     r=$(probe "$u"); echo "private $u -> ${r:-000}"; [[ "$r" == 403 || -z "$r" || "$r" == 000 ]] || fail=1
@@ -136,6 +196,24 @@ test_op() {
   rip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$EDGE\").IPAddress}}" isobrowser-operator-relay)
   r=$(docker run --rm --network bridge --cap-drop ALL "$PROBE_IMAGE" -T5 /dev/null "TCP:$rip:9222,connect-timeout=5" >/dev/null 2>&1 && echo OPEN || echo blocked)
   echo "bridge  -> operator relay $rip:9222 -> $r"; [[ "$r" == blocked ]] || fail=1
+
+  # Positive TCP controls prevent a broken probe from masquerading as isolation.
+  local main_ip main_relay main_edge_ip target
+  main_ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "isobrowser-net").IPAddress}}' isobrowser-chrome)
+  main_relay=$(docker inspect -f '{{(index .NetworkSettings.Networks "isobrowser-net").IPAddress}}' isobrowser-relay)
+  main_edge_ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "isobrowser-edge").IPAddress}}' isobrowser-relay)
+  for target in "$main_ip" "$main_relay" "$main_edge_ip"; do
+    [[ "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid AgentZ address" >&2; exit 1; }
+  done
+  direct_from() {
+    docker run --rm --network "$1" --cap-drop ALL "$PROBE_IMAGE" -T5 /dev/null "TCP:$2,connect-timeout=5" >/dev/null 2>&1
+  }
+  direct_from "$NET" "$OP_BROWSER_IP:9222" || { echo "operator positive TCP probe failed" >&2; exit 1; }
+  direct_from "$MAIN_NET" "$main_ip:9222" || { echo "AgentZ positive TCP probe failed" >&2; exit 1; }
+  for target in "$main_ip:9222" "$main_relay:9222" "$main_edge_ip:9222" 1.1.1.1:443; do
+    if direct_from "$NET" "$target"; then echo "forbidden operator direct connection: $target" >&2; fail=1; fi
+  done
+  if direct_from "$MAIN_NET" "$OP_BROWSER_IP:9222"; then echo "forbidden reverse browser connection" >&2; fail=1; fi
 
   # Separate browsers: a tab opened on the operator browser never appears on AgentZ's.
   if cdp_ok "$MAIN_CDP"; then
