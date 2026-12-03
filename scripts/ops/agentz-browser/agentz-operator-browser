@@ -186,6 +186,20 @@ test_op() {
   cdp_ok "$OP_CDP" && echo "operator cdp $OP_CDP -> up" || { echo "operator cdp $OP_CDP -> down" >&2; exit 1; }
   cdp_ok "$MAIN_CDP" && echo "agentz cdp $MAIN_CDP -> up" || { echo "agentz CDP unavailable; separation cannot be established" >&2; exit 1; }
 
+  # Exact network membership is required, not just distinct browser IDs.
+  local actual expected container
+  for container in isobrowser-operator-chrome isobrowser-operator-egress isobrowser-operator-relay; do
+    actual=$(docker inspect -f '{{range $name, $conf := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$container" | sort)
+    if [ "$container" = isobrowser-operator-chrome ]; then
+      expected="$NET"
+    else
+      expected=$(printf '%s\n' "$NET" "$EDGE" | sort)
+    fi
+    [ "$actual" = "$expected" ] || { echo "unexpected network membership: $container" >&2; exit 1; }
+  done
+  [ "$(docker network inspect "$NET" --format '{{.Internal}}')" = true ] || exit 1
+  [ "$(docker network inspect "$NET" --format '{{index .Options "com.docker.network.bridge.inhibit_ipv4"}}')" = true ] || exit 1
+
   # Check the separate operator network and its independent proxy.
   r=$(probe https://example.com); echo "public  https://example.com (CONNECT) -> $r"; [[ "$r" == 200 ]] || fail=1
   for u in http://169.254.169.254/ http://127.0.0.1:8000/health http://172.17.0.1:3000/ http://10.0.0.1/ http://192.168.1.1/ http://localtest.me/; do
@@ -226,6 +240,8 @@ test_op() {
     if grep -qx "$new_id" <<<"$main_targets"; then echo "operator tab visible to agentz -> YES" >&2; fail=1
     else echo "operator tab visible to agentz -> no"; fi
     curl -fsS -m 5 "http://$OP_CDP/json/close/$new_id" >/dev/null 2>&1 || true
+  else
+    echo "AgentZ CDP disappeared during separation test" >&2; fail=1
   fi
   [ $fail = 0 ] && echo "OPERATOR BROWSER OK" || { echo "OPERATOR BROWSER FAILED" >&2; exit 1; }
 }
