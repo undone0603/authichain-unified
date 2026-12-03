@@ -146,3 +146,72 @@ test('live verifier on ancestor path still reads CircleCI statuses for expected_
   assert.equal(paths.filter(p => p.startsWith('/commits/')).join(),
     '/commits/' + SHA + '/status?per_page=100');
 });
+
+
+function candidateFixture() {
+  const x = fixture();
+  x.statuses.statuses = REQUIRED
+    .filter(context => context !== 'ci/circleci: main-quality-gate')
+    .map(context => ({context, state: 'success', target_url: URL}));
+  x.statuses.statuses.push(
+    {context: 'ci/circleci: runtime-db-attestation-postgres', state: 'success', target_url: URL},
+    {context: 'ci/circleci: authichain-quality-gate', state: 'success', target_url: URL},
+  );
+  x.statuses.total_count = x.statuses.statuses.length;
+  return x;
+}
+
+test('candidate gate accepts exact protected main with shared, database and AuthiChain quality checks', () => {
+  const x = candidateFixture();
+  assert.deepEqual(assertReleasePolicy({...x, candidate: true}), {
+    sha: SHA, checks: 8, environment: ENV,
+  });
+  assert.throws(() => assertReleasePolicy(x), /main-quality-gate/);
+  assert.throws(() => assertReleasePolicy({...x, candidate: true, shaMatchPath: 'ancestor'}),
+    /candidate requires current protected main/);
+});
+
+test('candidate gate independently requires both runtime database and AuthiChain product checks', () => {
+  for (const context of [
+    'ci/circleci: runtime-db-attestation-postgres',
+    'ci/circleci: authichain-quality-gate',
+  ]) {
+    const x = candidateFixture();
+    // Keep the response complete while removing the specific required context.
+    x.statuses.statuses.find(status => status.context === context).context = 'ci/unrelated';
+    assert.throws(() => assertReleasePolicy({...x, candidate: true}), new RegExp(context.replaceAll("-", "\\-")));
+  }
+});
+
+test('candidate gate rejects pending, failed and untrusted candidate-only statuses', () => {
+  for (const state of ['pending', 'failure']) {
+    const x = candidateFixture();
+    const status = x.statuses.statuses.find(s => s.context === 'ci/circleci: authichain-quality-gate');
+    status.state = state;
+    assert.throws(() => assertReleasePolicy({...x, candidate: true}), /authichain-quality-gate/);
+  }
+  const x = candidateFixture();
+  x.statuses.statuses.find(s => s.context === 'ci/circleci: runtime-db-attestation-postgres').target_url =
+    'https://circleci.com.evil.test/gh/undone0603/authichain-unified/2914';
+  assert.throws(() => assertReleasePolicy({...x, candidate: true}), /runtime-db-attestation-postgres/);
+});
+
+test('live verifier applies candidate-only checks without changing the production default', async () => {
+  const x = candidateFixture(), paths = [];
+  const responses = {
+    '/branches/main': x.branch,
+    ['/rulesets/' + RULESET]: x.ruleset,
+    ['/environments/' + ENV]: x.environment,
+    ['/commits/' + SHA + '/status?per_page=100']: x.statuses,
+  };
+  const fakeFetch = async url => {
+    const path = url.replace('https://api.github.com/repos/' + REPO, '');
+    paths.push(path);
+    return {ok: true, json: async () => responses[path]};
+  };
+  const result = await verifyLive({
+    GH_TOKEN: 'test-token', REPOSITORY: REPO, TARGET_SHA: SHA, DISPATCH_SHA: SHA,
+  }, fakeFetch, {candidate: true});
+  assert.equal(result.checks, 8);
+  assert.equal(paths.length, 4);
+});

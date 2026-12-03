@@ -1,0 +1,163 @@
+name: AuthiChain Worker release candidate (isolated, no deployment)
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact current protected main SHA
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  statuses: read
+
+concurrency:
+  group: authichain-com-release-candidate
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.ref_protected &&
+      github.sha == inputs.expected_sha
+    runs-on: [self-hosted, Linux, ARM64, authichain-candidate-ephemeral]
+    timeout-minutes: 30
+    steps:
+      - name: Assert dedicated ephemeral runner containment
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = aarch64
+          test "$(id -u)" -ne 0
+          test "$HOME" = "/var/lib/authichain-candidate"
+          test "${AUTHICHAIN_CANDIDATE_RUNNER_MODE:-}" = "ephemeral-unprivileged-systemd"
+          case "$RUNNER_NAME" in
+            authichain-candidate-ephemeral-*) ;;
+            *) echo "::error::Unexpected runner identity"; exit 1 ;;
+          esac
+          if [ -S /var/run/docker.sock ] && { [ -r /var/run/docker.sock ] || [ -w /var/run/docker.sock ]; }; then
+            echo "::error::Candidate runner can access the host Docker socket"
+            exit 1
+          fi
+          if id -Gn | tr ' ' '\n' | grep -Fxq docker; then
+            echo "::error::Candidate runner belongs to the Docker group"
+            exit 1
+          fi
+          for path in /home/zac/.ssh /home/zac/.config /home/zac/.local/share; do
+            if [ -r "$path" ]; then
+              echo "::error::Owner home path is readable from candidate runner"
+              exit 1
+            fi
+          done
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_API_KEY CLOUDFLARE_ACCOUNT_ID CF_API_TOKEN CF_API_KEY CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET AGENT_SECRET STRIPE_SECRET_KEY SUPABASE_SERVICE_ROLE_KEY AUTHICHAIN_ATTESTATION_PRIVATE_KEY; do
+            if printenv "$name" >/dev/null 2>&1; then
+              echo "::error::Forbidden credential variable is present: $name"
+              exit 1
+            fi
+          done
+          {
+            echo "### Candidate runner containment"
+            echo "- Runner: $RUNNER_NAME"
+            echo "- Mode: $AUTHICHAIN_CANDIDATE_RUNNER_MODE"
+            echo "- Architecture: $RUNNER_ARCH"
+            echo "- Non-root: verified"
+            echo "- Owner home and Docker socket: inaccessible"
+            echo "- Cloudflare, Stripe, AgentZ and signing credentials: absent"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
+          clean: true
+          fetch-depth: 1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22.23.3"
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with:
+          version: "10.28.2"
+
+      - name: Verify exact source and candidate CI policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TARGET_SHA: ${{ inputs.expected_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test "$TARGET_SHA" = "$DISPATCH_SHA"
+          node --input-type=module -e '
+            import { verifyLive } from "./scripts/ci/autonomous-release-gate.mjs";
+            console.log(await verifyLive(process.env, fetch, {candidate: true}));
+          '
+
+      - name: Install locked dependencies and generate microsite packs
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --prefer-offline
+          node scripts/sync-microsite-packs.mjs
+
+      - name: Test release policy and deterministic receipt builder
+        run: |
+          set -euo pipefail
+          node --test scripts/ci/autonomous-release-gate.test.mjs
+          node --test scripts/ci/create-authichain-candidate-receipt.test.mjs
+
+      - name: Verify Worker receipt and routing behavior
+        working-directory: workers/authichain-com
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run src/dpp-routes.test.ts
+          pnpm exec tsx --import ./test/register-md.mjs --test src/routing.test.ts
+
+      - name: Build non-deploying Worker candidate
+        id: bundle
+        working-directory: workers/authichain-com
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d "$RUNNER_TEMP/authichain-candidate.XXXXXXXX")"
+          printf 'directory=%s\n' "$dir" >> "$GITHUB_OUTPUT"
+          wrangler_version="$(npx --yes wrangler@4.149.0 --version)"
+          case "$wrangler_version" in
+            *4.149.0*) ;;
+            *) echo "::error::Unexpected Wrangler version: $wrangler_version"; exit 1 ;;
+          esac
+          npx --yes wrangler@4.149.0 versions upload --minify --keep-vars --dry-run --outdir "$dir/bundle" --config wrangler.toml
+          test -n "$(find "$dir/bundle" -type f -name '*.js' -print -quit)"
+          export SOURCE_SHA="$GITHUB_SHA"
+          export RUN_ID="$GITHUB_RUN_ID"
+          export RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
+          export NODE_VERSION="$(node --version)"
+          export PNPM_VERSION="$(pnpm --version)"
+          export WRANGLER_VERSION="$wrangler_version"
+          export RUNNER_MODE="$AUTHICHAIN_CANDIDATE_RUNNER_MODE"
+          node ../../scripts/ci/create-authichain-candidate-receipt.mjs "$dir/bundle" "$dir/evidence" "$GITHUB_WORKSPACE"
+          cat "$dir/evidence/candidate.json" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Candidate bundle SHA-256: %s\n' "$(sha256sum "$dir/evidence/worker-bundle.tar" | cut -d ' ' -f 1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preserve exact candidate bytes and receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: authichain-com-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.bundle.outputs.directory }}/evidence/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove temporary candidate build files
+        if: always() && steps.bundle.outputs.directory != ''
+        env:
+          CANDIDATE_DIR: ${{ steps.bundle.outputs.directory }}
+        run: |
+          set -euo pipefail
+          case "$CANDIDATE_DIR" in
+            "$RUNNER_TEMP"/authichain-candidate.*) rm -rf -- "$CANDIDATE_DIR" ;;
+            *) echo "::error::Refusing cleanup outside the candidate temp prefix"; exit 1 ;;
+          esac
