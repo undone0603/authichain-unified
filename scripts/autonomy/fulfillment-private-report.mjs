@@ -1,8 +1,52 @@
 #!/usr/bin/env node
-// Read-only report adapter. Raw checkout identifiers are written only to the
-// short-retention Actions artifact; console and step summary contain aggregates.
+// Read-only report adapter. The uploaded artifact is AES-256-GCM encrypted;
+// raw checkout identifiers never appear in logs, summaries, or artifact plaintext.
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { checkFulfilment } from "./revenue-watch.mjs";
+
+function reportKey(stripeReadKey) {
+  if (!stripeReadKey) throw new Error("Encryption key material is missing");
+  return createHash("sha256")
+    .update("authichain-fulfillment-private-report-v1:")
+    .update(stripeReadKey)
+    .digest();
+}
+
+export function encryptPrivateReport(report, stripeReadKey) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", reportKey(stripeReadKey), iv);
+  const ciphertext = Buffer.concat([
+    cipher.update(JSON.stringify(report), "utf8"),
+    cipher.final(),
+  ]);
+  return JSON.stringify({
+    schemaVersion: 1,
+    algorithm: "aes-256-gcm",
+    iv: iv.toString("base64"),
+    tag: cipher.getAuthTag().toString("base64"),
+    ciphertext: ciphertext.toString("base64"),
+  }, null, 2) + "\n";
+}
+
+export function decryptPrivateReport(envelopeText, stripeReadKey) {
+  const envelope = JSON.parse(envelopeText);
+  if (envelope.schemaVersion !== 1 || envelope.algorithm !== "aes-256-gcm") {
+    throw new Error("Unsupported encrypted report format");
+  }
+  const decipher = createDecipheriv(
+    "aes-256-gcm",
+    reportKey(stripeReadKey),
+    Buffer.from(envelope.iv, "base64"),
+  );
+  decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+  const plaintext = Buffer.concat([
+    decipher.update(Buffer.from(envelope.ciphertext, "base64")),
+    decipher.final(),
+  ]).toString("utf8");
+  return JSON.parse(plaintext);
+}
 
 export function buildPrivateReport(result, generatedAt = new Date().toISOString()) {
   const orders = (result.orders ?? []).map(order => ({
@@ -13,8 +57,6 @@ export function buildPrivateReport(result, generatedAt = new Date().toISOString(
     reason: order.reason ?? "No classification reason supplied",
     payment: order.evidence?.payment ?? "UNVERIFIED",
     paymentReconciliation: order.evidence?.paymentReconciliation ?? "UNVERIFIED",
-    // The existing watchdog does not query Stripe balance transactions/payout
-    // reconciliation or the live product authorization path.
     settlement: "UNVERIFIED",
     entitlement: order.evidence?.entitlement ?? "UNVERIFIED",
     productAccess: "UNVERIFIED",
@@ -40,7 +82,7 @@ export function buildPrivateReport(result, generatedAt = new Date().toISOString(
     orders,
     safety: {
       mutations: false,
-      rawIdentifiersInArtifactOnly: true,
+      rawIdentifiersEncryptedInArtifact: true,
       settlementAndProductAccessAreNotInferred: true,
     },
   };
@@ -59,8 +101,8 @@ export function renderSafeSummary(report) {
     "- Actual product access independently verified: 0 (not queried)",
     "- Issue/payment/entitlement mutations: none",
     "",
-    "Per-session identifiers and classifications are in the short-retention restricted Actions artifact.",
-  ].join("\n");
+    "Per-session classifications are stored only in the encrypted short-retention Actions artifact.",
+  ].join("\\n");
 }
 
 async function main() {
@@ -76,18 +118,17 @@ async function main() {
     founderEmails: (process.env.FOUNDER_EMAILS ?? "").split(",").filter(Boolean),
   });
   const report = buildPrivateReport(result);
-  await writeFile(outputPath, JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
+  await writeFile(outputPath, encryptPrivateReport(report, stripeKey), { mode: 0o600 });
   const summary = renderSafeSummary(report);
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + "\\n");
   }
 }
 
-if (import.meta.url === new URL(process.argv[1], "file:").href) {
-  main().catch(error => {
-    // Do not print exception messages: upstream errors may contain sensitive data.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(() => {
     console.error("Private fulfillment report failed; inspect restricted runner diagnostics.");
     process.exitCode = 1;
   });
