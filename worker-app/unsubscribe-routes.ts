@@ -48,6 +48,47 @@ const MINT_MIN_TOKEN_LENGTH = 32;
 const EMAIL_SHAPE =
   /^[^\s@<>"',;:\\()[\]]+@[^\s@<>"',;:\\()[\]]+\.[^\s@<>"',;:\\()[\]]+$/;
 
+/**
+ * Reads a request body up to `max` bytes. Returns the decoded text, or
+ * "too_large" as soon as the running total passes `max` (the rest of the
+ * stream is cancelled, never buffered), or "error" if the stream fails.
+ */
+export async function readBodyCapped(
+  stream: ReadableStream<Uint8Array> | null,
+  max: number
+): Promise<string | "too_large" | "error"> {
+  if (!stream) return "";
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > max) {
+        await reader.cancel().catch(() => {});
+        return "too_large";
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return "error";
+  }
+  const buf = new Uint8Array(total);
+  let off = 0;
+  for (const ch of chunks) {
+    buf.set(ch, off);
+    off += ch.byteLength;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    return "error";
+  }
+}
+
 function constantTimeEqual(a: string, b: string): boolean {
   const enc = new TextEncoder();
   const x = enc.encode(a);
@@ -240,15 +281,16 @@ export function registerUnsubscribeRoutes<
     if (declared > MINT_MAX_BODY_BYTES) {
       return c.json({ error: "body_too_large" }, 413, NO_STORE);
     }
-    let raw = "";
-    try {
-      raw = await c.req.text();
-    } catch {
-      return c.json({ error: "invalid_json" }, 400, NO_STORE);
-    }
-    if (raw.length > MINT_MAX_BODY_BYTES) {
+    // Read the stream with a running byte count so a body with no (or a false)
+    // Content-Length is cut off at the cap instead of buffered whole.
+    const read = await readBodyCapped(c.req.raw.body, MINT_MAX_BODY_BYTES);
+    if (read === "too_large") {
       return c.json({ error: "body_too_large" }, 413, NO_STORE);
     }
+    if (read === "error") {
+      return c.json({ error: "invalid_json" }, 400, NO_STORE);
+    }
+    const raw = read;
     let body: unknown;
     try {
       body = JSON.parse(raw);
