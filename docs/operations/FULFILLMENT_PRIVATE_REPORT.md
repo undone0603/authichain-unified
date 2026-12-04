@@ -8,7 +8,7 @@ The manual workflow `.github/workflows/fulfillment-private-report.yml` runs exis
 - GitHub token is not passed to the script; workflow permissions are `contents: read` only.
 - The script performs reads only. It does not create checkout sessions, replay webhooks, grant/revoke entitlements, or modify GitHub issues.
 - Per-session identifiers and classifications are encrypted with AES-256-GCM using key material derived from the existing Stripe read secret. Only ciphertext is uploaded as a three-day Actions artifact. The step summary contains aggregate counts only.
-- To inspect locally, download the artifact from the authorized Actions run and decrypt it using the same STRIPE_READ_KEY value held in the protected Actions secret. Never paste that key into logs, chat, or the repository.
+- To inspect locally, download the artifact from the authorized Actions run and run `STRIPE_READ_KEY=<protected read key> node scripts/autonomy/decrypt-fulfillment-report.mjs <artifact.json> <private-output.json>`. The helper writes the plaintext file with mode 0600. Never paste the key into logs, chat, or the repository.
 
 ## Evidence boundary
 
