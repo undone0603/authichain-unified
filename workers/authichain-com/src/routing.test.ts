@@ -534,9 +534,17 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
   );
   assert.equal(
     privacy.split(
-      "No automated marketing email sequence is active yet. Zachary does send individual 1-to-1 emails to business contacts at US brands and at brands in the EU, which you can stop by replying 'stop'. If we start the automated sequence, it will go only to recipients in the United States who confirmed a double opt-in, and every message will carry an unsubscribe link."
+      "No automated marketing email sequence is active yet. Zachary does send individual 1-to-1 emails to business contacts at US brands, and may send them to business contacts at brands in the EU, which you can stop by replying 'stop'. If we start the automated sequence, it will go only to recipients in the United States who confirmed a double opt-in, and every message will carry an unsubscribe link."
     ).length - 1,
     2
+  );
+  assert.doesNotMatch(
+    privacy,
+    /does send individual 1-to-1 emails to business contacts at US brands and at brands in the EU/
+  );
+  assert.match(
+    privacy,
+    /and may send them to business contacts at brands in the EU, which you can stop by replying 'stop'/
   );
   assert.doesNotMatch(privacy, /If we start sending marketing email/);
   assert.match(
