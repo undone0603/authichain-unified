@@ -102,7 +102,7 @@ export function renderSafeSummary(report) {
     "- Issue/payment/entitlement mutations: none",
     "",
     "Per-session classifications are stored only in the encrypted short-retention Actions artifact.",
-  ].join("\\n");
+  ].join("\n");
 }
 
 async function main() {
@@ -123,7 +123,7 @@ async function main() {
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + "\\n");
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
   }
 }
 
