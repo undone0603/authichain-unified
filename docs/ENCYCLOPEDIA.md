@@ -128,14 +128,14 @@ Engineering acceptance gate for first real-product pilot. Red link anywhere in t
 Chain for optional NFT certificates. `$QRON` token exists but is **not** the x402 payment rail.
 
 ### QRON
-qron.space — AI living QR studio (static / kinetic / holographic modes, StoryMode, Living Portals). **Paused:** the domain currently serves a parking page (qron.space/generate returns 404 as of 2026-12-04), so the $29 / $99 packs are not a marketed offer until qron.space is confirmed live again. Generate surface is Loop 2 of the authentic economy catalog.
+qron.space — AI living QR studio (static / kinetic / holographic modes, StoryMode, Living Portals). **Temporarily unavailable:** the domain currently serves a parking page (qron.space/generate returns 404 as of 2026-12-04), so the $29 / $99 packs are not a marketed offer until qron.space is confirmed live again. Generate surface is Loop 2 of the authentic economy catalog.
 
 ### Revenue model
 Self-serve SaaS subscriptions + usage-based API billing. Primary public money URLs (only these as marketed offers):
 | URL | SKU | Price |
 |-----|-----|-------|
 | authichain.com/battery-passport | dpp_readiness | $299 one-time |
-| ~~qron.space/generate~~ (paused: domain parked, not marketed until live again) | starter / creator | $29 / $99 one-time |
+| ~~qron.space/generate~~ (temporarily unavailable, not marketed until live again) | starter / creator | $29 / $99 one-time |
 | strainchain.io/onboard | strainchain_passport | $49 one-time |
 | authichain.com/x402 | agent verify | $0.05 USDC |
 
