@@ -61,28 +61,27 @@ def start_identity(pid: int) -> dict:
 def listening_socket_inodes(port: int) -> set[int]:
     inodes = set()
     readable = 0
-    for name in ('tcp','tcp6'):
+    for name in ('tcp', 'tcp6'):
         try:
             lines = Path(f'/proc/net/{name}').read_text().splitlines()[1:]
             readable += 1
         except FileNotFoundError:
             continue
-        except PermissionError as exc:
-            raise Hold('cannot read required /proc/net listener tables') from exc
         except OSError as exc:
             raise Hold('cannot read required /proc/net listener tables') from exc
-    require(readable > 0, 'no readable /proc/net TCP listener table')
         for row in lines:
-            fields=row.split()
-            if len(fields)<10: continue
-            if fields[3]!='0A': continue  # listening
+            fields = row.split()
+            if len(fields) < 10 or fields[3] != '0A':
+                continue
             try:
-                local_port=int(fields[1].split(':')[1],16)
-                inode=int(fields[9])
-            except (IndexError,ValueError): continue
-            if local_port==port and inode>0: inodes.add(inode)
+                local_port = int(fields[1].split(':')[1], 16)
+                inode = int(fields[9])
+            except (IndexError, ValueError):
+                continue
+            if local_port == port and inode > 0:
+                inodes.add(inode)
+    require(readable > 0, 'no readable /proc/net TCP listener table')
     return inodes
-
 def pid_socket_inodes(pid: int) -> set[int]:
     found=set()
     try:
