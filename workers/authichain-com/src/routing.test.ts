@@ -12,7 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planPaymentLink } from "../../../src/lib/plans.ts";
 import { X402_PUBLISHED_PAY_TO } from "../../../src/lib/x402.ts";
-import { TERMS_EFFECTIVE } from "./legal-pages.ts";
+import { LEGAL_EFFECTIVE, TERMS_EFFECTIVE } from "./legal-pages.ts";
 import worker from "./index.ts";
 import { VS_PAGES } from "./vs-pages.ts";
 
@@ -411,13 +411,13 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
       "/privacy",
       "Privacy Policy — AuthiChain",
       "https://authichain.com/privacy",
-      "24 October 2026",
+      LEGAL_EFFECTIVE,
     ],
     [
       "/privacy/",
       "Privacy Policy — AuthiChain",
       "https://authichain.com/privacy",
-      "24 October 2026",
+      LEGAL_EFFECTIVE,
     ],
     [
       "/terms",
@@ -490,7 +490,7 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
   );
   assert.match(
     privacy,
-    /Resend, for the opt-in sequence; Google \(Gmail\), which Zachary uses to send and receive 1-to-1 emails with business contacts at US brands;/
+    /Resend, for the opt-in sequence and for 1-to-1 outreach email to business contacts at brands in the EU, sent only from the authichain.com sending subdomain \(send\.authichain\.com\); Google \(Gmail\), which Zachary uses to send and receive 1-to-1 emails with business contacts at US brands;/
   );
   assert.match(
     privacy,
@@ -526,7 +526,7 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
   );
   assert.equal(
     privacy.split(
-      "No automated marketing email sequence is active yet. Zachary does send individual 1-to-1 emails to business contacts at US brands, which you can stop by replying 'stop'. If we start the automated sequence, it will go only to recipients in the United States who confirmed a double opt-in, and every message will carry an unsubscribe link."
+      "No automated marketing email sequence is active yet. Zachary does send individual 1-to-1 emails to business contacts at US brands and at brands in the EU, which you can stop by replying 'stop'. If we start the automated sequence, it will go only to recipients in the United States who confirmed a double opt-in, and every message will carry an unsubscribe link."
     ).length - 1,
     2
   );
@@ -562,6 +562,29 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
   );
   assert.doesNotMatch(privacy, /pending legal check|\[EU representative/);
   assert.doesNotMatch(privacy, /@gmail\.com/);
+  assert.doesNotMatch(privacy, /There are no sends to the EU or EEA/);
+  assert.doesNotMatch(
+    privacy,
+    /There are no outreach sends to recipients in the EU or EEA/
+  );
+  assert.doesNotMatch(
+    privacy,
+    /1-to-1 emails to business contacts at US brands, which/
+  );
+  assert.match(
+    privacy,
+    /1-to-1 outreach email to business contacts at brands in the EU is sent only through Resend, from the authichain.com sending subdomain \(send\.authichain\.com\)/
+  );
+  assert.match(
+    privacy,
+    /If you are a business contact at a US brand or at a brand in the EU/
+  );
+  assert.match(privacy, /at the latest in the first email we send you/);
+  assert.match(
+    privacy,
+    /You can ask us for the balancing test behind this at the contact address above/
+  );
+  assert.doesNotMatch(privacy, /AuthiChain, Inc\./);
   assert.doesNotMatch(privacy, /POSTAL ADDRESS|street address/i);
 
   const terms = await (await get("/terms")).text();
