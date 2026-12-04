@@ -30,8 +30,8 @@ import {
 
 export type UnsubscribeBindings = {
   OUTREACH_UNSUBSCRIBE_SECRET?: string;
-  /** Existing Worker secret; gates the mint route (same one as /api/guardrail/*). */
-  INTERNAL_API_SECRET?: string;
+  /** Dedicated bearer for the mint route only. Not INTERNAL_API_SECRET. */
+  OUTREACH_MINT_TOKEN?: string;
   SUPABASE_URL?: string;
   NEXT_PUBLIC_SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
@@ -44,7 +44,7 @@ export const UNSUBSCRIBE_MINT_PATH = "/api/outreach/unsubscribe/mint";
 export const MINT_MAX_EMAILS = 50;
 /** Largest request body the mint route reads, in bytes. */
 export const MINT_MAX_BODY_BYTES = 16 * 1024;
-const MINT_MIN_AUTH_SECRET_LENGTH = 16;
+const MINT_MIN_TOKEN_LENGTH = 32;
 const EMAIL_SHAPE =
   /^[^\s@<>"',;:\\()[\]]+@[^\s@<>"',;:\\()[\]]+\.[^\s@<>"',;:\\()[\]]+$/;
 
@@ -217,21 +217,22 @@ export function registerUnsubscribeRoutes<
   app.post(UNSUBSCRIBE_PATH, c => unsubscribe(c as unknown as Ctx));
   app.post(UNSUBSCRIBE_MINT_PATH, async c => {
     // The mint route signs links for any address it is handed, so it is closed
-    // to everyone but a caller holding INTERNAL_API_SECRET. Auth comes first,
-    // before the body is read. Nothing here logs an address or a token.
-    const authSecret =
-      c.env?.INTERNAL_API_SECRET || process.env.INTERNAL_API_SECRET || "";
+    // to everyone but a caller holding OUTREACH_MINT_TOKEN, a secret used by
+    // this route and nothing else. Auth comes first, before the body is read.
+    // Nothing here logs an address or a token.
+    const mintToken =
+      c.env?.OUTREACH_MINT_TOKEN || process.env.OUTREACH_MINT_TOKEN || "";
     const hmacSecret =
       c.env?.OUTREACH_UNSUBSCRIBE_SECRET ||
       process.env.OUTREACH_UNSUBSCRIBE_SECRET ||
       "";
-    if (authSecret.length < MINT_MIN_AUTH_SECRET_LENGTH || !hmacSecret) {
+    if (mintToken.length < MINT_MIN_TOKEN_LENGTH || !hmacSecret) {
       return c.json({ error: "mint_not_configured" }, 503, NO_STORE);
     }
     const bearer =
       c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-    const provided = c.req.header("x-internal-secret") || bearer;
-    if (!provided || !constantTimeEqual(provided, authSecret)) {
+    const provided = c.req.header("x-mint-token") || bearer;
+    if (!provided || !constantTimeEqual(provided, mintToken)) {
       return c.json({ error: "Unauthorized" }, 401, NO_STORE);
     }
 

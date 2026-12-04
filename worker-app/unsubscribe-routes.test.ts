@@ -189,8 +189,8 @@ describe("GET /api/outreach/unsubscribe/check", () => {
 });
 
 describe("POST /api/outreach/unsubscribe/mint", () => {
-  const AUTH = "internal-auth-secret-0123456789";
-  const MINT_ENV: UnsubscribeBindings = { ...ENV, INTERNAL_API_SECRET: AUTH };
+  const AUTH = "mint-token-for-tests-0123456789-abcdefgh";
+  const MINT_ENV: UnsubscribeBindings = { ...ENV, OUTREACH_MINT_TOKEN: AUTH };
   const MINT = "/api/outreach/unsubscribe/mint";
 
   function mint(
@@ -273,7 +273,7 @@ describe("POST /api/outreach/unsubscribe/mint", () => {
       {},
       { Authorization: "Bearer wrong" },
       { Authorization: `Bearer ${AUTH}x` },
-      { "x-internal-secret": "wrong" },
+      { "x-mint-token": "wrong" },
     ]) {
       const res = await mint({ emails: ["dana@acmelabs.com"] }, headers);
       expect(res.status).toBe(401);
@@ -282,15 +282,39 @@ describe("POST /api/outreach/unsubscribe/mint", () => {
     }
   });
 
-  it("accepts the x-internal-secret header too", async () => {
+  it("accepts the x-mint-token header too", async () => {
     const res = await mint(
       { emails: ["dana@acmelabs.com"] },
-      { "x-internal-secret": AUTH }
+      { "x-mint-token": AUTH }
     );
     expect(res.status).toBe(200);
   });
 
-  it("fails closed with 503 when a secret is unset or the auth secret is short", async () => {
+  it("does not accept INTERNAL_API_SECRET for the mint route", async () => {
+    const env = {
+      ...MINT_ENV,
+      INTERNAL_API_SECRET: "internal-secret-value-0123456789abcdef",
+    } as UnsubscribeBindings;
+    for (const headers of [
+      { "x-internal-secret": "internal-secret-value-0123456789abcdef" },
+      { Authorization: "Bearer internal-secret-value-0123456789abcdef" },
+    ]) {
+      const res = await mint({ emails: ["dana@acmelabs.com"] }, headers, env);
+      expect(res.status).toBe(401);
+    }
+    // And with no mint token bound, INTERNAL_API_SECRET alone does not open it.
+    const only = await mint(
+      { emails: ["dana@acmelabs.com"] },
+      { "x-internal-secret": "internal-secret-value-0123456789abcdef" },
+      {
+        ...ENV,
+        INTERNAL_API_SECRET: "internal-secret-value-0123456789abcdef",
+      } as UnsubscribeBindings
+    );
+    expect(only.status).toBe(503);
+  });
+
+  it("fails closed with 503 when a secret is unset or the mint token is short", async () => {
     const noAuth = await mint(
       { emails: ["a@b.co"] },
       { Authorization: "Bearer x" },
@@ -300,7 +324,7 @@ describe("POST /api/outreach/unsubscribe/mint", () => {
     const short = await mint(
       { emails: ["a@b.co"] },
       { Authorization: "Bearer short" },
-      { ...ENV, INTERNAL_API_SECRET: "short" }
+      { ...ENV, OUTREACH_MINT_TOKEN: "short" }
     );
     expect(short.status).toBe(503);
     const noHmac = await mint({ emails: ["a@b.co"] }, undefined, {
