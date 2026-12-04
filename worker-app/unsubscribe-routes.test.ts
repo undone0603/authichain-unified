@@ -372,6 +372,59 @@ describe("POST /api/outreach/unsubscribe/mint", () => {
     expect(big.status).toBe(413);
   });
 
+  it("caps a chunked body with no Content-Length at 16 KB (413) while streaming", async () => {
+    const enc = new TextEncoder();
+    let pulled = 0;
+    const chunk = enc.encode("x".repeat(4096));
+    const stream = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        ctrl.enqueue(enc.encode('{"emails":["a@b.co"],"pad":"'));
+      },
+      pull(ctrl) {
+        pulled++;
+        if (pulled > 1000) {
+          ctrl.enqueue(enc.encode('"}'));
+          ctrl.close();
+          return;
+        }
+        ctrl.enqueue(chunk);
+      },
+    });
+    const req = new Request("http://x" + MINT, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${AUTH}` },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(req.headers.get("content-length")).toBeNull();
+    const res = await app().fetch(req, MINT_ENV);
+    expect(res.status).toBe(413);
+    // Stopped soon after the cap, not after reading the whole 4 MB body.
+    expect(pulled).toBeLessThan(10);
+  });
+
+  it("still accepts a small chunked body with no Content-Length", async () => {
+    const enc = new TextEncoder();
+    const parts = ['{"emails":', '["dana@acmelabs.com"]}'];
+    const stream = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        for (const p of parts) ctrl.enqueue(enc.encode(p));
+        ctrl.close();
+      },
+    });
+    const req = new Request("http://x" + MINT, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${AUTH}` },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(req.headers.get("content-length")).toBeNull();
+    const res = await app().fetch(req, MINT_ENV);
+    expect(res.status).toBe(200);
+    const { links } = (await res.json()) as { links: Array<{ email: string }> };
+    expect(links.map(l => l.email)).toEqual(["dana@acmelabs.com"]);
+  });
+
   it("de-duplicates addresses after normalising", async () => {
     const res = await mint({ emails: ["A@b.co", "a@B.co ", "c@d.co"] });
     const { links } = (await res.json()) as { links: Array<{ email: string }> };
