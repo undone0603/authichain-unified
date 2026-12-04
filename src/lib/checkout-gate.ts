@@ -28,6 +28,14 @@ import {
 } from "./growth/emit";
 import type { GrowthEvent } from "./growth/loops";
 import { CHECKOUT_REDIRECT_HEADERS, pickCheckoutEmail } from "./checkout-email";
+
+/** True for addresses on reserved test domains (RFC 2606 / RFC 6761) that cannot be real customers. */
+export function isReservedTestEmail(email: string | null | undefined): boolean {
+  const domain = String(email || "").toLowerCase().split("@")[1] || "";
+  if (!domain) return false;
+  if (["example.com", "example.org", "example.net"].includes(domain)) return true;
+  return /\.(test|example|invalid|localhost)$/.test(domain) || ["test", "example", "invalid", "localhost"].includes(domain);
+}
 import {
   DPP_OFFER_KEY,
   GATED_CHECKOUT_ORIGIN,
@@ -258,8 +266,7 @@ function pageShell(title: string, body: string): string {
  * Stripe IDs, prices, and Launch refillOnInvoicePaid stay unchanged.
  */
 const PLAN_DISPLAY_DESCRIPTION: Partial<Record<string, string>> = {
-  starter:
-    "100 AI QR generations for $29, paid once. No subscription. One-time pack credits (Starter and Creator) never expire.",
+  starter: "100 AI QR generations for $29, paid once. No subscription.",
 };
 
 export function displayPlanDescription(
@@ -487,6 +494,9 @@ export function buildGatedSessionBody(opts: {
     source,
     checkout_gate: "confirm_post",
   };
+  // Reserved test domains (RFC 2606/6761) can never be real buyers: tag them so
+  // funnel reports can exclude monitors such as the daily watchdog@example.com probe.
+  if (isReservedTestEmail(email)) meta.synthetic = "reserved_test_domain";
   if (isDpp) meta.offer = DPP_OFFER_KEY;
   for (const k of [
     "utm_source",
@@ -530,6 +540,7 @@ export async function createGatedCheckoutSession(opts: {
   stripeSecretKey: string;
   cookieHeader?: string;
   request: Request;
+  successOrigin?: string;
   claimCheckout?: typeof claimCheckoutAttempt;
   recordSession?: typeof recordCheckoutSession;
   fetchImpl?: typeof fetch;
@@ -537,7 +548,16 @@ export async function createGatedCheckoutSession(opts: {
   const key = (opts.stripeSecretKey || "").trim();
   if (!key)
     return { ok: false, status: 500, error: "Stripe is not configured" };
-  const body = buildGatedSessionBody(opts);
+  // Prefer an explicit origin, then the allowlisted request/Origin host.
+  // Omitting this fell through to CHECKOUT_SUCCESS_ORIGIN (govchain.us), so a
+  // buyer who paid on authichain.com was sent to authichain.govchain.us.
+  const body = buildGatedSessionBody({
+    plan: opts.plan,
+    email: opts.email,
+    fields: opts.fields,
+    cookieHeader: opts.cookieHeader,
+    successOrigin: opts.successOrigin ?? checkoutReturnOrigin(opts.request),
+  });
   const doFetch = opts.fetchImpl ?? fetch;
   const submittedKey = opts.fields.get("checkout_key") || "";
   const idempotencyKey = /^[\w-]{36}$/.test(submittedKey)

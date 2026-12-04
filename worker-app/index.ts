@@ -38,6 +38,7 @@ import {
   isRetryableFulfillment,
   markRetryableFulfillment,
 } from "../src/lib/retryable-fulfillment";
+import { proxyRuntimeDbAttestation } from "./runtime-db-attestation-proxy";
 
 type Env = {
   HYPERDRIVE: Hyperdrive;
@@ -1525,6 +1526,13 @@ app.post("/api/gpt/trust-score", async c => {
   }
 });
 
+// Exact authenticated DB attestation must precede generic internal-key middleware.
+// It forwards only this route to authichain-app's independently authenticated
+// Next endpoint; all other /api/internal routes retain x-internal-secret.
+app.all("/api/internal/runtime-db-attestation", c =>
+  proxyRuntimeDbAttestation(c.req.raw, c.env?.VERIFY_APP),
+);
+
 // ─── Internal API for the authichain-gateway Cloudflare Worker
 // (server/internal-api.ts's Express Router, ported route-by-route).
 // Protected by X-Internal-Secret header. ────────────────────────────────
@@ -2087,6 +2095,7 @@ app.get("*", async c => {
 });
 
 export { RateLimiter } from "./rate-limiter";
+export { L402Claims } from "./l402-claims";
 
 // A single hourly cron trigger fans out to the ten cleared GROUP A jobs — the
 // account is capped at five cron triggers, so ten separate schedules were never

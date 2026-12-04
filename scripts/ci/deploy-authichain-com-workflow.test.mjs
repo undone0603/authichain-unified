@@ -28,13 +28,13 @@ test("Publish uses versions upload + API promote, not wrangler deploy", () => {
   assert.doesNotMatch(yml, /secret put AUTHICHAIN_ATTESTATION_PRIVATE_KEY/);
 });
 
-test("both jobs run on the self-hosted WSL runner with IPv4 NODE_OPTIONS", () => {
+test("both jobs run on the dedicated self-hosted publish runner with IPv4 NODE_OPTIONS", () => {
   assert.match(
     yml,
-    /runs-on: \[self-hosted, Linux, ARM64, authichain-wsl\]/
+    /runs-on: \[self-hosted, Linux, ARM64, authichain-deploy\]/
   );
   assert.equal(
-    (yml.match(/runs-on: \[self-hosted, Linux, ARM64, authichain-wsl\]/g) || []).length,
+    (yml.match(/runs-on: \[self-hosted, Linux, ARM64, authichain-deploy\]/g) || []).length,
     2
   );
   assert.doesNotMatch(yml, /runs-on: ubuntu-24\.04/);
@@ -84,23 +84,26 @@ test("shared self-hosted workspace is restored to a full tree after every checko
   assert.match(deployRestore, /needs\.verify\.outputs\.sha/);
 });
 
-test("SHA pin checks out expected_sha and allows ancestor of main", () => {
+test("SHA pin requires the exact current protected main commit", () => {
   const pin = step("Pin dispatch commit");
-  assert.match(pin, /\[\[ "\$TARGET_SHA" =~ \^\[\[:xdigit:\]\]\{40\}\$ \]\]/);
-  assert.doesNotMatch(pin, /test "\$TARGET_SHA" = "\$DISPATCH_SHA"/);
+  assert.match(pin, /\[\[ "\$TARGET_SHA" =~ \^\[a-f0-9\]\{40\}\$ \]\]/);
+  assert.match(pin, /test "\$TARGET_SHA" = "\$DISPATCH_SHA"/);
+  assert.match(pin, /test "\$REF" = "refs\/heads\/main"/);
+  assert.match(pin, /test "\$REF_PROTECTED" = "true"/);
   const resolve = step("Resolve expected SHA vs current main");
   assert.match(resolve, /git fetch --no-tags origin main/);
+  assert.match(resolve, /test "\$\(git rev-parse origin\/main\)" = "\$TARGET_SHA"/);
   assert.match(resolve, /resolve-com-deploy-sha\.mjs/);
   const confirm = step("Confirm checked-out SHA and main identity");
   assert.match(confirm, /test "\$\(git rev-parse HEAD\)" = "\$TARGET_SHA"/);
+  assert.match(confirm, /test "\$\(git rev-parse origin\/main\)" = "\$TARGET_SHA"/);
   assert.match(confirm, /resolve-com-deploy-sha\.mjs/);
-  assert.doesNotMatch(confirm, /test "\$HEAD_SHA" = "\$EXPECTED_SHA"/);
   assert.match(yml, /ref: \$\{\{ steps\.head\.outputs\.sha \}\}/);
   assert.match(yml, /ref: \$\{\{ needs\.verify\.outputs\.sha \}\}/);
-  assert.match(yml, /SHA_MATCH_PATH: \$\{\{ steps\.match\.outputs\.path \}\}/);
+  assert.equal((yml.match(/SHA_MATCH_PATH: exact-head/g) || []).length, 2);
+  assert.doesNotMatch(yml, /steps\.match\.outputs\.path/);
+  assert.match(yml, /github\.ref_protected && github\.sha == inputs\.expected_sha/);
   assert.match(yml, /^\s+cancel-in-progress: false\s*$/m);
-  // Resolver needs history: merge-base --is-ancestor and git diff vs main.
-  // Count YAML keys only; the checkout comment also mentions fetch-depth: 0.
   assert.equal((yml.match(/^[ \t]+fetch-depth: 0[ \t]*$/gm) || []).length, 2);
   assert.doesNotMatch(yml, /^[ \t]+fetch-depth: 1[ \t]*$/m);
 });

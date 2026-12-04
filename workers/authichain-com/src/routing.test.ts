@@ -141,7 +141,7 @@ test("/vs/* and /mcp/install make no Polygon contract claim (RES-162)", async ()
 
 test("CFA-460: / and /checkout/starter show no Launch $19 copy", async () => {
   const starterDesc =
-    "100 AI QR generations for $29, paid once. No subscription. One-time pack credits (Starter and Creator) never expire.";
+    "100 AI QR generations for $29, paid once. No subscription.";
   for (const path of ["/", "/checkout/starter"]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
@@ -182,7 +182,12 @@ test("CFA-460: / and /checkout/starter show no Launch $19 copy", async () => {
   const home = await (await get("/")).text();
   assert.ok(
     home.includes(starterDesc),
-    "home JSON-LD Starter offer uses the approved never-expire sentence"
+    "home JSON-LD Starter offer uses the one-time pack sentence"
+  );
+  assert.equal(
+    home.toLowerCase().includes("never expire"),
+    false,
+    "home must have 0 hits on never expire"
   );
 });
 
@@ -194,7 +199,6 @@ test("CFA-758: money routes have no 50-workspace-generation or bare pack-credit 
     "no expiry",
     "no-expiry",
   ];
-  const approvedNeverExpire = new Set(["/", "/pricing", "/checkout/starter"]);
   for (const path of [
     "/",
     "/pricing",
@@ -223,26 +227,24 @@ test("CFA-758: money routes have no 50-workspace-generation or bare pack-credit 
         `${path} must have 0 hits on ${phrase}`
       );
     }
-    if (!approvedNeverExpire.has(path)) {
-      assert.equal(
-        html.toLowerCase().includes("never expire"),
-        false,
-        `${path} must have 0 hits on never expire`
-      );
-    }
+    assert.equal(
+      html.toLowerCase().includes("never expire"),
+      false,
+      `${path} must have 0 hits on never expire`
+    );
   }
   const pricing = await (await get("/pricing")).text();
   assert.ok(
     pricing.includes(
-      "One-time pack credits (Starter and Creator) never expire."
+      "100 AI QR generations for $29, paid once. No subscription."
     ),
-    "/pricing uses the approved never-expire sentence"
+    "/pricing uses the one-time pack sentence"
   );
   assert.ok(
     pricing.includes(
-      "<li>One-time pack credits (Starter and Creator) never expire</li>"
+      "<li>Starter and Creator include one-time pack credits.</li>"
     ),
-    "/pricing list item uses the approved sentence without a trailing period"
+    "/pricing list item names one-time pack credits with no expiry promise"
   );
 });
 
@@ -1169,8 +1171,8 @@ test("/mcp and /api/mcp discovery quotes the bound x402 $0.05 rail", async () =>
   }
 });
 
-test("GET /api/x402/catalog and /.well-known/x402.json are answered here", async () => {
-  for (const path of ["/api/x402/catalog", "/.well-known/x402.json"]) {
+test("GET /api/x402/catalog, /.well-known/x402.json, and /.well-known/x402 are answered here", async () => {
+  for (const path of ["/api/x402/catalog", "/.well-known/x402.json", "/.well-known/x402"]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
     const body = (await res.json()) as {
@@ -1190,20 +1192,32 @@ test("GET /api/x402/catalog and /.well-known/x402.json are answered here", async
   }
 });
 
-test("GET /.well-known/x402 is the x402scan fan-out, not the catalog", async () => {
-  const res = await get("/.well-known/x402");
-  assert.equal(res.status, 200);
-  const body = (await res.json()) as {
-    version: number;
-    resources: string[];
-    protocol?: string;
+test("GET /.well-known/x402 serves the same v2 catalog as /.well-known/x402.json", async () => {
+  const jsonRes = await get("/.well-known/x402.json");
+  const bareRes = await get("/.well-known/x402");
+  assert.equal(jsonRes.status, 200);
+  assert.equal(bareRes.status, 200);
+  const jsonBody = (await jsonRes.json()) as {
+    catalog: string;
+    x402Version: number;
+    protocol: string;
+    timestamp?: string;
   };
-  assert.equal(body.version, 1);
-  assert.deepEqual(body.resources, [
-    "https://authichain.com/api/v1/agent-verify",
-    "https://authichain.com/api/x402",
-  ]);
-  assert.equal(body.protocol, undefined);
+  const bareBody = (await bareRes.json()) as {
+    catalog: string;
+    x402Version: number;
+    protocol: string;
+    timestamp?: string;
+  };
+  const { timestamp: jsonTs, ...jsonRest } = jsonBody;
+  const { timestamp: bareTs, ...bareRest } = bareBody;
+  assert.deepEqual(bareRest, jsonRest);
+  assert.equal(typeof jsonTs, "string");
+  assert.equal(typeof bareTs, "string");
+  assert.equal(bareBody.catalog, "/api/x402/catalog");
+  assert.equal(bareBody.x402Version, 2);
+  assert.equal(bareBody.protocol, "x402");
+  assert.equal("version" in bareBody, false);
 });
 
 test("GET /.well-known/agent-card.json is the A2A Agent Card", async () => {
