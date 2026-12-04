@@ -5,6 +5,8 @@
  * GET  /api/outreach/unsubscribe?e=&t=        the link in the email footer
  * POST /api/outreach/unsubscribe?e=&t=        RFC 8058 List-Unsubscribe=One-Click
  * GET  /api/outreach/unsubscribe/check?e=&t=  pre-send check: same secret? no write
+ * POST /api/outreach/unsubscribe/mint         server-side mint for a sender that
+ *                                             must not hold the HMAC secret
  *
  * A valid link adds the address to guardrail_suppression_list, the table the
  * send gate reads before every script send (shared/guardrail-store.ts), over
@@ -22,17 +24,39 @@ import {
   UNSUBSCRIBE_CHECK_EMAIL,
   UNSUBSCRIBE_CHECK_PATH,
   UNSUBSCRIBE_PATH,
+  signedUnsubscribeUrl,
   verifyUnsubscribeToken,
 } from "../server/outreach/unsubscribe-link";
 
 export type UnsubscribeBindings = {
   OUTREACH_UNSUBSCRIBE_SECRET?: string;
+  /** Existing Worker secret; gates the mint route (same one as /api/guardrail/*). */
+  INTERNAL_API_SECRET?: string;
   SUPABASE_URL?: string;
   NEXT_PUBLIC_SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
 };
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
+
+export const UNSUBSCRIBE_MINT_PATH = "/api/outreach/unsubscribe/mint";
+/** Most addresses one mint call will sign. */
+export const MINT_MAX_EMAILS = 50;
+/** Largest request body the mint route reads, in bytes. */
+export const MINT_MAX_BODY_BYTES = 16 * 1024;
+const MINT_MIN_AUTH_SECRET_LENGTH = 16;
+const EMAIL_SHAPE =
+  /^[^\s@<>"',;:\\()[\]]+@[^\s@<>"',;:\\()[\]]+\.[^\s@<>"',;:\\()[\]]+$/;
+
+function constantTimeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const x = enc.encode(a);
+  const y = enc.encode(b);
+  const len = Math.max(x.length, y.length);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < len; i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
 
 function config(env?: UnsubscribeBindings) {
   const secret =
@@ -191,4 +215,80 @@ export function registerUnsubscribeRoutes<
   });
   app.get(UNSUBSCRIBE_PATH, c => unsubscribe(c as unknown as Ctx));
   app.post(UNSUBSCRIBE_PATH, c => unsubscribe(c as unknown as Ctx));
+  app.post(UNSUBSCRIBE_MINT_PATH, async c => {
+    // The mint route signs links for any address it is handed, so it is closed
+    // to everyone but a caller holding INTERNAL_API_SECRET. Auth comes first,
+    // before the body is read. Nothing here logs an address or a token.
+    const authSecret =
+      c.env?.INTERNAL_API_SECRET || process.env.INTERNAL_API_SECRET || "";
+    const hmacSecret =
+      c.env?.OUTREACH_UNSUBSCRIBE_SECRET ||
+      process.env.OUTREACH_UNSUBSCRIBE_SECRET ||
+      "";
+    if (authSecret.length < MINT_MIN_AUTH_SECRET_LENGTH || !hmacSecret) {
+      return c.json({ error: "mint_not_configured" }, 503, NO_STORE);
+    }
+    const bearer =
+      c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+    const provided = c.req.header("x-internal-secret") || bearer;
+    if (!provided || !constantTimeEqual(provided, authSecret)) {
+      return c.json({ error: "Unauthorized" }, 401, NO_STORE);
+    }
+
+    const declared = Number(c.req.header("content-length") ?? 0);
+    if (declared > MINT_MAX_BODY_BYTES) {
+      return c.json({ error: "body_too_large" }, 413, NO_STORE);
+    }
+    let raw = "";
+    try {
+      raw = await c.req.text();
+    } catch {
+      return c.json({ error: "invalid_json" }, 400, NO_STORE);
+    }
+    if (raw.length > MINT_MAX_BODY_BYTES) {
+      return c.json({ error: "body_too_large" }, 413, NO_STORE);
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return c.json({ error: "invalid_json" }, 400, NO_STORE);
+    }
+    const emails = (body as { emails?: unknown } | null)?.emails;
+    if (!Array.isArray(emails) || emails.length === 0) {
+      return c.json({ error: "emails_required" }, 400, NO_STORE);
+    }
+    if (emails.length > MINT_MAX_EMAILS) {
+      return c.json(
+        { error: "too_many_emails", max: MINT_MAX_EMAILS },
+        400,
+        NO_STORE
+      );
+    }
+    const seen = new Set<string>();
+    const normalized: string[] = [];
+    for (const item of emails) {
+      const email = typeof item === "string" ? normalizeOptOutEmail(item) : "";
+      if (
+        !email ||
+        email.length > 254 ||
+        !EMAIL_SHAPE.test(email) ||
+        email === UNSUBSCRIBE_CHECK_EMAIL
+      ) {
+        // No echo of the offending value: report only that one was bad.
+        return c.json({ error: "invalid_email" }, 400, NO_STORE);
+      }
+      if (!seen.has(email)) {
+        seen.add(email);
+        normalized.push(email);
+      }
+    }
+    const links = await Promise.all(
+      normalized.map(async email => ({
+        email,
+        url: await signedUnsubscribeUrl({ secret: hmacSecret, email }),
+      }))
+    );
+    return c.json({ links }, 200, NO_STORE);
+  });
 }
