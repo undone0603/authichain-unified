@@ -9,10 +9,9 @@
  * GET  /api/x402 + /api/x402/health + /api/v1/agent-verify → 200 health
  *      (not_configured is OK — GET must not 404). `freeCalls` says whether
  *      the daily UUID allowance is armed. It never includes the salt or keys.
- * GET  /api/x402/catalog + /.well-known/x402.json → machine catalog
+ * GET  /api/x402/catalog + /.well-known/x402 + /.well-known/x402.json → machine catalog
  * GET  /api/x402/listing → PayAPI-ready pack copied from health
  * GET  /api/x402/growth → directories + skills + sisters
- * GET  /.well-known/x402 → x402scan fan-out (version + resources)
  * GET  /.well-known/agent-card.json (+ agent.json) → A2A Agent Card
  *      with skills and x402 payment metadata. No contact email. No ERC-8004.
  * POST /api/a2a → A2A 1.0 JSON-RPC. Does not settle a payment.
@@ -45,7 +44,6 @@ import {
   x402HealthReport,
   x402OpenApiDocument,
   x402PriceUsd,
-  x402ScanFanout,
   type X402EnvVars,
   type X402HealthEnv,
   type X402VerifyBinding,
@@ -184,7 +182,11 @@ function isHealthPath(pathname: string): boolean {
 
 function isCatalogPath(pathname: string): boolean {
   const p = normalizePath(pathname);
-  return p === "/api/x402/catalog" || p === "/.well-known/x402.json";
+  return (
+    p === "/api/x402/catalog" ||
+    p === "/.well-known/x402.json" ||
+    p === "/.well-known/x402"
+  );
 }
 
 function isListingPath(pathname: string): boolean {
@@ -193,10 +195,6 @@ function isListingPath(pathname: string): boolean {
 
 function isGrowthPath(pathname: string): boolean {
   return normalizePath(pathname) === "/api/x402/growth";
-}
-
-function isFanoutPath(pathname: string): boolean {
-  return normalizePath(pathname) === "/.well-known/x402";
 }
 
 function isAgentCardPath(pathname: string): boolean {
@@ -312,10 +310,6 @@ async function growthResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   const health = await x402HealthReport(healthEnv(env));
   return json(200, growthDiscovery(health));
-}
-
-function fanoutResponse(): Response {
-  return json(200, x402ScanFanout());
 }
 
 async function agentCardResponse(env?: X402Env): Promise<Response> {
@@ -569,10 +563,6 @@ export async function tryHandleX402(
 
   if (request.method === "GET" && isGrowthPath(url.pathname)) {
     return growthResponse(env);
-  }
-
-  if (request.method === "GET" && isFanoutPath(url.pathname)) {
-    return fanoutResponse();
   }
 
   if (normalizePath(url.pathname) === A2A_RPC_PATH) {
