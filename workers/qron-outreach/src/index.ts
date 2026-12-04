@@ -469,8 +469,8 @@ const INTERNAL_RECIPIENTS = ['authichain@gmail.com'];
 
 export function isRecipientAllowed(to: string, env: any): boolean {
   const addr = (to ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9._%+\-]+@[a-z0-9\-]+(\.[a-z0-9\-]+)+$/.test(addr)) return false;
   const at = addr.lastIndexOf('@');
-  if (at < 1) return false;
   const domain = addr.slice(at + 1);
   const tld = domain.split('.').pop() ?? '';
   if (BLOCKED_TLDS.has(tld)) return false;
