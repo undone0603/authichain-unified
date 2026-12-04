@@ -116,14 +116,22 @@ def test_scheduled_callers_are_registered():
         assert wf_runner.resolve_registry_entry(handler) is not None, handler
 
 
-def test_core_execute_blocks_on_exhausted_budget(monkeypatch, tmp_path, probe):
+@pytest.mark.parametrize("isolate_legacy_gate, expected_reason", [
+    (False, "workflow exceeds initial containment admission scope"),
+    (True, "budget exhausted"),
+])
+def test_core_execute_blocks_on_exhausted_budget(
+    monkeypatch, tmp_path, probe, isolate_legacy_gate, expected_reason,
+):
+    if isolate_legacy_gate:
+        monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
     monkeypatch.setattr(core_runner, "_trigger_notifications", lambda *a: None)
     log = tmp_path / "core.jsonl"
     _spend(log, "policy_probe", 5.0)
     result = core_runner.execute(_wf(financial_limit_usd=5.0), Mode.AUTO, audit_log_path=log)
     assert result.status == "blocked"
-    assert "budget exhausted" in result.notes
+    assert expected_reason in result.notes
     assert probe.calls == []
 
 
@@ -191,7 +199,15 @@ def test_unclassified_registered_handler_refused_without_tty(probe, monkeypatch)
     assert probe.calls == []
 
 
-def test_core_execute_unknown_risk_blocks_before_context_fetcher(monkeypatch, tmp_path):
+@pytest.mark.parametrize("isolate_legacy_gate, expected_reason", [
+    (False, "workflow exceeds initial containment admission scope"),
+    (True, "no TTY"),
+])
+def test_core_execute_unknown_risk_blocks_before_context_fetcher(
+    monkeypatch, tmp_path, isolate_legacy_gate, expected_reason,
+):
+    if isolate_legacy_gate:
+        monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
     calls = []
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
     monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: False))
@@ -202,5 +218,5 @@ def test_core_execute_unknown_risk_blocks_before_context_fetcher(monkeypatch, tm
     wf = _wf(risk_class="unknown", context_fetcher="echo must-not-run")
     result = core_runner.execute(wf, Mode.AUTO, audit_log_path=tmp_path / "core.jsonl")
     assert result.status == "blocked"
-    assert "no TTY" in result.notes
+    assert expected_reason in result.notes
     assert calls == []
