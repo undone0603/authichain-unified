@@ -128,14 +128,14 @@ Engineering acceptance gate for first real-product pilot. Red link anywhere in t
 Chain for optional NFT certificates. `$QRON` token exists but is **not** the x402 payment rail.
 
 ### QRON
-qron.space — AI living QR studio (static / kinetic / holographic modes, StoryMode, Living Portals). Public packs start at $29 / $99. Generate surface is Loop 2 of the authentic economy catalog.
+qron.space — AI living QR studio (static / kinetic / holographic modes, StoryMode, Living Portals). **Paused:** the domain currently serves a parking page (qron.space/generate returns 404 as of 2026-12-04), so the $29 / $99 packs are not a marketed offer until qron.space is confirmed live again. Generate surface is Loop 2 of the authentic economy catalog.
 
 ### Revenue model
 Self-serve SaaS subscriptions + usage-based API billing. Primary public money URLs (only these as marketed offers):
 | URL | SKU | Price |
 |-----|-----|-------|
 | authichain.com/battery-passport | dpp_readiness | $299 one-time |
-| qron.space/generate | starter / creator | $29 / $99 one-time |
+| ~~qron.space/generate~~ (paused: domain parked, not marketed until live again) | starter / creator | $29 / $99 one-time |
 | strainchain.io/onboard | strainchain_passport | $49 one-time |
 | authichain.com/x402 | agent verify | $0.05 USDC |
 
@@ -152,7 +152,7 @@ Brand / product surface names under the authentic economy umbrella. Treated as s
 strainchain.io — cannabis vertical, CoA / jar packs, METRC-adjacent positioning. $49 passport offer. Totals recomputed from uploaded panel. Not a METRC replacement. MI MSO pilot outreach is historical; do not invent pilot status.
 
 ### Stripe
-Account `acct_1SXIyEGqTruSqV8T`. Canonical webhook: `/api/stripe/webhook` (signature-verified, provisions by email + welcome). Retired path `/api/webhooks/stripe` is 404. Provisioning: `checkout.session.completed` → find/create user → record revenue → welcome email. Owner-gated: price changes, new SKUs, refunds, non-checkout Stripe writes.
+Canonical webhook: `/api/stripe/webhook` (signature-verified, provisions by email + welcome). Retired path `/api/webhooks/stripe` returns 410 Gone. Provisioning: `checkout.session.completed` → find/create user → record revenue → welcome email. Owner-gated: price changes, new SKUs, refunds, non-checkout Stripe writes.
 
 ### x402
 Agent micropayment rail. LIVE. `GET /api/x402/health` → 200 ready/trustless. `POST /api/x402` → 402 + asset + EIP-712 when unpaid. $0.05 USDC on Base (8453), Circle USDC, PayTo EOA `0x5db511706FB6317cd23A7655F67450c5AC6e6AA2` (owner-authorized treasury; do not rebind). Facilitator reachable. Catalog at `/api/x402/catalog` and `/.well-known/x402.json`. Public docs: authichain.com/x402. Daily cap $10/payer already set. `$QRON` is not this rail.
