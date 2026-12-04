@@ -504,9 +504,17 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
     privacy,
     /We have two email streams|If we start, there will be two kinds|No outbound marketing email sends are active yet|if we start them|will store the contact records/
   );
+  assert.doesNotMatch(
+    privacy,
+    /we have not yet confirmed their transfer safeguards on this page/
+  );
   assert.match(
     privacy,
-    /Resend and Google process data in the United States; we have not yet confirmed their transfer safeguards on this page\./
+    /Zenleads Inc\. \(dba Apollo\.io\) is listed as active under the EU-U\.S\. Data Privacy Framework \(https:\/\/www\.dataprivacyframework\.gov\/participant\/5934\)\. Resend \(PLUS FIVE FIVE\) is listed as active, with re-certification under review, under the EU-U\.S\. Data Privacy Framework \(https:\/\/www\.dataprivacyframework\.gov\/participant\/8907\)\. Google LLC is listed as active under the EU-U\.S\. Data Privacy Framework \(https:\/\/www\.dataprivacyframework\.gov\/participant\/5780\)/
+  );
+  assert.match(
+    privacy,
+    /We also do not claim a data processing agreement covering a consumer Gmail account/
   );
   assert.match(
     privacy,
