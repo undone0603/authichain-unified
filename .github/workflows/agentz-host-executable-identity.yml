@@ -30,8 +30,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(hostname)" = LAPTOP-72MAGTL2
           test "$(uname -m)" = aarch64
-          test -x /usr/bin/sudo
-          sudo -n id -u | grep -qx '0'
           python3 -B -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' scripts/ops/agentz_live_executable_probe.py
           echo 'PROBE_SOURCE_SHA256='"$(sha256sum scripts/ops/agentz_live_executable_probe.py | cut -d ' ' -f 1)"
       - name: Hash existing runner isolation marker (no content disclosure)
@@ -51,7 +49,7 @@ jobs:
           # This first probe intentionally returns HOLD when no protected image receipt
           # is provided. Keep its output so process identity is observable even when
           # the following release download is unavailable.
-          if sudo -n env -i PATH=/usr/bin:/bin /usr/bin/python3 -B scripts/ops/agentz_live_executable_probe.py --port 8000; then
+          if python3 -B scripts/ops/agentz_live_executable_probe.py --port 8000; then
             echo 'Unexpected evidence-only probe success without archive inputs'
             exit 1
           else
@@ -90,9 +88,9 @@ jobs:
           jq -e --arg sha "$source_sha" --arg a "$pinned_archive_sha" '
             .source_sha == $sha and .sha256 == $a
           ' "$tmp/release.json" >/dev/null
-          # Drop GitHub token and any other credentials before root-only host probe.
-          sudo -n env -i PATH=/usr/bin:/bin /usr/bin/python3 -B \
-            scripts/ops/agentz_live_executable_probe.py --port 8000 \
+          # Probe runs unprivileged. If procfs or Docker access is restricted,
+          # the probe returns HOLD; do not grant sudo or weaken evidence checks.
+          python3 -B scripts/ops/agentz_live_executable_probe.py --port 8000 \
             --archive "$tmp/agentz-linux-arm64.tar.gz" \
             --release-json "$tmp/release.json" \
             --github-receipt-sha256 "$pinned_receipt_sha"
