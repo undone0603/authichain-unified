@@ -75,10 +75,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         timeout-minutes: 15
         with: { version: "10.28.2" }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v6
         timeout-minutes: 15
         with: { node-version: "22", cache: pnpm }
       - run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
@@ -118,10 +118,10 @@ jobs:
       explorer: ${{ steps.deploy.outputs.explorer }}
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         timeout-minutes: 15
         with: { version: "10.28.2" }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v6
         timeout-minutes: 15
         with: { node-version: "22", cache: pnpm }
       - run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
