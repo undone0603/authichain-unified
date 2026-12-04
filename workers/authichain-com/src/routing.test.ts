@@ -2117,3 +2117,89 @@ test("GET /coffee/jwks.json and sample-receipt.json answer 200", async () => {
   const sample = await get("/coffee/sample-receipt.json");
   assert.equal(sample.status, 200);
 });
+
+test("founders paths forward to authichain-app (VERIFY_APP) on the apex only, unchanged", async () => {
+  const seen: string[] = [];
+  const env = {
+    APP_WORKER: { fetch: async () => new Response("edge-router", { status: 200 }) },
+    VERIFY_APP: {
+      fetch: async (req: Request) => {
+        seen.push(`${req.method} ${new URL(req.url).pathname}${new URL(req.url).search}`);
+        return new Response("next-app", { status: 200 });
+      },
+    },
+  } as unknown as Env;
+  const apex = (path: string, init?: RequestInit) =>
+    worker.fetch(new Request(`https://authichain.com${path}`, init), env);
+
+  for (const path of [
+    "/founders",
+    "/founders/",
+    "/founders/board",
+    "/api/founders",
+    "/api/founders/dashboard",
+    "/api/founders/cycle",
+    "/api/founders/digest",
+    "/api/founders/leads",
+    "/api/founders/agentz",
+    "/_next/static/chunks/app.js",
+    "/login",
+    "/login/",
+    "/auth/callback",
+    "/auth/callback/",
+  ]) {
+    const res = await apex(path);
+    assert.equal(res.status, 200, path);
+    assert.equal(await res.text(), "next-app", `${path} should reach authichain-app`);
+  }
+  const post = await apex("/api/founders/leads?x=1", { method: "POST", body: "{}" });
+  assert.equal(await post.text(), "next-app");
+  assert.ok(seen.includes("POST /api/founders/leads?x=1"), "method and query pass through");
+
+  // Lookalike paths and other hosts are untouched.
+  for (const path of [
+    "/foundersx", "/api/foundersx", "/founder", "/api/founders-x", "/_nextx",
+    "/loginx", "/login-something-unrelated", "/login/extra", "/login.html",
+    "/auth", "/auth/", "/auth/callbackx", "/auth/callback/extra", "/auth/other",
+    "/logout", "/signup", "/authenticate",
+  ]) {
+    const res = await apex(path);
+    assert.notEqual(await res.text(), "next-app", `${path} must not forward`);
+  }
+  const loginQuery = await apex("/login?next=%2Ffounders");
+  assert.equal(await loginQuery.text(), "next-app", "login with query forwards");
+  assert.ok(seen.includes("GET /login?next=%2Ffounders"), "query preserved on /login");
+  const cb = await apex("/auth/callback?code=abc&next=%2Ffounders");
+  assert.equal(await cb.text(), "next-app");
+  assert.ok(seen.includes("GET /auth/callback?code=abc&next=%2Ffounders"), "query preserved on callback");
+  // Unchanged old path: the rest of the previously forwarded app paths still use the edge router.
+  for (const path of ["/auth/other", "/auth/callbackx", "/login/extra", "/logout", "/signup", "/authenticate"]) {
+    const res = await apex(path);
+    assert.equal(await res.text(), "edge-router", `${path} still goes to the edge router`);
+  }
+  // Not an app prefix today, so these stay the landing Worker's own 404.
+  for (const path of ["/loginx", "/login-something-unrelated", "/login.html"]) {
+    const res = await apex(path);
+    assert.equal(res.status, 404, `${path} stays a landing 404`);
+  }
+  const other = await worker.fetch(new Request("https://authichain.govchain.us/founders"), env);
+  assert.equal(other.status, 404);
+  const wwwHost = await worker.fetch(new Request("https://www.authichain.com/founders"), env);
+  assert.equal(wwwHost.status, 301);
+
+  // Existing app prefixes still use the edge router; landing still serves.
+  assert.equal(await (await apex("/onboard")).text(), "edge-router");
+  assert.equal(await (await apex("/api/other")).text(), "edge-router");
+  const home = await apex("/");
+  assert.equal(home.status, 200);
+  assert.match(await home.text(), /<html/i);
+  const dpp = await apex("/dpp");
+  assert.equal(dpp.status, 200);
+
+  // No binding: loud 502, never the marketing 404 or a fallthrough to the edge router.
+  const noBinding = await worker.fetch(
+    new Request("https://authichain.com/founders"),
+    { APP_WORKER: (env as unknown as { APP_WORKER: unknown }).APP_WORKER } as unknown as Env
+  );
+  assert.equal(noBinding.status, 502);
+});
