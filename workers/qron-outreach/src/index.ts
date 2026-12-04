@@ -188,112 +188,9 @@ To unsubscribe from future emails, reply with "unsubscribe".`
 // Targets: luxury/textile (ESPR 2028-29) and battery (Feb 2027) sectors.
 // KV keys: dpp_sent, outreach_bounced (shared suppression list).
 
-const DPP_QUEUE: Email[] = [
-  {
-    to: "axel.dumas@hermes.com",
-    name: "Axel",
-    subject: "EU Digital Product Passport — Hermès Compliance Before July 19",
-    body: `Hi Axel,
-
-The EU Digital Product Passport registry opens July 19 — 16 days from now. For Hermès, this is the beginning of mandatory traceability across textiles, leather goods, and accessories under ESPR.
-
-AuthiChain is the only blockchain-native DPP platform built specifically for luxury supply chains:
-- One integration covers ESPR, EUDR (deforestation), and CSRD reporting
-- Each product gets an immutable digital certificate — scannable by EU customs, retailers, and end consumers
-- Full provenance chain: raw material → tannery → atelier → point of sale
-- $0.004 per seal at scale; enterprise SLA
-
-Hermès' reputation for provenance is unmatched. The DPP mandate is an opportunity to make that provenance machine-verifiable and EU-compliant ahead of competitors.
-
-I'd welcome 20 minutes to walk through how this works for a leather goods catalog. No sales pitch — just the technical architecture and compliance timeline.
-
-More at: https://authichain.com/digital-product-passport
-
-Best,
-Z | AuthiChain
-authichain@gmail.com
-
-To unsubscribe, reply "unsubscribe".`
-  },
-  {
-    to: "g.deseynes@hermes.com",
-    name: "Guillaume",
-    subject: "EU DPP Compliance for Hermès Supply Chain — Registry Opens July 19",
-    body: `Hi Guillaume,
-
-With your oversight of Hermès' supply chain and sustainability initiatives, I wanted to reach out directly about the EU Digital Product Passport.
-
-The ESPR registry opens July 19. While textiles and leather have until 2028-29 for full compliance, early registration positions Hermès as the standard-setter — the brand that made provenance the industry benchmark, not the one scrambling to meet a mandate.
-
-AuthiChain delivers:
-- Blockchain-anchored DPP records (ERC-721 on Polygon — immutable, auditable)
-- Full ESPR + EUDR + CSRD coverage in one integration
-- Supply chain event tracking: 22 event types from raw material to retail
-- Verified by AI provenance agents (Guardian/Archivist/Sentinel)
-
-We're already in conversations with several luxury groups about pre-registry implementation. Happy to share the technical spec if useful.
-
-https://authichain.com/digital-product-passport
-
-Best,
-Z | AuthiChain
-authichain@gmail.com
-
-To unsubscribe, reply "unsubscribe".`
-  },
-  {
-    to: "bernard.arnault@lvmh.com",
-    name: "Bernard",
-    subject: "EU Digital Product Passport — LVMH Compliance Infrastructure",
-    body: `Dear Bernard,
-
-The EU Digital Product Passport registry opens July 19. With 75 Maisons across fashion, leather, watches, spirits, and cosmetics, LVMH faces the broadest DPP surface area of any luxury group.
-
-AuthiChain provides the compliance infrastructure:
-- Single blockchain integration covers all 75 Maisons via multi-tenant routing
-- ESPR (textiles/leather 2028-29), EUDR (sustainable sourcing), CSRD (ESG reporting) in one system
-- NFT-backed product certificates — scannable at any EU customs point or retail location
-- $0.004/seal at LVMH scale with an enterprise SLA
-
-The DPP mandate can be LVMH's moment to set the global standard for luxury provenance, or a compliance checkbox. AuthiChain makes it the former.
-
-I'd welcome a brief introduction to the right person on your sustainability or digital transformation team.
-
-https://authichain.com/digital-product-passport
-
-Best,
-Z | AuthiChain
-authichain@gmail.com
-
-To unsubscribe, reply "unsubscribe".`
-  },
-  {
-    to: "digital@bulgari.com",
-    name: "Bulgari Digital team",
-    subject: "Gemstone & Jewelry DPP Compliance — AuthiChain for Bulgari",
-    body: `Hi Bulgari Digital team,
-
-The EU Digital Product Passport registry opens July 19. For jewelry and high-end accessories, DPP compliance means traceable gemstone sourcing — from mine to setting to customer.
-
-AuthiChain delivers blockchain-native provenance for luxury goods:
-- Immutable certificate per piece: origin, materials, certifications, custody chain
-- Covers EUDR (responsible sourcing), ESPR (product lifecycle), and CSRD (ESG)
-- QR-scannable by EU customs, retail staff, and end customers
-- Built on Polygon — the same infrastructure used for digital fashion and NFT collectibles
-
-Bulgari's craftsmanship story is extraordinary. AuthiChain makes it cryptographically verifiable and EU-compliant.
-
-Happy to put together a proof-of-concept for a single collection.
-
-https://authichain.com/digital-product-passport
-
-Best,
-Z | AuthiChain
-authichain@gmail.com
-
-To unsubscribe, reply "unsubscribe".`
-  }
-];
+// Retired 2026-12-04 (#2822 Codex thread): the 4 EU recipients (hermes.com x2, lvmh.com,
+// bulgari.com) were removed. EU 1-to-1 outreach goes only via send.authichain.com.
+const DPP_QUEUE: Email[] = [];
 
 export default {
   async fetch(request: Request, env: any) {
@@ -358,12 +255,14 @@ export default {
     }
 
     if (url.pathname === '/send-dpp-next') {
+      return new Response('DPP campaign retired', { status: 410 });
       if (!isAuthed) return new Response('Unauthorized', { status: 401 });
       const result = await sendNextDpp(env, 1);
       return Response.json(result);
     }
 
     if (url.pathname === '/send-dpp-all') {
+      return new Response('DPP campaign retired', { status: 410 });
       if (!isAuthed) return new Response('Unauthorized', { status: 401 });
       const result = await sendAllDpp(env);
       return Response.json(result);
@@ -556,7 +455,41 @@ async function sendAllDpp(env: any) {
   return { sent: results.filter(r => r.sent).length, failed: results.filter(r => !r.sent).length, results };
 }
 
+// Fail-closed recipient guard (2026-12-04). Only addresses in OUTREACH_QUEUE (US-verified
+// contacts), the internal completion notice inbox, or env.OUTREACH_ALLOWLIST (comma-separated)
+// may be sent to. EU/EEA, UK, CH and NO domains plus the retired DPP corporate domains are
+// always refused, even if allowlisted.
+const BLOCKED_DOMAINS = new Set(['hermes.com', 'lvmh.com', 'bulgari.com']);
+const BLOCKED_TLDS = new Set([
+  'at', 'be', 'bg', 'hr', 'cy', 'cz', 'dk', 'ee', 'fi', 'fr', 'de', 'gr', 'hu', 'ie', 'it',
+  'lv', 'lt', 'lu', 'mt', 'nl', 'pl', 'pt', 'ro', 'sk', 'si', 'es', 'se', 'eu',
+  'is', 'li', 'no', 'uk', 'ch',
+]);
+const INTERNAL_RECIPIENTS = ['authichain@gmail.com'];
+
+export function isRecipientAllowed(to: string, env: any): boolean {
+  const addr = (to ?? '').trim().toLowerCase();
+  const at = addr.lastIndexOf('@');
+  if (at < 1) return false;
+  const domain = addr.slice(at + 1);
+  const tld = domain.split('.').pop() ?? '';
+  if (BLOCKED_TLDS.has(tld)) return false;
+  for (const d of BLOCKED_DOMAINS) if (domain === d || domain.endsWith('.' + d)) return false;
+  const extra = String(env?.OUTREACH_ALLOWLIST ?? '')
+    .split(',').map((s: string) => s.trim().toLowerCase()).filter(Boolean);
+  const allow = new Set([
+    ...OUTREACH_QUEUE.map(e => e.to.toLowerCase()),
+    ...INTERNAL_RECIPIENTS,
+    ...extra,
+  ]);
+  return allow.has(addr);
+}
+
 export async function sendViaResend(email: Email, env: any): Promise<boolean> {
+  if (!isRecipientAllowed(email.to, env)) {
+    console.error(`Recipient refused by fail-closed guard: ${email.to}`);
+    return false;
+  }
   const apiKey = env.RESEND_API_KEY;
   if (!apiKey) {
     console.error('RESEND_API_KEY not set on qron-outreach worker');
