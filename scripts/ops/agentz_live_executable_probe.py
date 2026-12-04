@@ -131,7 +131,21 @@ def source_evidence(pid: int) -> dict:
     except (OSError,ValueError): pass
     return result
 
+def require_complete_proc_visibility() -> None:
+    try:
+        mounts = Path('/proc/mounts').read_text().splitlines()
+    except OSError as exc:
+        raise Hold('cannot verify /proc visibility mount options') from exc
+    proc_mounts = [row.split() for row in mounts if len(row.split()) >= 4 and row.split()[1] == '/proc']
+    require(bool(proc_mounts), 'cannot identify the active /proc mount')
+    options = set(proc_mounts[0][3].split(','))
+    hidepid = next((item for item in options if item.startswith('hidepid=')), None)
+    require(hidepid in (None, 'hidepid=0'),
+            'procfs hidepid restricts complete process attribution; returning HOLD')
+
+
 def candidate_processes(port: int) -> list[dict]:
+    require_complete_proc_visibility()
     listening=listening_socket_inodes(port)
     result=[]
     try:
