@@ -27,7 +27,7 @@ A session is VERIFIED_CUSTOMER_REVENUE only if every gate passes and it is not r
 
 - Report execution is workflow_dispatch-only, main branch only, repository-scoped, contents: read, and checkout credentials are not persisted. Pull-request regression tests run separately in the existing CircleCI quality gate.
 - Stripe requires STRIPE_READ_KEY with the live restricted-key prefix rk_live_; no fallback to STRIPE_SECRET_KEY.
-- Stripe and Supabase transport uses GET only. No checkout creation, webhook replay, issue mutation, grant/revoke, email, payment, or customer-record writes.
+- Stripe and Supabase transport uses GET only. The Supabase URL is hard-allowlisted to the configured project's HTTPS origin before the privileged key is attached. No checkout creation, webhook replay, issue mutation, grant/revoke, email, payment, or customer-record writes.
 - The step summary is aggregate-only. Session/payment/event/profile identifiers and per-session evidence are encrypted with AES-256-GCM using key material derived from STRIPE_READ_KEY; only ciphertext is uploaded as a three-day Actions artifact.
 - To inspect locally, download the artifact in the authorized repository context and run STRIPE_READ_KEY=<protected restricted key> node scripts/autonomy/decrypt-fulfillment-report.mjs <artifact.json> <private-output.json>. The helper writes plaintext with mode 0600. Never paste the key or plaintext into chat, logs, or the repository.
 

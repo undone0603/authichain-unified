@@ -91,14 +91,18 @@ export function classify(s, ev, now, graceMs) {
   return row;
 }
 const chunk=(a,n=40)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,(i+1)*n));
-function assertReadCredentials(stripeKey,dbKey) {
+function assertReadCredentials(stripeKey,dbKey,supabaseUrl) {
   if(!/^rk_live_/.test(stripeKey??""))throw new Error("STRIPE_READ_KEY must be a live restricted key");
   if(!dbKey)throw new Error("Supabase read credential missing");
+  let u;
+  try { u=new URL(supabaseUrl); } catch { throw new Error("Supabase project URL is invalid"); }
+  if(u.origin!=="https://nhdnkzhtadfkkluiulhs.supabase.co"||u.pathname!=="/"||u.search||u.hash)
+    throw new Error("Supabase URL is outside the configured project origin");
 }
 
 export async function reconcileFullChain({stripeKey,supabaseUrl,supabaseKey,founderEmails=[],days=30,
   graceMs=15*60_000,now=Date.now(),fetchImpl=fetch}) {
-  assertReadCredentials(stripeKey,supabaseKey);
+  assertReadCredentials(stripeKey,supabaseKey,supabaseUrl);
   if(!Number.isInteger(days)||days<1||days>30)throw new Error("lookback must be 1–30 days (Stripe event retention)");
   const since=Math.floor(now/1000)-days*86400;
   const [sessions,completed,asyncPaid]=await Promise.all([

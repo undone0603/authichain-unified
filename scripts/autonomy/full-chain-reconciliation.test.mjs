@@ -42,7 +42,7 @@ function fakeFetch({receipt=true,profileRow=profile,activation=true,settlement="
 }
 const run=async opts=>{
   const mock=fakeFetch(opts);
-  const result=await reconcileFullChain({stripeKey:"rk_live_readonly_fixture",supabaseUrl:"https://db.example",
+  const result=await reconcileFullChain({stripeKey:"rk_live_readonly_fixture",supabaseUrl:"https://nhdnkzhtadfkkluiulhs.supabase.co",
     supabaseKey:"service-role-fixture",days:30,now,fetchImpl:mock.fetchImpl});
   return {result,calls:mock.calls};
 };
@@ -95,8 +95,10 @@ test("exact product matching rejects another price and invalid lookalike",()=>{
 });
 
 test("requires a restricted live Stripe key and bounded event-retention window",async()=>{
-  await assert.rejects(()=>reconcileFullChain({stripeKey:"sk_live_broad",supabaseUrl:"https://db.example",
+  await assert.rejects(()=>reconcileFullChain({stripeKey:"sk_live_broad",supabaseUrl:"https://nhdnkzhtadfkkluiulhs.supabase.co",
     supabaseKey:"db",days:30,now,fetchImpl:async()=>new Response("[]")}),/restricted key/);
-  await assert.rejects(()=>reconcileFullChain({stripeKey:"rk_live_x",supabaseUrl:"https://db.example",
+  await assert.rejects(()=>reconcileFullChain({stripeKey:"rk_live_x",supabaseUrl:"https://nhdnkzhtadfkkluiulhs.supabase.co",
     supabaseKey:"db",days:31,now,fetchImpl:async()=>new Response("[]")}),/1–30 days/);
+  await assert.rejects(()=>reconcileFullChain({stripeKey:"rk_live_x",supabaseUrl:"https://attacker.example",
+    supabaseKey:"db",days:30,now,fetchImpl:async()=>new Response("[]")}),/outside the configured project origin/);
 });
