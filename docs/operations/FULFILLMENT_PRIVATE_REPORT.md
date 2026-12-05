@@ -1,6 +1,6 @@
 # Full-chain revenue reconciliation — private report only
 
-The manual workflow at .github/workflows/fulfillment-private-report.yml performs a bounded, read-only reconciliation over the previous 30 days. It is main-only and is not dispatched by this PR.
+The manual workflow at .github/workflows/fulfillment-private-report.yml performs a bounded, read-only reconciliation over the previous 30 days. It is workflow_dispatch-only and main-only. The focused credential-free tests run in the existing CircleCI quality lane via .circleci/quality-check.sh; they do not require Actions secrets.
 
 ## Evidence chain
 
@@ -25,7 +25,7 @@ A session is VERIFIED_CUSTOMER_REVENUE only if every gate passes and it is not r
 
 ## Safety and private artifact
 
-- workflow_dispatch only, main branch only, repository-scoped job, contents: read, checkout credentials not persisted.
+- Report execution is workflow_dispatch-only, main branch only, repository-scoped, contents: read, and checkout credentials are not persisted. Pull-request regression tests run separately in the existing CircleCI quality gate.
 - Stripe requires STRIPE_READ_KEY with the live restricted-key prefix rk_live_; no fallback to STRIPE_SECRET_KEY.
 - Stripe and Supabase transport uses GET only. No checkout creation, webhook replay, issue mutation, grant/revoke, email, payment, or customer-record writes.
 - The step summary is aggregate-only. Session/payment/event/profile identifiers and per-session evidence are encrypted with AES-256-GCM using key material derived from STRIPE_READ_KEY; only ciphertext is uploaded as a three-day Actions artifact.
@@ -33,4 +33,4 @@ A session is VERIFIED_CUSTOMER_REVENUE only if every gate passes and it is not r
 
 ## Release boundary
 
-This PR is unmerged. Do not merge or dispatch until exact-head CI and repository release protections are adequate, and verify that STRIPE_READ_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and optional FOUNDER_EMAILS secrets are correctly configured. No report run authorizes payment, entitlement, product, customer, or production changes.
+This PR is unmerged. Do not merge or dispatch until exact-head CircleCI quality tests pass, repository release protections are adequate, the GitHub Actions billing lock is resolved, and STRIPE_READ_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and optional FOUNDER_EMAILS secrets are verified. No report run authorizes payment, entitlement, product, customer, or production changes.

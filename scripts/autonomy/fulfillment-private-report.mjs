@@ -69,8 +69,8 @@ export function renderSafeSummary(report) {
     "- Non-DPP paid sessions: " + (c.nonDppPaidPositive ?? 0),
     "- Paid DPP candidates: " + (c.paidDppCandidates ?? 0),
     "- Verified customer revenue: " + (report.verifiedCustomerRevenueCount ?? 0) + " sessions; " +
-      Object.entries(report.totalsByCurrency ?? {}).map(([currency, t]) =>
-        currency.toUpperCase() + " " + t.grossCents + " cents").join(", "),
+      (Object.entries(report.totalsByCurrency ?? {}).map(([currency, t]) =>
+        currency.toUpperCase() + " " + t.grossCents + " cents").join(", ") || "none"),
     "- Paid but unfulfilled: " + n("PAID_UNFULFILLED"),
     "- Unresolved/refunded/disputed: " + (n("UNRESOLVED") + n("REFUNDED_OR_DISPUTED")),
     "- Stripe balance settlement verified: " + (report.orders ?? []).filter(x => x.settlement?.verified).length,

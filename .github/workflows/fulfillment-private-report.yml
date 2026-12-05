@@ -1,14 +1,6 @@
 name: Fulfillment watchdog — full-chain private report only
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/fulfillment-private-report.yml"
-      - "scripts/autonomy/full-chain-reconciliation.mjs"
-      - "scripts/autonomy/full-chain-reconciliation.test.mjs"
-      - "scripts/autonomy/fulfillment-private-report.mjs"
-      - "scripts/autonomy/fulfillment-private-report.test.mjs"
-      - "docs/operations/FULFILLMENT_PRIVATE_REPORT.md"
   workflow_dispatch:
 
 permissions:
@@ -19,24 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - name: Run isolated regression tests (no credentials)
-        run: >-
-          node --test
-          scripts/autonomy/fulfillment-private-report.test.mjs
-          scripts/autonomy/full-chain-reconciliation.test.mjs
-
   report:
-    needs: tests
     if: >-
       github.repository == 'undone0603/authichain-unified' &&
       github.event_name == 'workflow_dispatch' &&
