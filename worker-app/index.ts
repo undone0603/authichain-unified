@@ -237,6 +237,12 @@ app.use(
   "/api/leads/capture",
   rateLimitMiddleware("lead-capture", 10, 60 * 60_000)
 );
+// Unsubscribe-link mint (internal-secret gated): 10 per minute per IP, which
+// also bounds guessing of the bearer. Each call is capped at 50 addresses.
+app.use(
+  "/api/outreach/unsubscribe/mint",
+  rateLimitMiddleware("unsub-mint", 10, 60_000)
+);
 // Catch-all API guard: 300 requests per minute per IP (also covers
 // /api/trpc/* — see tRPC note above)
 app.use("/api/*", rateLimitMiddleware("global", 300, 60_000));
