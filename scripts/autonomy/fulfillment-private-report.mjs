@@ -4,7 +4,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { checkFulfilment } from "./revenue-watch.mjs";
+import { reconcileFullChain } from "./full-chain-reconciliation.mjs";
 
 function reportKey(stripeReadKey) {
   if (!stripeReadKey) throw new Error("Encryption key material is missing");
@@ -48,74 +48,53 @@ export function decryptPrivateReport(envelopeText, stripeReadKey) {
   return JSON.parse(plaintext);
 }
 
-export function buildPrivateReport(result, generatedAt = new Date().toISOString()) {
-  const orders = (result.orders ?? []).map(order => ({
-    session: order.session,
-    paidAt: order.paid_at ?? null,
-    livemode: order.livemode === true,
-    status: order.status ?? "UNVERIFIED",
-    reason: order.reason ?? "No classification reason supplied",
-    payment: order.evidence?.payment ?? "UNVERIFIED",
-    paymentReconciliation: order.evidence?.paymentReconciliation ?? "UNVERIFIED",
-    settlement: "UNVERIFIED",
-    entitlement: order.evidence?.entitlement ?? "UNVERIFIED",
-    productAccess: "UNVERIFIED",
-    fulfillment: "UNVERIFIED",
-    comparisonLimitations: [
-      "No Stripe balance-transaction/payout-to-bank reconciliation was performed.",
-      "A profile grant marker is not a live authorization check; product access was not queried.",
-    ],
-  }));
+export function buildPrivateReport(result, generatedAt = result.generatedAt ?? new Date().toISOString()) {
   return {
-    schemaVersion: 1,
-    generatedAt,
-    mode: "read-only-report-only",
-    totals: {
-      checked: result.checked ?? orders.length,
-      entitlementGranted: result.entitlementGranted ?? 0,
-      pending: result.pending ?? 0,
-      exceptions: result.problems?.length ?? 0,
-      settlementVerified: 0,
-      productAccessVerified: 0,
-    },
-    monitoring: result.monitoring ?? [],
-    orders,
-    safety: {
-      mutations: false,
-      rawIdentifiersEncryptedInArtifact: true,
-      settlementAndProductAccessAreNotInferred: true,
-    },
+    ...result, schemaVersion: 2, generatedAt, mode: "read-only-report-only",
+    safety: { mutations: false, privateIdentifiersEncryptedInArtifact: true,
+      stripeRequests: "GET only", supabaseRequests: "GET only", bankPayoutReconciled: false },
   };
 }
 
 export function renderSafeSummary(report) {
-  const { totals } = report;
+  const c = report.counts ?? {};
+  const n = (status) => (report.orders ?? []).filter(x => x.classification === status).length;
   return [
-    "### Private fulfillment watchdog — report only",
-    "",
-    `- Paid checkouts examined: ${totals.checked}`,
-    `- Entitlement grant markers: ${totals.entitlementGranted}`,
-    `- Pending: ${totals.pending}`,
-    `- Reconciliation exceptions: ${totals.exceptions}`,
-    "- Settlement independently verified: 0 (not queried)",
-    "- Actual product access independently verified: 0 (not queried)",
-    "- Issue/payment/entitlement mutations: none",
-    "",
-    "Per-session classifications are stored only in the encrypted short-retention Actions artifact.",
+    "### Full-chain revenue reconciliation — private report only", "",
+    "- Checkout sessions examined: " + (report.checkoutSessions ?? []).length,
+    "- Expired unpaid: " + (c.expiredUnpaid ?? 0),
+    "- Open/pending: " + (c.openPending ?? 0),
+    "- Complete unpaid/zero: " + (c.completeUnpaid ?? 0),
+    "- Excluded test/internal: " + (c.excludedTestOrInternal ?? 0),
+    "- Non-DPP paid sessions: " + (c.nonDppPaidPositive ?? 0),
+    "- Paid DPP candidates: " + (c.paidDppCandidates ?? 0),
+    "- Verified customer revenue: " + (report.verifiedCustomerRevenueCount ?? 0) + " sessions; " +
+      Object.entries(report.totalsByCurrency ?? {}).map(([currency, t]) =>
+        currency.toUpperCase() + " " + t.grossCents + " cents").join(", "),
+    "- Paid but unfulfilled: " + n("PAID_UNFULFILLED"),
+    "- Unresolved/refunded/disputed: " + (n("UNRESOLVED") + n("REFUNDED_OR_DISPUTED")),
+    "- Stripe balance settlement verified: " + (report.orders ?? []).filter(x => x.settlement?.verified).length,
+    "- Exact entitlement markers: " + (report.orders ?? []).filter(x => x.entitlement?.verified).length,
+    "- Product access predicates met: " + (report.orders ?? []).filter(x => x.productAccess?.verified).length,
+    "- Timestamped provisioning/activation: " + (report.orders ?? []).filter(x => x.delivery?.verified).length,
+    "- Bank payout reconciliation: not performed",
+    "- Payment/webhook/entitlement/product mutations: none", "",
+    "Per-session identifiers and evidence are available only in the encrypted three-day Actions artifact.",
   ].join("\n");
 }
 
 async function main() {
-  const stripeKey = process.env.STRIPE_READ_KEY || process.env.STRIPE_SECRET_KEY;
+  const stripeKey = process.env.STRIPE_READ_KEY;
   const supabaseUrl = process.env.SUPABASE_URL;
   const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const outputPath = process.env.FULFILLMENT_REPORT_PATH;
   if (!stripeKey || !supabaseUrl || !supabaseKey || !outputPath) {
     throw new Error("Required read credentials or private report path are missing");
   }
-  const result = await checkFulfilment({
+  const result = await reconcileFullChain({
     stripeKey, supabaseUrl, supabaseKey,
-    founderEmails: (process.env.FOUNDER_EMAILS ?? "").split(",").filter(Boolean),
+    founderEmails: (process.env.FOUNDER_EMAILS ?? "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean),
+    days: Number(process.env.RECONCILIATION_LOOKBACK_DAYS ?? "30"),
   });
   const report = buildPrivateReport(result);
   await writeFile(outputPath, encryptPrivateReport(report, stripeKey), { mode: 0o600 });

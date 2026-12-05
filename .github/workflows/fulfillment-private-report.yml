@@ -1,6 +1,14 @@
-name: Fulfillment watchdog — private report only
+name: Fulfillment watchdog — full-chain private report only
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/fulfillment-private-report.yml"
+      - "scripts/autonomy/full-chain-reconciliation.mjs"
+      - "scripts/autonomy/full-chain-reconciliation.test.mjs"
+      - "scripts/autonomy/fulfillment-private-report.mjs"
+      - "scripts/autonomy/fulfillment-private-report.test.mjs"
+      - "docs/operations/FULFILLMENT_PRIVATE_REPORT.md"
   workflow_dispatch:
 
 permissions:
@@ -11,21 +19,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  report:
-    runs-on: [self-hosted, Linux, ARM64, authichain-ops]
-    timeout-minutes: 10
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Run isolated regression tests (no credentials)
+        run: >-
+          node --test
+          scripts/autonomy/fulfillment-private-report.test.mjs
+          scripts/autonomy/full-chain-reconciliation.test.mjs
+
+  report:
+    needs: tests
+    if: >-
+      github.repository == 'undone0603/authichain-unified' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, ARM64, authichain-ops]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Read Stripe and Supabase; write encrypted report only
         env:
           STRIPE_READ_KEY: ${{ secrets.STRIPE_READ_KEY }}
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           FOUNDER_EMAILS: ${{ secrets.FOUNDER_EMAILS }}
+          RECONCILIATION_LOOKBACK_DAYS: "30"
           FULFILLMENT_REPORT_PATH: ${{ runner.temp }}/fulfillment-private-report.enc.json
         run: node scripts/autonomy/fulfillment-private-report.mjs
       - name: Upload encrypted short-retention report
