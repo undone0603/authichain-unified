@@ -5,6 +5,7 @@ import {
   ingestOwnerSignedDelegationEvent,
   resolvePinnedOwnerSshKey,
   verifyOpenSshSignature,
+  verifyAndClaimAgentzEffect,
   type OwnerSshKey,
   type RegistryDependencies,
 } from "./agentz-delegation-registry";
