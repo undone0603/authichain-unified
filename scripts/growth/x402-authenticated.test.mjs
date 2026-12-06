@@ -105,7 +105,11 @@ test('ghost-clearing persists before network cut and recovers without a second p
   const lab1 = await startGhostLab(t, ledgerPath, buyerKeys, receiptKeys);
   const base1 = lab1.base;
   const intent = { tx_ref: 'ghost-recovery-1', amount_atomic: '10000' };
-  assert.equal((await ghostRequest(base1, 'POST', '/intent', intent, buyer)).status, 200);
+  const intentHeaders = signGhostRequest({
+    method: 'POST', path: '/intent', body: intent, privateKey: buyer.privateKey,
+    publicKeyPem: buyerKeys.publicKey, nonce: 'b'.repeat(32),
+  });
+  assert.equal((await ghostRequest(base1, 'POST', '/intent', intent, buyer, intentHeaders)).status, 200);
   assert.equal((await ghostRequest(base1, 'POST', '/settle', intent, buyer)).status, 200);
   await assert.rejects(ghostRequest(base1, 'POST', '/execute', intent, buyer));
 
@@ -116,6 +120,9 @@ test('ghost-clearing persists before network cut and recovers without a second p
   assert.equal(recoveredLedger.getRecord('ghost-recovery-1').state, 'RESULT_PERSISTED');
   const lab2 = await startGhostLab(t, ledgerPath, buyerKeys, receiptKeys);
   const base2 = lab2.base;
+  const replayAfterRestart = await ghostRequest(base2, 'POST', '/intent', intent, buyer, intentHeaders);
+  assert.equal(replayAfterRestart.status, 409);
+  assert.equal((await replayAfterRestart.json()).error, 'replayed_nonce');
   const recoveredResponse = await ghostRequest(
     base2, 'GET', '/recover/ghost-recovery-1', null, buyer,
   );
@@ -187,6 +194,15 @@ test('ghost-clearing rejects wrong buyers, replayed nonces, tampering, and revok
   });
   const tamperedResponse = await ghostRequest(base, 'POST', '/intent', tampered, buyer, signedOriginal);
   assert.equal(tamperedResponse.status, 401);
+  const expiredHeaders = signGhostRequest({
+    method: 'POST', path: '/intent', body: { tx_ref: 'expired-1' },
+    privateKey: buyer.privateKey, publicKeyPem: buyerKeys.publicKey,
+    nonce: 'c'.repeat(32), expiresAt: Date.now() - 1,
+  });
+  assert.equal(
+    (await ghostRequest(base, 'POST', '/intent', { tx_ref: 'expired-1' }, buyer, expiredHeaders)).status,
+    401,
+  );
 
   const revokedLab = await startGhostLab(
     t, join(directory, 'revoked-ledger.json'), buyerKeys, receiptSigner,
