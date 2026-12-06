@@ -90,6 +90,7 @@ function fixture(now = new Date("2026-12-06T22:00:00.000Z")) {
     issuer: "owner-synthetic-fixture",
     audience: "agentz-task-execution-v0.1",
     task_id: goal.id,
+    goal_sha256: sha256(goal),
     agent_id: agent.agent_id,
     agent_identity_version: agent.identity_version,
     agent_public_key_sha256: fingerprint(executor.publicKeyPem),
@@ -172,6 +173,7 @@ test("synthetic cycle completes through recovery and produces a reusable skill",
     assert.equal(bundle.independent_verification.receipt.network_calls, 0);
     assert.equal(bundle.reusable_skill.skill_sha256, result.reusable_skill.skill_sha256);
     assert.equal(bundle.authorization.owner_public_key_pem, f.owner.publicKeyPem);
+    assert.equal(bundle.authorization.grant.goal_sha256, sha256(f.goal));
     assert.equal(bundle.execution.executor_public_key_pem, f.executor.publicKeyPem);
     assert.equal(bundle.independent_verification.verifier_public_key_pem, f.verifier.publicKeyPem);
     assert.equal(JSON.stringify(bundle).includes(f.owner.privateKeyPem), false);
@@ -359,7 +361,7 @@ test("owner signature binds the exact goal, plan, agent key and zero-authority s
     grant: f.grant,
     signature: f.ownerSignature,
     ownerPublicKeyPem: f.owner.publicKeyPem,
-    expectedTaskId: f.goal.id,
+    goal: f.goal,
     expectedPlanSha256: sha256(f.plan),
     agent: f.agent,
     agentPublicKeyPem: f.executor.publicKeyPem,
@@ -373,12 +375,61 @@ test("owner signature binds the exact goal, plan, agent key and zero-authority s
     grant: tampered,
     signature: f.ownerSignature,
     ownerPublicKeyPem: f.owner.publicKeyPem,
-    expectedTaskId: f.goal.id,
+    goal: f.goal,
     expectedPlanSha256: sha256(f.plan),
     agent: f.agent,
     agentPublicKeyPem: f.executor.publicKeyPem,
     now: f.now,
   }), /owner_grant_scope_or_binding_invalid|owner_grant_signature_invalid/);
+});
+
+
+test("owner grant binds the full goal description and acceptance criteria", async () => {
+  const f = fixture();
+  const root = tempWorkspace();
+  try {
+    const common = {
+      ...f,
+      startedAt: f.now,
+      verifierId: "independent-fixture-verifier",
+      executorPrivateKeyPem: f.executor.privateKeyPem,
+      executorPublicKeyPem: f.executor.publicKeyPem,
+      verifierPrivateKeyPem: f.verifier.privateKeyPem,
+      verifierPublicKeyPem: f.verifier.publicKeyPem,
+      ownerPublicKeyPem: f.owner.publicKeyPem,
+    };
+    const changedGoals = [
+      {
+        ...f.goal,
+        description: f.goal.description + " This changed after the owner signed.",
+      },
+      {
+        ...f.goal,
+        acceptance_criteria: [
+          ...f.goal.acceptance_criteria,
+          "An additional requirement that was not owner-approved.",
+        ],
+      },
+    ];
+
+    for (const [index, goal] of changedGoals.entries()) {
+      const ledgerPath = join(root, "changed-goal-" + index + "-actions.json");
+      const receiptPath = join(root, "changed-goal-" + index + "-receipt.json");
+      await assert.rejects(
+        runSyntheticCycle({
+          ...common,
+          goal,
+          ledgerPath,
+          receiptPath,
+        }),
+        /owner_grant_scope_or_binding_invalid/
+      );
+      assert.equal(existsSync(ledgerPath), false);
+      assert.equal(existsSync(receiptPath), false);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("expired, mismatched and revoked grants cannot dispatch work", () => {
@@ -388,7 +439,7 @@ test("expired, mismatched and revoked grants cannot dispatch work", () => {
     grant: f.grant,
     signature: f.ownerSignature,
     ownerPublicKeyPem: f.owner.publicKeyPem,
-    expectedTaskId: f.goal.id,
+    goal: f.goal,
     expectedPlanSha256: sha256(f.plan),
     agent: f.agent,
     agentPublicKeyPem: f.executor.publicKeyPem,
@@ -399,7 +450,7 @@ test("expired, mismatched and revoked grants cannot dispatch work", () => {
     grant: f.grant,
     signature: f.ownerSignature,
     ownerPublicKeyPem: f.owner.publicKeyPem,
-    expectedTaskId: "another-task",
+    goal: { ...f.goal, id: "another-task" },
     expectedPlanSha256: sha256(f.plan),
     agent: f.agent,
     agentPublicKeyPem: f.executor.publicKeyPem,
@@ -410,7 +461,7 @@ test("expired, mismatched and revoked grants cannot dispatch work", () => {
     grant: f.grant,
     signature: f.ownerSignature,
     ownerPublicKeyPem: f.owner.publicKeyPem,
-    expectedTaskId: f.goal.id,
+    goal: f.goal,
     expectedPlanSha256: sha256(f.plan),
     agent: { ...f.agent, revoked: true },
     agentPublicKeyPem: f.executor.publicKeyPem,
