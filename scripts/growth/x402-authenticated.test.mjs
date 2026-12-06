@@ -70,8 +70,14 @@ async function startGhostLab(t, ledgerPath, buyerKeys, receiptKeys, options = {}
     ...options,
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
-  return 'http://127.0.0.1:' + server.address().port;
+  let closed = false;
+  const close = () => {
+    if (closed) return Promise.resolve();
+    closed = true;
+    return new Promise(resolve => server.close(resolve));
+  };
+  t.after(close);
+  return { base: 'http://127.0.0.1:' + server.address().port, close };
 }
 
 async function ghostRequest(base, method, path, body, keys, fixedHeaders) {
@@ -96,7 +102,8 @@ test('ghost-clearing persists before network cut and recovers without a second p
     publicKey: buyer.publicKey.export({ format: 'pem', type: 'spki' }),
   };
   const receiptKeys = receiptSigner;
-  const base1 = await startGhostLab(t, ledgerPath, buyerKeys, receiptKeys);
+  const lab1 = await startGhostLab(t, ledgerPath, buyerKeys, receiptKeys);
+  const base1 = lab1.base;
   const intent = { tx_ref: 'ghost-recovery-1', amount_atomic: '10000' };
   assert.equal((await ghostRequest(base1, 'POST', '/intent', intent, buyer)).status, 200);
   assert.equal((await ghostRequest(base1, 'POST', '/settle', intent, buyer)).status, 200);
@@ -104,19 +111,11 @@ test('ghost-clearing persists before network cut and recovers without a second p
 
   // Recreate the ledger and HTTP server to model a process restart.
   // The same signing key is supplied explicitly; no key is generated or persisted by the lab.
-  await new Promise(resolve => {
-    // The t.after close hook remains registered; close this instance now.
-    // server handles are closed by the helper's returned base URL owner below.
-    resolve();
-  });
+  await lab1.close();
   const recoveredLedger = new JsonFileLedger(ledgerPath);
   assert.equal(recoveredLedger.getRecord('ghost-recovery-1').state, 'RESULT_PERSISTED');
-  assert.equal(
-    createGhostClearingServer instanceof Function,
-    true,
-    'the lifecycle implementation is present',
-  );
-  const base2 = await startGhostLab(t, ledgerPath, buyerKeys, receiptKeys);
+  const lab2 = await startGhostLab(t, ledgerPath, buyerKeys, receiptKeys);
+  const base2 = lab2.base;
   const recoveredResponse = await ghostRequest(
     base2, 'GET', '/recover/ghost-recovery-1', null, buyer,
   );
@@ -162,7 +161,8 @@ test('ghost-clearing rejects wrong buyers, replayed nonces, tampering, and revok
     ...buyer,
     publicKey: buyer.publicKey.export({ format: 'pem', type: 'spki' }),
   };
-  const base = await startGhostLab(t, ledgerPath, buyerKeys, receiptSigner);
+  const lab = await startGhostLab(t, ledgerPath, buyerKeys, receiptSigner);
+  const base = lab.base;
   const intent = { tx_ref: 'ghost-negative-1', amount_atomic: '10000' };
   const headers = signGhostRequest({
     method: 'POST', path: '/intent', body: intent, privateKey: buyer.privateKey,
@@ -188,12 +188,12 @@ test('ghost-clearing rejects wrong buyers, replayed nonces, tampering, and revok
   const tamperedResponse = await ghostRequest(base, 'POST', '/intent', tampered, buyer, signedOriginal);
   assert.equal(tamperedResponse.status, 401);
 
-  const revokedBase = await startGhostLab(
+  const revokedLab = await startGhostLab(
     t, join(directory, 'revoked-ledger.json'), buyerKeys, receiptSigner,
     { revokedKeyFingerprints: [ghostKeyFingerprint(buyerKeys.publicKey)] },
   );
   assert.equal(
-    (await ghostRequest(revokedBase, 'POST', '/intent', { tx_ref: 'revoked-1' }, buyer)).status,
+    (await ghostRequest(revokedLab.base, 'POST', '/intent', { tx_ref: 'revoked-1' }, buyer)).status,
     403,
   );
 });
