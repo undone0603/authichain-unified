@@ -215,3 +215,39 @@ def test_grant_tampering_after_admission_is_denied_before_effect():
                  effect_id=REQUEST.effect_id, request_sha256=REQUEST.request_sha256)
     assert caught.value.code == "SCOPE_MISMATCH"
     assert effects == []
+
+
+def test_gated_snapshot_rolls_back_when_revoked_before_commit():
+    private, _, state, verifier = fixture()
+    grant = signed_grant(private)
+    permit = verifier.authorize_at_admission(grant, REQUEST, now=NOW)
+    state.revoke(permit.delegation_id)
+    ctx = context(bind_effect_authorizer(verifier, grant, permit, clock=lambda: NOW + 1))
+
+    class Gate:
+        calls = []
+        def finish(self, decision, handle, *, commit, verdict=None):
+            self.calls.append((decision, handle, commit, verdict))
+
+    gate, decision, handle = Gate(), object(), object()
+    with pytest.raises(DelegationDenied) as caught:
+        ctx._commit_after_delegation(gate, decision, handle,
+                                     REQUEST.effect_id, REQUEST.request_sha256)
+    assert caught.value.code == "GRANT_REVOKED"
+    assert gate.calls == [(decision, handle, False, "delegation_denied")]
+
+
+def test_gated_snapshot_commits_only_after_execution_boundary_claim():
+    private, _, _, verifier = fixture()
+    grant = signed_grant(private)
+    permit = verifier.authorize_at_admission(grant, REQUEST, now=NOW)
+    ctx = context(bind_effect_authorizer(verifier, grant, permit, clock=lambda: NOW))
+    class Gate:
+        calls = []
+        def finish(self, decision, handle, *, commit, verdict=None):
+            self.calls.append((decision, handle, commit, verdict))
+
+    gate, decision, handle = Gate(), object(), object()
+    ctx._commit_after_delegation(gate, decision, handle,
+                                 REQUEST.effect_id, REQUEST.request_sha256)
+    assert gate.calls == [(decision, handle, True, None)]
