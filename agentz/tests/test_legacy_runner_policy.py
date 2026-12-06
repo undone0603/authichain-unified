@@ -16,6 +16,15 @@ from agentz.workflows import runner as wf_runner
 from agentz.workflows.handlers.gsc_setup import run as run_gsc_setup
 
 
+class _SyntheticEffectAuthorizer:
+    """Test-only admission seam; production uses HostRuntimeEffectAuthorizer."""
+    def preflight(self, workflow):
+        return None
+
+    def __call__(self, request):
+        return None
+
+
 def _wf(**overrides):
     base = dict(
         id="policy_probe", title="t", priority="low", blocks_revenue=False,
@@ -131,7 +140,7 @@ def test_core_execute_blocks_on_exhausted_budget(
     _spend(log, "policy_probe", 5.0)
     result = core_runner.execute(
         _wf(financial_limit_usd=5.0), Mode.AUTO, audit_log_path=log,
-        effect_authorizer=lambda _request: None,
+        effect_authorizer=_SyntheticEffectAuthorizer(),
     )
     assert result.status == "blocked"
     assert expected_reason in result.notes
@@ -221,7 +230,7 @@ def test_core_execute_unknown_risk_blocks_before_context_fetcher(
     wf = _wf(risk_class="unknown", context_fetcher="echo must-not-run")
     result = core_runner.execute(
         wf, Mode.AUTO, audit_log_path=tmp_path / "core.jsonl",
-        effect_authorizer=lambda _request: None,
+        effect_authorizer=_SyntheticEffectAuthorizer(),
     )
     assert result.status == "blocked"
     assert expected_reason in result.notes
