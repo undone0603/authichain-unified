@@ -1,0 +1,348 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  generateKeyPairSync,
+  sign,
+} from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import {
+  BoundedActionQueue,
+  canonicalJson,
+  executeSyntheticTask,
+  independentlyVerifyExecution,
+  runSyntheticCycle,
+  sha256,
+  verifyOwnerGrant,
+} from "./task_execution_v01.mjs";
+
+import {
+  beginExecution,
+  ContinuityLog,
+  FileContinuityLog,
+  markSubmitted,
+  recover,
+} from "../../src/lib/founder-exit/ledger.ts";
+
+function keyPair() {
+  const pair = generateKeyPairSync("ed25519");
+  return {
+    privateKeyPem: pair.privateKey.export({ type: "pkcs8", format: "pem" }),
+    publicKeyPem: pair.publicKey.export({ type: "spki", format: "pem" }),
+  };
+}
+
+function fixture(now = new Date("2026-12-06T22:00:00.000Z")) {
+  const owner = keyPair();
+  const executor = keyPair();
+  const verifier = keyPair();
+  const agent = {
+    agent_id: "agentz-synthetic-v01",
+    identity_version: "synthetic-test-key-v1",
+    capabilities: ["inspect"],
+    revoked: false,
+  };
+  const goal = {
+    id: "synthetic-evidence-inventory",
+    description: "Build a reproducible inventory from inline synthetic records.",
+    acceptance_criteria: [
+      "Every input record is represented exactly once.",
+      "A separate verifier recomputes the output.",
+      "No network, production or financial action occurs.",
+    ],
+  };
+  const plan = {
+    version: 1,
+    task_id: goal.id,
+    steps: [
+      "validate_inline_records",
+      "summarize_records",
+      "independently_recompute",
+    ],
+    max_attempts: 2,
+  };
+  const records = [
+    { id: "sample-02", kind: "observation" },
+    { id: "sample-01", kind: "document" },
+  ];
+  const grant = {
+    version: 1,
+    issuer: "owner-synthetic-fixture",
+    audience: "agentz-task-execution-v0.1",
+    task_id: goal.id,
+    agent_id: agent.agent_id,
+    agent_identity_version: agent.identity_version,
+    agent_public_key_sha256: (awaitableFingerprint(executor.publicKeyPem)),
+    plan_sha256: sha256(plan),
+    capability: "inspect",
+    resource_scope: "inline_fixture_only",
+    nonce: "synthetic-nonce-0123456789",
+    issued_at: now.toISOString(),
+    expires_at: new Date(now.getTime() + 5 * 60 * 1000).toISOString(),
+    max_attempts: 2,
+    financial_limit_usd: 0,
+    network_access: false,
+    production_access: false,
+    runtime_switch_over: false,
+  };
+  const ownerSignature = sign(
+    null,
+    Buffer.from(canonicalJson(grant)),
+    owner.privateKeyPem
+  ).toString("base64");
+  return {
+    now,
+    owner,
+    executor,
+    verifier,
+    agent,
+    goal,
+    plan,
+    records,
+    grant,
+    ownerSignature,
+  };
+}
+
+function awaitableFingerprint(pem) {
+  const { createPublicKey } = require("node:crypto");
+  return sha256(createPublicKey(pem).export({ type: "spki", format: "der" }));
+}
+
+function tempWorkspace() {
+  const path = mkdtempSync(join(tmpdir(), "agentz-task-execution-v01-"));
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  return path;
+}
+
+test("synthetic cycle completes through recovery and produces a reusable skill", async () => {
+  const f = fixture();
+  const root = tempWorkspace();
+  try {
+    const ledgerPath = join(root, "actions.json");
+    const receiptPath = join(root, "receipt.json");
+    const result = await runSyntheticCycle({
+      ...f,
+      verifierId: "independent-fixture-verifier",
+      executorPrivateKeyPem: f.executor.privateKeyPem,
+      executorPublicKeyPem: f.executor.publicKeyPem,
+      verifierPrivateKeyPem: f.verifier.privateKeyPem,
+      verifierPublicKeyPem: f.verifier.publicKeyPem,
+      ownerPublicKeyPem: f.owner.publicKeyPem,
+      ledgerPath,
+      receiptPath,
+    });
+
+    assert.equal(result.action.state, "succeeded");
+    assert.equal(result.action.verification_status, "simulated");
+    assert.equal(result.action.result_independently_verified, false);
+    assert.equal(result.action.result_reconciled, false);
+    assert.equal(result.action.external_completed, false);
+    assert.equal(result.classification, "simulated");
+    assert.equal(result.production_side_effects, false);
+    assert.equal(result.network_calls, 0);
+    assert.equal(result.financial_actions, 0);
+    assert.equal(result.runtime_switch_over, false);
+    assert.equal(result.recovery.first_recovery.requeued, 1);
+    assert.equal(result.recovery.second_recovery.requeued, 1);
+    assert.equal(result.recovery.same_action_id_resumed, true);
+    assert.equal(result.recovery.same_idempotency_key, true);
+    assert.equal(result.recovery.request_submitted, false);
+    assert.equal(result.reusable_skill.status, "validated_candidate");
+    assert.equal(result.reusable_skill.derived_from_action_id, f.goal.id);
+
+    const bundle = JSON.parse(readFileSync(receiptPath, "utf8"));
+    assert.equal(bundle.classification, "simulated");
+    assert.equal(bundle.independent_verification.receipt.status, "PASS_SYNTHETIC_ONLY");
+    assert.equal(bundle.independent_verification.signature_rechecked, true);
+    assert.equal(bundle.independent_verification.receipt.network_calls, 0);
+    assert.equal(bundle.reusable_skill.skill_sha256, result.reusable_skill.skill_sha256);
+    assert.equal(bundle.authorization.owner_public_key_pem, f.owner.publicKeyPem);
+    assert.equal(bundle.execution.executor_public_key_pem, f.executor.publicKeyPem);
+    assert.equal(bundle.independent_verification.verifier_public_key_pem, f.verifier.publicKeyPem);
+    assert.equal(JSON.stringify(bundle).includes(f.owner.privateKeyPem), false);
+    assert.equal(JSON.stringify(bundle).includes(f.executor.privateKeyPem), false);
+    assert.equal(JSON.stringify(bundle).includes(f.verifier.privateKeyPem), false);
+    assert.equal(statSync(receiptPath).mode & 0o777, 0o600);
+
+    const restartedLedger = new FileContinuityLog(ledgerPath);
+    const persisted = restartedLedger.ledger.get(f.goal.id);
+    assert.equal(persisted.state, "succeeded");
+    assert.equal(persisted.verification_status, "simulated");
+    assert.deepEqual(persisted.output_evidence_refs, ["sha256:" + result.receipt_sha256]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("owner signature binds the exact goal, plan, agent key and zero-authority scope", () => {
+  const f = fixture();
+  const result = verifyOwnerGrant({
+    grant: f.grant,
+    signature: f.ownerSignature,
+    ownerPublicKeyPem: f.owner.publicKeyPem,
+    expectedTaskId: f.goal.id,
+    expectedPlanSha256: sha256(f.plan),
+    agent: f.agent,
+    agentPublicKeyPem: f.executor.publicKeyPem,
+    now: f.now,
+  });
+  assert.equal(result.plan_sha256, sha256(f.plan));
+  assert.equal(result.agent_key_sha256, f.grant.agent_public_key_sha256);
+
+  const tampered = { ...f.grant, financial_limit_usd: 1 };
+  assert.throws(() => verifyOwnerGrant({
+    grant: tampered,
+    signature: f.ownerSignature,
+    ownerPublicKeyPem: f.owner.publicKeyPem,
+    expectedTaskId: f.goal.id,
+    expectedPlanSha256: sha256(f.plan),
+    agent: f.agent,
+    agentPublicKeyPem: f.executor.publicKeyPem,
+    now: f.now,
+  }), /owner_grant_scope_or_binding_invalid|owner_grant_signature_invalid/);
+});
+
+test("expired, mismatched and revoked grants cannot dispatch work", () => {
+  const f = fixture();
+  const expiredAt = new Date(f.now.getTime() + 6 * 60 * 1000);
+  assert.throws(() => verifyOwnerGrant({
+    grant: f.grant,
+    signature: f.ownerSignature,
+    ownerPublicKeyPem: f.owner.publicKeyPem,
+    expectedTaskId: f.goal.id,
+    expectedPlanSha256: sha256(f.plan),
+    agent: f.agent,
+    agentPublicKeyPem: f.executor.publicKeyPem,
+    now: expiredAt,
+  }), /owner_grant_expired_or_time_invalid/);
+
+  assert.throws(() => verifyOwnerGrant({
+    grant: f.grant,
+    signature: f.ownerSignature,
+    ownerPublicKeyPem: f.owner.publicKeyPem,
+    expectedTaskId: "another-task",
+    expectedPlanSha256: sha256(f.plan),
+    agent: f.agent,
+    agentPublicKeyPem: f.executor.publicKeyPem,
+    now: f.now,
+  }), /owner_grant_scope_or_binding_invalid/);
+
+  assert.throws(() => verifyOwnerGrant({
+    grant: f.grant,
+    signature: f.ownerSignature,
+    ownerPublicKeyPem: f.owner.publicKeyPem,
+    expectedTaskId: f.goal.id,
+    expectedPlanSha256: sha256(f.plan),
+    agent: { ...f.agent, revoked: true },
+    agentPublicKeyPem: f.executor.publicKeyPem,
+    now: f.now,
+  }), /owner_grant_scope_or_binding_invalid/);
+});
+
+test("single-slot action queue deduplicates idempotency keys and rejects a second task", () => {
+  const f = fixture();
+  const log = new ContinuityLog();
+  const queue = new BoundedActionQueue(log);
+  const firstInput = {
+    action_id: f.goal.id,
+    idempotency_key: "v01-test-idempotency-0001",
+    action_type: "inspect",
+    agent: f.agent,
+    correlation_id: "corr-test-1",
+    measurement_definition: "one local synthetic task",
+  };
+  const first = queue.enqueue(firstInput, f.now);
+  const duplicate = queue.enqueue(firstInput, f.now);
+  assert.equal(first.created, true);
+  assert.equal(duplicate.created, false);
+  assert.equal(duplicate.action.action_id, first.action.action_id);
+
+  assert.throws(() => queue.enqueue({
+    ...firstInput,
+    action_id: "another-synthetic-task",
+    idempotency_key: "v01-test-idempotency-0002",
+  }, f.now), /queue_capacity_exceeded/);
+});
+
+test("independent verifier rejects a tampered execution receipt", () => {
+  const f = fixture();
+  const execution = executeSyntheticTask({
+    goal: f.goal,
+    plan: f.plan,
+    records: f.records,
+    agent: f.agent,
+    executorPrivateKeyPem: f.executor.privateKeyPem,
+    completedAt: f.now,
+  });
+  const tampered = {
+    ...execution.receipt,
+    output: { ...execution.receipt.output, record_count: 99 },
+  };
+  assert.throws(() => independentlyVerifyExecution({
+    goal: f.goal,
+    plan: f.plan,
+    records: f.records,
+    agent: f.agent,
+    executorPublicKeyPem: f.executor.publicKeyPem,
+    executionReceipt: tampered,
+    executionSignature: execution.signature,
+    verifierId: "independent-verifier",
+    verifierPrivateKeyPem: f.verifier.privateKeyPem,
+    verifiedAt: f.now,
+  }), /executor_signature_invalid|independent_recomputation_failed/);
+});
+
+test("recovery quarantines an uncertain submitted operation instead of retrying it", () => {
+  const f = fixture();
+  const log = new ContinuityLog();
+  const input = {
+    action_id: "uncertain-submission",
+    idempotency_key: "v01-uncertain-outcome-001",
+    action_type: "inspect",
+    agent: f.agent,
+    correlation_id: "corr-uncertain",
+    measurement_definition: "unknown external outcome is quarantined",
+  };
+  const { action } = (await import("../../src/lib/founder-exit/ledger.ts")).attemptAction(
+    log,
+    input,
+    f.now
+  );
+  beginExecution(log, action.action_id, f.agent, f.now, 1000);
+  markSubmitted(log, action.action_id, f.agent.agent_id, new Date(f.now.getTime() + 1));
+  const result = recover(log, new Date(f.now.getTime() + 2000), {
+    actor: "test-recovery",
+    maxRetries: 1,
+  });
+  assert.equal(result.quarantined, 1);
+  assert.equal(result.requeued, 0);
+  assert.equal(log.ledger.get(action.action_id).state, "reconciliation_required");
+});
+
+test("synthetic task validator rejects duplicate and malformed records", () => {
+  const f = fixture();
+  assert.throws(() => runSyntheticCycle({
+    ...f,
+    records: [
+      { id: "same-record", kind: "document" },
+      { id: "same-record", kind: "observation" },
+    ],
+    verifierId: "verifier",
+    executorPrivateKeyPem: f.executor.privateKeyPem,
+    executorPublicKeyPem: f.executor.publicKeyPem,
+    verifierPrivateKeyPem: f.verifier.privateKeyPem,
+    verifierPublicKeyPem: f.verifier.publicKeyPem,
+    ownerPublicKeyPem: f.owner.publicKeyPem,
+    ledgerPath: "/tmp/agentz-v01-invalid/actions.json",
+    receiptPath: "/tmp/agentz-v01-invalid/receipt.json",
+  }), /invalid_synthetic_record/);
+});
