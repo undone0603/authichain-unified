@@ -42,6 +42,14 @@ A passing run means only that the deterministic synthetic fixture passed its loc
 
 The recovered skill is a validated_candidate, not an automatically trusted or generally enabled skill. Its regression cases must be preserved and rerun before any future reuse.
 
+## Adversarial regression coverage
+
+The v0.1 suite includes 12 cases. In addition to the end-to-end acceptance cycle, it checks: replay against a reopened persisted ledger; duplicate idempotency keys; a one-slot queue under competing asynchronous submissions on the same event loop; competing lease claims and repeat claims by the same worker; rejection when a lease has expired but recovery has not run; revocation between admission and dispatch; revocation before independent appraisal; grant expiry, task mismatch and scope tampering; tampered execution receipts; uncertain-submission quarantine; malformed inputs; and refusal to write artifacts outside a private temporary directory.
+
+The queue contention tests exercise synchronous ledger mutations reached from competing asynchronous callers in one process. They do **not** prove cross-process locking, atomic D1 claims, multi-host races or production queue safety. The replay regression uses the same persisted local ledger file; it does not establish global nonce consumption or replay prevention across separate stores. Revocation tests use a synthetic in-memory agent identity and prove admission/appraisal rejection at the tested boundaries; they do not prove interruption of already-running work by an external revocation authority.
+
+The Node test is explicitly wired into the GitHub Actions unassigned node:test runner and the CircleCI AgentZ task. The repository node:test registration guard remains enabled; it is not bypassed or weakened.
+
 ## Current gaps deliberately not claimed as solved
 
 - Real owner signing identity and deployed AgentZ key possession.
