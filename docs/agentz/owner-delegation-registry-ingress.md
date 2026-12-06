@@ -88,3 +88,18 @@ The migration grants the Worker’s Supabase \`service_role\` credential permiss
 ## Acceptance still required
 
 Before this registry is treated as operational authority, independently test the migration on PostgreSQL, inspect effective Supabase grants and triggers, verify the live Worker-only secret boundary, exercise concurrent revoke-vs-effect claims, and reproduce signed event verification from exported evidence. AgentZ remains on HOLD until its separate runtime identity, owner delegation, final-effect enforcement and acceptance gates pass.
+
+
+## Explicit integration blockers (current source state)
+
+This Worker registry contract is not yet wired into AgentZ's Python effect verifier. The existing \`agentz/core/delegation.py\` currently verifies a different grant schema with a base64-encoded raw Ed25519 signature, and \`agentz/core/delegation_state.py\` expects a Supabase REST credential. The new Worker mandate is a canonical host/runtime mandate signed as OpenSSH SSHSIG. Those are not interchangeable. Until a separately reviewed adapter reconciles the exact same mandate bytes, signature format, host/runtime binding, status lookup and atomic claim path, the Worker registry must not be treated as the authority source for AgentZ execution.
+
+In particular:
+
+- Do not place the Supabase \`service_role\` key on the AgentZ host. The Python REST state adapter that accepts that credential is an implementation/test seam, not an approved runtime configuration.
+- The runtime must independently measure its current host ID and runtime identity digest and compare them to the signed mandate before authorizing an effect. A signed string that merely *states* a host identity is not proof that the running process is that host.
+- The final effect claim needs to use the same verified mandate digest and delegation ID that the Worker registry stores. The claim operation must serialize with owner revocation, and a claim response must be bound to the exact operation and must not be reusable.
+- An event inserted directly by a Supabase service-role credential bypasses Worker-side signature verification. The actual service-role secret access surface must be audited before calling the registry independently protected.
+- PostgreSQL-engine tests do not demonstrate production Supabase grants, secret custody, Cloudflare routing, or Worker deployment behavior.
+
+These are hard acceptance gates, not implementation details to waive. A passing signature or registry test does not release the runtime HOLD.
