@@ -15,6 +15,14 @@ Each eligible live DPP checkout is matched through:
 
 A session is VERIFIED_CUSTOMER_REVENUE only if every gate passes and it is not refunded, disputed, demo, founder/internal, smoke, or test traffic. A paid DPP session with missing downstream evidence after the grace period is PAID_UNFULFILLED; other gaps remain unresolved. Expired, open, complete-unpaid/zero, non-DPP, and excluded sessions are kept separate.
 
+## Secret and approval boundary
+
+The secret-bearing job runs only from a protected `main` workflow-dispatch event and checks out that exact event SHA. Before any report step can run or use repository secrets, GitHub requires approval of the dedicated `fulfillment-private-report` environment by the separate `Z-kie` reviewer. Self-review is disabled, the environment is restricted to protected branches, and administrator bypass is disabled. Protected `main` also requires one independent pull-request approval and approval of the latest push; stale approvals are dismissed.
+
+The required GitHub Actions secret is `STRIPE_FULFILLMENT_READ_KEY`. Create a dedicated **live restricted key** in Stripe Dashboard and grant only these resource permissions as `Read`: Checkout Sessions, Events, Payment Intents, Charges and Refunds, Balance, Payouts, Products, and Prices. Leave every `Write` permission set to `None`, including charges/refunds, checkout, payouts, transfers, and customer/catalog mutation. Do not use `STRIPE_SECRET_KEY` as a fallback. The workflow intentionally fails closed if the dedicated restricted key is missing, not live, or lacks endpoint permissions. Do not paste the key into chat, issues, pull requests, source files, or logs.
+
+The current Supabase service-role credential remains privileged even though this report adapter only sends GET requests to the hard-allowlisted project origin. Replace it with a database-enforced SELECT-only credential when one is safely available; environment approval does not make the service-role key read-only.
+
 ## Important limits
 
 - The profile access predicate is a read-only state evaluation, not a live authenticated HTTP request. It does not simulate a customer login.
@@ -26,11 +34,11 @@ A session is VERIFIED_CUSTOMER_REVENUE only if every gate passes and it is not r
 ## Safety and private artifact
 
 - Report execution is workflow_dispatch-only, main branch only, repository-scoped, contents: read, and checkout credentials are not persisted. Pull-request regression tests run separately in the existing CircleCI quality gate.
-- Stripe requires STRIPE_READ_KEY with the live restricted-key prefix rk_live_; no fallback to STRIPE_SECRET_KEY.
+- Stripe requires STRIPE_FULFILLMENT_READ_KEY with the live restricted-key prefix rk_live_; no fallback to STRIPE_SECRET_KEY.
 - Stripe and Supabase transport uses GET only. The Supabase URL is hard-allowlisted to the configured project's HTTPS origin before the privileged key is attached. No checkout creation, webhook replay, issue mutation, grant/revoke, email, payment, or customer-record writes.
-- The step summary is aggregate-only. Session/payment/event/profile identifiers and per-session evidence are encrypted with AES-256-GCM using key material derived from STRIPE_READ_KEY; only ciphertext is uploaded as a three-day Actions artifact.
-- To inspect locally, download the artifact in the authorized repository context and run STRIPE_READ_KEY=<protected restricted key> node scripts/autonomy/decrypt-fulfillment-report.mjs <artifact.json> <private-output.json>. The helper writes plaintext with mode 0600. Never paste the key or plaintext into chat, logs, or the repository.
+- The step summary is aggregate-only. Session/payment/event/profile identifiers and per-session evidence are encrypted with AES-256-GCM using key material derived from STRIPE_FULFILLMENT_READ_KEY; only ciphertext is uploaded as a three-day Actions artifact.
+- To inspect locally, download the artifact in the authorized repository context and run STRIPE_FULFILLMENT_READ_KEY=<protected restricted key> node scripts/autonomy/decrypt-fulfillment-report.mjs <artifact.json> <private-output.json>. The helper writes plaintext with mode 0600. Never paste the key or plaintext into chat, logs, or the repository.
 
 ## Release boundary
 
-This PR is unmerged. Do not merge or dispatch until exact-head CircleCI quality tests pass, repository release protections are adequate, the GitHub Actions billing lock is resolved, and STRIPE_READ_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and optional FOUNDER_EMAILS secrets are verified. No report run authorizes payment, entitlement, product, customer, or production changes.
+This PR is unmerged. Do not merge or dispatch until exact-head CircleCI quality tests pass, repository release protections are adequate, the GitHub Actions billing lock is resolved, and STRIPE_FULFILLMENT_READ_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and optional FOUNDER_EMAILS secrets are verified. No report run authorizes payment, entitlement, product, customer, or production changes.

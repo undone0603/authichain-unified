@@ -94,6 +94,18 @@ test("exact product matching rejects another price and invalid lookalike",()=>{
   assert.equal(exactProduct({data:[{quantity:2,price:{id:"price_1TwmD8GqTruSqV8TpAF8dfyA",active:true,livemode:true,currency:"usd",product:"prod_x"}}]}),false);
 });
 
+test("Stripe 401 fails closed with a scoped-read-permission diagnostic", async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({error:{type:"authentication_error"}}), {status:401});
+  await assert.rejects(
+    () => reconcileFullChain({
+      stripeKey:"rk_live_readonly_fixture",
+      supabaseUrl:"https://nhdnkzhtadfkkluiulhs.supabase.co",
+      supabaseKey:"service-role-fixture", days:30, now, fetchImpl,
+    }),
+    /STRIPE_FULFILLMENT_READ_KEY.*Read access.*No secret-key fallback/,
+  );
+});
+
 test("requires a restricted live Stripe key and bounded event-retention window",async()=>{
   await assert.rejects(()=>reconcileFullChain({stripeKey:"sk_live_broad",supabaseUrl:"https://nhdnkzhtadfkkluiulhs.supabase.co",
     supabaseKey:"db",days:30,now,fetchImpl:async()=>new Response("[]")}),/restricted key/);

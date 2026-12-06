@@ -84,12 +84,15 @@ export function renderSafeSummary(report) {
 }
 
 async function main() {
-  const stripeKey = process.env.STRIPE_READ_KEY;
+  const stripeKey = process.env.STRIPE_FULFILLMENT_READ_KEY;
   const supabaseUrl = process.env.SUPABASE_URL;
   const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const outputPath = process.env.FULFILLMENT_REPORT_PATH;
-  if (!stripeKey || !supabaseUrl || !supabaseKey || !outputPath) {
-    throw new Error("Required read credentials or private report path are missing");
+  if (!stripeKey) {
+    throw new Error("STRIPE_FULFILLMENT_READ_KEY is required; STRIPE_SECRET_KEY is intentionally not accepted");
+  }
+  if (!supabaseUrl || !supabaseKey || !outputPath) {
+    throw new Error("Required Supabase read credential or private report path is missing");
   }
   const result = await reconcileFullChain({
     stripeKey, supabaseUrl, supabaseKey,

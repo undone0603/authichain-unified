@@ -22,16 +22,22 @@ function paramsOf(values) {
   }
   return p;
 }
-async function getJson(url, headers, fetchImpl) {
+async function getJson(url, headers, fetchImpl, source="data source") {
   const r = await fetchImpl(url,{method:"GET",redirect:"error",headers});
-  if (!r.ok) throw new Error(`read request failed: HTTP ${r.status}`);
+  if (!r.ok) {
+    if (source === "Stripe" && (r.status === 401 || r.status === 403)) {
+      throw new Error("Stripe read authorization failed (HTTP " + r.status +
+        "); verify STRIPE_FULFILLMENT_READ_KEY is live and grants Read access to Checkout Sessions, Events, Payment Intents, Charges and Refunds, Balance, Payouts, Products, and Prices. No secret-key fallback is permitted.");
+    }
+    throw new Error(`${source} read request failed: HTTP ${r.status}`);
+  }
   return r.json();
 }
 async function stripeList({key,path,query,fetchImpl,maxPages=100}) {
   const rows=[]; let cursor;
   for(let page=0;page<maxPages;page++){
     const p=paramsOf({...query,limit:100,...(cursor?{starting_after:cursor}:{})});
-    const b=await getJson(`https://api.stripe.com/v1/${path}?${p}`,{Authorization:`Bearer ${key}`},fetchImpl);
+    const b=await getJson(`https://api.stripe.com/v1/${path}?${p}`,{Authorization:`Bearer ${key}`},fetchImpl,"Stripe");
     if(!Array.isArray(b.data)||typeof b.has_more!=="boolean") throw new Error(`Stripe ${path}: invalid page`);
     rows.push(...b.data); if(!b.has_more)return rows;
     cursor=b.data.at(-1)?.id; if(!cursor)throw new Error(`Stripe ${path}: missing cursor`);
@@ -40,11 +46,11 @@ async function stripeList({key,path,query,fetchImpl,maxPages=100}) {
 }
 async function stripeGet({key,path,query={},fetchImpl}) {
   const p=paramsOf(query);
-  return getJson(`https://api.stripe.com/v1/${path}${p.size?`?${p}`:""}`,{Authorization:`Bearer ${key}`},fetchImpl);
+  return getJson(`https://api.stripe.com/v1/${path}${p.size?`?${p}`:""}`,{Authorization:`Bearer ${key}`},fetchImpl,"Stripe");
 }
 async function dbRows({base,key,table,select,filters,fetchImpl}) {
   const p=paramsOf({select,...filters}), url=`${base.replace(/\/$/,"")}/rest/v1/${table}?${p}`;
-  const rows=await getJson(url,{apikey:key,Authorization:`Bearer ${key}`},fetchImpl);
+  const rows=await getJson(url,{apikey:key,Authorization:`Bearer ${key}`},fetchImpl,"Supabase");
   if(!Array.isArray(rows))throw new Error(`Supabase ${table}: invalid response`);
   return rows;
 }
@@ -92,7 +98,7 @@ export function classify(s, ev, now, graceMs) {
 }
 const chunk=(a,n=40)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,(i+1)*n));
 function assertReadCredentials(stripeKey,dbKey,supabaseUrl) {
-  if(!/^rk_live_/.test(stripeKey??""))throw new Error("STRIPE_READ_KEY must be a live restricted key");
+  if(!/^rk_live_/.test(stripeKey??""))throw new Error("STRIPE_FULFILLMENT_READ_KEY must be a live restricted key");
   if(!dbKey)throw new Error("Supabase read credential missing");
   let u;
   try { u=new URL(supabaseUrl); } catch { throw new Error("Supabase project URL is invalid"); }

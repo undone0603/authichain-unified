@@ -15,20 +15,22 @@ jobs:
     if: >-
       github.repository == 'undone0603/authichain-unified' &&
       github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/main'
+      github.ref == 'refs/heads/main' &&
+      github.ref_protected
+    environment: fulfillment-private-report
     runs-on: [self-hosted, Linux, ARM64, authichain-ops]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Read Stripe and Supabase; write encrypted report only
         env:
-          STRIPE_READ_KEY: ${{ secrets.STRIPE_READ_KEY }}
+          STRIPE_FULFILLMENT_READ_KEY: ${{ secrets.STRIPE_FULFILLMENT_READ_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           FOUNDER_EMAILS: ${{ secrets.FOUNDER_EMAILS }}
