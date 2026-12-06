@@ -1,4 +1,7 @@
--- AgentZ owner-delegation lifecycle. Source-only; signatures verified by Worker.
+-- AgentZ owner-delegation lifecycle.
+-- Source-only. Owner signatures are verified by the dedicated Worker ingress
+-- before inserts. The Supabase service-role credential remains a privileged
+-- trust boundary; direct use of that credential can bypass Worker verification.
 create table public.agentz_owner_delegation_status_events (
   event_id text primary key default ('urn:authichain:agentz-delegation-event:v1:' || gen_random_uuid()::text),
   event_type text not null check (event_type in ('owner_delegation.issued','owner_delegation.revoked')),
@@ -9,15 +12,21 @@ create table public.agentz_owner_delegation_status_events (
     owner_key_fingerprint = 'SHA256:1lFH2QVYsQ0YbAVRHQJLz6DL1pdo6/RlGPaiGyCc8Lg'
   ),
   delegate_did text not null,
+  host_id text not null check (length(host_id) between 1 and 200),
+  runtime_identity_sha256 text not null check (runtime_identity_sha256 ~ '^[0-9a-f]{64}$'),
   scope text not null check (scope = 'host-runtime-evidence-only'),
   audience text not null check (audience = 'agentz://execution-boundary/v1'),
   mandate_sha256 text not null check (mandate_sha256 ~ '^[0-9a-f]{64}$'),
   event_sha256 text not null check (event_sha256 ~ '^[0-9a-f]{64}$'),
-  signature_namespace text not null check (signature_namespace in (
-    'authichain-owner-delegation-v1','authichain-owner-revocation-v1'
-  )),
+  signature_namespace text not null check (
+    signature_namespace in (
+      'authichain-owner-delegation-v1',
+      'authichain-owner-revocation-v1'
+    )
+  ),
+  signed_payload text not null check (octet_length(signed_payload) between 2 and 32768),
   signature_ssh text not null check (
-    length(signature_ssh) between 64 and 4096
+    length(signature_ssh) between 64 and 8192
     and signature_ssh like '-----BEGIN SSH SIGNATURE-----%'
   ),
   issued_at timestamptz not null,
@@ -27,11 +36,17 @@ create table public.agentz_owner_delegation_status_events (
   reason_code text,
   check (expires_at > issued_at),
   check (
-    (event_type = 'owner_delegation.issued' and signature_namespace = 'authichain-owner-delegation-v1' and reason_code is null)
+    (event_type = 'owner_delegation.issued'
+      and signature_namespace = 'authichain-owner-delegation-v1'
+      and reason_code is null
+      and mandate_sha256 = event_sha256)
     or
-    (event_type = 'owner_delegation.revoked' and signature_namespace = 'authichain-owner-revocation-v1' and reason_code is not null)
+    (event_type = 'owner_delegation.revoked'
+      and signature_namespace = 'authichain-owner-revocation-v1'
+      and reason_code is not null)
   )
 );
+
 create unique index agentz_owner_delegation_one_issue
   on public.agentz_owner_delegation_status_events (delegation_id)
   where event_type = 'owner_delegation.issued';
@@ -47,6 +62,9 @@ revoke all on table public.agentz_owner_delegation_status_events
 grant select, insert on table public.agentz_owner_delegation_status_events to service_role;
 revoke update, delete, truncate, references, trigger on
   public.agentz_owner_delegation_status_events from service_role, authichain_app;
+
+comment on table public.agentz_owner_delegation_status_events is
+  'Append-only AgentZ owner mandate and revocation evidence. Worker ingress verifies OpenSSH SSHSIG signatures before writes. Supabase service_role remains privileged and must be held only by the trusted Worker; a leaked service_role credential can bypass ingress verification.';
 
 create or replace function private.prevent_agentz_delegation_mutation()
 returns trigger language plpgsql security definer set search_path = ''
@@ -80,8 +98,12 @@ begin
       or issued.owner_key_id <> new.owner_key_id
       or issued.owner_key_fingerprint <> new.owner_key_fingerprint
       or issued.delegate_did <> new.delegate_did
+      or issued.host_id <> new.host_id
+      or issued.runtime_identity_sha256 <> new.runtime_identity_sha256
       or issued.scope <> new.scope
       or issued.audience <> new.audience
+      or issued.issued_at <> new.issued_at
+      or issued.expires_at <> new.expires_at
     then raise exception 'revocation does not bind the exact issued delegation';
     end if;
   end if;
@@ -99,7 +121,8 @@ select e.delegation_id,
   case when r.event_id is not null then 'owner_delegation.revoked'
        else 'owner_delegation.issued' end as event_type,
   e.owner_principal, e.owner_key_id, e.owner_key_fingerprint,
-  e.delegate_did, e.scope, e.audience, e.mandate_sha256,
+  e.delegate_did, e.host_id, e.runtime_identity_sha256, e.scope, e.audience,
+  e.mandate_sha256,
   e.issued_at, e.expires_at,
   coalesce(r.event_id,e.event_id) as event_id,
   coalesce(r.event_sha256,e.event_sha256) as event_sha256,
