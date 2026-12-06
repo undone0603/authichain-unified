@@ -142,13 +142,19 @@ from agentz.core import runner
 from agentz.core.credentials import check_all
 from agentz.core.modes import Mode
 
+class SyntheticDelegationAuthorizer:
+    def preflight(self, workflow):
+        return None
+    def __call__(self, request):
+        return None
+
 wf = runner.load_registry()["tinyfish_a2a_scout"]
 assert wf.requires == ["tinyfish_api_key"], wf.requires
 runner.live_dispatch_denial = lambda *a, **k: None  # test process only
 log = Path(tempfile.mkdtemp()) / "runs.jsonl"
 res = runner.execute(
     wf, Mode.CONFIRM, verbose=False, audit_log_path=log,
-    effect_authorizer=lambda _request: None,  # synthetic injection isolates credential preflight
+    effect_authorizer=SyntheticDelegationAuthorizer(),
 )
 assert res.status == "blocked", res
 assert res.notes.startswith("missing credentials:") and "tinyfish_api_key" in res.notes, res.notes
