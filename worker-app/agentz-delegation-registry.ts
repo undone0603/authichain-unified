@@ -373,6 +373,178 @@ function isDid(value: unknown): value is string {
     /^did:(?:key|web):[A-Za-z0-9:._%-]{8,200}$/.test(value);
 }
 
+
+function decodeBase64Url(value: string): Uint8Array {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("invalid base64url");
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  return decodeBase64(padded);
+}
+
+function decodeBase58(value: string): Uint8Array {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let number = 0n;
+  for (const char of value) {
+    const digit = alphabet.indexOf(char);
+    if (digit < 0) throw new Error("invalid base58");
+    number = number * 58n + BigInt(digit);
+  }
+  let hex = number.toString(16);
+  if (hex.length % 2) hex = "0" + hex;
+  const body = number === 0n ? new Uint8Array() :
+    Uint8Array.from(hex.match(/.{2}/g) || [], (byte) => Number.parseInt(byte, 16));
+  let leading = 0;
+  while (leading < value.length && value[leading] === "1") leading++;
+  return concatBytes(new Uint8Array(leading), body);
+}
+
+async function didKeyEd25519PublicKey(did: string): Promise<Uint8Array> {
+  if (!did.startsWith("did:key:z")) throw new Error("not an Ed25519 did:key");
+  const decoded = decodeBase58(did.slice("did:key:z".length));
+  if (decoded.length !== 34 || decoded[0] !== 0xed || decoded[1] !== 0x01) {
+    throw new Error("did:key is not Ed25519 multicodec");
+  }
+  return decoded.slice(2);
+}
+
+export type AgentzEffectClaimPayload = {
+  schema: "authichain.agentz.effect-claim/1";
+  delegation_id: string;
+  mandate_sha256: string;
+  delegate_did: string;
+  workflow_id: string;
+  handler: string;
+  effect_id: "collect_host_runtime_evidence";
+  request_sha256: string;
+  host_id: string;
+  runtime_identity_sha256: string;
+  issued_at: string;
+  nonce: string;
+};
+
+export type AgentzEffectClaimDependencies = {
+  resolveOwnerKey: () => Promise<OwnerSshKey>;
+  getCurrentStatus: (delegationId: string) => Promise<Record<string, unknown> | null>;
+  checkIndependentRevocation: (
+    delegationId: string,
+    mandateSha256: string,
+  ) => Promise<"active" | "revoked" | "unknown">;
+  claimEffect: (payload: AgentzEffectClaimPayload) => Promise<string>;
+  now: () => number;
+};
+
+/**
+ * Verify an AgentZ-signed one-use claim against the exact owner mandate.
+ * The production route intentionally supplies no independent-witness adapter
+ * yet and therefore fails closed until a separately administered source is
+ * selected and verified.
+ */
+export async function verifyAndClaimAgentzEffect(
+  input: { signed_payload: unknown; signature: unknown },
+  dependencies: AgentzEffectClaimDependencies,
+): Promise<{ status: string; delegation_id: string; mandate_sha256: string }> {
+  if (typeof input.signed_payload !== "string" ||
+      typeof input.signature !== "string" ||
+      input.signature.length > 256) {
+    fail(400, "EFFECT_CLAIM_REQUEST_INVALID");
+  }
+  const payload = parseCanonicalPayload(input.signed_payload);
+  const keys = [
+    "schema", "delegation_id", "mandate_sha256", "delegate_did",
+    "workflow_id", "handler", "effect_id", "request_sha256", "host_id",
+    "runtime_identity_sha256", "issued_at", "nonce",
+  ];
+  if (!exactKeys(payload, keys)) fail(400, "EFFECT_CLAIM_SCHEMA_MISMATCH");
+  if (payload.schema !== "authichain.agentz.effect-claim/1" ||
+      !isSafeId(payload.delegation_id) ||
+      !isSha256(payload.mandate_sha256) ||
+      !isDid(payload.delegate_did) ||
+      typeof payload.workflow_id !== "string" || !payload.workflow_id || payload.workflow_id.length > 200 ||
+      typeof payload.handler !== "string" || !payload.handler || payload.handler.length > 200 ||
+      payload.effect_id !== "collect_host_runtime_evidence" ||
+      !isSha256(payload.request_sha256) ||
+      typeof payload.host_id !== "string" || !payload.host_id || payload.host_id.length > 200 ||
+      !isSha256(payload.runtime_identity_sha256) ||
+      !isIsoUtc(payload.issued_at) ||
+      typeof payload.nonce !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.nonce)) {
+    fail(400, "EFFECT_CLAIM_FIELDS_INVALID");
+  }
+  const nonceBytes = decodeBase64Url(payload.nonce);
+  if (nonceBytes.length !== 32) fail(400, "EFFECT_CLAIM_NONCE_INVALID");
+  const now = dependencies.now();
+  const issuedAt = Date.parse(payload.issued_at);
+  if (Math.abs(now - issuedAt) > 60_000) fail(403, "EFFECT_CLAIM_STALE");
+
+  const ownerKey = await dependencies.resolveOwnerKey();
+  if (ownerKey.fingerprint !== OWNER_FINGERPRINT) fail(403, "OWNER_KEY_NOT_CURRENT");
+  const status = await dependencies.getCurrentStatus(String(payload.delegation_id));
+  if (!status) fail(404, "UNKNOWN_DELEGATION");
+  if (status.status === "revoked") fail(403, "GRANT_REVOKED");
+  if (status.status === "expired" || Date.parse(String(status.expires_at)) <= now) {
+    fail(403, "GRANT_EXPIRED");
+  }
+  if (status.status !== "active") fail(503, "REVOCATION_STATUS_UNKNOWN");
+
+  const exact = [
+    ["mandate_sha256", payload.mandate_sha256],
+    ["delegate_did", payload.delegate_did],
+    ["workflow_id", payload.workflow_id],
+    ["handler", payload.handler],
+    ["effect_id", payload.effect_id],
+    ["request_sha256", payload.request_sha256],
+    ["host_id", payload.host_id],
+    ["runtime_identity_sha256", payload.runtime_identity_sha256],
+    ["scope", SCOPE],
+    ["audience", AUDIENCE],
+    ["owner_principal", OWNER_PRINCIPAL],
+    ["owner_key_id", OWNER_KEY_ID],
+    ["owner_key_fingerprint", OWNER_FINGERPRINT],
+  ] as const;
+  for (const [field, expected] of exact) {
+    if (status[field] !== expected) fail(409, "EFFECT_CLAIM_MANDATE_MISMATCH");
+  }
+
+  const signatureBytes = decodeBase64Url(input.signature);
+  if (signatureBytes.length !== 64) fail(401, "EFFECT_CLAIM_SIGNATURE_INVALID");
+  let delegatePublic: Uint8Array;
+  try {
+    delegatePublic = await didKeyEd25519PublicKey(String(payload.delegate_did));
+  } catch {
+    fail(401, "EFFECT_CLAIM_DELEGATE_KEY_INVALID");
+  }
+  const verifyKey = await crypto.subtle.importKey(
+    "raw", delegatePublic, { name: "Ed25519" }, false, ["verify"],
+  );
+  const valid = await crypto.subtle.verify(
+    { name: "Ed25519" },
+    verifyKey,
+    signatureBytes,
+    new TextEncoder().encode(input.signed_payload),
+  );
+  if (!valid) fail(401, "EFFECT_CLAIM_SIGNATURE_INVALID");
+
+  const independent = await dependencies.checkIndependentRevocation(
+    String(payload.delegation_id),
+    String(payload.mandate_sha256),
+  );
+  if (independent === "revoked") fail(403, "INDEPENDENT_REVOCATION_REPORTED");
+  if (independent !== "active") fail(503, "INDEPENDENT_REVOCATION_UNAVAILABLE");
+
+  // SQL transaction locks the issued mandate row and checks status/request
+  // digest before inserting the one-use effect claim.
+  const claimResult = await dependencies.claimEffect(payload as unknown as AgentzEffectClaimPayload);
+  if (claimResult === "revoked") fail(403, "GRANT_REVOKED");
+  if (claimResult === "expired") fail(403, "GRANT_EXPIRED");
+  if (claimResult === "unknown") fail(404, "UNKNOWN_OR_MISMATCHED_EFFECT");
+  if (claimResult === "replay") fail(409, "EFFECT_REPLAY");
+  if (claimResult !== "claimed") fail(503, "EFFECT_CLAIM_UNAVAILABLE");
+  return {
+    status: "claimed",
+    delegation_id: String(payload.delegation_id),
+    mandate_sha256: String(payload.mandate_sha256),
+  };
+}
+
 function requireFixedOwner(payload: Record<string, unknown>): void {
   if (
     payload.owner_principal !== OWNER_PRINCIPAL ||
