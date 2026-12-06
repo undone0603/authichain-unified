@@ -148,7 +148,7 @@ function issuePayload(now: number, delegationId = "delegation-12345678") {
     owner_key_fingerprint: OWNER_FINGERPRINT,
     delegation_id: delegationId,
     delegate_did: DELEGATE_DID,
-    host_id: "LAPTOP-72MAGTL2",
+    host_id: "synthetic-host-01",
     runtime_identity_sha256: "a".repeat(64),
     scope: "host-runtime-evidence-only",
     audience: "agentz://execution-boundary/v1",
