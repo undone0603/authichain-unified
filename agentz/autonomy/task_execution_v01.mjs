@@ -307,6 +307,9 @@ export function independentlyVerifyExecution({
   goal,
   plan,
   records,
+  grant,
+  ownerSignature,
+  ownerPublicKeyPem,
   agent,
   executorPublicKeyPem,
   executionReceipt,
@@ -317,6 +320,16 @@ export function independentlyVerifyExecution({
 }) {
   const planSha = validateGoalAndPlan(goal, plan);
   const normalized = validateSyntheticRecords(records);
+  const authorization = verifyOwnerGrant({
+    grant,
+    signature: ownerSignature,
+    ownerPublicKeyPem,
+    expectedTaskId: goal.id,
+    expectedPlanSha256: planSha,
+    agent,
+    agentPublicKeyPem: executorPublicKeyPem,
+    now: verifiedAt,
+  });
   if (!exactKeys(executionReceipt, [
     "schema",
     "task_id",
@@ -369,7 +382,7 @@ export function independentlyVerifyExecution({
     task_id: goal.id,
     execution_receipt_sha256: sha256(executionReceipt),
     executor_signature_valid: true,
-    authorization_signature_valid: true,
+    authorization_signature_valid: authorization.grant_sha256 === sha256(grant),
     source_digest_recomputed: true,
     output_recomputed: true,
     synthetic_scope_only: true,
@@ -528,6 +541,18 @@ export async function runSyntheticCycle(options) {
     throw new Error("interrupted_task_not_reauthorized");
   }
 
+  // Revalidate the owner grant at the actual dispatch boundary after recovery.
+  const resumedAuthorization = verifyOwnerGrant({
+    grant,
+    signature: ownerSignature,
+    ownerPublicKeyPem,
+    expectedTaskId: goal.id,
+    expectedPlanSha256: planSha,
+    agent,
+    agentPublicKeyPem: executorPublicKeyPem,
+    now: retryDueAt,
+  });
+
   // Resume the same action, retaining its original idempotency key.
   const resumedQueue = new BoundedActionQueue(afterInterruption, MAX_QUEUE_ACTIVE);
   resumedQueue.claim(goal.id, agent, retryDueAt, LEASE_TTL_MS);
@@ -544,6 +569,9 @@ export async function runSyntheticCycle(options) {
     goal,
     plan,
     records: normalizedRecords,
+    grant,
+    ownerSignature,
+    ownerPublicKeyPem,
     agent,
     executorPublicKeyPem,
     executionReceipt: execution.receipt,
@@ -583,6 +611,7 @@ export async function runSyntheticCycle(options) {
       signature: ownerSignature,
       owner_public_key_pem: ownerPublicKeyPem,
       verification: authorization,
+      verification_at_dispatch: resumedAuthorization,
     },
     execution: {
       receipt: execution.receipt,
