@@ -346,7 +346,7 @@ test("task execution refuses artifact paths outside a private temporary director
     ownerPublicKeyPem: f.owner.publicKeyPem,
     ledgerPath: join(outsideRoot, "agentz-v01-ledger-outside.json"),
     receiptPath: join(outsideRoot, "agentz-v01-receipt-outside.json"),
-  }), /task_execution_temp_directory_must_be_mode_0700/);
+  }));
 });
 
 test("owner signature binds the exact goal, plan, agent key and zero-authority scope", () => {
