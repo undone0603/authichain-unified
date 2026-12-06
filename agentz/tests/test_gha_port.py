@@ -118,7 +118,10 @@ def test_registry_runner_reports_disabled_execution_as_failed(monkeypatch, tmp_p
 
     policy = {"version": 1, "halt": False, "expires_at": 2**62, "allowed": []}
     monkeypatch.setattr(containment, "_read_operator_policy", lambda: policy)
-    denied = runner.execute(workflow, Mode.AUTO, audit_log_path=tmp_path / "runs.jsonl")
+    denied = runner.execute(
+        workflow, Mode.AUTO, audit_log_path=tmp_path / "runs.jsonl",
+        effect_authorizer=lambda _request: None,
+    )
     assert denied.status == "blocked"
     assert denied.notes == "workflow not admitted by containment policy"
 
