@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Read-only, fail-closed Linux AgentZ executable / protected image comparison.
 
-Must run on the real Linux host as root under an authenticated operator session.
+Runs as the existing unprivileged Linux runner account. Any inaccessible required
+procfs, socket, Docker, or source evidence returns HOLD; it never escalates privilege.
 Does NOT access environment variables, passwords, wallet keys, or /proc/PID/mem.
 Does NOT deploy, start, stop, or modify processes, Docker images, or Git state.
 Output is an observation, not a host-signed attestation by itself.
 
 Example:
-  sudo python3 -B agentz_live_executable_probe.py --port 8000 \
+  python3 -B agentz_live_executable_probe.py --port 8000 \
     --archive /verified/agentz-linux-arm64.tar.gz \
     --release-json /verified/release.json \
     --github-receipt-sha256 e504942018146d1ff20d36986f87bc0f9a45370487617d0dc9c4a12d74b2fc5a
@@ -59,34 +60,46 @@ def start_identity(pid: int) -> dict:
 
 def listening_socket_inodes(port: int) -> set[int]:
     inodes = set()
-    for name in ('tcp','tcp6'):
+    readable = 0
+    for name in ('tcp', 'tcp6'):
         try:
             lines = Path(f'/proc/net/{name}').read_text().splitlines()[1:]
-        except OSError:
+            readable += 1
+        except FileNotFoundError:
             continue
+        except OSError as exc:
+            raise Hold('cannot read required /proc/net listener tables') from exc
         for row in lines:
-            fields=row.split()
-            if len(fields)<10: continue
-            if fields[3]!='0A': continue  # listening
+            fields = row.split()
+            if len(fields) < 10 or fields[3] != '0A':
+                continue
             try:
-                local_port=int(fields[1].split(':')[1],16)
-                inode=int(fields[9])
-            except (IndexError,ValueError): continue
-            if local_port==port and inode>0: inodes.add(inode)
+                local_port = int(fields[1].split(':')[1], 16)
+                inode = int(fields[9])
+            except (IndexError, ValueError):
+                continue
+            if local_port == port and inode > 0:
+                inodes.add(inode)
+    require(readable > 0, 'no readable /proc/net TCP listener table')
     return inodes
-
 def pid_socket_inodes(pid: int) -> set[int]:
     found=set()
     try:
         entries=list(Path(f'/proc/{pid}/fd').iterdir())
-    except OSError:
-        return found
+    except FileNotFoundError:
+        raise Hold('candidate process disappeared while reading socket descriptors')
+    except OSError as exc:
+        raise Hold('cannot read candidate process socket descriptors') from exc
     for path in entries:
         try:
             match=SOCKET_RE.fullmatch(os.readlink(path))
             if match: found.add(int(match.group(1)))
-        except OSError:
+        except FileNotFoundError:
             continue
+        except PermissionError as exc:
+            raise Hold('cannot inspect candidate process socket descriptor') from exc
+        except OSError as exc:
+            raise Hold('cannot inspect candidate process socket descriptor') from exc
     return found
 
 def run(args: list[str], timeout: int=5) -> tuple[int,str]:
@@ -118,10 +131,28 @@ def source_evidence(pid: int) -> dict:
     except (OSError,ValueError): pass
     return result
 
+def require_complete_proc_visibility() -> None:
+    try:
+        mounts = Path('/proc/mounts').read_text().splitlines()
+    except OSError as exc:
+        raise Hold('cannot verify /proc visibility mount options') from exc
+    proc_mounts = [row.split() for row in mounts if len(row.split()) >= 4 and row.split()[1] == '/proc']
+    require(bool(proc_mounts), 'cannot identify the active /proc mount')
+    options = set(proc_mounts[0][3].split(','))
+    hidepid = next((item for item in options if item.startswith('hidepid=')), None)
+    require(hidepid in (None, 'hidepid=0'),
+            'procfs hidepid restricts complete process attribution; returning HOLD')
+
+
 def candidate_processes(port: int) -> list[dict]:
+    require_complete_proc_visibility()
     listening=listening_socket_inodes(port)
     result=[]
-    for entry in Path('/proc').iterdir():
+    try:
+        proc_entries=list(Path('/proc').iterdir())
+    except OSError as exc:
+        raise Hold('cannot enumerate required /proc process table') from exc
+    for entry in proc_entries:
         if not entry.name.isdigit():continue
         pid=int(entry.name)
         try:
@@ -140,18 +171,23 @@ def candidate_processes(port: int) -> list[dict]:
                   'matching_listener_inodes':sorted(sockets&listening)}
             data.update(source_evidence(pid))
             result.append(data)
-        except (OSError,ValueError,IndexError,StopIteration): continue
+        except FileNotFoundError:
+            continue
+        except PermissionError as exc:
+            raise Hold('cannot read required candidate process attribution evidence') from exc
+        except (OSError,ValueError,IndexError,StopIteration) as exc:
+            raise Hold('cannot read required candidate process attribution evidence') from exc
     return sorted(result,key=lambda x:x['pid'])
 
 def docker_containers() -> tuple[str,list[dict]]:
     rc,stdout=run(['docker','ps','--quiet','--no-trunc'],6)
-    if rc: return 'docker_unavailable',[]
+    if rc: raise Hold('cannot query Docker container inventory as runner account')
     cids=stdout.splitlines()
     if len(cids)>128:return 'too_many_containers',[]
     containers=[]
     for cid in cids:
         rc,raw=run(['docker','inspect',cid],6)
-        if rc:continue
+        if rc: raise Hold('cannot inspect every running Docker container as runner account')
         try:
             container=json.loads(raw)[0]
             pid=int(container.get('State',{}).get('Pid') or 0)
@@ -161,7 +197,8 @@ def docker_containers() -> tuple[str,list[dict]]:
                                'container_start':container.get('State',{}).get('StartedAt'),
                                'pid_ns_inode':ns,'init_host_pid':pid,
                                'mounts':container.get('Mounts',[])})
-        except (ValueError,KeyError,TypeError,OSError,IndexError):continue
+        except (ValueError,KeyError,TypeError,OSError,IndexError) as exc:
+            raise Hold('cannot read required Docker container process evidence') from exc
     return 'inspected',containers
 
 def verified_build_receipt(archive:Path|None,receipt:Path|None,pin:str|None) -> dict:
@@ -192,8 +229,8 @@ def verified_build_receipt(archive:Path|None,receipt:Path|None,pin:str|None) -> 
 
 def probe(port:int,archive:Path|None=None,receipt:Path|None=None,
           receipt_pin:str|None=None) -> dict:
-    require(sys.platform.startswith('linux') and os.geteuid()==0,
-            'must execute as root on actual Linux origin host')
+    require(sys.platform.startswith('linux'),
+            'must execute on the actual Linux origin host')
     now=dt.datetime.now(dt.timezone.utc).isoformat()
     boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
     baseline=verified_build_receipt(archive,receipt,receipt_pin)
