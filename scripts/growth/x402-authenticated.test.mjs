@@ -110,7 +110,11 @@ test('ghost-clearing persists before network cut and recovers without a second p
     publicKeyPem: buyerKeys.publicKey, nonce: 'b'.repeat(32),
   });
   assert.equal((await ghostRequest(base1, 'POST', '/intent', intent, buyer, intentHeaders)).status, 200);
-  assert.equal((await ghostRequest(base1, 'POST', '/settle', intent, buyer)).status, 200);
+  const concurrentSettlements = await Promise.all([
+    ghostRequest(base1, 'POST', '/settle', intent, buyer),
+    ghostRequest(base1, 'POST', '/settle', intent, buyer),
+  ]);
+  assert.deepEqual(concurrentSettlements.map(response => response.status).sort(), [200, 409]);
   await assert.rejects(ghostRequest(base1, 'POST', '/execute', intent, buyer));
 
   // Recreate the ledger and HTTP server to model a process restart.
@@ -211,5 +215,22 @@ test('ghost-clearing rejects wrong buyers, replayed nonces, tampering, and revok
   assert.equal(
     (await ghostRequest(revokedLab.base, 'POST', '/intent', { tx_ref: 'revoked-1' }, buyer)).status,
     403,
+  );
+
+  const rotatedBuyer = generateKeyPairSync('ed25519');
+  const rotatedKeys = {
+    ...rotatedBuyer,
+    publicKey: rotatedBuyer.publicKey.export({ format: 'pem', type: 'spki' }),
+  };
+  const rotatedLab = await startGhostLab(
+    t, join(directory, 'rotated-ledger.json'), rotatedKeys, receiptSigner,
+  );
+  assert.equal(
+    (await ghostRequest(rotatedLab.base, 'POST', '/intent', { tx_ref: 'old-key-1' }, buyer)).status,
+    403,
+  );
+  assert.equal(
+    (await ghostRequest(rotatedLab.base, 'POST', '/intent', { tx_ref: 'new-key-1' }, rotatedBuyer)).status,
+    200,
   );
 });
