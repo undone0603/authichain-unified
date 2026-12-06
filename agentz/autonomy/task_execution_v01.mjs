@@ -8,6 +8,7 @@
 import {
   createHash,
   createPublicKey,
+  randomUUID,
   sign,
   verify,
 } from "node:crypto";
@@ -17,10 +18,13 @@ import {
   linkSync,
   mkdirSync,
   openSync,
+  realpathSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
 
 const {
   attemptAction,
@@ -249,6 +253,16 @@ export class BoundedActionQueue {
     if (!Number.isInteger(ttlMs) || ttlMs < 1000 || ttlMs > 60_000) {
       throw new Error("invalid_lease_ttl");
     }
+    const current = this.log.ledger.get(actionId);
+    if (!current) throw new Error("missing_action");
+    if (current.state === "running") {
+      const leaseIsActive =
+        current.lease_owner &&
+        current.lease_expires_at &&
+        current.lease_expires_at > now.toISOString();
+      throw new Error(leaseIsActive ? "lease_held" : "recovery_required");
+    }
+    if (current.state !== "authorized") throw new Error("not_dispatchable");
     return beginExecution(this.log, actionId, agent, now, ttlMs);
   }
 }
@@ -402,11 +416,35 @@ export function independentlyVerifyExecution({
   return { verificationReceipt, verificationSignature };
 }
 
+function validatePrivateTemporaryPaths(ledgerPath, receiptPath) {
+  const ledger = resolve(ledgerPath);
+  const receipt = resolve(receiptPath);
+  if (ledger === receipt || dirname(ledger) !== dirname(receipt)) {
+    throw new Error("ledger_and_receipt_must_share_private_directory");
+  }
+
+  const tempRoot = realpathSync(tmpdir());
+  const parent = realpathSync(dirname(ledger));
+  const relativeParent = relative(tempRoot, parent);
+  if (
+    !relativeParent ||
+    relativeParent === ".." ||
+    relativeParent.startsWith(".." + sep) ||
+    isAbsolute(relativeParent)
+  ) {
+    throw new Error("task_execution_paths_must_be_under_private_temp_directory");
+  }
+  const parentStat = statSync(parent);
+  if (!parentStat.isDirectory() || (parentStat.mode & 0o077) !== 0) {
+    throw new Error("task_execution_temp_directory_must_be_mode_0700");
+  }
+  return { ledgerPath: ledger, receiptPath: receipt };
+}
+
 function persistReceiptAtomically(receiptPath, bundle) {
   const parent = dirname(receiptPath);
   mkdirSync(parent, { recursive: true, mode: 0o700 });
-  const temporary = receiptPath + "." + process.pid + "." +
-    sha256(String(Math.random())).slice(0, 12) + ".tmp";
+  const temporary = receiptPath + "." + process.pid + "." + randomUUID() + ".tmp";
   const bytes = Buffer.from(JSON.stringify(bundle, null, 2) + "\n", "utf8");
   const fd = openSync(temporary, "wx", 0o600);
   try {
@@ -487,6 +525,7 @@ export async function runSyntheticCycle(options) {
 
   const planSha = validateGoalAndPlan(goal, plan);
   const normalizedRecords = validateSyntheticRecords(records);
+  const isolatedPaths = validatePrivateTemporaryPaths(ledgerPath, receiptPath);
   const authorization = verifyOwnerGrant({
     grant,
     signature: ownerSignature,
@@ -498,7 +537,7 @@ export async function runSyntheticCycle(options) {
     now: startedAt,
   });
 
-  const log = new FileContinuityLog(ledgerPath);
+  const log = new FileContinuityLog(isolatedPaths.ledgerPath);
   const queue = new BoundedActionQueue(log, MAX_QUEUE_ACTIVE);
   const idempotencyKey = "synthetic-v0.1:" + goal.id + ":" + planSha;
   const created = queue.enqueue({
@@ -515,6 +554,19 @@ export async function runSyntheticCycle(options) {
   if (!created.created || created.action.state !== "authorized") {
     throw new Error("task_not_newly_authorized");
   }
+
+  // Revalidate at the first dispatch boundary; enqueue-time approval alone is
+  // not sufficient when the agent has since been revoked or the grant expired.
+  verifyOwnerGrant({
+    grant,
+    signature: ownerSignature,
+    ownerPublicKeyPem,
+    expectedTaskId: goal.id,
+    expectedPlanSha256: planSha,
+    agent,
+    agentPublicKeyPem: executorPublicKeyPem,
+    now: startedAt,
+  });
 
   // Dispatch once, then simulate process interruption before any side effect.
   queue.claim(goal.id, agent, startedAt, LEASE_TTL_MS);
@@ -634,7 +686,7 @@ export async function runSyntheticCycle(options) {
     ],
   };
 
-  const receiptSha = persistReceiptAtomically(receiptPath, bundle);
+  const receiptSha = persistReceiptAtomically(isolatedPaths.receiptPath, bundle);
   const currentLog = new FileContinuityLog(ledgerPath);
   const current = currentLog.ledger.get(goal.id);
   if (current?.state !== "running" || current.lease_owner !== agent.agent_id) {
@@ -661,7 +713,7 @@ export async function runSyntheticCycle(options) {
 
   return {
     action: completed,
-    receipt_path: receiptPath,
+    receipt_path: isolatedPaths.receiptPath,
     receipt_sha256: receiptSha,
     recovery,
     reusable_skill: reusableSkill,
