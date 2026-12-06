@@ -1,5 +1,5 @@
 // Isolated local HTTP lifecycle lab. Synthetic records only: no chain, wallet, funds, or production APIs.
-import { createHash, createPublicKey, sign, verify } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, sign, verify } from 'node:crypto';
 import { createServer } from 'node:http';
 import {
   closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync,
@@ -33,7 +33,7 @@ function canonicalRequest(method, path, body, nonce, expiresAt) {
 export function signGhostRequest({
   method, path, body = null, privateKey, publicKeyPem, nonce, expiresAt = Date.now() + 30000,
 }) {
-  const requestNonce = nonce ?? digest(String(Math.random()) + String(Date.now())).slice(0, 32);
+  const requestNonce = nonce ?? randomBytes(16).toString('hex');
   const message = canonicalRequest(method, path, body, requestNonce, expiresAt);
   return {
     'content-type': 'application/json',
