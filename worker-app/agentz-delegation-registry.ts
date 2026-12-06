@@ -565,10 +565,42 @@ export async function ingestOwnerSignedDelegationEvent(
   };
 }
 
+async function readBoundedBytes(
+  stream: ReadableStream<Uint8Array> | null,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  if (!stream) return new Uint8Array();
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("response too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return concatBytes(...chunks);
+}
+
 async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length > maxBytes) throw new Error("response too large");
+  const bytes = await readBoundedBytes(response.body, maxBytes);
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+}
+
+async function readBoundedRequestText(
+  request: Request,
+  maxBytes: number,
+): Promise<string> {
+  const bytes = await readBoundedBytes(request.body, maxBytes);
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
 function supabaseSettings(env: AgentzDelegationEnv): { root: string; key: string } {
@@ -707,9 +739,15 @@ export function registerAgentzDelegationRegistry<
     }
     let body: unknown;
     try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: "REQUEST_JSON_INVALID" }, 400, NO_STORE);
+      const rawBody = await readBoundedRequestText(c.req.raw, 64 * 1024);
+      body = JSON.parse(rawBody);
+    } catch (error) {
+      const tooLarge = error instanceof Error && error.message === "response too large";
+      return c.json(
+        { error: tooLarge ? "REQUEST_TOO_LARGE" : "REQUEST_JSON_INVALID" },
+        tooLarge ? 413 : 400,
+        NO_STORE,
+      );
     }
     if (
       !body || typeof body !== "object" || Array.isArray(body) ||
@@ -749,6 +787,23 @@ export function registerAgentzDelegationRegistry<
           404,
           NO_STORE,
         );
+      }
+      try {
+        await resolvePinnedOwnerSshKey();
+      } catch (error) {
+        if (error instanceof DelegationRegistryError && error.status === 403) {
+          return c.json(
+            {
+              ...status,
+              registry_status: status.status,
+              status: "revoked",
+              revocation_reason: "OWNER_KEY_NOT_CURRENT",
+            },
+            200,
+            NO_STORE,
+          );
+        }
+        throw error;
       }
       return c.json(status, 200, NO_STORE);
     } catch (error) {
