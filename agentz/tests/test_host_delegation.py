@@ -168,7 +168,7 @@ def _mandate(now: datetime, delegation_id: str = "synthetic-grant-0001") -> dict
     }
 
 
-def _authorizer(monkeypatch, *, witness="active", runtime=None, worker_status="active", owner_revoked=False):
+def _authorizer(*, witness="active", runtime=None, worker_status="active", owner_revoked=False):
     now = datetime.now(timezone.utc).replace(microsecond=0)
     owner_private = Ed25519PrivateKey.generate()
     owner_public = owner_private.public_key().public_bytes(
