@@ -50,6 +50,10 @@ export type DelegationStatusRow = {
   owner_key_id: string;
   owner_key_fingerprint: string;
   delegate_did: string;
+  workflow_id: string;
+  handler: string;
+  effect_id: string;
+  request_sha256: string;
   host_id: string;
   runtime_identity_sha256: string;
   scope: string;
@@ -387,7 +391,8 @@ function validateIssuedMandate(
 ): void {
   const keys = [
     "schema", "event_type", "owner_principal", "owner_key_id",
-    "owner_key_fingerprint", "delegation_id", "delegate_did", "host_id",
+    "owner_key_fingerprint", "delegation_id", "delegate_did", "workflow_id",
+    "handler", "effect_id", "request_sha256", "host_id",
     "runtime_identity_sha256", "scope", "audience", "issued_at", "expires_at",
     "allowed_actions", "prohibited_actions", "spend_limit_usd",
     "redelegation_allowed", "revocation_reference",
@@ -399,6 +404,10 @@ function validateIssuedMandate(
     fail(400, "MANDATE_SCHEMA_MISMATCH");
   }
   if (!isSafeId(payload.delegation_id) || !isDid(payload.delegate_did) ||
+      typeof payload.workflow_id !== "string" || !payload.workflow_id || payload.workflow_id.length > 200 ||
+      typeof payload.handler !== "string" || !payload.handler || payload.handler.length > 200 ||
+      payload.effect_id !== "collect_host_runtime_evidence" ||
+      !isSha256(payload.request_sha256) ||
       typeof payload.host_id !== "string" || !payload.host_id ||
       payload.host_id.length > 200 ||
       !isSha256(payload.runtime_identity_sha256)) {
@@ -437,7 +446,8 @@ function validateRevocation(
 ): void {
   const keys = [
     "schema", "event_type", "owner_principal", "owner_key_id",
-    "owner_key_fingerprint", "delegation_id", "delegate_did", "host_id",
+    "owner_key_fingerprint", "delegation_id", "delegate_did", "workflow_id",
+    "handler", "effect_id", "request_sha256", "host_id",
     "runtime_identity_sha256", "scope", "audience", "mandate_sha256",
     "issued_at", "expires_at", "effective_at", "reason_code",
     "revocation_reference",
@@ -449,6 +459,10 @@ function validateRevocation(
     fail(400, "REVOCATION_SCHEMA_MISMATCH");
   }
   if (!isSafeId(payload.delegation_id) || !isDid(payload.delegate_did) ||
+      typeof payload.workflow_id !== "string" || !payload.workflow_id || payload.workflow_id.length > 200 ||
+      typeof payload.handler !== "string" || !payload.handler || payload.handler.length > 200 ||
+      payload.effect_id !== "collect_host_runtime_evidence" ||
+      !isSha256(payload.request_sha256) ||
       typeof payload.host_id !== "string" || !payload.host_id ||
       payload.host_id.length > 200 ||
       !isSha256(payload.runtime_identity_sha256) ||
@@ -524,6 +538,10 @@ export async function ingestOwnerSignedDelegationEvent(
       payload.owner_key_id === existing.owner_key_id &&
       payload.owner_key_fingerprint === existing.owner_key_fingerprint &&
       payload.delegate_did === existing.delegate_did &&
+      payload.workflow_id === existing.workflow_id &&
+      payload.handler === existing.handler &&
+      payload.effect_id === existing.effect_id &&
+      payload.request_sha256 === existing.request_sha256 &&
       payload.host_id === existing.host_id &&
       payload.runtime_identity_sha256 === existing.runtime_identity_sha256 &&
       payload.scope === existing.scope &&
@@ -544,6 +562,10 @@ export async function ingestOwnerSignedDelegationEvent(
     owner_key_id: OWNER_KEY_ID,
     owner_key_fingerprint: OWNER_FINGERPRINT,
     delegate_did: String(payload.delegate_did),
+    workflow_id: String(payload.workflow_id),
+    handler: String(payload.handler),
+    effect_id: String(payload.effect_id),
+    request_sha256: String(payload.request_sha256),
     host_id: String(payload.host_id),
     runtime_identity_sha256: String(payload.runtime_identity_sha256),
     scope: SCOPE,
@@ -643,7 +665,7 @@ async function getIssuedFromSupabase(
   delegationId: string,
 ): Promise<DelegationStatusRow | null> {
   const query = new URLSearchParams({
-    select: "delegation_id,owner_principal,owner_key_id,owner_key_fingerprint,delegate_did,host_id,runtime_identity_sha256,scope,audience,mandate_sha256,issued_at,expires_at",
+    select: "delegation_id,owner_principal,owner_key_id,owner_key_fingerprint,delegate_did,workflow_id,handler,effect_id,request_sha256,host_id,runtime_identity_sha256,scope,audience,mandate_sha256,issued_at,expires_at",
     delegation_id: "eq." + delegationId,
     event_type: "eq.owner_delegation.issued",
   });
@@ -705,7 +727,7 @@ async function getCurrentStatus(
   delegationId: string,
 ): Promise<Record<string, unknown> | null> {
   const query = new URLSearchParams({
-    select: "delegation_id,mandate_sha256,status,event_id,event_sha256,issued_at,expires_at,effective_at,checked_at",
+    select: "delegation_id,mandate_sha256,status,event_id,event_sha256,owner_principal,owner_key_id,owner_key_fingerprint,delegate_did,workflow_id,handler,effect_id,request_sha256,host_id,runtime_identity_sha256,scope,audience,issued_at,expires_at,effective_at,checked_at",
     delegation_id: "eq." + delegationId,
   });
   const response = await supabaseFetch(
