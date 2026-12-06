@@ -37,6 +37,10 @@ function eventRow(
     owner_key_id: KEY_ID,
     owner_key_fingerprint: FINGERPRINT,
     delegate_did: DELEGATE,
+    workflow_id: "synthetic_pg_runtime_audit",
+    handler: "synthetic_pg_evidence",
+    effect_id: "collect_host_runtime_evidence",
+    request_sha256: "d".repeat(64),
     host_id: "synthetic-pg-host",
     runtime_identity_sha256: RUNTIME_DIGEST,
     scope: SCOPE,
@@ -62,18 +66,18 @@ async function insert(row: Record<string, unknown>) {
   return db.query<{ event_id: string }>(
     "INSERT INTO public.agentz_owner_delegation_status_events " +
     "(event_type,delegation_id,owner_principal,owner_key_id," +
-    "owner_key_fingerprint,delegate_did,host_id,runtime_identity_sha256," +
-    "scope,audience,mandate_sha256,event_sha256,signature_namespace," +
-    "signed_payload,signature_ssh,issued_at,expires_at,effective_at,reason_code) " +
-    "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) " +
+    "owner_key_fingerprint,delegate_did,workflow_id,handler,effect_id,request_sha256," +
+    "host_id,runtime_identity_sha256,scope,audience,mandate_sha256,event_sha256," +
+    "signature_namespace,signed_payload,signature_ssh,issued_at,expires_at,effective_at,reason_code) " +
+    "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) " +
     "RETURNING event_id",
     [
       row.event_type, row.delegation_id, row.owner_principal, row.owner_key_id,
-      row.owner_key_fingerprint, row.delegate_did, row.host_id,
-      row.runtime_identity_sha256, row.scope, row.audience,
-      row.mandate_sha256, row.event_sha256, row.signature_namespace,
-      row.signed_payload, row.signature_ssh, row.issued_at, row.expires_at,
-      row.effective_at, row.reason_code,
+      row.owner_key_fingerprint, row.delegate_did, row.workflow_id, row.handler,
+      row.effect_id, row.request_sha256, row.host_id, row.runtime_identity_sha256,
+      row.scope, row.audience, row.mandate_sha256, row.event_sha256,
+      row.signature_namespace, row.signed_payload, row.signature_ssh,
+      row.issued_at, row.expires_at, row.effective_at, row.reason_code,
     ],
   );
 }
