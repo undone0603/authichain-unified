@@ -16,6 +16,7 @@ import {
   closeSync,
   fsyncSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   openSync,
   realpathSync,
@@ -329,6 +330,7 @@ export function independentlyVerifyExecution({
   executionReceipt,
   executionSignature,
   verifierId,
+  verifierPublicKeyPem,
   verifierPrivateKeyPem,
   verifiedAt = new Date(),
 }) {
@@ -391,6 +393,21 @@ export function independentlyVerifyExecution({
     throw new Error("independent_recomputation_failed");
   }
 
+  const verifierKeyHash = publicKeyFingerprint(verifierPublicKeyPem);
+  const derivedVerifierPublicKey = createPublicKey(verifierPrivateKeyPem);
+  const derivedVerifierKeyHash = createHash("sha256")
+    .update(derivedVerifierPublicKey.export({ type: "spki", format: "der" }))
+    .digest("hex");
+  if (
+    typeof verifierId !== "string" ||
+    verifierId.trim().length === 0 ||
+    verifierId === agent.agent_id ||
+    verifierKeyHash !== derivedVerifierKeyHash ||
+    verifierKeyHash === publicKeyFingerprint(executorPublicKeyPem)
+  ) {
+    throw new Error("verifier_identity_or_key_not_independent");
+  }
+
   const verificationReceipt = {
     schema: TASK_EXECUTION_V01 + ".verification",
     task_id: goal.id,
@@ -416,6 +433,18 @@ export function independentlyVerifyExecution({
   return { verificationReceipt, verificationSignature };
 }
 
+function rejectLinkedArtifactPath(filePath) {
+  try {
+    const entry = lstatSync(filePath);
+    if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink !== 1) {
+      throw new Error("task_execution_artifact_must_be_unlinked_regular_file");
+    }
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+}
+
 function validatePrivateTemporaryPaths(ledgerPath, receiptPath) {
   const ledger = resolve(ledgerPath);
   const receipt = resolve(receiptPath);
@@ -438,6 +467,8 @@ function validatePrivateTemporaryPaths(ledgerPath, receiptPath) {
   if (!parentStat.isDirectory() || (parentStat.mode & 0o077) !== 0) {
     throw new Error("task_execution_temp_directory_must_be_mode_0700");
   }
+  rejectLinkedArtifactPath(ledger);
+  rejectLinkedArtifactPath(receipt);
   return { ledgerPath: ledger, receiptPath: receipt };
 }
 
@@ -629,6 +660,7 @@ export async function runSyntheticCycle(options) {
     executionReceipt: execution.receipt,
     executionSignature: execution.signature,
     verifierId,
+    verifierPublicKeyPem,
     verifierPrivateKeyPem,
     verifiedAt: new Date(retryDueAt.getTime() + 2),
   });
