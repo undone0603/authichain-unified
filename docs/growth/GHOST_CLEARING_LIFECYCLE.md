@@ -32,7 +32,8 @@ The word `settled` in the synthetic fixture must never be interpreted as real fi
 - Process-restart simulation: after execution persists and the HTTP connection is intentionally dropped, a new ledger/server instance recovers the original result without another simulated payment.
 - Request signatures bind protocol version, HTTP method, path, body digest, nonce and expiry.
 - Buyer-key pinning, revoked-key rejection, nonce replay rejection and body-tampering rejection.
-- Duplicate settlement, duplicate execution and duplicate acknowledgement rejection.
+- Concurrent and sequential duplicate settlement, duplicate execution and duplicate acknowledgement rejection.
+- Old buyer-key rejection after configuration rotation; revocation is injected test configuration, not an administrative API.
 - Buyer acknowledgement is required before the fixture emits its Ed25519 receipt.
 - Receipt includes an explicit `kid`; the test verifies the signature with a separately held public key.
 - No external payment, wallet signing, chain transfer, email, database write or production API call.
