@@ -56,7 +56,7 @@ test('invalid dated offers never trigger RPC or qualify revenue',async()=>{
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateKeyPairSync, verify as verifyReceipt } from 'node:crypto';
+import { verify as verifyReceipt } from 'node:crypto';
 import {
   createGhostClearingServer, JsonFileLedger, signGhostRequest, ghostKeyFingerprint,
 } from './ghost-clearing-lifecycle.mjs';
