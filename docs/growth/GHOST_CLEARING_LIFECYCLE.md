@@ -8,23 +8,23 @@ The external VibeMirror-coder/n8n-nodes-omnidome example demonstrates a useful l
 
 AuthiChain already has a separate read-only x402 evidence path:
 
-- \`scripts/growth/x402-base-receipt.mjs\` independently checks a Base USDC transfer receipt and confirmation depth.
-- \`scripts/growth/x402-reconcile.mjs\` joins the dated offer, request, transaction and delivery evidence.
-- \`reconcileAuthenticated()\` verifies delivery signatures against a separately supplied trusted Ed25519 public key.
-- \`scripts/growth/x402-authenticated.test.mjs\` and the other x402 suites already cover invalid offer terms, wrong keys, invalid signatures, RPC outages, failed receipts and partial-evidence accounting.
+- `scripts/growth/x402-base-receipt.mjs` independently checks a Base USDC transfer receipt and confirmation depth.
+- `scripts/growth/x402-reconcile.mjs` joins the dated offer, request, transaction and delivery evidence.
+- `reconcileAuthenticated()` verifies delivery signatures against a separately supplied trusted Ed25519 public key.
+- `scripts/growth/x402-authenticated.test.mjs` and the other x402 suites already cover invalid offer terms, wrong keys, invalid signatures, RPC outages, failed receipts and partial-evidence accounting.
 
-The new \`scripts/growth/ghost-clearing-lifecycle.mjs\` is deliberately a local-only HTTP lifecycle fixture. The authenticated test suite now exercises it alongside the existing x402 reconciliation tests.
+The new `scripts/growth/ghost-clearing-lifecycle.mjs` is deliberately a local-only HTTP lifecycle fixture. The authenticated test suite now exercises it alongside the existing x402 reconciliation tests.
 
 ## State mapping
 
 | Synthetic lab state | Meaning in the fixture | Production evidence still required |
 |---|---|---|
-| \`QUOTED\` | Local intent recorded | Independently trusted offer version, buyer identity and exact authorization |
-| \`SIMULATED_SETTLED\` | Test-only transition; no funds move | Actual Stripe settlement or independently verified chain receipt |
-| \`RESULT_PERSISTED\` | Result and digest committed before the simulated connection drop | Durable production database transaction and recoverable fulfillment record |
-| \`SETTLED_AND_DELIVERED\` | Buyer acknowledgement recorded in the lab | Authenticated buyer acceptance tied to the same order, buyer, artifact digest and contract |
+| `QUOTED` | Local intent recorded | Independently trusted offer version, buyer identity and exact authorization |
+| `SIMULATED_SETTLED` | Test-only transition; no funds move | Actual Stripe settlement or independently verified chain receipt |
+| `RESULT_PERSISTED` | Result and digest committed before the simulated connection drop | Durable production database transaction and recoverable fulfillment record |
+| `SETTLED_AND_DELIVERED` | Buyer acknowledgement recorded in the lab | Authenticated buyer acceptance tied to the same order, buyer, artifact digest and contract |
 
-The word \`settled\` in the synthetic fixture must never be interpreted as real financial settlement. The fixture explicitly reports \`real_chain_transfers: 0\` and never contacts an RPC, Stripe, a wallet, or a production endpoint.
+The word `settled` in the synthetic fixture must never be interpreted as real financial settlement. The fixture explicitly reports `real_chain_transfers: 0` and never contacts an RPC, Stripe, a wallet, or a production endpoint.
 
 ## Implemented regression coverage
 
@@ -34,16 +34,16 @@ The word \`settled\` in the synthetic fixture must never be interpreted as real 
 - Buyer-key pinning, revoked-key rejection, nonce replay rejection and body-tampering rejection.
 - Duplicate settlement, duplicate execution and duplicate acknowledgement rejection.
 - Buyer acknowledgement is required before the fixture emits its Ed25519 receipt.
-- Receipt includes an explicit \`kid\`; the test verifies the signature with a separately held public key.
+- Receipt includes an explicit `kid`; the test verifies the signature with a separately held public key.
 - No external payment, wallet signing, chain transfer, email, database write or production API call.
 
 Run the existing focused test command:
 
-\`\`\`sh
+```sh
 node --test scripts/growth/x402-authenticated.test.mjs scripts/growth/x402-base-receipt.test.mjs scripts/growth/x402-reconcile.test.mjs
-\`\`\`
+```
 
-The ghost lifecycle assertions are imported by \`x402-authenticated.test.mjs\`, which is already included in the repository's GitHub Actions and CircleCI focused test lists. No new CI workflow or paid infrastructure is required.
+The ghost lifecycle assertions are imported by `x402-authenticated.test.mjs`, which is already included in the repository's GitHub Actions and CircleCI focused test lists. No new CI workflow or paid infrastructure is required.
 
 ## Explicit non-goals and remaining production gates
 
@@ -63,4 +63,4 @@ A signed receipt proves only that the holder of a particular key signed the incl
 
 ## Safety boundary
 
-This work is source-only and test-only. It does not change \`humanHold\`, \`production_send=false\`, owner approval requirements, release protections, payment configuration, production keys, or AgentZ runtime HOLD. No merge or deployment is authorized by a passing synthetic test.
+This work is source-only and test-only. It does not change `humanHold`, `production_send=false`, owner approval requirements, release protections, payment configuration, production keys, or AgentZ runtime HOLD. No merge or deployment is authorized by a passing synthetic test.
