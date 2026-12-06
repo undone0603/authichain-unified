@@ -126,6 +126,9 @@ def test_registry_runner_reports_disabled_execution_as_failed(monkeypatch, tmp_p
     assert denied.notes == "workflow not admitted by containment policy"
 
     policy["allowed"].append({"workflow_id": workflow.id, "handler": workflow.handler})
-    result = runner.execute(workflow, Mode.AUTO, audit_log_path=tmp_path / "runs.jsonl")
+    result = runner.execute(
+        workflow, Mode.AUTO, audit_log_path=tmp_path / "runs.jsonl",
+        effect_authorizer=lambda _request: None,
+    )
     assert result.status == "failed"
     assert "host execution disabled" in result.error
