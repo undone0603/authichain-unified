@@ -8,7 +8,7 @@ import {
 import { dirname } from 'node:path';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
-const validId = value => typeof value === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(value);
+const validId = value => typeof value === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value);
 const send = (res, status, value) => {
   if (res.destroyed) return;
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -69,6 +69,8 @@ export class JsonFileLedger {
       closeSync(fd);
     }
     renameSync(temporary, this.filePath);
+    const directoryFd = openSync(dirname(this.filePath), 'r');
+    try { fsyncSync(directoryFd); } finally { closeSync(directoryFd); }
   }
 
   getRecord(id) {
@@ -124,7 +126,9 @@ export function createGhostClearingServer({
       typeof ledger.setRecord !== 'function' || typeof ledger.consumeNonce !== 'function') {
     throw Error('ledger_adapter_required');
   }
-  if (!buyerPublicKey || !receiptPrivateKey || !validId(receiptKid)) {
+  if (!buyerPublicKey || !receiptPrivateKey || !validId(receiptKid) ||
+      typeof now !== 'function' || !Number.isSafeInteger(nonceTtlMs) || nonceTtlMs < 1000 || nonceTtlMs > 60000 ||
+      !Number.isSafeInteger(maxBodyBytes) || maxBodyBytes < 1 || maxBodyBytes > 1048576) {
     throw Error('pinned_buyer_and_receipt_keys_required');
   }
   const buyerFingerprint = ghostKeyFingerprint(buyerPublicKey);
@@ -154,7 +158,7 @@ export function createGhostClearingServer({
     const expiresAt = Number(req.headers['x-exp']);
     const currentTime = now();
     if (!/^[0-9a-f]{32}$/.test(nonce) || !Number.isSafeInteger(expiresAt) ||
-        expiresAt < currentTime || expiresAt > currentTime + 60000) {
+        expiresAt < currentTime || expiresAt > currentTime + nonceTtlMs) {
       throw Error('auth_expired_or_invalid');
     }
     const signature = String(req.headers['x-signature'] || '');
@@ -183,10 +187,13 @@ export function createGhostClearingServer({
         const id = body?.tx_ref;
         if (!validId(id)) throw Error('invalid_tx_ref');
         if (ledger.getRecord(id)) throw Error('duplicate_intent');
+        if (body.amount_atomic !== undefined && !/^[1-9][0-9]*$/.test(String(body.amount_atomic))) {
+          throw Error('invalid_amount_atomic');
+        }
         const record = {
           tx_ref: id,
           state: 'QUOTED',
-          amount_atomic: /^[0-9]+$/.test(String(body.amount_atomic ?? '0')) ? String(body.amount_atomic ?? '0') : '0',
+          amount_atomic: String(body.amount_atomic ?? '0'),
           created_at: now(),
         };
         ledger.setRecord(id, record);
