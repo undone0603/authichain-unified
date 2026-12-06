@@ -5,6 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from agentz.core import containment, runner
+from agentz.core.delegation import DelegationDenied
 from agentz.core.modes import Mode
 
 
@@ -85,3 +86,40 @@ def test_dry_run_is_unchanged(monkeypatch):
         raise AssertionError("dry-run does not read live policy")
     monkeypatch.setattr(containment, "_read_operator_policy", forbidden)
     assert containment.live_dispatch_denial(workflow(), "dry-run", None) is None
+
+
+def test_live_runner_requires_admission_preflight_before_handler_or_context(monkeypatch, tmp_path):
+    calls = []
+    class DenyingAuthorizer:
+        def preflight(self, workflow):
+            calls.append(("preflight", workflow.id))
+            raise DelegationDenied("INDEPENDENT_REVOCATION_UNAVAILABLE")
+        def __call__(self, request):
+            calls.append(("effect", request.effect_id))
+
+    monkeypatch.setattr(runner, "live_dispatch_denial", lambda *args: None)
+    monkeypatch.setattr(runner, "check_all", lambda _: ([], []))
+    importer = Mock(side_effect=AssertionError("handler must not import"))
+    monkeypatch.setattr(runner.importlib, "import_module", importer)
+    wf = workflow(context_fetcher="echo must-not-run")
+    result = runner.execute(
+        wf, Mode.AUTO, audit_log_path=tmp_path / "audit",
+        effect_authorizer=DenyingAuthorizer(),
+    )
+    assert result.status == "blocked"
+    assert result.notes == "delegation admission: INDEPENDENT_REVOCATION_UNAVAILABLE"
+    assert calls == [("preflight", wf.id)]
+    importer.assert_not_called()
+
+
+def test_bare_effect_callback_is_not_an_admission_authorizer(monkeypatch, tmp_path):
+    monkeypatch.setattr(runner, "live_dispatch_denial", lambda *args: None)
+    importer = Mock(side_effect=AssertionError("handler must not import"))
+    monkeypatch.setattr(runner.importlib, "import_module", importer)
+    result = runner.execute(
+        workflow(), Mode.AUTO, audit_log_path=tmp_path / "audit",
+        effect_authorizer=lambda _request: None,
+    )
+    assert result.status == "blocked"
+    assert "admission preflight unavailable" in result.notes
+    importer.assert_not_called()
