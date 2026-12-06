@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  createPublicKey,
   generateKeyPairSync,
   sign,
 } from "node:crypto";
 import {
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -25,6 +25,7 @@ import {
 } from "./task_execution_v01.mjs";
 
 import {
+  attemptAction,
   beginExecution,
   ContinuityLog,
   FileContinuityLog,
@@ -38,6 +39,10 @@ function keyPair() {
     privateKeyPem: pair.privateKey.export({ type: "pkcs8", format: "pem" }),
     publicKeyPem: pair.publicKey.export({ type: "spki", format: "pem" }),
   };
+}
+
+function fingerprint(pem) {
+  return sha256(createPublicKey(pem).export({ type: "spki", format: "der" }));
 }
 
 function fixture(now = new Date("2026-12-06T22:00:00.000Z")) {
@@ -80,7 +85,7 @@ function fixture(now = new Date("2026-12-06T22:00:00.000Z")) {
     task_id: goal.id,
     agent_id: agent.agent_id,
     agent_identity_version: agent.identity_version,
-    agent_public_key_sha256: (awaitableFingerprint(executor.publicKeyPem)),
+    agent_public_key_sha256: fingerprint(executor.publicKeyPem),
     plan_sha256: sha256(plan),
     capability: "inspect",
     resource_scope: "inline_fixture_only",
@@ -112,15 +117,8 @@ function fixture(now = new Date("2026-12-06T22:00:00.000Z")) {
   };
 }
 
-function awaitableFingerprint(pem) {
-  const { createPublicKey } = require("node:crypto");
-  return sha256(createPublicKey(pem).export({ type: "spki", format: "der" }));
-}
-
 function tempWorkspace() {
-  const path = mkdtempSync(join(tmpdir(), "agentz-task-execution-v01-"));
-  mkdirSync(path, { recursive: true, mode: 0o700 });
-  return path;
+  return mkdtempSync(join(tmpdir(), "agentz-task-execution-v01-"));
 }
 
 test("synthetic cycle completes through recovery and produces a reusable skill", async () => {
@@ -131,6 +129,7 @@ test("synthetic cycle completes through recovery and produces a reusable skill",
     const receiptPath = join(root, "receipt.json");
     const result = await runSyntheticCycle({
       ...f,
+      startedAt: f.now,
       verifierId: "independent-fixture-verifier",
       executorPrivateKeyPem: f.executor.privateKeyPem,
       executorPublicKeyPem: f.executor.publicKeyPem,
@@ -312,11 +311,7 @@ test("recovery quarantines an uncertain submitted operation instead of retrying 
     correlation_id: "corr-uncertain",
     measurement_definition: "unknown external outcome is quarantined",
   };
-  const { action } = (await import("../../src/lib/founder-exit/ledger.ts")).attemptAction(
-    log,
-    input,
-    f.now
-  );
+  const { action } = attemptAction(log, input, f.now);
   beginExecution(log, action.action_id, f.agent, f.now, 1000);
   markSubmitted(log, action.action_id, f.agent.agent_id, new Date(f.now.getTime() + 1));
   const result = recover(log, new Date(f.now.getTime() + 2000), {
@@ -328,21 +323,27 @@ test("recovery quarantines an uncertain submitted operation instead of retrying 
   assert.equal(log.ledger.get(action.action_id).state, "reconciliation_required");
 });
 
-test("synthetic task validator rejects duplicate and malformed records", () => {
+test("synthetic task validator rejects duplicate and malformed records before writing", async () => {
   const f = fixture();
-  assert.throws(() => runSyntheticCycle({
-    ...f,
-    records: [
-      { id: "same-record", kind: "document" },
-      { id: "same-record", kind: "observation" },
-    ],
-    verifierId: "verifier",
-    executorPrivateKeyPem: f.executor.privateKeyPem,
-    executorPublicKeyPem: f.executor.publicKeyPem,
-    verifierPrivateKeyPem: f.verifier.privateKeyPem,
-    verifierPublicKeyPem: f.verifier.publicKeyPem,
-    ownerPublicKeyPem: f.owner.publicKeyPem,
-    ledgerPath: "/tmp/agentz-v01-invalid/actions.json",
-    receiptPath: "/tmp/agentz-v01-invalid/receipt.json",
-  }), /invalid_synthetic_record/);
+  const root = tempWorkspace();
+  try {
+    await assert.rejects(runSyntheticCycle({
+      ...f,
+      startedAt: f.now,
+      records: [
+        { id: "same-record", kind: "document" },
+        { id: "same-record", kind: "observation" },
+      ],
+      verifierId: "verifier",
+      executorPrivateKeyPem: f.executor.privateKeyPem,
+      executorPublicKeyPem: f.executor.publicKeyPem,
+      verifierPrivateKeyPem: f.verifier.privateKeyPem,
+      verifierPublicKeyPem: f.verifier.publicKeyPem,
+      ownerPublicKeyPem: f.owner.publicKeyPem,
+      ledgerPath: join(root, "actions.json"),
+      receiptPath: join(root, "receipt.json"),
+    }), /invalid_synthetic_record/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
