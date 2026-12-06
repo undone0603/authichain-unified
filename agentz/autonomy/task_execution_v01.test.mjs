@@ -52,7 +52,11 @@ function fingerprint(pem) {
     .digest("hex");
 }
 
-function fixture(now = new Date("2026-12-06T22:00:00.000Z")) {
+function signGrant(grant, ownerPrivateKeyPem) {
+  return sign(null, Buffer.from(canonicalJson(grant)), ownerPrivateKeyPem).toString("base64");
+}
+
+function fixture(now = new Date()) {
   const owner = keyPair();
   const executor = keyPair();
   const verifier = keyPair();
@@ -106,11 +110,7 @@ function fixture(now = new Date("2026-12-06T22:00:00.000Z")) {
     production_access: false,
     runtime_switch_over: false,
   };
-  const ownerSignature = sign(
-    null,
-    Buffer.from(canonicalJson(grant)),
-    owner.privateKeyPem
-  ).toString("base64");
+  const ownerSignature = signGrant(grant, owner.privateKeyPem);
   return {
     now,
     owner,
