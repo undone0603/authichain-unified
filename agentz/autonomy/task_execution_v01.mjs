@@ -50,6 +50,7 @@ const GRANT_KEYS = Object.freeze([
   "issuer",
   "audience",
   "task_id",
+  "goal_sha256",
   "agent_id",
   "agent_identity_version",
   "agent_public_key_sha256",
@@ -159,7 +160,7 @@ export function verifyOwnerGrant({
   grant,
   signature,
   ownerPublicKeyPem,
-  expectedTaskId,
+  goal,
   expectedPlanSha256,
   agent,
   agentPublicKeyPem,
@@ -168,7 +169,8 @@ export function verifyOwnerGrant({
   if (!exactKeys(grant, GRANT_KEYS) || grant.version !== 1 ||
       grant.issuer !== "owner-synthetic-fixture" ||
       grant.audience !== TASK_EXECUTION_V01 ||
-      grant.task_id !== expectedTaskId ||
+      grant.task_id !== goal?.id ||
+      grant.goal_sha256 !== sha256(goal) ||
       grant.plan_sha256 !== expectedPlanSha256 ||
       grant.agent_id !== agent.agent_id ||
       grant.agent_identity_version !== agent.identity_version ||
@@ -209,6 +211,7 @@ export function verifyOwnerGrant({
 
   return {
     grant_sha256: sha256(grant),
+    goal_sha256: sha256(goal),
     plan_sha256: expectedPlanSha256,
     owner_key_sha256: publicKeyFingerprint(ownerPublicKeyPem),
     agent_key_sha256: grant.agent_public_key_sha256,
@@ -340,7 +343,7 @@ export function independentlyVerifyExecution({
     grant,
     signature: ownerSignature,
     ownerPublicKeyPem,
-    expectedTaskId: goal.id,
+    goal,
     expectedPlanSha256: planSha,
     agent,
     agentPublicKeyPem: executorPublicKeyPem,
@@ -561,7 +564,7 @@ export async function runSyntheticCycle(options) {
     grant,
     signature: ownerSignature,
     ownerPublicKeyPem,
-    expectedTaskId: goal.id,
+    goal,
     expectedPlanSha256: planSha,
     agent,
     agentPublicKeyPem: executorPublicKeyPem,
@@ -592,7 +595,7 @@ export async function runSyntheticCycle(options) {
     grant,
     signature: ownerSignature,
     ownerPublicKeyPem,
-    expectedTaskId: goal.id,
+    goal,
     expectedPlanSha256: planSha,
     agent,
     agentPublicKeyPem: executorPublicKeyPem,
@@ -629,7 +632,7 @@ export async function runSyntheticCycle(options) {
     grant,
     signature: ownerSignature,
     ownerPublicKeyPem,
-    expectedTaskId: goal.id,
+    goal,
     expectedPlanSha256: planSha,
     agent,
     agentPublicKeyPem: executorPublicKeyPem,
