@@ -8,10 +8,13 @@ import {
 } from "node:crypto";
 import {
   existsSync,
+  linkSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -327,6 +330,7 @@ test("revocation after execution but before appraisal prevents verifier acceptan
     executionReceipt: execution.receipt,
     executionSignature: execution.signature,
     verifierId: "independent-verifier",
+    verifierPublicKeyPem: f.verifier.publicKeyPem,
     verifierPrivateKeyPem: f.verifier.privateKeyPem,
     verifiedAt: f.now,
   }), /owner_grant_scope_or_binding_invalid/);
@@ -468,6 +472,111 @@ test("independent verifier rejects a tampered execution receipt", () => {
     verifierPrivateKeyPem: f.verifier.privateKeyPem,
     verifiedAt: f.now,
   }), /executor_signature_invalid|independent_recomputation_failed/);
+});
+
+
+test("independent verifier must use a different identity and a matching, distinct key", () => {
+  const f = fixture();
+  const execution = executeSyntheticTask({
+    goal: f.goal,
+    plan: f.plan,
+    records: f.records,
+    agent: f.agent,
+    executorPrivateKeyPem: f.executor.privateKeyPem,
+    completedAt: f.now,
+  });
+  const common = {
+    goal: f.goal,
+    plan: f.plan,
+    records: f.records,
+    grant: f.grant,
+    ownerSignature: f.ownerSignature,
+    ownerPublicKeyPem: f.owner.publicKeyPem,
+    agent: f.agent,
+    executorPublicKeyPem: f.executor.publicKeyPem,
+    executionReceipt: execution.receipt,
+    executionSignature: execution.signature,
+    verifierPrivateKeyPem: f.verifier.privateKeyPem,
+    verifierPublicKeyPem: f.verifier.publicKeyPem,
+    verifiedAt: f.now,
+  };
+
+  assert.throws(() => independentlyVerifyExecution({
+    ...common,
+    verifierId: f.agent.agent_id,
+  }), /verifier_identity_or_key_not_independent/);
+
+  assert.throws(() => independentlyVerifyExecution({
+    ...common,
+    verifierId: "separate-verifier-label",
+    verifierPrivateKeyPem: f.executor.privateKeyPem,
+    verifierPublicKeyPem: f.executor.publicKeyPem,
+  }), /verifier_identity_or_key_not_independent/);
+
+  assert.throws(() => independentlyVerifyExecution({
+    ...common,
+    verifierId: "separate-verifier-label",
+    verifierPublicKeyPem: f.executor.publicKeyPem,
+  }), /verifier_identity_or_key_not_independent/);
+});
+
+test("private artifact directory rejects symlinked and multiply-linked ledger or receipt files", async () => {
+  const f = fixture();
+  const root = tempWorkspace();
+  const outside = tempWorkspace();
+  try {
+    const outsideFile = join(outside, "outside.json");
+    const original = JSON.stringify({ actions: [], side_effects: [] });
+    writeFileSync(outsideFile, original, { mode: 0o600 });
+
+    const common = {
+      ...f,
+      startedAt: f.now,
+      verifierId: "independent-fixture-verifier",
+      executorPrivateKeyPem: f.executor.privateKeyPem,
+      executorPublicKeyPem: f.executor.publicKeyPem,
+      verifierPrivateKeyPem: f.verifier.privateKeyPem,
+      verifierPublicKeyPem: f.verifier.publicKeyPem,
+      ownerPublicKeyPem: f.owner.publicKeyPem,
+    };
+
+    const symlinkLedger = join(root, "symlink-ledger.json");
+    symlinkSync(outsideFile, symlinkLedger);
+    await assert.rejects(runSyntheticCycle({
+      ...common,
+      ledgerPath: symlinkLedger,
+      receiptPath: join(root, "symlink-ledger-receipt.json"),
+    }));
+
+    const hardlinkLedger = join(root, "hardlink-ledger.json");
+    linkSync(outsideFile, hardlinkLedger);
+    await assert.rejects(runSyntheticCycle({
+      ...common,
+      ledgerPath: hardlinkLedger,
+      receiptPath: join(root, "hardlink-ledger-receipt.json"),
+    }));
+
+    const symlinkReceipt = join(root, "symlink-receipt.json");
+    symlinkSync(outsideFile, symlinkReceipt);
+    await assert.rejects(runSyntheticCycle({
+      ...common,
+      ledgerPath: join(root, "symlink-receipt-ledger.json"),
+      receiptPath: symlinkReceipt,
+    }));
+
+    const hardlinkReceipt = join(root, "hardlink-receipt.json");
+    linkSync(outsideFile, hardlinkReceipt);
+    await assert.rejects(runSyntheticCycle({
+      ...common,
+      ledgerPath: join(root, "hardlink-receipt-ledger.json"),
+      receiptPath: hardlinkReceipt,
+    }));
+
+    assert.equal(readFileSync(outsideFile, "utf8"), original);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
 });
 
 test("recovery quarantines an uncertain submitted operation instead of retrying it", () => {
