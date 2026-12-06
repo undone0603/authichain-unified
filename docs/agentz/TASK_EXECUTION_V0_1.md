@@ -18,7 +18,7 @@ Exercise one complete local-only task lifecycle using the existing founder-exit 
 
 ## Run
 
-Requires Node.js 24 with built-in TypeScript stripping for the existing action-ledger module:
+Validated with Node.js 24.22.0 in the local runner and Node.js 22.23.3 in CircleCI; both provide built-in TypeScript stripping for the existing action-ledger module:
 
     node --experimental-strip-types --test agentz/autonomy/task_execution_v01.test.mjs
 
