@@ -94,6 +94,16 @@ Before this registry is treated as operational authority, independently test the
 
 The configured revocation reference is hosted at `authichain.com` and backed by the same AuthiChain Worker/Supabase stack that ingests the signed mandate. It is durable application storage, but **it is not an independently administered revocation authority**. It does not satisfy the independent-revocation acceptance gate on its own. An external, independently controlled witness/registry or an already-existing owner-controlled immutable public record must be selected and verified before the reference can be represented as independent. Do not use this endpoint as the final mandate's claimed independent authority until that gap is closed.
 
+## Python / Worker authorization alignment (source state)
+
+`agentz/core/host_delegation.py` is now the Python bridge for this Worker contract. It verifies the exact owner-signed canonical payload with OpenSSH SSHSIG against the live pinned owner key, validates the published AgentZ delegate DID, verifies workflow/effect/request scope, requires an injected host/runtime identity provider, checks the Worker status, and requires an independently administered revocation witness.
+
+At the final effect boundary it rechecks the mandate, owner-key state, host/runtime identity, independent witness and Worker status, then signs a one-use claim with the existing AgentZ key at `AGENTZ_KEY_DIR/agentz.ed25519.pem`. The loader refuses any key that does not match AgentZ's already-published `did:key`; it never generates or enrolls a key. The AgentZ host sends the signed claim to the Worker and does not receive or store Supabase service-role credentials.
+
+The runner now requires a preflight-capable authorizer for live execution. A bare callback is insufficient. The host authorizer's `preflight(workflow)` validates the mandate and execution identity before handler dispatch; its callable final-effect hook revalidates immediately before the effect.
+
+The Worker claim route currently returns `INDEPENDENT_REVOCATION_UNAVAILABLE` by design because no independent witness provider has been selected. Thus the Python bridge is fail-closed but cannot authorize a real effect yet. This is intentional.
+
 ## Explicit integration blockers (current source state)
 
 This Worker registry contract is not yet wired into AgentZ's Python effect verifier. The existing \`agentz/core/delegation.py\` currently verifies a different grant schema with a base64-encoded raw Ed25519 signature, and \`agentz/core/delegation_state.py\` expects a Supabase REST credential. The new Worker mandate is a canonical host/runtime mandate signed as OpenSSH SSHSIG. Those are not interchangeable. Until a separately reviewed adapter reconciles the exact same mandate bytes, signature format, host/runtime binding, status lookup and atomic claim path, the Worker registry must not be treated as the authority source for AgentZ execution.
