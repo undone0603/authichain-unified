@@ -181,12 +181,12 @@ def test_gsc_setup_confirm_decline_does_not_create_directories(tmp_path, monkeyp
     assert not target.parent.exists()
 
 
-def test_gsc_setup_auto_creates_file_only_inside_target(tmp_path, monkeypatch):
+def test_gsc_setup_live_write_is_denied_without_effect_authorization(tmp_path, monkeypatch):
     workspace, ctx, target = _gsc_context(tmp_path, Mode.AUTO)
     monkeypatch.setattr("agentz.workflows.handlers.gsc_setup.os.getcwd", lambda: str(workspace))
-    result = run_gsc_setup(ctx)
-    assert "complete" in result
-    assert target.read_text(encoding="utf-8") == "google-site-verification: google7c95eee4dd86e0e9.html"
+    with pytest.raises(Exception, match="effect_id and request_sha256 are required"):
+        run_gsc_setup(ctx)
+    assert not target.exists()
 
 
 def test_unclassified_risk_escalates_to_confirm(probe):
