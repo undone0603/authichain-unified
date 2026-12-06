@@ -166,6 +166,8 @@ describe("AgentZ owner-delegation PostgreSQL registry", () => {
       [issue.delegation_id],
     );
     expect(status.rows[0]).toEqual({ status: "active", mandate_sha256: DIGEST });
+    expect(await claim(String(issue.delegation_id), "f".repeat(64))).toBe("unknown");
+    expect(await claim(String(issue.delegation_id), DIGEST, "e".repeat(64))).toBe("unknown");
     expect(await claim(String(issue.delegation_id), DIGEST)).toBe("claimed");
     expect(await claim(String(issue.delegation_id), DIGEST)).toBe("replay");
   });
