@@ -1,0 +1,398 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  canonicalJson,
+  DelegationRegistryError,
+  ingestOwnerSignedDelegationEvent,
+  resolvePinnedOwnerSshKey,
+  verifyOpenSshSignature,
+  type OwnerSshKey,
+  type RegistryDependencies,
+} from "./agentz-delegation-registry";
+
+const OWNER_FINGERPRINT =
+  "SHA256:1lFH2QVYsQ0YbAVRHQJLz6DL1pdo6/RlGPaiGyCc8Lg";
+const OWNER_PUBLIC_LINE =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIt7FYeiXQUGD+PBdlAcx5rXCfc7Q1qp4bqvZ3O08xt6";
+const OWNER_KEY_ID = "161710136";
+const OWNER_PRINCIPAL = "github:undone0603";
+const DELEGATE_DID =
+  "did:key:z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9";
+const PROHIBITED = [
+  "payments",
+  "contracts",
+  "treasury",
+  "production_release",
+  "credential_management",
+  "key_enrollment",
+  "service_restart",
+  "gate_change",
+  "other_hosts_or_artifacts",
+  "subdelegation",
+];
+
+function concat(...parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+function sshString(value: Uint8Array): Uint8Array {
+  const out = new Uint8Array(4 + value.length);
+  new DataView(out.buffer).setUint32(0, value.length, false);
+  out.set(value, 4);
+  return out;
+}
+
+function asBytes(value: string): Uint8Array {
+  return new TextEncoder().encode(value);
+}
+
+function toBase64(value: Uint8Array): string {
+  let binary = "";
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function publicBlob(raw: Uint8Array): Uint8Array {
+  return concat(sshString(asBytes("ssh-ed25519")), sshString(raw));
+}
+
+function armor(value: Uint8Array): string {
+  const encoded = toBase64(value);
+  const lines = encoded.match(/.{1,70}/g) || [];
+  return [
+    "-----BEGIN SSH SIGNATURE-----",
+    ...lines,
+    "-----END SSH SIGNATURE-----",
+  ].join("\n");
+}
+
+async function makeSigner(): Promise<{
+  pair: CryptoKeyPair;
+  ownerKey: OwnerSshKey;
+}> {
+  const pair = (await crypto.subtle.generateKey(
+    { name: "Ed25519" },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  return {
+    pair,
+    ownerKey: {
+      publicKeyBlob: publicBlob(raw),
+      rawPublicKey: raw,
+      // Test resolver injection pins the synthetic key to the production
+      // identity label; the live resolver separately proves the real hash.
+      fingerprint: OWNER_FINGERPRINT,
+    },
+  };
+}
+
+async function signSshSig(
+  message: Uint8Array,
+  namespace: string,
+  pair: CryptoKeyPair,
+  keyBlob: Uint8Array,
+): Promise<string> {
+  const magic = asBytes("SSHSIG");
+  const ns = asBytes(namespace);
+  const reserved = new Uint8Array();
+  const hashAlg = asBytes("sha512");
+  const messageHash = new Uint8Array(
+    await crypto.subtle.digest("SHA-512", message),
+  );
+  const toSign = concat(
+    magic,
+    sshString(ns),
+    sshString(reserved),
+    sshString(hashAlg),
+    sshString(messageHash),
+  );
+  const signature = new Uint8Array(
+    await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, toSign),
+  );
+  const signatureBlob = concat(
+    sshString(asBytes("ssh-ed25519")),
+    sshString(signature),
+  );
+  return armor(concat(
+    magic,
+    sshString(keyBlob),
+    sshString(ns),
+    sshString(reserved),
+    sshString(hashAlg),
+    sshString(signatureBlob),
+  ));
+}
+
+function issuePayload(now: number, delegationId = "delegation-12345678") {
+  return {
+    schema: "authichain.host-runtime-mandate/1",
+    event_type: "owner_delegation.issued",
+    owner_principal: OWNER_PRINCIPAL,
+    owner_key_id: OWNER_KEY_ID,
+    owner_key_fingerprint: OWNER_FINGERPRINT,
+    delegation_id: delegationId,
+    delegate_did: DELEGATE_DID,
+    host_id: "LAPTOP-72MAGTL2",
+    runtime_identity_sha256: "a".repeat(64),
+    scope: "host-runtime-evidence-only",
+    audience: "agentz://execution-boundary/v1",
+    issued_at: new Date(now).toISOString(),
+    expires_at: new Date(now + 60 * 60 * 1000).toISOString(),
+    allowed_actions: ["collect_host_runtime_evidence"],
+    prohibited_actions: PROHIBITED,
+    spend_limit_usd: 0,
+    redelegation_allowed: false,
+    revocation_reference:
+      "https://authichain.com/api/agentz/delegations/" +
+      encodeURIComponent(delegationId) +
+      "/status",
+  };
+}
+
+function dependencies(
+  ownerKey: OwnerSshKey,
+  now: number,
+  overrides: Partial<RegistryDependencies> = {},
+): RegistryDependencies {
+  return {
+    resolveOwnerKey: async () => ownerKey,
+    getIssuedDelegation: async () => null,
+    insertEvent: async () => "urn:authichain:agentz-delegation-test:event-1",
+    now: () => now,
+    ...overrides,
+  };
+}
+
+describe("AgentZ owner SSHSIG verification", () => {
+  it("resolves the exact existing GitHub key without cache or authorization", async () => {
+    const fetcher = vi.fn(async () =>
+      new Response(JSON.stringify([{ id: 161710136, key: OWNER_PUBLIC_LINE }]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const key = await resolvePinnedOwnerSshKey(fetcher as unknown as typeof fetch);
+    expect(key.fingerprint).toBe(OWNER_FINGERPRINT);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const init = fetcher.mock.calls[0][1] as RequestInit;
+    expect(init.cache).toBe("no-store");
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect((init.headers as Record<string, string>)["Cache-Control"]).toContain("no-store");
+  });
+
+  it("verifies an OpenSSH signature only for the exact message and namespace", async () => {
+    const { pair, ownerKey } = await makeSigner();
+    const message = asBytes('{"test":1}');
+    const signature = await signSshSig(
+      message,
+      "authichain-owner-delegation-v1",
+      pair,
+      ownerKey.publicKeyBlob,
+    );
+    expect(await verifyOpenSshSignature(
+      message, signature, "authichain-owner-delegation-v1", ownerKey,
+    )).toBe(true);
+    expect(await verifyOpenSshSignature(
+      message, signature, "authichain-owner-revocation-v1", ownerKey,
+    )).toBe(false);
+    expect(await verifyOpenSshSignature(
+      asBytes('{"test":2}'), signature, "authichain-owner-delegation-v1", ownerKey,
+    )).toBe(false);
+  });
+
+  it("rejects an SSHSIG embedding a different public key", async () => {
+    const signer = await makeSigner();
+    const other = await makeSigner();
+    const message = asBytes("same bytes");
+    const signature = await signSshSig(
+      message,
+      "authichain-owner-delegation-v1",
+      signer.pair,
+      other.ownerKey.publicKeyBlob,
+    );
+    expect(await verifyOpenSshSignature(
+      message, signature, "authichain-owner-delegation-v1", signer.ownerKey,
+    )).toBe(false);
+  });
+});
+
+describe("owner-signed delegation event ingestion", () => {
+  it("stores an issued mandate only after valid signature and exact scope checks", async () => {
+    const now = Date.now();
+    const { pair, ownerKey } = await makeSigner();
+    const payload = issuePayload(now);
+    const signedPayload = canonicalJson(payload);
+    const signature = await signSshSig(
+      asBytes(signedPayload),
+      "authichain-owner-delegation-v1",
+      pair,
+      ownerKey.publicKeyBlob,
+    );
+    const insertEvent = vi.fn(async () => "urn:authichain:agentz-delegation-test:issued");
+    const result = await ingestOwnerSignedDelegationEvent(
+      { signed_payload: signedPayload, signature_ssh: signature },
+      dependencies(ownerKey, now, { insertEvent }),
+    );
+    const digest = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", asBytes(signedPayload))),
+    ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    expect(result.event_type).toBe("owner_delegation.issued");
+    expect(result.event_sha256).toBe(digest);
+    expect(insertEvent).toHaveBeenCalledTimes(1);
+    const row = insertEvent.mock.calls[0][0];
+    expect(row.mandate_sha256).toBe(digest);
+    expect(row.signed_payload).toBe(signedPayload);
+    expect(row.signature_namespace).toBe("authichain-owner-delegation-v1");
+    expect(row.spend_limit_usd).toBeUndefined();
+  });
+
+  it("does not write when the signature is invalid", async () => {
+    const now = Date.now();
+    const { pair, ownerKey } = await makeSigner();
+    const payload = issuePayload(now);
+    const signedPayload = canonicalJson(payload);
+    const other = await makeSigner();
+    const signature = await signSshSig(
+      asBytes(signedPayload),
+      "authichain-owner-delegation-v1",
+      other.pair,
+      other.ownerKey.publicKeyBlob,
+    );
+    const insertEvent = vi.fn(async () => "should-not-write");
+    await expect(ingestOwnerSignedDelegationEvent(
+      { signed_payload: signedPayload, signature_ssh: signature },
+      dependencies(ownerKey, now, { insertEvent }),
+    )).rejects.toMatchObject({ code: "OWNER_SIGNATURE_INVALID" });
+    expect(insertEvent).not.toHaveBeenCalled();
+  });
+
+  it("rejects widened scope, spend, extra fields, and stale issue payloads", async () => {
+    const now = Date.now();
+    const { pair, ownerKey } = await makeSigner();
+    const variants = [
+      { ...issuePayload(now), scope: "host-runtime-and-production" },
+      { ...issuePayload(now), spend_limit_usd: 1 },
+      { ...issuePayload(now), extra_authority: true },
+      { ...issuePayload(now - 600_000), issued_at: new Date(now - 600_000).toISOString() },
+    ];
+    for (const payload of variants) {
+      const signedPayload = canonicalJson(payload);
+      const signature = await signSshSig(
+        asBytes(signedPayload),
+        "authichain-owner-delegation-v1",
+        pair,
+        ownerKey.publicKeyBlob,
+      );
+      const insertEvent = vi.fn(async () => "should-not-write");
+      await expect(ingestOwnerSignedDelegationEvent(
+        { signed_payload: signedPayload, signature_ssh: signature },
+        dependencies(ownerKey, now, { insertEvent }),
+      )).rejects.toBeInstanceOf(DelegationRegistryError);
+      expect(insertEvent).not.toHaveBeenCalled();
+    }
+  });
+
+  it("requires a revocation to match the original mandate digest and identity", async () => {
+    const now = Date.now();
+    const { pair, ownerKey } = await makeSigner();
+    const issuedPayload = issuePayload(now);
+    const mandateText = canonicalJson(issuedPayload);
+    const mandateDigest = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", asBytes(mandateText))),
+    ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const revocation = {
+      schema: "authichain.host-runtime-revocation/1",
+      event_type: "owner_delegation.revoked",
+      owner_principal: OWNER_PRINCIPAL,
+      owner_key_id: OWNER_KEY_ID,
+      owner_key_fingerprint: OWNER_FINGERPRINT,
+      delegation_id: issuedPayload.delegation_id,
+      delegate_did: issuedPayload.delegate_did,
+      host_id: issuedPayload.host_id,
+      runtime_identity_sha256: issuedPayload.runtime_identity_sha256,
+      scope: issuedPayload.scope,
+      audience: issuedPayload.audience,
+      mandate_sha256: mandateDigest,
+      issued_at: issuedPayload.issued_at,
+      expires_at: issuedPayload.expires_at,
+      effective_at: new Date(now).toISOString(),
+      reason_code: "OWNER_REVOKED",
+      revocation_reference: issuedPayload.revocation_reference,
+    };
+    const signedPayload = canonicalJson(revocation);
+    const signature = await signSshSig(
+      asBytes(signedPayload),
+      "authichain-owner-revocation-v1",
+      pair,
+      ownerKey.publicKeyBlob,
+    );
+    const getIssuedDelegation = vi.fn(async () => ({
+      delegation_id: issuedPayload.delegation_id,
+      owner_principal: OWNER_PRINCIPAL,
+      owner_key_id: OWNER_KEY_ID,
+      owner_key_fingerprint: OWNER_FINGERPRINT,
+      delegate_did: issuedPayload.delegate_did,
+      host_id: issuedPayload.host_id,
+      runtime_identity_sha256: issuedPayload.runtime_identity_sha256,
+      scope: issuedPayload.scope,
+      audience: issuedPayload.audience,
+      mandate_sha256: mandateDigest,
+      issued_at: issuedPayload.issued_at,
+      expires_at: issuedPayload.expires_at,
+    }));
+    const insertEvent = vi.fn(async () => "urn:authichain:agentz-delegation-test:revoked");
+    const result = await ingestOwnerSignedDelegationEvent(
+      { signed_payload: signedPayload, signature_ssh: signature },
+      dependencies(ownerKey, now, { getIssuedDelegation, insertEvent }),
+    );
+    expect(result.event_type).toBe("owner_delegation.revoked");
+    expect(getIssuedDelegation).toHaveBeenCalledWith(issuedPayload.delegation_id);
+    expect(insertEvent).toHaveBeenCalledTimes(1);
+    expect(insertEvent.mock.calls[0][0].mandate_sha256).toBe(mandateDigest);
+  });
+
+  it("rejects revocation if the registry has no exact issued mandate", async () => {
+    const now = Date.now();
+    const { pair, ownerKey } = await makeSigner();
+    const issuedPayload = issuePayload(now);
+    const revocation = {
+      schema: "authichain.host-runtime-revocation/1",
+      event_type: "owner_delegation.revoked",
+      owner_principal: OWNER_PRINCIPAL,
+      owner_key_id: OWNER_KEY_ID,
+      owner_key_fingerprint: OWNER_FINGERPRINT,
+      delegation_id: issuedPayload.delegation_id,
+      delegate_did: issuedPayload.delegate_did,
+      host_id: issuedPayload.host_id,
+      runtime_identity_sha256: issuedPayload.runtime_identity_sha256,
+      scope: issuedPayload.scope,
+      audience: issuedPayload.audience,
+      mandate_sha256: "b".repeat(64),
+      issued_at: issuedPayload.issued_at,
+      expires_at: issuedPayload.expires_at,
+      effective_at: new Date(now).toISOString(),
+      reason_code: "OWNER_REVOKED",
+      revocation_reference: issuedPayload.revocation_reference,
+    };
+    const signedPayload = canonicalJson(revocation);
+    const signature = await signSshSig(
+      asBytes(signedPayload),
+      "authichain-owner-revocation-v1",
+      pair,
+      ownerKey.publicKeyBlob,
+    );
+    const insertEvent = vi.fn(async () => "should-not-write");
+    await expect(ingestOwnerSignedDelegationEvent(
+      { signed_payload: signedPayload, signature_ssh: signature },
+      dependencies(ownerKey, now, { insertEvent }),
+    )).rejects.toMatchObject({ code: "ISSUED_DELEGATION_NOT_FOUND" });
+    expect(insertEvent).not.toHaveBeenCalled();
+  });
+});
