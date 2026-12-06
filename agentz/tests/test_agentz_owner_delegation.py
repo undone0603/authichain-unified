@@ -187,3 +187,31 @@ def test_no_authorizer_or_missing_effect_binding_blocks_action():
         ctx.step("no explicit scope", lambda: effects.append("ran"))
     assert caught.value.code == "SCOPE_MISMATCH"
     assert effects == []
+
+
+def test_revocation_store_unavailable_after_admission_denies_effect():
+    private, _, state, verifier = fixture()
+    grant = signed_grant(private)
+    permit = verifier.authorize_at_admission(grant, REQUEST, now=NOW)
+    state.unavailable = True
+    ctx = context(bind_effect_authorizer(verifier, grant, permit, clock=lambda: NOW + 1))
+    effects = []
+    with pytest.raises(DelegationDenied) as caught:
+        ctx.step("must fail closed", lambda: effects.append("ran"),
+                 effect_id=REQUEST.effect_id, request_sha256=REQUEST.request_sha256)
+    assert caught.value.code == "REVOCATION_STATUS_UNAVAILABLE"
+    assert effects == []
+
+
+def test_grant_tampering_after_admission_is_denied_before_effect():
+    private, _, _, verifier = fixture()
+    grant = signed_grant(private)
+    permit = verifier.authorize_at_admission(grant, REQUEST, now=NOW)
+    grant["payload"]["request_sha256"] = hashlib.sha256(b"different request").hexdigest()
+    ctx = context(bind_effect_authorizer(verifier, grant, permit, clock=lambda: NOW + 1))
+    effects = []
+    with pytest.raises(DelegationDenied) as caught:
+        ctx.step("tampered grant", lambda: effects.append("ran"),
+                 effect_id=REQUEST.effect_id, request_sha256=REQUEST.request_sha256)
+    assert caught.value.code == "SCOPE_MISMATCH"
+    assert effects == []
