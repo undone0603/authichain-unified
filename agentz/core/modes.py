@@ -112,6 +112,15 @@ class ExecutionContext:
                 print(f"{prefix}  [ERR] ERROR: {e}")
             raise
 
+    def _commit_after_delegation(self, gate: Any, decision: Any, handle: Any,
+                                effect_id: str | None, request_sha256: str | None) -> None:
+        try:
+            self.authorize_effect(effect_id, request_sha256)
+        except DelegationDenied:
+            gate.finish(decision, handle, commit=False, verdict="delegation_denied")
+            raise
+        gate.finish(decision, handle, commit=True)
+
     def gated_step(
         self,
         description: str,
