@@ -129,7 +129,10 @@ def test_core_execute_blocks_on_exhausted_budget(
     monkeypatch.setattr(core_runner, "_trigger_notifications", lambda *a: None)
     log = tmp_path / "core.jsonl"
     _spend(log, "policy_probe", 5.0)
-    result = core_runner.execute(_wf(financial_limit_usd=5.0), Mode.AUTO, audit_log_path=log)
+    result = core_runner.execute(
+        _wf(financial_limit_usd=5.0), Mode.AUTO, audit_log_path=log,
+        effect_authorizer=lambda _request: None,
+    )
     assert result.status == "blocked"
     assert expected_reason in result.notes
     assert probe.calls == []
