@@ -20,7 +20,6 @@ import json
 import os
 import re
 import secrets
-import socket
 import struct
 import urllib.error
 import urllib.parse
@@ -59,7 +58,6 @@ MAX_RESPONSE_BYTES = 64 * 1024
 MAX_TTL_SECONDS = 86_400
 MAX_MANDATE_AGE_SECONDS = 300
 MAX_CLOCK_SKEW_SECONDS = 30
-MAX_CLAIM_AGE_SECONDS = 60
 
 MANDATE_FIELDS = {
     "schema", "event_type", "owner_principal", "owner_key_id",
@@ -404,7 +402,12 @@ class HostRuntimeEffectAuthorizer:
             _deny("DELEGATE_IDENTITY_MISMATCH")
         for name in ("delegation_id", "workflow_id", "handler", "host_id"):
             value = payload.get(name)
-            if not isinstance(value, str) or not value or len(value) > 200:
+            if (
+                not isinstance(value, str)
+                or not value
+                or len(value) > 200
+                or not re.fullmatch(r"[A-Za-z0-9._:-]+", value)
+            ):
                 _deny("MANDATE_IDENTITY_INVALID", name)
         if not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", str(payload["delegation_id"])):
             _deny("MANDATE_IDENTITY_INVALID", "delegation_id")
@@ -414,6 +417,7 @@ class HostRuntimeEffectAuthorizer:
             payload.get("effect_id") != EFFECT_ID
             or payload.get("allowed_actions") != ALLOWED_ACTIONS
             or payload.get("prohibited_actions") != PROHIBITED_ACTIONS
+            or type(payload.get("spend_limit_usd")) is not int
             or payload.get("spend_limit_usd") != 0
             or payload.get("redelegation_allowed") is not False
         ):
