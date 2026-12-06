@@ -164,7 +164,6 @@ export function verifyOwnerGrant({
   expectedPlanSha256,
   agent,
   agentPublicKeyPem,
-  now = new Date(),
 }) {
   if (!exactKeys(grant, GRANT_KEYS) || grant.version !== 1 ||
       grant.issuer !== "owner-synthetic-fixture" ||
@@ -191,7 +190,9 @@ export function verifyOwnerGrant({
 
   const issuedAt = parseTime(grant.issued_at, "issued_at");
   const expiresAt = parseTime(grant.expires_at, "expires_at");
-  const nowMs = now.getTime();
+  // Authorization expiry always uses the process wall clock. Caller-supplied
+  // ledger/simulation timestamps must never extend an owner's grant.
+  const nowMs = Date.now();
   if (issuedAt > nowMs + 30_000 || expiresAt <= nowMs ||
       expiresAt <= issuedAt || expiresAt - issuedAt > MAX_GRANT_LIFETIME_MS) {
     throw new Error("owner_grant_expired_or_time_invalid");
@@ -347,7 +348,6 @@ export function independentlyVerifyExecution({
     expectedPlanSha256: planSha,
     agent,
     agentPublicKeyPem: executorPublicKeyPem,
-    now: verifiedAt,
   });
   if (!exactKeys(executionReceipt, [
     "schema",
@@ -568,7 +568,6 @@ export async function runSyntheticCycle(options) {
     expectedPlanSha256: planSha,
     agent,
     agentPublicKeyPem: executorPublicKeyPem,
-    now: startedAt,
   });
 
   const log = new FileContinuityLog(isolatedPaths.ledgerPath);
@@ -599,7 +598,6 @@ export async function runSyntheticCycle(options) {
     expectedPlanSha256: planSha,
     agent,
     agentPublicKeyPem: executorPublicKeyPem,
-    now: startedAt,
   });
 
   // Dispatch once, then simulate process interruption before any side effect.
@@ -636,7 +634,6 @@ export async function runSyntheticCycle(options) {
     expectedPlanSha256: planSha,
     agent,
     agentPublicKeyPem: executorPublicKeyPem,
-    now: retryDueAt,
   });
 
   // Resume the same action, retaining its original idempotency key.
