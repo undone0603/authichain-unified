@@ -21,6 +21,7 @@ import yaml
 from agentz.core.credentials import check_all
 from agentz.core.containment import live_dispatch_denial
 from agentz.core.modes import ExecutionContext, Mode
+from agentz.core.delegation import DelegationDenied, EffectRequest
 
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "workflows" / "registry.yaml"
 DEFAULT_AUDIT_LOG = Path(__file__).resolve().parents[1] / "logs" / "runs.jsonl"
@@ -120,9 +121,18 @@ def execute(
     verbose: bool = True,
     audit_log_path: Path = DEFAULT_AUDIT_LOG,
     parameters: dict[str, Any] | None = None,
+    effect_authorizer: Any = None,
 ) -> RunResult:
     started = time.time()
     started_iso = datetime.now(timezone.utc).isoformat()
+
+    if mode != Mode.DRY_RUN and effect_authorizer is None:
+        return RunResult(
+            workflow_id=wf.id, status="blocked", started_at=started_iso,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            duration_s=time.time() - started,
+            notes="owner-bound delegation verifier unavailable; live dispatch denied",
+        )
 
     def containment_block() -> RunResult | None:
         reason = live_dispatch_denial(wf, mode.value, parameters)
@@ -230,6 +240,8 @@ def execute(
         workflow_id=wf.id,
         verbose=verbose,
         parameters=parameters or {},
+        handler=wf.handler,
+        effect_authorizer=effect_authorizer,
     )
 
     # 3. Context Fetcher
@@ -248,6 +260,12 @@ def execute(
             )
             if output is not None:
                 setattr(ctx, "fetched_context", output)
+        except DelegationDenied as e:
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started, notes=f"delegation gate: {e.code}",
+            )
         except Exception as e:
             print(f"   [!] Context fetcher failed: {e}")
 
@@ -309,6 +327,12 @@ def execute(
             if res.status == "ok":
                 _trigger_notifications(wf, "Completed", f"Workflow {wf.id} finished successfully.\nNotes: {notes}")
             return res
+        except DelegationDenied as e:
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started, notes=f"delegation gate: {e.code}",
+            )
         except KeyboardInterrupt:
             raise
         except Exception as e:

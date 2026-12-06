@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable
+from agentz.core.delegation import DelegationDenied, EffectRequest
 
 CHECKPOINT_DIR = Path(__file__).resolve().parents[1] / "logs" / "checkpoints"
 
@@ -28,6 +29,18 @@ class ExecutionContext:
     workflow_id: str
     verbose: bool = True
     parameters: dict[str, Any] = field(default_factory=dict)
+    handler: str = ""
+    effect_authorizer: Callable[[EffectRequest], Any] | None = field(default=None, repr=False)
+
+
+    def authorize_effect(self, effect_id: str | None, request_sha256: str | None) -> None:
+        """Re-check the signed grant immediately before a real side effect."""
+        if not effect_id or not request_sha256:
+            raise DelegationDenied("SCOPE_MISMATCH", "effect_id and request_sha256 are required")
+        if self.effect_authorizer is None:
+            raise DelegationDenied("DELEGATION_NOT_CONFIGURED")
+        request = EffectRequest(self.workflow_id, self.handler, effect_id, request_sha256)
+        self.effect_authorizer(request)
 
     def save_state(self, data: dict[str, Any]) -> None:
         """Persist workflow state to a checkpoint file."""
@@ -65,7 +78,8 @@ class ExecutionContext:
         """Retrieve recorded usage."""
         return getattr(self, "_token_usage", {}), getattr(self, "_cost_usd", 0.0)
 
-    def step(self, description: str, action: Callable[[], Any] | None = None) -> Any:
+    def step(self, description: str, action: Callable[[], Any] | None = None, *,
+             effect_id: str | None = None, request_sha256: str | None = None) -> Any:
         """Execute or describe a single side-effect step."""
         prefix = f"  [{self.workflow_id}] "
         if self.mode == Mode.DRY_RUN:
@@ -86,7 +100,8 @@ class ExecutionContext:
         
         if action is None:
             return None
-            
+
+        self.authorize_effect(effect_id, request_sha256)
         try:
             result = action()
             if self.verbose and result is not None:
@@ -107,6 +122,8 @@ class ExecutionContext:
         policy: Any = None,
         approver: Any = None,
         receipts_path: Any = None,
+        effect_id: str | None = None,
+        request_sha256: str | None = None,
     ) -> Any:
         """Run a side-effect through the consequence gate (ConseqGate).
 
@@ -142,13 +159,15 @@ class ExecutionContext:
         elif self.mode == Mode.CONFIRM:
             answer = input(f"{prefix}Commit these effects? [y/N] ").strip().lower()
             if answer == "y":
+                self.authorize_effect(effect_id, request_sha256)
                 gate.finish(decision, handle, commit=True)
             else:
                 gate.finish(decision, handle, commit=False, verdict="declined")
                 if self.verbose:
                     print(f"{prefix}skipped.")
         else:
-            gate.finish(decision, handle, commit=True)
+            self.authorize_effect(effect_id, request_sha256)
+                gate.finish(decision, handle, commit=True)
 
         try:
             write_receipt(decision.receipt, receipts_path)
