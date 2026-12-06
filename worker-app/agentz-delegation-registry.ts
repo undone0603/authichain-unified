@@ -240,6 +240,14 @@ export async function verifyOpenSshSignature(
     const magic = new TextEncoder().encode("SSHSIG");
     if (!equalBytes(binary.slice(0, magic.length), magic)) return false;
     let offset = magic.length;
+    if (offset + 4 > binary.length) return false;
+    const version = new DataView(
+      binary.buffer,
+      binary.byteOffset + offset,
+      4,
+    ).getUint32(0, false);
+    if (version !== 1) return false;
+    offset += 4;
     const publicBlob = readSshString(binary, offset);
     offset = publicBlob.next;
     const namespace = readSshString(binary, offset);
