@@ -7,6 +7,7 @@ import {
   sign,
 } from "node:crypto";
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -183,6 +184,169 @@ test("synthetic cycle completes through recovery and produces a reusable skill",
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+
+test("a persisted task grant cannot be replayed to create a second execution", async () => {
+  const f = fixture();
+  const root = tempWorkspace();
+  try {
+    const options = {
+      ...f,
+      startedAt: f.now,
+      verifierId: "independent-fixture-verifier",
+      executorPrivateKeyPem: f.executor.privateKeyPem,
+      executorPublicKeyPem: f.executor.publicKeyPem,
+      verifierPrivateKeyPem: f.verifier.privateKeyPem,
+      verifierPublicKeyPem: f.verifier.publicKeyPem,
+      ownerPublicKeyPem: f.owner.publicKeyPem,
+      ledgerPath: join(root, "actions.json"),
+      receiptPath: join(root, "receipt.json"),
+    };
+    const first = await runSyntheticCycle(options);
+    const persistedBeforeReplay = new FileContinuityLog(options.ledgerPath);
+    const priorHistoryLength = persistedBeforeReplay.ledger.get(f.goal.id).history.length;
+
+    await assert.rejects(
+      runSyntheticCycle({
+        ...options,
+        receiptPath: join(root, "replayed-receipt.json"),
+      }),
+      /task_not_newly_authorized/
+    );
+
+    const persistedAfterReplay = new FileContinuityLog(options.ledgerPath);
+    assert.equal(persistedAfterReplay.ledger.list().length, 1);
+    assert.equal(persistedAfterReplay.ledger.get(f.goal.id).state, "succeeded");
+    assert.equal(
+      persistedAfterReplay.ledger.get(f.goal.id).history.length,
+      priorHistoryLength
+    );
+    assert.equal(existsSync(join(root, "replayed-receipt.json")), false);
+    assert.equal(first.action.idempotency_key, persistedAfterReplay.ledger.get(f.goal.id).idempotency_key);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("two racing queue submissions and competing lease claims have one winner", async () => {
+  const f = fixture();
+  const log = new ContinuityLog();
+  const queueA = new BoundedActionQueue(log);
+  const queueB = new BoundedActionQueue(log);
+  const inputA = {
+    action_id: "synthetic-race-task-a",
+    idempotency_key: "v01-race-idempotency-a",
+    action_type: "inspect",
+    agent: f.agent,
+    correlation_id: "corr-race-a",
+    measurement_definition: "single-slot synthetic queue admission",
+  };
+  const inputB = {
+    ...inputA,
+    action_id: "synthetic-race-task-b",
+    idempotency_key: "v01-race-idempotency-b",
+  };
+
+  const admissions = await Promise.allSettled([
+    Promise.resolve().then(() => queueA.enqueue(inputA, f.now)),
+    Promise.resolve().then(() => queueB.enqueue(inputB, f.now)),
+  ]);
+  const admitted = admissions.filter((result) => result.status === "fulfilled");
+  const rejected = admissions.filter((result) => result.status === "rejected");
+  assert.equal(admitted.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0].reason.message, /queue_capacity_exceeded/);
+
+  const actionId = admitted[0].value.action.action_id;
+  const workerA = { ...f.agent, agent_id: "agentz-worker-a" };
+  const workerB = { ...f.agent, agent_id: "agentz-worker-b" };
+  const claims = await Promise.allSettled([
+    Promise.resolve().then(() => queueA.claim(actionId, workerA, f.now)),
+    Promise.resolve().then(() => queueB.claim(actionId, workerB, f.now)),
+  ]);
+  assert.equal(claims.filter((result) => result.status === "fulfilled").length, 1);
+  const losingClaim = claims.find((result) => result.status === "rejected");
+  assert.match(losingClaim.reason.message, /lease_held/);
+
+  const winningWorker = claims[0].status === "fulfilled" ? workerA : workerB;
+  assert.throws(
+    () => queueA.claim(actionId, winningWorker, new Date(f.now.getTime() + 1)),
+    /lease_held/
+  );
+  assert.throws(
+    () => queueA.claim(actionId, winningWorker, new Date(f.now.getTime() + 20_000)),
+    /recovery_required/
+  );
+  assert.equal(log.ledger.get(actionId).state, "running");
+});
+
+test("revocation between admission and dispatch prevents lease acquisition", () => {
+  const f = fixture();
+  const log = new ContinuityLog();
+  const queue = new BoundedActionQueue(log);
+  const { action } = queue.enqueue({
+    action_id: "synthetic-revoke-before-dispatch",
+    idempotency_key: "v01-revoke-before-dispatch",
+    action_type: "inspect",
+    agent: f.agent,
+    correlation_id: "corr-revoke-before-dispatch",
+    measurement_definition: "revoked principal must not acquire an execution lease",
+  }, f.now);
+
+  f.agent.revoked = true;
+  assert.throws(
+    () => queue.claim(action.action_id, f.agent, f.now),
+    /revoked/
+  );
+  assert.equal(log.ledger.get(action.action_id).state, "authorized");
+  assert.equal(log.ledger.get(action.action_id).lease_owner, null);
+});
+
+test("revocation after execution but before appraisal prevents verifier acceptance", () => {
+  const f = fixture();
+  const execution = executeSyntheticTask({
+    goal: f.goal,
+    plan: f.plan,
+    records: f.records,
+    agent: f.agent,
+    executorPrivateKeyPem: f.executor.privateKeyPem,
+    completedAt: f.now,
+  });
+  f.agent.revoked = true;
+
+  assert.throws(() => independentlyVerifyExecution({
+    goal: f.goal,
+    plan: f.plan,
+    records: f.records,
+    grant: f.grant,
+    ownerSignature: f.ownerSignature,
+    ownerPublicKeyPem: f.owner.publicKeyPem,
+    agent: f.agent,
+    executorPublicKeyPem: f.executor.publicKeyPem,
+    executionReceipt: execution.receipt,
+    executionSignature: execution.signature,
+    verifierId: "independent-verifier",
+    verifierPrivateKeyPem: f.verifier.privateKeyPem,
+    verifiedAt: f.now,
+  }), /owner_grant_scope_or_binding_invalid/);
+});
+
+test("task execution refuses artifact paths outside a private temporary directory", async () => {
+  const f = fixture();
+  const outsideRoot = tmpdir();
+  await assert.rejects(runSyntheticCycle({
+    ...f,
+    startedAt: f.now,
+    verifierId: "verifier",
+    executorPrivateKeyPem: f.executor.privateKeyPem,
+    executorPublicKeyPem: f.executor.publicKeyPem,
+    verifierPrivateKeyPem: f.verifier.privateKeyPem,
+    verifierPublicKeyPem: f.verifier.publicKeyPem,
+    ownerPublicKeyPem: f.owner.publicKeyPem,
+    ledgerPath: join(outsideRoot, "agentz-v01-ledger-outside.json"),
+    receiptPath: join(outsideRoot, "agentz-v01-receipt-outside.json"),
+  }), /task_execution_temp_directory_must_be_mode_0700/);
 });
 
 test("owner signature binds the exact goal, plan, agent key and zero-authority scope", () => {
