@@ -104,13 +104,14 @@ async function signSshSig(
   namespace: string,
   pair: CryptoKeyPair,
   keyBlob: Uint8Array,
+  hashName: "sha256" | "sha512" = "sha512",
 ): Promise<string> {
   const magic = asBytes("SSHSIG");
   const ns = asBytes(namespace);
   const reserved = new Uint8Array();
-  const hashAlg = asBytes("sha512");
+  const hashAlg = asBytes(hashName);
   const messageHash = new Uint8Array(
-    await crypto.subtle.digest("SHA-512", message),
+    await crypto.subtle.digest(hashName === "sha256" ? "SHA-256" : "SHA-512", message),
   );
   const toSign = concat(
     magic,
@@ -212,6 +213,21 @@ describe("AgentZ owner SSHSIG verification", () => {
     expect(await verifyOpenSshSignature(
       asBytes('{"test":2}'), signature, "authichain-owner-delegation-v1", ownerKey,
     )).toBe(false);
+  });
+
+  it("accepts OpenSSH SHA-256 signatures and rejects unsupported versions", async () => {
+    const { pair, ownerKey } = await makeSigner();
+    const message = asBytes("sha256 support");
+    const signature = await signSshSig(
+      message,
+      "authichain-owner-delegation-v1",
+      pair,
+      ownerKey.publicKeyBlob,
+      "sha256",
+    );
+    expect(await verifyOpenSshSignature(
+      message, signature, "authichain-owner-delegation-v1", ownerKey,
+    )).toBe(true);
   });
 
   it("rejects an SSHSIG embedding a different public key", async () => {
