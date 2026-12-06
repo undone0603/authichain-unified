@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  createHash,
   createPublicKey,
   generateKeyPairSync,
   sign,
@@ -42,7 +43,9 @@ function keyPair() {
 }
 
 function fingerprint(pem) {
-  return sha256(createPublicKey(pem).export({ type: "spki", format: "der" }));
+  return createHash("sha256")
+    .update(createPublicKey(pem).export({ type: "spki", format: "der" }))
+    .digest("hex");
 }
 
 function fixture(now = new Date("2026-12-06T22:00:00.000Z")) {
