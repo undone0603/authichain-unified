@@ -40,6 +40,12 @@ function concat(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
+function u32(value: number): Uint8Array {
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, value, false);
+  return out;
+}
+
 function sshString(value: Uint8Array): Uint8Array {
   const out = new Uint8Array(4 + value.length);
   new DataView(out.buffer).setUint32(0, value.length, false);
@@ -122,6 +128,7 @@ async function signSshSig(
   );
   return armor(concat(
     magic,
+    u32(1),
     sshString(keyBlob),
     sshString(ns),
     sshString(reserved),
