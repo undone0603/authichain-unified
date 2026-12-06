@@ -90,6 +90,10 @@ The migration grants the Worker’s Supabase \`service_role\` credential permiss
 Before this registry is treated as operational authority, independently test the migration on PostgreSQL, inspect effective Supabase grants and triggers, verify the live Worker-only secret boundary, exercise concurrent revoke-vs-effect claims, and reproduce signed event verification from exported evidence. AgentZ remains on HOLD until its separate runtime identity, owner delegation, final-effect enforcement and acceptance gates pass.
 
 
+## Independence limitation
+
+The configured revocation reference is hosted at `authichain.com` and backed by the same AuthiChain Worker/Supabase stack that ingests the signed mandate. It is durable application storage, but **it is not an independently administered revocation authority**. It does not satisfy the independent-revocation acceptance gate on its own. An external, independently controlled witness/registry or an already-existing owner-controlled immutable public record must be selected and verified before the reference can be represented as independent. Do not use this endpoint as the final mandate's claimed independent authority until that gap is closed.
+
 ## Explicit integration blockers (current source state)
 
 This Worker registry contract is not yet wired into AgentZ's Python effect verifier. The existing \`agentz/core/delegation.py\` currently verifies a different grant schema with a base64-encoded raw Ed25519 signature, and \`agentz/core/delegation_state.py\` expects a Supabase REST credential. The new Worker mandate is a canonical host/runtime mandate signed as OpenSSH SSHSIG. Those are not interchangeable. Until a separately reviewed adapter reconciles the exact same mandate bytes, signature format, host/runtime binding, status lookup and atomic claim path, the Worker registry must not be treated as the authority source for AgentZ execution.
