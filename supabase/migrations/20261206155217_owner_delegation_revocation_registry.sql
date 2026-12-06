@@ -101,6 +101,10 @@ begin
       or issued.owner_key_id <> new.owner_key_id
       or issued.owner_key_fingerprint <> new.owner_key_fingerprint
       or issued.delegate_did <> new.delegate_did
+      or issued.workflow_id <> new.workflow_id
+      or issued.handler <> new.handler
+      or issued.effect_id <> new.effect_id
+      or issued.request_sha256 <> new.request_sha256
       or issued.host_id <> new.host_id
       or issued.runtime_identity_sha256 <> new.runtime_identity_sha256
       or issued.scope <> new.scope
