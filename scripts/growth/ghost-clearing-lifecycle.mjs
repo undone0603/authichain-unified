@@ -60,7 +60,7 @@ export class JsonFileLedger {
   }
 
   persist() {
-    const temporary = this.filePath + '.' + process.pid + '.' + digest(String(Date.now()) + String(Math.random())).slice(0, 12) + '.tmp';
+    const temporary = this.filePath + '.' + process.pid + '.' + randomBytes(8).toString('hex') + '.tmp';
     const fd = openSync(temporary, 'wx', 0o600);
     try {
       writeFileSync(fd, JSON.stringify(this.state));
