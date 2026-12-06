@@ -68,6 +68,8 @@ type Env = {
   /** Key of the Resend account that owns the receiving domain; falls back to RESEND_API_KEY. */
   RESEND_INBOUND_API_KEY?: string;
   RESEND_API_KEY?: string;
+  /** Optional send-only key for DPP activation mail (src/lib/email.ts onlyProvider=resend). */
+  RESEND_ACTIVATION_API_KEY?: string;
   /** Header x-dpp-smoke-secret. Unset or shorter than 16 fails closed. */
   DPP_SMOKE_SECRET?: string;
   X402_PAY_TO?: string;
@@ -101,6 +103,7 @@ export function hydrateProcessEnv(env?: Env) {
     // The canonical DPP webhook sends its activation mail through src/lib/email.ts.
     // That module reads process.env; a bound-but-unhydrated key silently fails.
     ["RESEND_API_KEY", env.RESEND_API_KEY],
+    ["RESEND_ACTIVATION_API_KEY", env.RESEND_ACTIVATION_API_KEY],
     [
       "NEXT_PUBLIC_SUPABASE_URL",
       env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL,

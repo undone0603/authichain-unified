@@ -50,9 +50,12 @@ const hydrateProcessEnv = indexModule.hydrateProcessEnv;
 
 describe("Cloudflare Resend outbound secret hydration", () => {
   const priorResendKey = process.env.RESEND_API_KEY;
+  const priorActivationKey = process.env.RESEND_ACTIVATION_API_KEY;
   afterEach(() => {
     if (priorResendKey === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = priorResendKey;
+    if (priorActivationKey === undefined) delete process.env.RESEND_ACTIVATION_API_KEY;
+    else process.env.RESEND_ACTIVATION_API_KEY = priorActivationKey;
   });
 
   it("prefers the bound outbound credential over a stale process.env snapshot", () => {
@@ -65,6 +68,20 @@ describe("Cloudflare Resend outbound secret hydration", () => {
     delete process.env.RESEND_API_KEY;
     hydrateProcessEnv({} as Parameters<typeof hydrateProcessEnv>[0]);
     expect(process.env.RESEND_API_KEY).toBeUndefined();
+  });
+
+  it("hydrates the optional DPP activation key when it is bound", () => {
+    delete process.env.RESEND_ACTIVATION_API_KEY;
+    hydrateProcessEnv({
+      RESEND_ACTIVATION_API_KEY: "test-activation-key",
+    } as Parameters<typeof hydrateProcessEnv>[0]);
+    expect(process.env.RESEND_ACTIVATION_API_KEY).toBe("test-activation-key");
+  });
+
+  it("does not create an activation credential when the Worker binding is missing", () => {
+    delete process.env.RESEND_ACTIVATION_API_KEY;
+    hydrateProcessEnv({} as Parameters<typeof hydrateProcessEnv>[0]);
+    expect(process.env.RESEND_ACTIVATION_API_KEY).toBeUndefined();
   });
 });
 
