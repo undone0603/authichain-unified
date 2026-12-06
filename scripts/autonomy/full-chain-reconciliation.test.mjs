@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reconcileFullChain, exactProduct } from "./full-chain-reconciliation.mjs";
+import { reconcileFullChain, exactProduct, normalizeFounderEmails } from "./full-chain-reconciliation.mjs";
 
 const SID="cs_live_fixture", PI="pi_fixture", CH="ch_fixture", EVT="evt_fixture";
 const now=Date.parse("2026-12-05T12:00:00Z");
@@ -43,7 +43,7 @@ function fakeFetch({receipt=true,profileRow=profile,activation=true,settlement="
 const run=async opts=>{
   const mock=fakeFetch(opts);
   const result=await reconcileFullChain({stripeKey:"rk_live_readonly_fixture",supabaseUrl:"https://nhdnkzhtadfkkluiulhs.supabase.co",
-    supabaseKey:"service-role-fixture",days:30,now,fetchImpl:mock.fetchImpl});
+    supabaseKey:"service-role-fixture",founderEmails:["owner@example.com","@authichain.test"],days:30,now,fetchImpl:mock.fetchImpl});
   return {result,calls:mock.calls};
 };
 
@@ -92,6 +92,24 @@ test("exact product matching rejects another price and invalid lookalike",()=>{
   assert.equal(exactProduct(lineItems),true);
   assert.equal(exactProduct({data:[{quantity:1,price:{id:"price_wrong",active:true,livemode:true,currency:"usd",product:"prod_wrong"}}]}),false);
   assert.equal(exactProduct({data:[{quantity:2,price:{id:"price_1TwmD8GqTruSqV8TpAF8dfyA",active:true,livemode:true,currency:"usd",product:"prod_x"}}]}),false);
+});
+
+test("founder exclusions are mandatory and normalized before any network request", async () => {
+  assert.deepEqual(
+    normalizeFounderEmails([" Owner@Example.com ", "@AuthiChain.com", "owner@example.com"]),
+    ["owner@example.com", "@authichain.com"],
+  );
+  assert.throws(() => normalizeFounderEmails([]), /founder exclusion list is required/);
+  const mock = fakeFetch();
+  await assert.rejects(
+    () => reconcileFullChain({
+      stripeKey:"rk_live_readonly_fixture",
+      supabaseUrl:"https://nhdnkzhtadfkkluiulhs.supabase.co",
+      supabaseKey:"service-role-fixture", days:30, now, fetchImpl:mock.fetchImpl,
+    }),
+    /founder exclusion list is required/,
+  );
+  assert.equal(mock.calls.length, 0);
 });
 
 test("Stripe 401 fails closed with a scoped-read-permission diagnostic", async () => {

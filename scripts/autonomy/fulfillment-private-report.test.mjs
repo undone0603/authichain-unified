@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildPrivateReport, decryptPrivateReport, encryptPrivateReport, renderSafeSummary,
+  buildPrivateReport, decryptPrivateReport, encryptPrivateReport, renderSafeSummary, resolveFounderEmails,
 } from "./fulfillment-private-report.mjs";
+
+import { mkdtemp, readFile, rm, stat, writeFile, chmod } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writePrivateReportFile } from "./decrypt-fulfillment-report.mjs";
 
 const sample = () => ({
   schemaVersion: 2, generatedAt: "2026-12-05T12:00:00.000Z", mode: "read-only-report-only",
@@ -48,6 +53,36 @@ test("public summary is aggregate-only and contains no session, payment, or even
   assert.match(summary, /Paid but unfulfilled: 1/);
   assert.match(summary, /Bank payout reconciliation: not performed/);
   assert.match(summary, /mutations: none/);
+});
+
+test("canonical founder exclusions apply when optional FOUNDER_EMAILS is unset", () => {
+  assert.deepEqual(
+    resolveFounderEmails({founder_emails:["Owner@Example.com","@AuthiChain.com"]}),
+    ["owner@example.com","@authichain.com"],
+  );
+  assert.deepEqual(
+    resolveFounderEmails({founder_emails:["owner@example.com"]},"finance@example.com"),
+    ["owner@example.com","finance@example.com"],
+  );
+  assert.throws(() => resolveFounderEmails({founder_emails:[]}), /founder_emails is required/);
+});
+
+test("decrypt helper creates a restrictive file and refuses to overwrite an existing path", async () => {
+  const dir = await mkdtemp(join(tmpdir(),"authichain-fulfillment-private-"));
+  try {
+    const fresh = join(dir,"fresh.json");
+    await writePrivateReportFile(fresh,sample());
+    assert.equal((await stat(fresh)).mode & 0o077,0);
+
+    const existing = join(dir,"existing.json");
+    await writeFile(existing,"keep-existing\n",{mode:0o644});
+    await chmod(existing,0o644);
+    await assert.rejects(writePrivateReportFile(existing,sample()),{code:"EEXIST"});
+    assert.equal((await stat(existing)).mode & 0o777,0o644);
+    assert.equal(await readFile(existing,"utf8"),"keep-existing\n");
+  } finally {
+    await rm(dir,{recursive:true,force:true});
+  }
 });
 
 test("missing evidence never becomes verified revenue", () => {

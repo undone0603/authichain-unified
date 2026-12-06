@@ -23,6 +23,8 @@ The required GitHub Actions secret is `STRIPE_FULFILLMENT_READ_KEY`. Create a de
 
 The current Supabase service-role credential remains privileged even though this report adapter only sends GET requests to the hard-allowlisted project origin. Replace it with a database-enforced SELECT-only credential when one is safely available; environment approval does not make the service-role key read-only.
 
+Founder exclusions are loaded from the repository's canonical `.github/autonomy.json` `founder_emails` list before any Stripe or Supabase request. The optional `FOUNDER_EMAILS` secret is supplemental only; it cannot replace or clear the canonical list. If the canonical list is missing, malformed, or empty, the report fails closed before making requests.
+
 ## Important limits
 
 - The profile access predicate is a read-only state evaluation, not a live authenticated HTTP request. It does not simulate a customer login.
@@ -37,8 +39,8 @@ The current Supabase service-role credential remains privileged even though this
 - Stripe requires STRIPE_FULFILLMENT_READ_KEY with the live restricted-key prefix rk_live_; no fallback to STRIPE_SECRET_KEY.
 - Stripe and Supabase transport uses GET only. The Supabase URL is hard-allowlisted to the configured project's HTTPS origin before the privileged key is attached. No checkout creation, webhook replay, issue mutation, grant/revoke, email, payment, or customer-record writes.
 - The step summary is aggregate-only. Session/payment/event/profile identifiers and per-session evidence are encrypted with AES-256-GCM using key material derived from STRIPE_FULFILLMENT_READ_KEY; only ciphertext is uploaded as a three-day Actions artifact.
-- To inspect locally, download the artifact in the authorized repository context and run STRIPE_FULFILLMENT_READ_KEY=<protected restricted key> node scripts/autonomy/decrypt-fulfillment-report.mjs <artifact.json> <private-output.json>. The helper writes plaintext with mode 0600. Never paste the key or plaintext into chat, logs, or the repository.
+- To inspect locally, download the artifact in the authorized repository context and run STRIPE_FULFILLMENT_READ_KEY=<protected restricted key> node scripts/autonomy/decrypt-fulfillment-report.mjs <artifact.json> <private-output.json>. The helper creates a new plaintext output file with mode 0600 and refuses to overwrite an existing path, preserving any prior file permissions. Choose a new destination path. Never paste the key or plaintext into chat, logs, or the repository.
 
 ## Release boundary
 
-This PR is unmerged. Do not merge or dispatch until exact-head CircleCI quality tests pass, repository release protections are adequate, the GitHub Actions billing lock is resolved, and STRIPE_FULFILLMENT_READ_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and optional FOUNDER_EMAILS secrets are verified. No report run authorizes payment, entitlement, product, customer, or production changes.
+This PR is unmerged. Do not merge or dispatch until exact-head CircleCI quality tests pass, repository release protections are adequate, the GitHub Actions billing lock is resolved, and STRIPE_FULFILLMENT_READ_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and the canonical .github/autonomy.json founder_emails list is present. No report run authorizes payment, entitlement, product, customer, or production changes.

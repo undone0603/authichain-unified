@@ -55,6 +55,16 @@ async function dbRows({base,key,table,select,filters,fetchImpl}) {
   return rows;
 }
 const inFilter=ids=>`in.(${ids.map(x=>String(x).replace(/[(),]/g,"")).join(",")})`;
+export function normalizeFounderEmails(founderEmails) {
+  if (!Array.isArray(founderEmails) || founderEmails.length === 0) {
+    throw new Error("founder exclusion list is required");
+  }
+  const normalized = founderEmails.map(emailOf);
+  if (normalized.some(value => !value)) {
+    throw new Error("founder exclusion list contains an empty value");
+  }
+  return [...new Set(normalized)];
+}
 export function exactProduct(items) {
   const a=items?.data??[];
   return a.length===1&&a[0]?.quantity===1&&a[0]?.price?.id===DPP_PRICE_ID&&
@@ -106,9 +116,10 @@ function assertReadCredentials(stripeKey,dbKey,supabaseUrl) {
     throw new Error("Supabase URL is outside the configured project origin");
 }
 
-export async function reconcileFullChain({stripeKey,supabaseUrl,supabaseKey,founderEmails=[],days=30,
+export async function reconcileFullChain({stripeKey,supabaseUrl,supabaseKey,founderEmails,days=30,
   graceMs=15*60_000,now=Date.now(),fetchImpl=fetch}) {
   assertReadCredentials(stripeKey,supabaseKey,supabaseUrl);
+  const founders = normalizeFounderEmails(founderEmails);
   if(!Number.isInteger(days)||days<1||days>30)throw new Error("lookback must be 1–30 days (Stripe event retention)");
   const since=Math.floor(now/1000)-days*86400;
   const [sessions,completed,asyncPaid]=await Promise.all([
@@ -118,7 +129,7 @@ export async function reconcileFullChain({stripeKey,supabaseUrl,supabaseKey,foun
   const stripeEvents=[...completed,...asyncPaid].filter(e=>PAYMENT_EVENTS.has(e.type));
   const paidDpp=[];
   for(const s of sessions) {
-    if(s.status!=="complete"||s.payment_status!=="paid"||!(s.amount_total>0)||isInternal(s,founderEmails))continue;
+    if(s.status!=="complete"||s.payment_status!=="paid"||!(s.amount_total>0)||isInternal(s,founders))continue;
     const li=await stripeGet({key:stripeKey,path:`checkout/sessions/${encodeURIComponent(s.id)}/line_items`,
       query:{limit:100,"expand[]":"data.price.product"},fetchImpl});
     if(exactProduct(li))paidDpp.push({...s,__lineItems:li});
@@ -179,7 +190,7 @@ export async function reconcileFullChain({stripeKey,supabaseUrl,supabaseKey,foun
       .sort((a,b)=>String(a.timestamp).localeCompare(String(b.timestamp)));
     const activation=acts.at(-1), product=s.__lineItems.data[0].price.product;
     const ev={
-      founders:founderEmails,
+      founders,
       product:{matches:s.mode==="payment"&&String(s.__lineItems.data[0].price.currency).toLowerCase()===String(s.currency).toLowerCase(),
         priceId:DPP_PRICE_ID,productId:product.id||product,
         name:s.__lineItems.data[0].description??null,quantity:s.__lineItems.data[0].quantity},
@@ -207,7 +218,7 @@ export async function reconcileFullChain({stripeKey,supabaseUrl,supabaseKey,foun
   }
   const checkoutSessions=sessions.map(s=>({sessionId:s.id,status:s.status,paymentStatus:s.payment_status,
     amountCents:s.amount_total??0,currency:s.currency??null,livemode:s.livemode===true,
-    createdAt:s.created?new Date(s.created*1000).toISOString():null,excludedInternal:isInternal(s,founderEmails)}));
+    createdAt:s.created?new Date(s.created*1000).toISOString():null,excludedInternal:isInternal(s,founders)}));
   const counts={
     expiredUnpaid:checkoutSessions.filter(s=>s.status==="expired"&&s.paymentStatus!=="paid").length,
     openPending:checkoutSessions.filter(s=>s.status==="open"&&s.paymentStatus!=="paid").length,
@@ -215,7 +226,7 @@ export async function reconcileFullChain({stripeKey,supabaseUrl,supabaseKey,foun
     excludedTestOrInternal:checkoutSessions.filter(s=>s.excludedInternal).length,
     paidDppCandidates:orders.length,
     nonDppPaidPositive:Math.max(0,sessions.filter(s=>s.status==="complete"&&s.payment_status==="paid"&&
-      s.amount_total>0&&!isInternal(s,founderEmails)).length-orders.filter(o=>o.product?.matches).length)};
+      s.amount_total>0&&!isInternal(s,founders)).length-orders.filter(o=>o.product?.matches).length)};
   const verified=orders.filter(o=>o.classification==="VERIFIED_CUSTOMER_REVENUE");
   const totalsByCurrency={};
   for(const o of verified) {

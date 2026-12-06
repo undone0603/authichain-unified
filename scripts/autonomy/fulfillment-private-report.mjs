@@ -2,9 +2,9 @@
 // Read-only report adapter. The uploaded artifact is AES-256-GCM encrypted;
 // raw checkout identifiers never appear in logs, summaries, or artifact plaintext.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { reconcileFullChain } from "./full-chain-reconciliation.mjs";
+import { normalizeFounderEmails, reconcileFullChain } from "./full-chain-reconciliation.mjs";
 
 function reportKey(stripeReadKey) {
   if (!stripeReadKey) throw new Error("Encryption key material is missing");
@@ -12,6 +12,16 @@ function reportKey(stripeReadKey) {
     .update("authichain-fulfillment-private-report-v1:")
     .update(stripeReadKey)
     .digest();
+}
+
+export function resolveFounderEmails(autonomyConfig, supplemental = "") {
+  const canonical = autonomyConfig?.founder_emails;
+  if (!Array.isArray(canonical) || canonical.length === 0) {
+    throw new Error("canonical .github/autonomy.json founder_emails is required");
+  }
+  const additions = String(supplemental ?? "")
+    .split(",").map(value => value.trim()).filter(Boolean);
+  return normalizeFounderEmails([...canonical, ...additions]);
 }
 
 export function encryptPrivateReport(report, stripeReadKey) {
@@ -94,9 +104,12 @@ async function main() {
   if (!supabaseUrl || !supabaseKey || !outputPath) {
     throw new Error("Required Supabase read credential or private report path is missing");
   }
+  const autonomyConfig = JSON.parse(await readFile(
+    new URL("../../.github/autonomy.json", import.meta.url), "utf8",
+  ));
+  const founderEmails = resolveFounderEmails(autonomyConfig, process.env.FOUNDER_EMAILS ?? "");
   const result = await reconcileFullChain({
-    stripeKey, supabaseUrl, supabaseKey,
-    founderEmails: (process.env.FOUNDER_EMAILS ?? "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean),
+    stripeKey, supabaseUrl, supabaseKey, founderEmails,
     days: Number(process.env.RECONCILIATION_LOOKBACK_DAYS ?? "30"),
   });
   const report = buildPrivateReport(result);
