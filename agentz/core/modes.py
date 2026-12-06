@@ -135,7 +135,7 @@ class ExecutionContext:
           allowed one asks y/N before it is committed;
         * auto:    commits only allowed actions.
 
-        A block is final. Returns the GateDecision. ``step`` is unchanged.
+        A block is final. Every commit is re-authorized at the effect boundary.
         """
         from agentz.core.consequence_gate import ConsequenceGate, write_receipt
 
@@ -159,15 +159,13 @@ class ExecutionContext:
         elif self.mode == Mode.CONFIRM:
             answer = input(f"{prefix}Commit these effects? [y/N] ").strip().lower()
             if answer == "y":
-                self.authorize_effect(effect_id, request_sha256)
-                gate.finish(decision, handle, commit=True)
+                self._commit_after_delegation(gate, decision, handle, effect_id, request_sha256)
             else:
                 gate.finish(decision, handle, commit=False, verdict="declined")
                 if self.verbose:
                     print(f"{prefix}skipped.")
         else:
-            self.authorize_effect(effect_id, request_sha256)
-                gate.finish(decision, handle, commit=True)
+            self._commit_after_delegation(gate, decision, handle, effect_id, request_sha256)
 
         try:
             write_receipt(decision.receipt, receipts_path)
