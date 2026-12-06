@@ -181,7 +181,7 @@ function dependencies(
 
 describe("AgentZ owner SSHSIG verification", () => {
   it("resolves the exact existing GitHub key without cache or authorization", async () => {
-    const fetcher = vi.fn(async () =>
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
       new Response(JSON.stringify([{ id: 161710136, key: OWNER_PUBLIC_LINE }]), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -275,7 +275,7 @@ describe("owner-signed delegation event ingestion", () => {
       pair,
       ownerKey.publicKeyBlob,
     );
-    const insertEvent = vi.fn(async () => "urn:authichain:agentz-delegation-test:issued");
+    const insertEvent = vi.fn(async (_row: Record<string, string | null>) => "urn:authichain:agentz-delegation-test:issued");
     const result = await ingestOwnerSignedDelegationEvent(
       { signed_payload: signedPayload, signature_ssh: signature },
       dependencies(ownerKey, now, { insertEvent }),
@@ -305,7 +305,7 @@ describe("owner-signed delegation event ingestion", () => {
       other.pair,
       other.ownerKey.publicKeyBlob,
     );
-    const insertEvent = vi.fn(async () => "should-not-write");
+    const insertEvent = vi.fn(async (_row: Record<string, string | null>) => "should-not-write");
     await expect(ingestOwnerSignedDelegationEvent(
       { signed_payload: signedPayload, signature_ssh: signature },
       dependencies(ownerKey, now, { insertEvent }),
@@ -330,7 +330,7 @@ describe("owner-signed delegation event ingestion", () => {
         pair,
         ownerKey.publicKeyBlob,
       );
-      const insertEvent = vi.fn(async () => "should-not-write");
+      const insertEvent = vi.fn(async (_row: Record<string, string | null>) => "should-not-write");
       await expect(ingestOwnerSignedDelegationEvent(
         { signed_payload: signedPayload, signature_ssh: signature },
         dependencies(ownerKey, now, { insertEvent }),
@@ -387,7 +387,7 @@ describe("owner-signed delegation event ingestion", () => {
       issued_at: issuedPayload.issued_at,
       expires_at: issuedPayload.expires_at,
     }));
-    const insertEvent = vi.fn(async () => "urn:authichain:agentz-delegation-test:revoked");
+    const insertEvent = vi.fn(async (_row: Record<string, string | null>) => "urn:authichain:agentz-delegation-test:revoked");
     const result = await ingestOwnerSignedDelegationEvent(
       { signed_payload: signedPayload, signature_ssh: signature },
       dependencies(ownerKey, now, { getIssuedDelegation, insertEvent }),
@@ -428,7 +428,7 @@ describe("owner-signed delegation event ingestion", () => {
       pair,
       ownerKey.publicKeyBlob,
     );
-    const insertEvent = vi.fn(async () => "should-not-write");
+    const insertEvent = vi.fn(async (_row: Record<string, string | null>) => "should-not-write");
     await expect(ingestOwnerSignedDelegationEvent(
       { signed_payload: signedPayload, signature_ssh: signature },
       dependencies(ownerKey, now, { insertEvent }),
