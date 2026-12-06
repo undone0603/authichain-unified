@@ -921,6 +921,34 @@ async function getCurrentStatus(
   return data[0] as Record<string, unknown>;
 }
 
+async function claimEffectIntoSupabase(
+  env: AgentzDelegationEnv,
+  payload: AgentzEffectClaimPayload,
+): Promise<string> {
+  const response = await supabaseFetch(
+    env,
+    "/rest/v1/rpc/claim_agentz_delegation_effect",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        p_delegation_id: payload.delegation_id,
+        p_mandate_sha256: payload.mandate_sha256,
+        p_request_sha256: payload.request_sha256,
+      }),
+    },
+  );
+  if (!response.ok) fail(503, "EFFECT_CLAIM_RPC_UNAVAILABLE");
+  let result: unknown;
+  try {
+    result = await readBoundedJson(response, 4096);
+  } catch {
+    fail(503, "EFFECT_CLAIM_RPC_INVALID");
+  }
+  if (typeof result !== "string") fail(503, "EFFECT_CLAIM_RPC_INVALID");
+  return result;
+}
+
 export function registerAgentzDelegationRegistry<
   E extends AgentzDelegationEnv,
   V extends Record<string, unknown> = Record<string, never>,
@@ -964,6 +992,60 @@ export function registerAgentzDelegationRegistry<
         return c.json({ error: error.code }, error.status as any, NO_STORE);
       }
       return c.json({ error: "DELEGATION_EVENT_REJECTED" }, 503, NO_STORE);
+    }
+  });
+
+  app.post("/api/agentz/delegations/:delegationId/claim", async (c) => {
+    c.header("Cache-Control", NO_STORE["Cache-Control"]);
+    c.header("Pragma", "no-cache");
+    const delegationId = c.req.param("delegationId");
+    if (!isSafeId(delegationId)) {
+      return c.json({ error: "INVALID_DELEGATION_ID" }, 400, NO_STORE);
+    }
+    let body: unknown;
+    try {
+      const rawBody = await readBoundedRequestText(c.req.raw, 16 * 1024);
+      body = JSON.parse(rawBody);
+    } catch (error) {
+      const tooLarge = error instanceof Error && error.message === "response too large";
+      return c.json(
+        { error: tooLarge ? "REQUEST_TOO_LARGE" : "REQUEST_JSON_INVALID" },
+        tooLarge ? 413 : 400,
+        NO_STORE,
+      );
+    }
+    if (
+      !body || typeof body !== "object" || Array.isArray(body) ||
+      !exactKeys(body as Record<string, unknown>, ["signed_payload", "signature"])
+    ) return c.json({ error: "EFFECT_CLAIM_REQUEST_INVALID" }, 400, NO_STORE);
+    try {
+      const parsed = parseCanonicalPayload(
+        (body as Record<string, unknown>).signed_payload as string,
+      );
+      if (parsed.delegation_id !== delegationId) {
+        fail(409, "EFFECT_CLAIM_DELEGATION_ID_MISMATCH");
+      }
+      const result = await verifyAndClaimAgentzEffect(
+        body as { signed_payload: unknown; signature: unknown },
+        {
+          resolveOwnerKey: () => resolvePinnedOwnerSshKey(),
+          getCurrentStatus: (id) => getCurrentStatus(c.env, id),
+          // No external authority has been selected and independently
+          // verified yet. This route MUST fail closed until that dependency
+          // is supplied; the AuthiChain-hosted DB is not itself independent.
+          checkIndependentRevocation: async () => {
+            fail(503, "INDEPENDENT_REVOCATION_UNAVAILABLE");
+          },
+          claimEffect: (payload) => claimEffectIntoSupabase(c.env, payload),
+          now: () => Date.now(),
+        },
+      );
+      return c.json({ ok: true, ...result }, 200, NO_STORE);
+    } catch (error) {
+      if (error instanceof DelegationRegistryError) {
+        return c.json({ error: error.code }, error.status as any, NO_STORE);
+      }
+      return c.json({ error: "EFFECT_CLAIM_UNAVAILABLE" }, 503, NO_STORE);
     }
   });
 
