@@ -96,6 +96,8 @@ case "$task" in
     node scripts/check-drizzle-migrations.mjs
     ;;
   agentz)
+    # Isolated synthetic Task Execution v0.1 acceptance and adversarial regressions.
+    node --experimental-strip-types --test agentz/autonomy/task_execution_v01.test.mjs
     sudo apt-get update
     sudo apt-get install --yes --no-install-recommends python3-venv
     python3 -m venv /tmp/agentz-ci-venv
