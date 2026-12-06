@@ -262,7 +262,8 @@ export async function verifyOpenSshSignature(
     if (!equalBytes(publicBlob.value, key.publicKeyBlob)) return false;
     if (new TextDecoder().decode(namespace.value) !== expectedNamespace) return false;
     if (reserved.value.length !== 0) return false;
-    if (new TextDecoder().decode(hashAlgorithm.value) !== "sha512") return false;
+    const hashName = new TextDecoder().decode(hashAlgorithm.value);
+    if (hashName !== "sha256" && hashName !== "sha512") return false;
 
     const signatureAlgorithm = readSshString(signatureField.value, 0);
     const signatureValue = readSshString(signatureField.value, signatureAlgorithm.next);
@@ -273,7 +274,7 @@ export async function verifyOpenSshSignature(
     ) return false;
 
     const messageHash = new Uint8Array(
-      await crypto.subtle.digest("SHA-512", message),
+      await crypto.subtle.digest(hashName === "sha256" ? "SHA-256" : "SHA-512", message),
     );
     const signedData = concatBytes(
       magic,
