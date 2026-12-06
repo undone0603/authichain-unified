@@ -252,7 +252,7 @@ describe("AgentZ owner-delegation PostgreSQL registry", () => {
       "WHERE delegation_id='delegation-pg-immutable'",
     )).rejects.toThrow(/append-only/);
     await expect(db.exec(
-      "TRUNCATE public.agentz_owner_delegation_status_events",
+      "TRUNCATE public.agentz_owner_delegation_effect_claims",
     )).rejects.toThrow(/append-only/);
   });
 });
