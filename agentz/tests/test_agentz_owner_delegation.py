@@ -41,7 +41,7 @@ class SyntheticState:
         self.revoked, self.claimed, self.unavailable = set(), set(), False
         self.lock = threading.Lock()
 
-    def is_delegation_revoked(self, delegation_id: str):
+    def is_delegation_revoked(self, delegation_id: str, grant_sha256: str):
         if self.unavailable:
             raise OSError("synthetic state store unavailable")
         with self.lock:
@@ -51,7 +51,7 @@ class SyntheticState:
         with self.lock:
             self.revoked.add(delegation_id)
 
-    def claim_if_active(self, delegation_id: str, request_sha256: str, now: int):
+    def claim_if_active(self, delegation_id: str, grant_sha256: str, request_sha256: str, now: int):
         if self.unavailable:
             raise OSError("synthetic state store unavailable")
         with self.lock:

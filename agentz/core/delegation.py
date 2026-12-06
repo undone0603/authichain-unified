@@ -59,10 +59,10 @@ class OwnerKeyResolver(Protocol):
 
 
 class DelegationStateStore(Protocol):
-    def is_delegation_revoked(self, delegation_id: str) -> bool: ...
+    def is_delegation_revoked(self, delegation_id: str, grant_sha256: str) -> bool: ...
     # Must atomically reject revoked/replayed IDs and record the one-use claim.
     # Indeterminate state must raise; it must never return "claimed".
-    def claim_if_active(self, delegation_id: str, request_sha256: str, now: int) -> str: ...
+    def claim_if_active(self, delegation_id: str, grant_sha256: str, request_sha256: str, now: int) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -152,14 +152,14 @@ class DelegationVerifier:
         except (InvalidSignature, ValueError, TypeError) as exc:
             raise DelegationDenied("SIGNATURE_INVALID") from exc
 
+        digest = hashlib.sha256(self.canonical_payload(p) + b"." + sig).hexdigest()
         try:
-            if self._state.is_delegation_revoked(p["delegation_id"]):
+            if self._state.is_delegation_revoked(p["delegation_id"], digest):
                 raise DelegationDenied("GRANT_REVOKED")
         except DelegationDenied:
             raise
         except Exception as exc:
             raise DelegationDenied("REVOCATION_STATUS_UNAVAILABLE") from exc
-        digest = hashlib.sha256(self.canonical_payload(p) + b"." + sig).hexdigest()
         return p, digest
 
     def authorize_at_admission(self, grant: Mapping[str, Any], request: EffectRequest, *, now: int) -> AdmissionPermit:
@@ -175,7 +175,9 @@ class DelegationVerifier:
         if p["delegation_id"] != permit.delegation_id or digest != permit.grant_sha256:
             raise DelegationDenied("GRANT_CHANGED")
         try:
-            result = self._state.claim_if_active(permit.delegation_id, request.request_sha256, now)
+            result = self._state.claim_if_active(permit.delegation_id, digest, request.request_sha256, now)
+        except DelegationDenied:
+            raise
         except Exception as exc:
             raise DelegationDenied("STATE_STORE_UNAVAILABLE") from exc
         if result == "revoked":
