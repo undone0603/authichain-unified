@@ -85,6 +85,12 @@ function fail(status: number, code: string): never {
   throw new DelegationRegistryError(status, code);
 }
 
+function asArrayBuffer(value: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(value.byteLength);
+  copy.set(value);
+  return copy.buffer;
+}
+
 function concatBytes(...parts: Uint8Array[]): Uint8Array {
   const size = parts.reduce((sum, part) => sum + part.length, 0);
   const out = new Uint8Array(size);
@@ -160,7 +166,7 @@ async function parsePinnedSshPublicKey(line: string): Promise<OwnerSshKey | null
       raw.next !== blob.length
     ) return null;
     const fingerprintBytes = new Uint8Array(
-      await crypto.subtle.digest("SHA-256", blob),
+      await crypto.subtle.digest("SHA-256", asArrayBuffer(blob)),
     );
     const fingerprint =
       "SHA256:" + bytesToBase64(fingerprintBytes).replace(/=+$/, "");
@@ -278,7 +284,7 @@ export async function verifyOpenSshSignature(
     ) return false;
 
     const messageHash = new Uint8Array(
-      await crypto.subtle.digest(hashName === "sha256" ? "SHA-256" : "SHA-512", message),
+      await crypto.subtle.digest(hashName === "sha256" ? "SHA-256" : "SHA-512", asArrayBuffer(message)),
     );
     const signedData = concatBytes(
       magic,
@@ -289,7 +295,7 @@ export async function verifyOpenSshSignature(
     );
     const verifyKey = await crypto.subtle.importKey(
       "raw",
-      key.rawPublicKey,
+      asArrayBuffer(key.rawPublicKey),
       { name: "Ed25519" },
       false,
       ["verify"],
@@ -297,8 +303,8 @@ export async function verifyOpenSshSignature(
     return await crypto.subtle.verify(
       { name: "Ed25519" },
       verifyKey,
-      signatureValue.value,
-      signedData,
+      asArrayBuffer(signatureValue.value),
+      asArrayBuffer(signedData),
     );
   } catch {
     return false;
@@ -519,13 +525,13 @@ export async function verifyAndClaimAgentzEffect(
     fail(401, "EFFECT_CLAIM_DELEGATE_KEY_INVALID");
   }
   const verifyKey = await crypto.subtle.importKey(
-    "raw", delegatePublic, { name: "Ed25519" }, false, ["verify"],
+    "raw", asArrayBuffer(delegatePublic), { name: "Ed25519" }, false, ["verify"],
   );
   const valid = await crypto.subtle.verify(
     { name: "Ed25519" },
     verifyKey,
-    signatureBytes,
-    new TextEncoder().encode(input.signed_payload),
+    asArrayBuffer(signatureBytes),
+    asArrayBuffer(new TextEncoder().encode(input.signed_payload)),
   );
   if (!valid) fail(401, "EFFECT_CLAIM_SIGNATURE_INVALID");
 
