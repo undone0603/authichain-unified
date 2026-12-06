@@ -15,6 +15,15 @@ from agentz.workflows.handlers.gha_port import (
 )
 
 
+class _SyntheticEffectAuthorizer:
+    """Test-only admission seam; production uses HostRuntimeEffectAuthorizer."""
+    def preflight(self, workflow):
+        return None
+
+    def __call__(self, request):
+        return None
+
+
 def test_every_port_is_allowed_and_registered():
     root = repo_root()
     raw = yaml.safe_load((root / "agentz/workflows/registry.yaml").read_text(encoding="utf-8"))
@@ -120,7 +129,7 @@ def test_registry_runner_reports_disabled_execution_as_failed(monkeypatch, tmp_p
     monkeypatch.setattr(containment, "_read_operator_policy", lambda: policy)
     denied = runner.execute(
         workflow, Mode.AUTO, audit_log_path=tmp_path / "runs.jsonl",
-        effect_authorizer=lambda _request: None,
+        effect_authorizer=_SyntheticEffectAuthorizer(),
     )
     assert denied.status == "blocked"
     assert denied.notes == "workflow not admitted by containment policy"
@@ -128,7 +137,7 @@ def test_registry_runner_reports_disabled_execution_as_failed(monkeypatch, tmp_p
     policy["allowed"].append({"workflow_id": workflow.id, "handler": workflow.handler})
     result = runner.execute(
         workflow, Mode.AUTO, audit_log_path=tmp_path / "runs.jsonl",
-        effect_authorizer=lambda _request: None,
+        effect_authorizer=_SyntheticEffectAuthorizer(),
     )
     assert result.status == "failed"
     assert "host execution disabled" in result.error
