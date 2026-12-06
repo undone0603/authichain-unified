@@ -105,6 +105,7 @@ async function signSshSig(
   pair: CryptoKeyPair,
   keyBlob: Uint8Array,
   hashName: "sha256" | "sha512" = "sha512",
+  version = 1,
 ): Promise<string> {
   const magic = asBytes("SSHSIG");
   const ns = asBytes(namespace);
@@ -129,7 +130,7 @@ async function signSshSig(
   );
   return armor(concat(
     magic,
-    u32(1),
+    u32(version),
     sshString(keyBlob),
     sshString(ns),
     sshString(reserved),
@@ -215,7 +216,7 @@ describe("AgentZ owner SSHSIG verification", () => {
     )).toBe(false);
   });
 
-  it("accepts OpenSSH SHA-256 signatures and rejects unsupported versions", async () => {
+  it("accepts OpenSSH SHA-256 signatures", async () => {
     const { pair, ownerKey } = await makeSigner();
     const message = asBytes("sha256 support");
     const signature = await signSshSig(
@@ -228,6 +229,22 @@ describe("AgentZ owner SSHSIG verification", () => {
     expect(await verifyOpenSshSignature(
       message, signature, "authichain-owner-delegation-v1", ownerKey,
     )).toBe(true);
+  });
+
+  it("rejects unsupported OpenSSH SSHSIG versions", async () => {
+    const { pair, ownerKey } = await makeSigner();
+    const message = asBytes("unsupported version");
+    const signature = await signSshSig(
+      message,
+      "authichain-owner-delegation-v1",
+      pair,
+      ownerKey.publicKeyBlob,
+      "sha512",
+      2,
+    );
+    expect(await verifyOpenSshSignature(
+      message, signature, "authichain-owner-delegation-v1", ownerKey,
+    )).toBe(false);
   });
 
   it("rejects an SSHSIG embedding a different public key", async () => {
