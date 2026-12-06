@@ -58,6 +58,12 @@ function asBytes(value: string): Uint8Array {
   return new TextEncoder().encode(value);
 }
 
+function asArrayBuffer(value: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(value.byteLength);
+  copy.set(value);
+  return copy.buffer;
+}
+
 function toBase64(value: Uint8Array): string {
   let binary = "";
   for (const byte of value) binary += String.fromCharCode(byte);
@@ -123,7 +129,7 @@ async function signSshSig(
     sshString(messageHash),
   );
   const signature = new Uint8Array(
-    await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, toSign),
+    await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, asArrayBuffer(toSign)),
   );
   const signatureBlob = concat(
     sshString(asBytes("ssh-ed25519")),
@@ -286,7 +292,7 @@ describe("owner-signed delegation event ingestion", () => {
       dependencies(ownerKey, now, { insertEvent }),
     );
     const digest = Array.from(
-      new Uint8Array(await crypto.subtle.digest("SHA-256", asBytes(signedPayload))),
+      new Uint8Array(await crypto.subtle.digest("SHA-256", asArrayBuffer(asBytes(signedPayload)))),
     ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
     expect(result.event_type).toBe("owner_delegation.issued");
     expect(result.event_sha256).toBe(digest);
@@ -350,7 +356,7 @@ describe("owner-signed delegation event ingestion", () => {
     const issuedPayload = issuePayload(now);
     const mandateText = canonicalJson(issuedPayload);
     const mandateDigest = Array.from(
-      new Uint8Array(await crypto.subtle.digest("SHA-256", asBytes(mandateText))),
+      new Uint8Array(await crypto.subtle.digest("SHA-256", asArrayBuffer(asBytes(mandateText)))),
     ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
     const revocation = {
       schema: "authichain.host-runtime-revocation/1",
@@ -481,7 +487,7 @@ describe("AgentZ final effect claim", () => {
     const mandate = issuePayload(now);
     const mandateText = canonicalJson(mandate);
     const mandateDigest = Array.from(
-      new Uint8Array(await crypto.subtle.digest("SHA-256", asBytes(mandateText))),
+      new Uint8Array(await crypto.subtle.digest("SHA-256", asArrayBuffer(asBytes(mandateText)))),
     ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
     const delegatePair = (await crypto.subtle.generateKey(
@@ -511,7 +517,7 @@ describe("AgentZ final effect claim", () => {
       await crypto.subtle.sign(
         { name: "Ed25519" },
         delegatePair.privateKey,
-        asBytes(signedPayload),
+        asArrayBuffer(asBytes(signedPayload)),
       ),
     ));
     const currentStatus = {
@@ -586,7 +592,7 @@ describe("AgentZ final effect claim", () => {
       await crypto.subtle.sign(
         { name: "Ed25519" },
         other.pair.privateKey,
-        asBytes(f.signedPayload),
+        asArrayBuffer(asBytes(f.signedPayload)),
       ),
     ));
     await expect(verifyAndClaimAgentzEffect(
