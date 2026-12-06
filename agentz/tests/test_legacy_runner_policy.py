@@ -219,7 +219,10 @@ def test_core_execute_unknown_risk_blocks_before_context_fetcher(
         lambda *args, **kwargs: calls.append((args, kwargs)) or "must not run",
     )
     wf = _wf(risk_class="unknown", context_fetcher="echo must-not-run")
-    result = core_runner.execute(wf, Mode.AUTO, audit_log_path=tmp_path / "core.jsonl")
+    result = core_runner.execute(
+        wf, Mode.AUTO, audit_log_path=tmp_path / "core.jsonl",
+        effect_authorizer=lambda _request: None,
+    )
     assert result.status == "blocked"
     assert expected_reason in result.notes
     assert calls == []
