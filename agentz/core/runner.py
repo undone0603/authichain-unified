@@ -151,6 +151,35 @@ def execute(
     if blocked is not None:
         return blocked
 
+    # A live-mode authorizer must perform a complete owner-mandate admission
+    # preflight before the handler or context fetcher is loaded. A bare
+    # callback is insufficient: it could be a no-op and silently bypass
+    # signature, runtime-identity, expiry or revocation checks.
+    if mode != Mode.DRY_RUN:
+        preflight = getattr(effect_authorizer, "preflight", None)
+        if not callable(preflight):
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started,
+                notes="owner-bound delegation admission preflight unavailable; live dispatch denied",
+            )
+        try:
+            preflight(wf)
+        except DelegationDenied as e:
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started, notes=f"delegation admission: {e.code}",
+            )
+        except Exception as e:
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started,
+                notes=f"delegation admission unavailable: {type(e).__name__}",
+            )
+
     # 1. Rate limit check
     if wf.max_runs_per_day is not None and audit_log_path.exists():
         recent_count = _count_recent_runs(wf.id, audit_log_path)
