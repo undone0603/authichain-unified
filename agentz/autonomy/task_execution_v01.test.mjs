@@ -365,7 +365,6 @@ test("owner signature binds the exact goal, plan, agent key and zero-authority s
     expectedPlanSha256: sha256(f.plan),
     agent: f.agent,
     agentPublicKeyPem: f.executor.publicKeyPem,
-    now: f.now,
   });
   assert.equal(result.plan_sha256, sha256(f.plan));
   assert.equal(result.agent_key_sha256, f.grant.agent_public_key_sha256);
@@ -379,7 +378,6 @@ test("owner signature binds the exact goal, plan, agent key and zero-authority s
     expectedPlanSha256: sha256(f.plan),
     agent: f.agent,
     agentPublicKeyPem: f.executor.publicKeyPem,
-    now: f.now,
   }), /owner_grant_scope_or_binding_invalid|owner_grant_signature_invalid/);
 });
 
@@ -434,16 +432,20 @@ test("owner grant binds the full goal description and acceptance criteria", asyn
 
 test("expired, mismatched and revoked grants cannot dispatch work", () => {
   const f = fixture();
-  const expiredAt = new Date(f.now.getTime() + 6 * 60 * 1000);
+  const expiredGrant = {
+    ...f.grant,
+    issued_at: new Date(f.now.getTime() - 6 * 60 * 1000).toISOString(),
+    expires_at: new Date(f.now.getTime() - 60 * 1000).toISOString(),
+  };
+  const expiredSignature = signGrant(expiredGrant, f.owner.privateKeyPem);
   assert.throws(() => verifyOwnerGrant({
-    grant: f.grant,
-    signature: f.ownerSignature,
+    grant: expiredGrant,
+    signature: expiredSignature,
     ownerPublicKeyPem: f.owner.publicKeyPem,
     goal: f.goal,
     expectedPlanSha256: sha256(f.plan),
     agent: f.agent,
     agentPublicKeyPem: f.executor.publicKeyPem,
-    now: expiredAt,
   }), /owner_grant_expired_or_time_invalid/);
 
   assert.throws(() => verifyOwnerGrant({
@@ -454,7 +456,6 @@ test("expired, mismatched and revoked grants cannot dispatch work", () => {
     expectedPlanSha256: sha256(f.plan),
     agent: f.agent,
     agentPublicKeyPem: f.executor.publicKeyPem,
-    now: f.now,
   }), /owner_grant_scope_or_binding_invalid/);
 
   assert.throws(() => verifyOwnerGrant({
@@ -465,8 +466,48 @@ test("expired, mismatched and revoked grants cannot dispatch work", () => {
     expectedPlanSha256: sha256(f.plan),
     agent: { ...f.agent, revoked: true },
     agentPublicKeyPem: f.executor.publicKeyPem,
-    now: f.now,
   }), /owner_grant_scope_or_binding_invalid/);
+});
+
+
+test("a backdated synthetic start cannot revive an owner grant expired in real time", async () => {
+  const f = fixture();
+  const root = tempWorkspace();
+  try {
+    const expiredGrant = {
+      ...f.grant,
+      issued_at: new Date(f.now.getTime() - 6 * 60 * 1000).toISOString(),
+      expires_at: new Date(f.now.getTime() - 60 * 1000).toISOString(),
+    };
+    const expiredSignature = signGrant(expiredGrant, f.owner.privateKeyPem);
+    const backdatedStart = new Date(f.now.getTime() - 5 * 60 * 1000);
+    assert.ok(Date.parse(expiredGrant.issued_at) < backdatedStart.getTime());
+    assert.ok(backdatedStart.getTime() < Date.parse(expiredGrant.expires_at));
+
+    const ledgerPath = join(root, "backdated-actions.json");
+    const receiptPath = join(root, "backdated-receipt.json");
+    await assert.rejects(
+      runSyntheticCycle({
+        ...f,
+        grant: expiredGrant,
+        ownerSignature: expiredSignature,
+        startedAt: backdatedStart,
+        verifierId: "independent-fixture-verifier",
+        executorPrivateKeyPem: f.executor.privateKeyPem,
+        executorPublicKeyPem: f.executor.publicKeyPem,
+        verifierPrivateKeyPem: f.verifier.privateKeyPem,
+        verifierPublicKeyPem: f.verifier.publicKeyPem,
+        ownerPublicKeyPem: f.owner.publicKeyPem,
+        ledgerPath,
+        receiptPath,
+      }),
+      /owner_grant_expired_or_time_invalid/
+    );
+    assert.equal(existsSync(ledgerPath), false);
+    assert.equal(existsSync(receiptPath), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("single-slot action queue deduplicates idempotency keys and rejects a second task", () => {
