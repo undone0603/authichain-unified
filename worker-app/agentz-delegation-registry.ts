@@ -368,6 +368,12 @@ function isSafeId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9._:-]{8,128}$/.test(value);
 }
 
+function isSafeText(value: unknown, max = 200): value is string {
+  return typeof value === "string" &&
+    value.length >= 1 && value.length <= max &&
+    /^[A-Za-z0-9._:-]+$/.test(value);
+}
+
 function isDid(value: unknown): value is string {
   return typeof value === "string" &&
     /^did:(?:key|web):[A-Za-z0-9:._%-]{8,200}$/.test(value);
@@ -459,8 +465,8 @@ export async function verifyAndClaimAgentzEffect(
       !isSafeId(payload.delegation_id) ||
       !isSha256(payload.mandate_sha256) ||
       !isDid(payload.delegate_did) ||
-      typeof payload.workflow_id !== "string" || !payload.workflow_id || payload.workflow_id.length > 200 ||
-      typeof payload.handler !== "string" || !payload.handler || payload.handler.length > 200 ||
+      !isSafeText(payload.workflow_id) ||
+      !isSafeText(payload.handler) ||
       payload.effect_id !== "collect_host_runtime_evidence" ||
       !isSha256(payload.request_sha256) ||
       typeof payload.host_id !== "string" || !payload.host_id || payload.host_id.length > 200 ||
@@ -580,8 +586,7 @@ function validateIssuedMandate(
       typeof payload.handler !== "string" || !payload.handler || payload.handler.length > 200 ||
       payload.effect_id !== "collect_host_runtime_evidence" ||
       !isSha256(payload.request_sha256) ||
-      typeof payload.host_id !== "string" || !payload.host_id ||
-      payload.host_id.length > 200 ||
+      !isSafeText(payload.host_id) ||
       !isSha256(payload.runtime_identity_sha256)) {
     fail(400, "MANDATE_IDENTITY_INVALID");
   }
