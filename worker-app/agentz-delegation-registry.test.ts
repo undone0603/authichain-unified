@@ -452,3 +452,178 @@ describe("owner-signed delegation event ingestion", () => {
     expect(insertEvent).not.toHaveBeenCalled();
   });
 });
+
+
+function base58Encode(value: Uint8Array): string {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let number = 0n;
+  for (const byte of value) number = number * 256n + BigInt(byte);
+  let out = "";
+  while (number > 0n) {
+    const digit = Number(number % 58n);
+    out = alphabet[digit] + out;
+    number /= 58n;
+  }
+  let leading = 0;
+  while (leading < value.length && value[leading] === 0) leading++;
+  return "1".repeat(leading) + out;
+}
+
+function base64Url(value: Uint8Array): string {
+  return toBase64(value).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+describe("AgentZ final effect claim", () => {
+  async function fixture(witness: "active" | "revoked" | "unknown" = "active") {
+    const now = Date.now();
+    const { pair: ownerPair, ownerKey } = await makeSigner();
+    const mandate = issuePayload(now);
+    const mandateText = canonicalJson(mandate);
+    const mandateDigest = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", asBytes(mandateText))),
+    ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+
+    const delegatePair = (await crypto.subtle.generateKey(
+      { name: "Ed25519" },
+      true,
+      ["sign", "verify"],
+    )) as CryptoKeyPair;
+    const delegateRaw = new Uint8Array(await crypto.subtle.exportKey("raw", delegatePair.publicKey));
+    const delegateDid = "did:key:z" + base58Encode(concat(new Uint8Array([0xed, 0x01]), delegateRaw));
+
+    const payload = {
+      schema: "authichain.agentz.effect-claim/1",
+      delegation_id: mandate.delegation_id,
+      mandate_sha256: mandateDigest,
+      delegate_did: delegateDid,
+      workflow_id: mandate.workflow_id,
+      handler: mandate.handler,
+      effect_id: mandate.effect_id,
+      request_sha256: mandate.request_sha256,
+      host_id: mandate.host_id,
+      runtime_identity_sha256: mandate.runtime_identity_sha256,
+      issued_at: new Date(now).toISOString(),
+      nonce: base64Url(crypto.getRandomValues(new Uint8Array(32))),
+    };
+    const signedPayload = canonicalJson(payload);
+    const signature = base64Url(new Uint8Array(
+      await crypto.subtle.sign(
+        { name: "Ed25519" },
+        delegatePair.privateKey,
+        asBytes(signedPayload),
+      ),
+    ));
+    const currentStatus = {
+      delegation_id: mandate.delegation_id,
+      owner_principal: OWNER_PRINCIPAL,
+      owner_key_id: OWNER_KEY_ID,
+      owner_key_fingerprint: OWNER_FINGERPRINT,
+      delegate_did: delegateDid,
+      workflow_id: mandate.workflow_id,
+      handler: mandate.handler,
+      effect_id: mandate.effect_id,
+      request_sha256: mandate.request_sha256,
+      host_id: mandate.host_id,
+      runtime_identity_sha256: mandate.runtime_identity_sha256,
+      scope: mandate.scope,
+      audience: mandate.audience,
+      mandate_sha256: mandateDigest,
+      issued_at: mandate.issued_at,
+      expires_at: mandate.expires_at,
+      status: "active",
+    };
+    const claimEffect = vi.fn(async () => "claimed");
+    const result = {
+      signedPayload,
+      signature,
+      ownerPair,
+      ownerKey,
+      mandate,
+      payload,
+      currentStatus,
+      claimEffect,
+      dependencies: {
+        resolveOwnerKey: async () => ownerKey,
+        getCurrentStatus: async () => currentStatus,
+        checkIndependentRevocation: async () => witness,
+        claimEffect,
+        now: () => now,
+      },
+    };
+    return result;
+  }
+
+  it("accepts one valid AgentZ signature only when the independent witness reports active", async () => {
+    const f = await fixture("active");
+    const result = await verifyAndClaimAgentzEffect(
+      { signed_payload: f.signedPayload, signature: f.signature },
+      f.dependencies,
+    );
+    expect(result).toMatchObject({
+      status: "claimed",
+      delegation_id: f.payload.delegation_id,
+      mandate_sha256: f.payload.mandate_sha256,
+    });
+    expect(f.claimEffect).toHaveBeenCalledTimes(1);
+  });
+
+  it("denies when independent revocation is unavailable or unknown", async () => {
+    for (const witness of ["unknown", "revoked"] as const) {
+      const f = await fixture(witness);
+      await expect(verifyAndClaimAgentzEffect(
+        { signed_payload: f.signedPayload, signature: f.signature },
+        f.dependencies,
+      )).rejects.toBeInstanceOf(DelegationRegistryError);
+      expect(f.claimEffect).not.toHaveBeenCalled();
+    }
+  });
+
+  it("denies a forged delegate signature before requesting an effect claim", async () => {
+    const f = await fixture("active");
+    const other = await makeSigner();
+    const forged = base64Url(new Uint8Array(
+      await crypto.subtle.sign(
+        { name: "Ed25519" },
+        other.pair.privateKey,
+        asBytes(f.signedPayload),
+      ),
+    ));
+    await expect(verifyAndClaimAgentzEffect(
+      { signed_payload: f.signedPayload, signature: forged },
+      f.dependencies,
+    )).rejects.toMatchObject({ code: "EFFECT_CLAIM_SIGNATURE_INVALID" });
+    expect(f.claimEffect).not.toHaveBeenCalled();
+  });
+
+  it("denies when the host/runtime or request digest differs from the issued mandate", async () => {
+    const f = await fixture("active");
+    const changedStatus = {
+      ...f.currentStatus,
+      runtime_identity_sha256: "f".repeat(64),
+    };
+    const dependencies = {
+      ...f.dependencies,
+      getCurrentStatus: async () => changedStatus,
+    };
+    await expect(verifyAndClaimAgentzEffect(
+      { signed_payload: f.signedPayload, signature: f.signature },
+      dependencies,
+    )).rejects.toMatchObject({ code: "EFFECT_CLAIM_MANDATE_MISMATCH" });
+    expect(f.claimEffect).not.toHaveBeenCalled();
+  });
+
+  it("denies replay and expiry returned by the serialized atomic claim", async () => {
+    for (const rpcResult of ["replay", "expired"] as const) {
+      const f = await fixture("active");
+      const dependencies = {
+        ...f.dependencies,
+        claimEffect: vi.fn(async () => rpcResult),
+      };
+      const expected = rpcResult === "replay" ? "EFFECT_REPLAY" : "GRANT_EXPIRED";
+      await expect(verifyAndClaimAgentzEffect(
+        { signed_payload: f.signedPayload, signature: f.signature },
+        dependencies,
+      )).rejects.toMatchObject({ code: expected });
+    }
+  });
+});
