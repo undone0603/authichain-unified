@@ -21,7 +21,7 @@ import yaml
 from agentz.core.credentials import check_all
 from agentz.core.containment import live_dispatch_denial
 from agentz.core.modes import ExecutionContext, Mode
-from agentz.core.delegation import DelegationDenied, EffectRequest
+from agentz.core.delegation import DelegationDenied
 
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "workflows" / "registry.yaml"
 DEFAULT_AUDIT_LOG = Path(__file__).resolve().parents[1] / "logs" / "runs.jsonl"
