@@ -1,7 +1,0 @@
-{
-  "projects": {
-    "tsconfig.json": 350,
-    "tsconfig.worker.json": 775,
-    "tsconfig.workers.json": 0
-  }
-}

@@ -1,3 +1,0 @@
-{
-  "skipRoots": [".github/", "docs/", "workers/", "agentz/", "supabase/"]
-}
