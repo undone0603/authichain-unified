@@ -1,0 +1,39 @@
+name: Signals replay race benchmark
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/lib/paid-seal-verify.ts"
+      - "worker-app/benchmarks/signals/**"
+      - "src/lib/agent-verify.ts"
+      - "src/lib/x402.ts"
+      - ".github/workflows/signals-replay-benchmark.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signals-replay-benchmark-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  signals-replay:
+    name: Signals isolated SQLite replay tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.16.0"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run isolated Signals replay suite
+        run: pnpm exec vitest run worker-app/benchmarks/signals/replay-race.test.ts --config vitest.config.ts
