@@ -894,6 +894,16 @@ describe("x402AgentCard", () => {
     expect(card.description).toContain(
       "A valid signature is not real-world truth"
     );
+    expect(card.description).toContain(
+      "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
+    );
+    const cardText = JSON.stringify(card);
+    expect(cardText).not.toContain("is law from");
+    expect(cardText).toContain("battery passport required from 18 February 2027");
+    const paid = card.skills.find(s => s.id === "paid-evidence-check");
+    expect(paid?.description).toContain(
+      "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
+    );
     expect(card.provider.url).toBe("https://authichain.com");
     expect(card.documentationUrl).toBe("https://authichain.com/x402");
     expect(card.url).toBe("https://authichain.com/api/a2a");
