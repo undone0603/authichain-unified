@@ -135,3 +135,36 @@ def test_workflow_scope_expiry_and_audience_fail_closed(monkeypatch):
     assert "expired" in delegation.verify_owner_delegation(d, config, "verify_record", 201)
     config["audience"] = "other-service"
     assert "audience" in delegation.verify_owner_delegation(d, config, "verify_record", 150)
+
+
+def test_managed_side_effect_is_denied_after_revocation(monkeypatch):
+    from unittest.mock import Mock
+    from agentz.core.delegation import execution_authority_denial
+    from agentz.core.modes import ExecutionContext, Mode
+    monkeypatch.setattr("agentz.core.delegation.execution_authority_denial",
+                        lambda *args: "delegation revoked")
+    action = Mock()
+    ctx = ExecutionContext(mode=Mode.AUTO, workflow_id="verify_record")
+    with pytest.raises(PermissionError, match="delegation revoked"):
+        ctx.step("must not run", action)
+    action.assert_not_called()
+
+
+def test_runner_denies_before_handler_when_owner_authority_missing(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from agentz.core import runner
+    from agentz.core.modes import Mode
+    wf = runner.Workflow(id="verify_record", title="test", priority="low",
+        blocks_revenue=False, handler="handlers.verify_record",
+        type="internal", estimated_minutes=1)
+    monkeypatch.setattr(runner, "live_dispatch_denial", lambda *args: None)
+    monkeypatch.setattr("agentz.core.delegation.execution_authority_denial",
+                        lambda *args: "owner delegation unavailable")
+    handler = Mock()
+    monkeypatch.setattr(runner.importlib, "import_module",
+                        lambda *args: SimpleNamespace(run=handler))
+    result = runner.execute(wf, Mode.AUTO, audit_log_path=tmp_path/"audit")
+    assert result.status == "blocked"
+    assert "owner delegation unavailable" in result.notes
+    handler.assert_not_called()
