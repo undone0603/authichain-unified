@@ -22,16 +22,27 @@ const hdr = (
   ).toString("base64");
 
 function memKv() {
-  const map = new Map<string, string>();
+  const map = new Map<string, { value: string; token: string }>();
   const store: ReplayStore = {
-    async get(k) {
-      return map.get(k) ?? null;
+    async get(k) { return map.get(k)?.value ?? null; },
+    async put(k, v) { map.set(k, { value: v, token: "legacy" }); },
+    async delete(k) { map.delete(k); },
+    async claim(keys, value, token) {
+      if (keys.some(k => map.has(k))) return false;
+      for (const key of keys) map.set(key, { value, token });
+      return true;
     },
-    async put(k, v) {
-      map.set(k, v);
+    async release(keys, token) {
+      if (keys.some(k => map.get(k)?.token !== token)) return false;
+      for (const key of keys) map.delete(key);
+      return true;
     },
-    async delete(k) {
-      map.delete(k);
+    async settle(keys, token, value, txKey) {
+      if (keys.some(k => map.get(k)?.token !== token)) return false;
+      if (txKey && !keys.includes(txKey) && map.has(txKey)) return false;
+      for (const key of keys) map.set(key, { value, token });
+      if (txKey && !keys.includes(txKey)) map.set(txKey, { value, token });
+      return true;
     },
   };
   return { store, map };
