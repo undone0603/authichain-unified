@@ -52,8 +52,8 @@ def test_revocation_sequence_rollback_or_invalid(revocation_trust, sequence):
 
 def test_revoked_delegation_is_explicitly_listed(revocation_trust):
     private, config = revocation_trust
-    snapshot = signed_snapshot(private, revoked_delegation_ids=["0xdead"])
-    assert snapshot["revoked_delegation_ids"] == ["0xdead"]
+    snapshot = signed_snapshot(private, revoked_delegation_ids=["0x" + "de" * 32])
+    assert snapshot["revoked_delegation_ids"] == ["0x" + "de" * 32]
     assert revocation.verify_snapshot(snapshot, config, 8, 150) is None
 
 
@@ -216,3 +216,9 @@ def test_owner_trust_root_cannot_be_substituted(wallet, chain):
         "rpc_urls": ["https://rpc-one.example", "https://rpc-two.example"],
     }
     assert "trust root" in delegation.verify_owner_delegation(d, config, "verify_record", 150)
+
+
+def test_revocation_rejects_noncanonical_delegation_ids(revocation_trust):
+    private, config = revocation_trust
+    snapshot = signed_snapshot(private, revoked_delegation_ids=["0xdead"])
+    assert "revocation list invalid" in revocation.verify_snapshot(snapshot, config, 8, 150)
