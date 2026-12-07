@@ -145,10 +145,11 @@ def execution_authority_denial(workflow_id: str, now: int | None = None) -> str 
     try:
         config = _json(CONFIG)
         delegation = _json(DELEGATION)
-        reason = verify_owner_delegation(delegation, config, workflow_id, now or int(time.time()))
+        timestamp = now if now is not None else int(time.time())
+        reason = verify_owner_delegation(delegation, config, workflow_id, timestamp)
         if reason:
             return reason
         from agentz.core.revocation import verify_revocation_state
-        return verify_revocation_state(config, delegation["delegation_id"], now or int(time.time()))
+        return verify_revocation_state(config, delegation["delegation_id"], timestamp)
     except Exception:
         return "owner delegation or revocation state unavailable"
