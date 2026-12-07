@@ -1,49 +1,61 @@
 {
   "lane": "Signals",
   "status": "PARTIAL_VALIDATION_CI_RUNNER_UNAVAILABLE",
-  "source_commit_before_change": "5be44fc8d44183d6e5c936f7f8696ab45a937b6d",
-  "production_function": "src/lib/paid-seal-verify.ts::claimReplay",
-  "production_change_commit": "95bdb11beee03880a1e517ca0073216f6afeebe4",
-  "production_change": "claimReplay now requires store.claim(keys,value,ttl); get/put-only stores fail closed with 503.",
+  "source_module": "src/lib/paid-seal-verify.ts",
+  "production_function_under_test": "claimReplay",
+  "production_change": "claimReplay now requires store.claim(keys,value,ttl); stores exposing only get/put/delete fail closed with 503. scopedReplayStore forwards atomic claims when supported.",
+  "production_change_commit": "f615c31c2dbd61ebbb5f357ffc939784f24790c1",
   "baseline_race_sandbox_check": {
     "attempted": 32,
     "incorrectly_accepted": 32,
     "duplicate_replays_not_rejected": 31,
-    "method": "deterministic barrier around legacy check-then-put logic using persistent SQLite",
-    "result": "REPRODUCED"
+    "method": "deterministic barrier around the previous check-then-put algorithm using persistent SQLite",
+    "result": "REPRODUCED_IN_ISOLATED_NODE_SANDBOX",
+    "note": "Legacy behavior reproduced from the exact previous algorithm; the imported Vitest suite could not be started by GitHub Actions."
   },
-  "atomic_sqlite_primitive_sandbox_check": {
-    "independent_connections": 32,
+  "atomic_sqlite_adapter_sandbox_check": {
+    "concurrent_connections": 32,
     "accepted": 1,
     "duplicates_rejected": 31,
     "restart_persistence": true,
-    "database_bytes": 12288,
-    "result": "PASSED",
-    "method": "32 independent Node worker-thread SQLite connections; BEGIN IMMEDIATE, check, insert, commit"
+    "result": "PASSED_IN_ISOLATED_NODE_SANDBOX",
+    "method": "SQLite BEGIN IMMEDIATE transaction, expiry cleanup, all-key existence check, insert-all, commit; independent Node worker-thread connections."
   },
-  "vitest_suite": {
+  "actual_claimReplay_suite": {
     "path": "worker-app/benchmarks/signals/replay-race.test.ts",
-    "status": "NOT_EXECUTED",
-    "ci_run_id": 47936608574,
-    "ci_head": "d63b066e0182066438aad85682b8e22c806b8811",
+    "coverage": [
+      "deterministic legacy race reproduction",
+      "32 independent SQLite connections",
+      "actual claimReplay with persistent SQLite adapter",
+      "restart recovery",
+      "fail-closed KV-only store"
+    ],
+    "status": "AUTHORED_NOT_EXECUTED"
+  },
+  "github_actions": {
+    "workflow": "Signals replay race benchmark",
+    "latest_run_id": 47937026907,
+    "head_commit": "2de62ff9731c8880d79cd6485247d741fe9f9c42",
     "job_runner_id": 0,
     "job_steps": [],
-    "failure_interpretation": "GitHub Actions job failed before runner assignment or any step; this is infrastructure availability, not a test assertion failure."
+    "conclusion": "failure before runner assignment; no test steps executed",
+    "url": "https://github.com/undone0603/authichain-unified/actions/runs/47937026907"
   },
-  "suite_coverage": [
-    "deterministic legacy race reproduction",
-    "32 independent SQLite connections",
-    "actual claimReplay with SQLite atomic adapter",
-    "restart persistence",
-    "fail-closed behavior for KV-only stores"
-  ],
-  "production_adapter_status": "NOT_IMPLEMENTED",
+  "production_adapter_status": "NOT_WIRED",
   "production_replay_safety_claim": false,
-  "critical_limitation": "The deployed X402_REPLAY_KV binding does not implement atomic claim. New claimReplay fails closed for that store; no production deployment has occurred. Do not claim production replay safety until an atomic persistent production binding is implemented, wired, and independently tested.",
-  "latency_ms": {
-    "p50": null,
-    "p95": null,
-    "p99": null
-  },
-  "throughput_calls_per_minute": null
+  "critical_limitation": "The deployed X402_REPLAY_KV binding is a KV-only store and does not implement atomic claim. This code therefore fails closed for that binding. No production deployment occurred. A production-compatible atomic backend and its schema/binding still need implementation and independent validation before merging or claiming production replay safety.",
+  "performance": {
+    "attempted": null,
+    "successful_unique": null,
+    "duplicates": null,
+    "errors": null,
+    "latency_ms": {
+      "p50": null,
+      "p95": null,
+      "p99": null
+    },
+    "cpu": null,
+    "peak_rss_kib": null,
+    "throughput_calls_per_minute": null
+  }
 }
