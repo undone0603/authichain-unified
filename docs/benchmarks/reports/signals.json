@@ -34,12 +34,12 @@
   },
   "github_actions": {
     "workflow": "Signals replay race benchmark",
-    "latest_run_id": 47937026907,
-    "head_commit": "2de62ff9731c8880d79cd6485247d741fe9f9c42",
+    "latest_run_id": 47937263090,
+    "head_commit": "f615c31c2dbd61ebbb5f357ffc939784f24790c1",
     "job_runner_id": 0,
     "job_steps": [],
     "conclusion": "failure before runner assignment; no test steps executed",
-    "url": "https://github.com/undone0603/authichain-unified/actions/runs/47937026907"
+    "url": "https://github.com/undone0603/authichain-unified/actions/runs/47937263090"
   },
   "production_adapter_status": "NOT_WIRED",
   "production_replay_safety_claim": false,
