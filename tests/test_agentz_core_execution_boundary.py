@@ -1,3 +1,4 @@
+import pytest
 """Tests for the deny-by-default live execution boundary."""
 from agentz.core.execution_boundary import live_execution_boundary_denial
 from agentz.core.modes import Mode
@@ -16,7 +17,10 @@ def test_environment_cannot_bypass_live_boundary(monkeypatch):
     assert live_execution_boundary_denial(Mode.AUTO) is not None
 
 
-def test_valid_owner_authority_still_cannot_dispatch_uncontained_handler(monkeypatch, tmp_path):
+@pytest.mark.parametrize("mode", [Mode.DRY_RUN, Mode.CONFIRM, Mode.AUTO])
+def test_valid_owner_authority_still_cannot_dispatch_uncontained_handler(
+    monkeypatch, tmp_path, mode
+):
     from types import SimpleNamespace
     from unittest.mock import Mock
     from agentz.core import delegation, runner
@@ -30,7 +34,7 @@ def test_valid_owner_authority_still_cannot_dispatch_uncontained_handler(monkeyp
     monkeypatch.setattr(runner.importlib, "import_module",
                         lambda *args: SimpleNamespace(run=handler))
 
-    result = runner.execute(wf, Mode.AUTO, audit_log_path=tmp_path / "audit")
+    result = runner.execute(wf, mode, audit_log_path=tmp_path / "audit")
     assert result.status == "blocked"
     assert "capability broker" in result.notes
     handler.assert_not_called()
