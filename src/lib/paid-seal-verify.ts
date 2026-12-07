@@ -427,7 +427,7 @@ export async function claimReplay(
   keys: string[],
   token: string
 ): Promise<{ status: number; body: unknown } | null> {
-  if (!store || !store.claim || keys.length === 0 || !token) return STORE_DOWN;
+  if (!store || !store.claim || !store.release || !store.settle || keys.length === 0 || !token) return STORE_DOWN;
   try {
     const claimed = await store.claim(keys, PENDING, token, {
       expirationTtl: PENDING_TTL_SECONDS,
