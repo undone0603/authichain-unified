@@ -13,6 +13,7 @@ from agentz.core import runner as core_runner
 from agentz.core.modes import ExecutionContext, Mode
 from agentz.core.risk_firewall import assess_workflow, should_force_confirm
 from agentz.workflows import runner as wf_runner
+from agentz.scripts import run_all_workflows as bulk_runner
 from agentz.workflows.handlers.gsc_setup import run as run_gsc_setup
 
 
@@ -41,14 +42,43 @@ def probe(monkeypatch, tmp_path):
     return types.SimpleNamespace(calls=calls, registry=registry, log=tmp_path / "runs.jsonl")
 
 
-def test_no_flags_runs_dry_run_not_auto(probe):
-    assert wf_runner.main(["--handler", "policy_probe"]) == 0
-    assert probe.calls == [Mode.DRY_RUN]
+@pytest.mark.parametrize("mode", ["dry-run", "confirm", "auto"])
+def test_legacy_runner_fails_closed_before_registry_lookup_or_handler_import(
+    probe, monkeypatch, mode
+):
+    import importlib
+    from unittest.mock import Mock
+
+    registry_lookup = Mock(side_effect=AssertionError("registry must not be loaded"))
+    handler_import = Mock(side_effect=AssertionError("handler must not be imported"))
+    monkeypatch.setattr(wf_runner, "resolve_registry_entry", registry_lookup)
+    monkeypatch.setattr(importlib, "import_module", handler_import)
+
+    assert wf_runner.main(["--handler", "policy_probe", "--mode", mode]) == wf_runner.POLICY_REFUSED
+    registry_lookup.assert_not_called()
+    handler_import.assert_not_called()
+    assert probe.calls == []
 
 
-def test_explicit_auto_is_honoured_for_low_risk(probe):
-    assert wf_runner.main(["--handler", "policy_probe", "--mode", "auto"]) == 0
-    assert probe.calls == [Mode.AUTO]
+def test_legacy_runner_fails_closed_when_environment_requests_auto(probe, monkeypatch):
+    monkeypatch.setenv("AGENTZ_MODE", "auto")
+    assert wf_runner.main(["--handler", "policy_probe"]) == wf_runner.POLICY_REFUSED
+    assert probe.calls == []
+
+
+def test_bulk_runner_fails_closed_without_discovering_or_importing_handlers(
+    tmp_path, monkeypatch
+):
+    import importlib.util
+    from unittest.mock import Mock
+
+    monkeypatch.chdir(tmp_path)
+    source_import = Mock(side_effect=AssertionError("handler source must not be imported"))
+    monkeypatch.setattr(importlib.util, "spec_from_file_location", source_import)
+
+    assert bulk_runner.run_all_workflows() == bulk_runner.POLICY_REFUSED
+    source_import.assert_not_called()
+    assert not (tmp_path / "workflow_execution_summary.log").exists()
 
 
 @pytest.mark.parametrize("mode", ["auto", "confirm"])
@@ -135,12 +165,14 @@ def test_core_execute_blocks_on_exhausted_budget(
     assert probe.calls == []
 
 
-def test_core_execute_dry_run_skips_budget_gate(monkeypatch, tmp_path, probe):
+def test_core_execute_dry_run_is_blocked_until_isolated_broker(monkeypatch, tmp_path, probe):
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
     log = tmp_path / "core.jsonl"
     _spend(log, "policy_probe", 5.0)
     result = core_runner.execute(_wf(financial_limit_usd=5.0), Mode.DRY_RUN, audit_log_path=log)
-    assert result.status != "blocked"
+    assert result.status == "blocked"
+    assert "capability broker" in result.notes
+    assert probe.calls == []
 
 
 def _gsc_context(tmp_path: Path, mode: Mode):
