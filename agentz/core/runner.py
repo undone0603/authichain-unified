@@ -132,6 +132,9 @@ def execute(
             from agentz.core.delegation import execution_authority_denial
             reason = execution_authority_denial(wf.id)
         if reason is None:
+            from agentz.core.execution_boundary import live_execution_boundary_denial
+            reason = live_execution_boundary_denial(mode)
+        if reason is None:
             return None
         return RunResult(
             workflow_id=wf.id,
