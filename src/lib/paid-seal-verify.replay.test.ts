@@ -211,7 +211,7 @@ describe("CFA-351 hardening", () => {
 
   it("a pending marker blocks a concurrent second use (409, no settle)", async () => {
     const kv = memKv();
-    kv.map.set(`x402:nonce:${NONCE.toLowerCase()}`, { v: "pending" });
+    kv.map.set(`x402:nonce:${NONCE.toLowerCase()}`, { v: "pending", token: "manual" });
     const net = mockNet();
     const d = await run(kv.store, net);
     expect(d.action === "answer" && d.status).toBe(409);
