@@ -5,7 +5,7 @@ Base: 5be44fc8d44183d6e5c936f7f8696ab45a937b6d
 
 This branch is benchmark-only. It does not change production routing, deploy Workers,
 resume Local Runner, change AgentZ runtime HOLD, authorize payments/trades/signatures,
-or dispatch CI.
+or deploy production. The GitHub-hosted workflow is test-only.
 
 ## Evidence lanes (never aggregate pass/fail)
 
@@ -62,8 +62,8 @@ Only after all three pass independently may an aggregate test be considered.
 
 ## Status
 Supabase Postgres atomic claim/release/finalize code and migration are authored.
-The PGlite migration suite and full Signals Vitest suite have not yet completed on
-an available hosted runner. The prior GitHub-hosted job failed before runner
-assignment (runner_id=0; no steps ran). No production migration was applied and no
-Worker secret was modified. All measured fields must come from an actual isolated
+The PGlite migration suite and full Signals Vitest suite have not yet completed.
+Two GitHub-hosted attempts failed before runner assignment (runner_id=0; no steps ran),
+so no test assertion was executed. No production migration was applied and no Worker
+secret was modified. All measured fields must come from an actual isolated
 run; do not substitute estimates or mock-server timings.
