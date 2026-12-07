@@ -49,6 +49,7 @@ import {
 import {
   guardedForward,
   supabaseReplayStore,
+  scopedReplayStore,
   sealLookupCredentials,
   resolvePaidSealVerify,
 } from "../../../src/lib/paid-seal-verify";
@@ -126,6 +127,14 @@ const JSON_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "MCP-Protocol-Version": LATEST_PROTOCOL_VERSION,
 };
+
+function mcpReplayStore(env?: X402Env) {
+  const injected = env?.X402_REPLAY_KV;
+  if (injected?.claim && injected.release && injected.settle) {
+    return scopedReplayStore(injected, "authichain-com");
+  }
+  return mcpReplayStore(env);
+}
 
 /**
  * The one paid next step for an in-scope dpp_readiness_check, as data an agent
@@ -1553,7 +1562,7 @@ async function unpaidOrRefusedVerify(
     payTo,
     description: "AuthiChain MCP verify",
     env,
-    replayStore: supabaseReplayStore(sealLookupCredentials(env), fetch),
+    replayStore: mcpReplayStore(env),
   });
   if (decision.action === "answer") {
     if (decision.status !== 200) {
@@ -1582,7 +1591,7 @@ async function unpaidOrRefusedVerify(
     // VERIFY_APP settles: guard the replay at this edge (CFA-343/351).
     return guardedForward({
       proofHeader,
-      replayStore: supabaseReplayStore(sealLookupCredentials(env), fetch),
+      replayStore: mcpReplayStore(env),
       sealId: typeof args.sealId === "string" ? args.sealId : null,
       forward: () =>
         forwardPaidVerifyMcp(verifyApp, request, proofHeader, args, id),
