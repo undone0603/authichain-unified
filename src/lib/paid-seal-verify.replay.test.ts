@@ -411,9 +411,9 @@ describe("scopedReplayStore", () => {
     const kv = memKv();
     const qron = scopedReplayStore(kv.store, "qron")!;
     const govchain = scopedReplayStore(kv.store, "govchain")!;
-    expect(await qron.claim?.(["x402:nonce:0x2"], "pending")).toBe(true);
+    expect(await qron.claim?.(["x402:nonce:0x2"], "pending", "qron-token")).toBe(true);
     expect(kv.map.has("site:qron:x402:nonce:0x2")).toBe(true);
     expect(await qron.claim?.(["x402:nonce:0x2"], "pending")).toBe(false);
-    expect(await govchain.claim?.(["x402:nonce:0x2"], "pending")).toBe(true);
+    expect(await govchain.claim?.(["x402:nonce:0x2"], "pending", "govchain-token")).toBe(true);
   });
 });
