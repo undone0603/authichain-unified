@@ -65,6 +65,15 @@ class ExecutionContext:
         """Retrieve recorded usage."""
         return getattr(self, "_token_usage", {}), getattr(self, "_cost_usd", 0.0)
 
+    def _assert_live_authority(self) -> None:
+        """Recheck owner delegation and revocation at each managed side-effect boundary."""
+        if self.mode == Mode.DRY_RUN:
+            return
+        from agentz.core.delegation import execution_authority_denial
+        reason = execution_authority_denial(self.workflow_id)
+        if reason:
+            raise PermissionError(f"execution authority denied: {reason}")
+
     def step(self, description: str, action: Callable[[], Any] | None = None) -> Any:
         """Execute or describe a single side-effect step."""
         prefix = f"  [{self.workflow_id}] "
@@ -83,10 +92,11 @@ class ExecutionContext:
 
         if self.verbose:
             print(f"{prefix}RUN:   {description}")
-        
+
         if action is None:
             return None
-            
+
+        self._assert_live_authority()
         try:
             result = action()
             if self.verbose and result is not None:
@@ -123,6 +133,7 @@ class ExecutionContext:
         from agentz.core.consequence_gate import ConsequenceGate, write_receipt
 
         prefix = f"  [{self.workflow_id}] "
+        self._assert_live_authority()
         gate = ConsequenceGate(executor, policy=policy, approver=approver, bot=self.workflow_id)
         decision, handle = gate.evaluate(action)
         decision.receipt["target"] = target
@@ -142,12 +153,14 @@ class ExecutionContext:
         elif self.mode == Mode.CONFIRM:
             answer = input(f"{prefix}Commit these effects? [y/N] ").strip().lower()
             if answer == "y":
+                self._assert_live_authority()
                 gate.finish(decision, handle, commit=True)
             else:
                 gate.finish(decision, handle, commit=False, verdict="declined")
                 if self.verbose:
                     print(f"{prefix}skipped.")
         else:
+            self._assert_live_authority()
             gate.finish(decision, handle, commit=True)
 
         try:
