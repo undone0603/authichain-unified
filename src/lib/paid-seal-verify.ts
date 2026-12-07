@@ -194,16 +194,16 @@ const PENDING = "pending";
 export type ReplayStore = {
   get(key: string): Promise<string | null>;
   /** Atomic all-or-none claim. token is a per-attempt UUID owner. */
-  claim(
+  claim?(
     keys: string[],
     value: string,
     token: string,
     opts?: { expirationTtl?: number }
   ): Promise<boolean>;
   /** Release only rows still owned by token. */
-  release(keys: string[], token: string): Promise<boolean>;
+  release?(keys: string[], token: string): Promise<boolean>;
   /** Finalize all owned rows and optionally claim the settlement tx key atomically. */
-  settle(
+  settle?(
     keys: string[],
     token: string,
     value: string,
@@ -295,7 +295,7 @@ export function scopedReplayStore(
   store: ReplayStore | null | undefined,
   site: string
 ): ReplayStore | null {
-  if (!store) return null;
+  if (!store || !store.claim || !store.release || !store.settle) return null;
   const p = `site:${site}:`;
   return {
     get: k => store.get(p + k),
@@ -419,7 +419,7 @@ export async function claimReplay(
   keys: string[],
   token: string
 ): Promise<{ status: number; body: unknown } | null> {
-  if (!store || keys.length === 0 || !token) return STORE_DOWN;
+  if (!store || !store.claim || keys.length === 0 || !token) return STORE_DOWN;
   try {
     const claimed = await store.claim(keys, PENDING, token, {
       expirationTtl: PENDING_TTL_SECONDS,
@@ -438,7 +438,7 @@ export async function releaseReplay(
   keys: string[],
   token: string
 ): Promise<void> {
-  if (!store) return;
+  if (!store?.release) return;
   try {
     await store.release(keys, token);
   } catch {
@@ -453,7 +453,7 @@ export async function rememberSettledProof(
   token: string,
   record: { sealId?: string | null; txHash?: string | null }
 ): Promise<void> {
-  if (!store) return;
+  if (!store?.settle) return;
   const tx = record.txHash ? record.txHash.toLowerCase() : null;
   const value = JSON.stringify({
     sealId: record.sealId ?? null,
