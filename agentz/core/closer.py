@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Dict, Any, Optional
 from agentz.core.docusign import create_envelope_from_markdown
-from agentz.workflows.handlers.qron_stripe import create_stripe_payment_link
+from agentz.core.stripe import create_stripe_payment_link
 
 logger = logging.getLogger("agentz.closer")
 
@@ -57,6 +57,11 @@ async def send_closing_package(
     deal_data: Dict[str, Any],
     agreement_path: str,
 ):
+    """Create a buyer closing package only through the isolated capability broker."""
+    from agentz.core.execution_boundary import require_isolated_capability_broker
+
+    # Guard before agreement reads, Stripe API calls, or DocuSign dispatch.
+    require_isolated_capability_broker("send_closing_package")
     """
     Sends the DocuSign agreement and Stripe payment link for one deal.
 

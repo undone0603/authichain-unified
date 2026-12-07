@@ -20,3 +20,14 @@ def live_execution_boundary_denial(mode: Mode) -> str | None:
         "live execution denied: isolated capability broker is not installed; "
         "direct handler side effects are not contained"
     )
+
+
+def require_isolated_capability_broker(operation: str) -> None:
+    """Deny direct capability execution until the isolated broker is installed.
+
+    This guard protects helpers callable outside the registry runner. It has no
+    environment-variable, caller-controlled, or mode-based bypass.
+    """
+    reason = live_execution_boundary_denial(Mode.AUTO)
+    if reason is not None:
+        raise PermissionError(f"{operation}: {reason}")

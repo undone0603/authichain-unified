@@ -79,9 +79,16 @@ class WorkflowEngine:
         state_file.write_text(self.state.to_json())
 
     def execute_step(self, step_id: str, func: Callable[..., Any], *args, **kwargs) -> Any:
+        """Execute a callable only through the isolated capability broker.
+
+        This legacy runner has no broker integration. It refuses before cached
+        result lookup, state writes, or invocation of the supplied callable.
         """
-        Executes a step if it hasn't already succeeded.
-        """
+        from agentz.core.execution_boundary import require_isolated_capability_broker
+
+        require_isolated_capability_broker(
+            f"WorkflowEngine.execute_step({self.workflow_id}:{step_id})"
+        )
         if step_id in self.state.results and self.state.results[step_id].status == "success":
             logger.info(f"Step {step_id} already succeeded. Skipping.")
             return self.state.results[step_id].output

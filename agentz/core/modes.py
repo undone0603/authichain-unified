@@ -66,7 +66,11 @@ class ExecutionContext:
         return getattr(self, "_token_usage", {}), getattr(self, "_cost_usd", 0.0)
 
     def _assert_live_authority(self) -> None:
-        """Recheck owner delegation and revocation at each managed side-effect boundary."""
+        """Fail closed until a broker can enforce authority at the side-effect boundary."""
+        from agentz.core.execution_boundary import require_isolated_capability_broker
+
+        # A valid delegation cannot make direct in-process effects safe.
+        require_isolated_capability_broker(f"workflow {self.workflow_id}")
         if self.mode == Mode.DRY_RUN:
             return
         from agentz.core.delegation import execution_authority_denial
