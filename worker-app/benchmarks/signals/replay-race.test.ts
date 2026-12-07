@@ -18,7 +18,7 @@ class SQLiteReplayStore implements ReplayStore {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA busy_timeout = 10000");
     this.db.exec(
-      "CREATE TABLE IF NOT EXISTS replay (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER NOT NULL)"
+      "CREATE TABLE IF NOT EXISTS replay (key TEXT PRIMARY KEY, claim_token TEXT NOT NULL DEFAULT '', value TEXT NOT NULL, expires_at INTEGER NOT NULL)"
     );
     if (barrierParties > 0) {
       this.barrier = new Promise(resolve => { this.releaseBarrier = resolve; });
@@ -55,6 +55,7 @@ class SQLiteReplayStore implements ReplayStore {
   async claim(
     keys: string[],
     value: string,
+    token: string,
     opts?: { expirationTtl?: number }
   ): Promise<boolean> {
     if (keys.length === 0) return false;
@@ -74,9 +75,9 @@ class SQLiteReplayStore implements ReplayStore {
       }
       const expiresAt = now + (opts?.expirationTtl ?? 300) * 1000;
       const insert = this.db.prepare(
-        "INSERT INTO replay(key, value, expires_at) VALUES (?, ?, ?)"
+        "INSERT INTO replay(key, claim_token, value, expires_at) VALUES (?, ?, ?, ?)"
       );
-      for (const key of keys) insert.run(key, value, expiresAt);
+      for (const key of keys) insert.run(key, token, value, expiresAt);
       this.db.exec("COMMIT");
       return true;
     } catch (error) {
@@ -104,7 +105,7 @@ function concurrentSQLiteClaim(path: string, key: string): Promise<boolean> {
     const { DatabaseSync } = require("node:sqlite");
     const db = new DatabaseSync(workerData.path);
     db.exec("PRAGMA busy_timeout = 10000");
-    db.exec("CREATE TABLE IF NOT EXISTS replay (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER NOT NULL)");
+    db.exec("CREATE TABLE IF NOT EXISTS replay (key TEXT PRIMARY KEY, claim_token TEXT NOT NULL DEFAULT '', value TEXT NOT NULL, expires_at INTEGER NOT NULL)");
     db.exec("BEGIN IMMEDIATE");
     try {
       const now = Date.now();
@@ -166,7 +167,7 @@ describe("Signals isolated replay benchmark (actual claimReplay)", () => {
     const path = join(directory, "replay.sqlite");
     const store = new SQLiteReplayStore(path);
     try {
-      expect(await claimReplay(store, [NONCE_KEY])).toBeNull();
+      expect(await claimReplay(store, [NONCE_KEY], "test-token")).toBeNull();
       expect(await claimReplay(store, [NONCE_KEY])).toMatchObject({ status: 409 });
     } finally {
       store.close();
@@ -177,12 +178,12 @@ describe("Signals isolated replay benchmark (actual claimReplay)", () => {
     directory = mkdtempSync(join(tmpdir(), "authichain-signal-restart-"));
     const path = join(directory, "replay.sqlite");
     const first = new SQLiteReplayStore(path);
-    expect(await claimReplay(first, [NONCE_KEY])).toBeNull();
+    expect(await claimReplay(first, [NONCE_KEY], "restart-token")).toBeNull();
     first.close();
 
     const restarted = new SQLiteReplayStore(path);
     try {
-      expect(await claimReplay(restarted, [NONCE_KEY])).toMatchObject({ status: 409 });
+      expect(await claimReplay(restarted, [NONCE_KEY], "restart-token-2")).toMatchObject({ status: 409 });
     } finally {
       restarted.close();
     }
