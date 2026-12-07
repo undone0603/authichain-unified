@@ -1,4 +1,4 @@
-name: Signals replay race benchmark
+name: Signals atomic replay verification
 
 on:
   pull_request:
@@ -8,6 +8,10 @@ on:
       - "worker-app/benchmarks/signals/**"
       - "src/lib/agent-verify.ts"
       - "src/lib/x402.ts"
+      - "workers/authichain-com/src/**"
+      - "workers/_shared/estate-*.ts"
+      - "supabase/migrations/*x402_replay*"
+      - "src/lib/paid-seal-verify*.test.ts"
       - ".github/workflows/signals-replay-benchmark.yml"
 
 permissions:
@@ -19,7 +23,7 @@ concurrency:
 
 jobs:
   signals-replay:
-    name: Signals isolated SQLite replay tests
+    name: Signals complete paid replay suite
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -36,4 +40,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Run isolated Signals replay suite
-        run: pnpm exec vitest run worker-app/benchmarks/signals/replay-race.test.ts --config vitest.config.ts
+        run: >-
+          pnpm exec vitest run
+          src/lib/paid-seal-verify.test.ts
+          src/lib/paid-seal-verify.replay.test.ts
+          src/lib/paid-seal-verify.tiers.test.ts
+          src/lib/paid-seal-verify.supabase-replay.test.ts
+          src/lib/x402-tiers.test.ts
+          src/lib/x402.test.ts
+          workers/authichain-com/src/x402-routes.test.ts
+          workers/authichain-com/src/x402-replay-forward.test.ts
+          workers/authichain-com/src/mcp-replay.test.ts
+          workers/_shared/estate-replay.test.ts
+          workers/_shared/estate-x402.test.ts
+          worker-app/x402-routes.test.ts
+          worker-app/benchmarks/signals/replay-race.test.ts
+          --config vitest.config.ts
