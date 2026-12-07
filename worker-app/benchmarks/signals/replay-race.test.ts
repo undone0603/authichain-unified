@@ -90,7 +90,7 @@ class SQLiteReplayStore implements ReplayStore {
 }
 
 async function legacyCheckThenPut(
-  store: ReplayStore,
+  store: { get(key: string): Promise<string | null>; put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void> },
   keys: string[]
 ): Promise<null | { status: number }> {
   const seen = await Promise.all(keys.map(key => store.get(key)));
