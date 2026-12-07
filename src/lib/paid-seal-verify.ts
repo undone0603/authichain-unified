@@ -190,7 +190,7 @@ export const REPLAY_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const PENDING_TTL_SECONDS = 300;
 const PENDING = "pending";
 
-/** Minimal KV surface (Cloudflare KVNamespace satisfies it). */
+/** Replay persistence interface. KV get/put alone is insufficient for paid claims. */
 export type ReplayStore = {
   get(key: string): Promise<string | null>;
   put(
