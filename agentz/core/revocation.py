@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import stat
 from pathlib import Path
 from typing import Any
@@ -61,7 +62,7 @@ def verify_snapshot(snapshot: dict[str, Any], config: dict[str, Any],
             return "revocation snapshot lifetime exceeds policy"
         revoked = snapshot["revoked_delegation_ids"]
         if (not isinstance(revoked, list) or len(revoked) != len(set(revoked)) or
-                any(not isinstance(x, str) for x in revoked)):
+                any(not isinstance(x, str) or not re.fullmatch(r"0x[0-9a-f]{64}", x) for x in revoked)):
             return "revocation list invalid"
         key = base64.b64decode(config["revocation_custodian_public_key"], validate=True)
         signature = base64.b64decode(snapshot["signature"], validate=True)
@@ -75,7 +76,14 @@ def verify_snapshot(snapshot: dict[str, Any], config: dict[str, Any],
 def verify_revocation_state(config: dict[str, Any], delegation_id: str,
                             now: int) -> str | None:
     try:
-        snapshot = json.loads(_read_root_readonly(SNAPSHOT))
+        def unique(pairs):
+            out = {}
+            for key, value in pairs:
+                if key in out:
+                    raise ValueError("duplicate JSON key")
+                out[key] = value
+            return out
+        snapshot = json.loads(_read_root_readonly(SNAPSHOT), object_pairs_hook=unique)
         floor_raw = _read_root_readonly(SEQUENCE_FLOOR).decode("ascii").strip()
         if not floor_raw.isdecimal():
             return "revocation sequence floor invalid"
