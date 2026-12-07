@@ -300,7 +300,8 @@
         "verify-scheduled-jobs.yml": "manual",
         "wsl-net-check.yml": "manual",
         "x402-smoke.yml": "manual",
-        "anchor-polygon-record.yml": "manual"
+        "anchor-polygon-record.yml": "manual",
+        "fulfillment-private-report.yml": "manual"
       }
     },
     "retired": {
