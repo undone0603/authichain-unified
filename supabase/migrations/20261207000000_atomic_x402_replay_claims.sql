@@ -39,8 +39,9 @@ BEGIN
   -- This exception block is a subtransaction: a conflict rolls back every
   -- earlier insert in this all-or-none multi-key claim.
   BEGIN
+    -- Opportunistic indexed cleanup prevents unbounded accumulation of old nonces.
     DELETE FROM public.x402_replay_claims
-    WHERE replay_key = ANY(p_keys) AND expires_at <= clock_timestamp();
+    WHERE expires_at <= clock_timestamp();
 
     FOR v_key IN SELECT DISTINCT unnest(p_keys) LOOP
       INSERT INTO public.x402_replay_claims
@@ -121,6 +122,8 @@ BEGIN
     END IF;
 
     IF p_tx_key IS NOT NULL AND NOT (p_tx_key = ANY(p_keys)) THEN
+      DELETE FROM public.x402_replay_claims
+      WHERE replay_key = p_tx_key AND expires_at <= clock_timestamp();
       INSERT INTO public.x402_replay_claims
         (replay_key, claim_token, value, expires_at)
       VALUES
