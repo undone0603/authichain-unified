@@ -297,20 +297,25 @@ export function scopedReplayStore(
 ): ReplayStore | null {
   if (!store || !store.claim || !store.release || !store.settle) return null;
   const p = `site:${site}:`;
-  return {
-    get: k => store.get(p + k),
-    claim: (keys, value, token, opts) =>
-      store.claim(keys.map(k => p + k), value, token, opts),
-    release: (keys, token) => store.release(keys.map(k => p + k), token),
-    settle: (keys, token, value, txKey, opts) =>
-      store.settle(
+  const scoped: ReplayStore = { get: k => store.get(p + k) };
+  if (store.claim) {
+    scoped.claim = (keys, value, token, opts) =>
+      store.claim!(keys.map(k => p + k), value, token, opts);
+  }
+  if (store.release) {
+    scoped.release = (keys, token) => store.release!(keys.map(k => p + k), token);
+  }
+  if (store.settle) {
+    scoped.settle = (keys, token, value, txKey, opts) =>
+      store.settle!(
         keys.map(k => p + k),
         token,
         value,
         txKey ? p + txKey : null,
         opts
-      ),
-  };
+      );
+  }
+  return scoped;
 }
 
 /**
