@@ -185,7 +185,7 @@ describe("Signals isolated replay benchmark (actual claimReplay)", () => {
     const store = new SQLiteReplayStore(path);
     try {
       expect(await claimReplay(store, [NONCE_KEY], "test-token")).toBeNull();
-      expect(await claimReplay(store, [NONCE_KEY])).toMatchObject({ status: 409 });
+      expect(await claimReplay(store, [NONCE_KEY], "test-token-2")).toMatchObject({ status: 409 });
     } finally {
       store.close();
     }
@@ -212,7 +212,7 @@ describe("Signals isolated replay benchmark (actual claimReplay)", () => {
       put: async () => {},
       delete: async () => {},
     };
-    expect(await claimReplay(kvOnly, [NONCE_KEY])).toMatchObject({
+    expect(await claimReplay(kvOnly, [NONCE_KEY], "kv-token")).toMatchObject({
       status: 503,
       body: { error: "replay_store_unavailable", settled: false },
     });
