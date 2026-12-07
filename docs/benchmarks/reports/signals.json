@@ -1,49 +1,75 @@
 {
   "lane": "Signals",
-  "status": "PARTIAL_VALIDATION_CI_RUNNER_UNAVAILABLE",
+  "status": "IMPLEMENTED_IN_BRANCH_AWAITING_ISOLATED_CI",
   "source_module": "src/lib/paid-seal-verify.ts",
   "production_function_under_test": "claimReplay",
-  "production_change": "claimReplay now requires store.claim(keys,value,ttl); stores exposing only get/put/delete fail closed with 503. scopedReplayStore forwards atomic claims when supported.",
-  "production_change_commit": "f615c31c2dbd61ebbb5f357ffc939784f24790c1",
-  "baseline_race_sandbox_check": {
-    "attempted": 32,
-    "incorrectly_accepted": 32,
-    "duplicate_replays_not_rejected": 31,
-    "method": "deterministic barrier around the previous check-then-put algorithm using persistent SQLite",
-    "result": "REPRODUCED_IN_ISOLATED_NODE_SANDBOX",
-    "note": "Legacy behavior reproduced from the exact previous algorithm; the imported Vitest suite could not be started by GitHub Actions."
-  },
-  "atomic_sqlite_adapter_sandbox_check": {
-    "concurrent_connections": 32,
-    "accepted": 1,
-    "duplicates_rejected": 31,
-    "restart_persistence": true,
-    "result": "PASSED_IN_ISOLATED_NODE_SANDBOX",
-    "method": "SQLite BEGIN IMMEDIATE transaction, expiry cleanup, all-key existence check, insert-all, commit; independent Node worker-thread connections."
-  },
-  "actual_claimReplay_suite": {
-    "path": "worker-app/benchmarks/signals/replay-race.test.ts",
-    "coverage": [
-      "deterministic legacy race reproduction",
-      "32 independent SQLite connections",
-      "actual claimReplay with persistent SQLite adapter",
-      "restart recovery",
-      "fail-closed KV-only store"
+  "production_backend": {
+    "type": "Supabase Postgres durable replay ledger via PostgREST RPC",
+    "migration": "supabase/migrations/20261207000000_atomic_x402_replay_claims.sql",
+    "functions": [
+      "claim_x402_replay",
+      "release_x402_replay",
+      "settle_x402_replay"
     ],
-    "status": "AUTHORED_NOT_EXECUTED"
+    "atomicity": "Unique primary key plus transactional all-or-none multi-key inserts; SQL exception subtransaction rolls back partial inserts.",
+    "ownership": "Per-attempt UUID claim token; release and finalization are conditional on token ownership.",
+    "retention_seconds": 604800,
+    "cleanup": "Expired rows removed using indexed expires_at during claims; expired transaction key removed before finalization.",
+    "binding": "AuthiChain-com paid x402 and paid MCP handlers select service-role Supabase store; Cloudflare KV-only binding is not accepted as atomic.",
+    "fail_closed": "Missing service-role credentials, missing RPCs, incomplete store lifecycle, or DB errors fail closed before settlement."
   },
-  "github_actions": {
-    "workflow": "Signals replay race benchmark",
-    "latest_run_id": 47937263090,
-    "head_commit": "f615c31c2dbd61ebbb5f357ffc939784f24790c1",
-    "job_runner_id": 0,
-    "job_steps": [],
-    "conclusion": "failure before runner assignment; no test steps executed",
-    "url": "https://github.com/undone0603/authichain-unified/actions/runs/47937263090"
+  "code_changes": {
+    "helper": "claimReplay now requires claim/release/settle; guarded forwarding and direct settlement propagate unique owner token.",
+    "finalization": "Nonce/signature keys and settlement transaction hash are finalized atomically under the original owner token.",
+    "stale_owner": "An expired/stale request cannot release or overwrite a newer claim.",
+    "pending_ttl_seconds": 604800,
+    "commits": [
+      "d7dbcff63e66ac3ec8812a928b521ac77fc80878",
+      "001368374ab9fd6f38c9f32a827f08a4670a93c2",
+      "caf1b6099c06124f27a346ead3822763fbf1520f"
+    ]
   },
-  "production_adapter_status": "NOT_WIRED",
-  "production_replay_safety_claim": false,
-  "critical_limitation": "The deployed X402_REPLAY_KV binding is a KV-only store and does not implement atomic claim. This code therefore fails closed for that binding. No production deployment occurred. A production-compatible atomic backend and its schema/binding still need implementation and independent validation before merging or claiming production replay safety.",
+  "tests": {
+    "migration_suite": "src/lib/paid-seal-verify.supabase-replay.test.ts",
+    "pglite_cases": [
+      "32 concurrent claim attempts exactly one winner",
+      "all-or-none multi-key rollback",
+      "stale owner cannot release/finalize",
+      "atomic finalization plus transaction hash",
+      "service-role-only adapter and RPC payloads"
+    ],
+    "route_and_helper_suite": [
+      "src/lib/paid-seal-verify.test.ts",
+      "src/lib/paid-seal-verify.replay.test.ts",
+      "src/lib/paid-seal-verify.tiers.test.ts",
+      "workers/authichain-com/src/x402-routes.test.ts",
+      "workers/authichain-com/src/x402-replay-forward.test.ts",
+      "workers/authichain-com/src/mcp-replay.test.ts",
+      "workers/_shared/estate-replay.test.ts",
+      "worker-app/x402-routes.test.ts"
+    ],
+    "race_benchmark": "worker-app/benchmarks/signals/replay-race.test.ts",
+    "status": "AUTHORED_NOT_EXECUTED_ON_CI"
+  },
+  "ci": {
+    "workflow": "Signals atomic replay verification",
+    "run_id": 47939755338,
+    "url": "https://github.com/undone0603/authichain-unified/actions/runs/47939755338",
+    "first_attempt": {
+      "runner_id": 0,
+      "steps": 0,
+      "result": "failed before runner assignment"
+    },
+    "retry_attempt": 2,
+    "retry_status": "QUEUED_AT_LAST_CHECK"
+  },
+  "production": {
+    "migration_applied": false,
+    "worker_secret_provisioned_or_verified": false,
+    "deployed": false,
+    "production_replay_safety_claim": false,
+    "note": "Code path is bound in the draft branch only. The Supabase migration has not been applied to the live project and the Cloudflare Worker SUPABASE_SERVICE_ROLE_KEY secret has not been inspected, set, or changed. Keep the protected release gate closed."
+  },
   "performance": {
     "attempted": null,
     "successful_unique": null,
