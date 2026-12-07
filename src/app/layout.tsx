@@ -1,0 +1,75 @@
+import type { Metadata } from 'next';
+import { systemFont } from '@/lib/system-font';
+import './globals.css';
+import { ReferralTracker } from '@/components/ReferralTracker';
+import { FunnelTracker } from '@/components/FunnelTracker';
+import { ThemeManager } from '@/components/ThemeManager';
+import { TRPCProvider } from '@/components/TRPCProvider';
+import { UmamiAnalytics } from '@/components/UmamiAnalytics';
+import React, { Suspense } from 'react';
+import { ThirdwebProvider } from 'thirdweb/react';
+import { SiteNav } from '@/components/SiteNav';
+
+const geistSans = systemFont({ variable: '--font-geist-sans' });
+const geistMono = systemFont({ variable: '--font-geist-mono' });
+
+export const metadata: Metadata = {
+  title: {
+    default: 'QRON | Cryptographically Verified AI QR Art',
+    template: '%s | AuthiChain Protocol',
+  },
+  description: 'The global standard for cryptographically-verified product identity, industrial provenance, and AI-generated QR art.',
+  metadataBase: new URL('https://qron.space'),
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    title: 'QRON | Verified AI QR Art',
+    description: 'Transform your brand with AI QR codes.',
+    url: 'https://qron.space',
+    siteName: 'QRON Space',
+    images: [
+      {
+        url: '/media/samples/01_flux_qron_space.png',
+        width: 1200,
+        height: 1200,
+        alt: 'AuthiChain QRON Artistic AI',
+      },
+    ],
+    locale: 'en_US',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'QRON | Verified AI QR Art',
+    description: 'Transform your brand with cryptographically-signed AI QR codes.',
+  },
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="en">
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+        <ThemeManager>
+          <TRPCProvider>
+            <Suspense fallback={null}>
+              <SiteNav />
+            </Suspense>
+            <Suspense fallback={null}>
+              <ReferralTracker />
+            </Suspense>
+            <FunnelTracker />
+            <ThirdwebProvider>
+              {children}
+            </ThirdwebProvider>
+          </TRPCProvider>
+        </ThemeManager>
+        <UmamiAnalytics />
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,129 @@
+name: Autonomous Business Cycle
+
+on:
+  # Scheduled runs retired 2026-09-08: the Vercel app that hosted the
+  # /api/cron/* business-cycle endpoints was deleted. The safe weekday
+  # genesis tick is `.github/workflows/genesis-cron.yml` (GET
+  # /api/automation/cron). Do not re-add this file's old 14-job schedule,
+  # and do not uncomment worker-app hourly [triggers] / GROUP B to
+  # replace it.
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Autonomous task to run"
+        required: true
+        default: pipeline
+        type: choice
+        options:
+          - pipeline
+          - subscription-health-check
+          - customer-health-score
+          - automation
+          - competitive-monitor
+          - govchain
+          - dunning
+          - retention
+          - founder-payout
+          - trial-reminder
+          - live-systems-check
+          - token-metrics
+          - ecosystem-health
+          - dpp-exceptions
+      live:
+        description: "Allow the selected task to make live requests"
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  group: autonomous-business-cycle
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  APP_URL: ${{ vars.APP_URL || 'https://authichain.com' }}
+
+jobs:
+  run-due-cron-paths:
+    name: Call due cron path
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.AUTONOMOUS_BUSINESS_CYCLE_ENABLED == 'true') }}
+    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    timeout-minutes: 30
+    steps:
+      - name: Skip if CRON_SECRET not configured yet
+        id: check
+        run: |
+          if [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "CRON_SECRET repo secret not set — skipping (see workflow header for setup steps)."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Call due cron path
+        if: steps.check.outputs.skip == 'false'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+
+          task="${{ github.event.schedule || inputs.task }}"
+          method="GET"
+          auth_header="Authorization: Bearer ${CRON_SECRET}"
+
+          case "$task" in
+            "0 0 * * *"|pipeline) path="/api/cron/pipeline" ;;
+            "0 3 * * *"|subscription-health-check) path="/api/cron/jobs?job=subscription-health-check" ;;
+            "0 5 * * *"|customer-health-score) path="/api/cron/jobs?job=customer-health-score" ;;
+            "0 6 * * *"|automation) path="/api/automation/cron" ;;
+            "0 6 * * 1"|competitive-monitor) path="/api/cron/competitive-monitor" ;;
+            "0 7 * * *"|govchain) path="/api/cron/govchain" ;;
+            "0 8 * * *"|dunning)
+              path="/api/cron/dunning"
+              method="POST"
+              auth_header="x-internal-secret: ${CRON_SECRET}"
+              ;;
+            "0 9 * * *"|retention) path="/api/cron/retention" ;;
+            "0 9 1 * *"|founder-payout) path="/api/cron/jobs?job=founder-payout" ;;
+            "0 10 * * *"|trial-reminder) path="/api/trial-reminder" ;;
+            "0 11 * * *"|live-systems-check) path="/api/cron/jobs?job=live-systems-check" ;;
+            "0 12 * * *"|token-metrics) path="/api/cron/jobs?job=token-metrics" ;;
+            "0 13 * * *"|ecosystem-health) path="/api/cron/jobs?job=ecosystem-health" ;;
+            "0 14 * * *"|dpp-exceptions) path="/api/cron/dpp-exceptions" ;;
+            *)
+              echo "::error::No cron route configured for '$task'."
+              exit 1
+              ;;
+          esac
+
+          url="${APP_URL}${path}"
+
+          # --fail-with-body writes the body to /tmp/resp.txt and exits 22 on a
+          # 4xx/5xx. Under `set -e` that killed the step before anything printed
+          # it, so an activation attempt reported only "exit code 22" and the
+          # server's own explanation was discarded — the first live dispatch
+          # (run 32337392873) surfaced a bare 401 with no indication of why.
+          # Capture the status instead and print what the endpoint said.
+          set +e
+          code=$(curl --fail-with-body --silent --show-error --output /tmp/resp.txt \
+            --write-out '%{http_code}' --request "$method" "$url" \
+            --header "$auth_header")
+          status=$?
+          set -e
+
+          if [ "$status" -ne 0 ]; then
+            echo "::error::$method $path returned HTTP ${code:-000}"
+            if [ "${code:-000}" = "401" ]; then
+              echo "::error::CRON_SECRET here does not match CRON_SECRET in the deployed environment (or is unset there). The endpoint compares the bearer token against process.env.CRON_SECRET and 401s when it is absent or different. Reconcile the two, then re-dispatch."
+            fi
+            echo "Response body:"
+            cat /tmp/resp.txt || true
+            exit "$status"
+          fi
+
+          echo "OK [$code] $method $path"
+          echo "Response body:"
+          cat /tmp/resp.txt || true
+          echo

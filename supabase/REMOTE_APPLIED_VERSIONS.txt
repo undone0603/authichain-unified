@@ -1,0 +1,94 @@
+# Remote-applied versions on QRON-v2 (nhdnkzhtadfkkluiulhs)
+# Captured 2026-09-20 from supabase_migrations.schema_migrations; refreshed 2026-09-29;
+# refreshed 2026-10-02 (AE-20261002-CFD-69, read-only list_migrations: 52 versions);
+# refreshed 2026-10-12 (Management API schema_migrations: 64 versions; includes 20261012
+# last_grant_session_id column + idx_profiles_last_grant_session_id verified live);
+# refreshed 2026-11-06 (read-only schema_migrations: 72 remote versions). Added the five
+# remote versions that now have a local file; the three 2026-10-14 ai_adapt files are
+# md5-matched to remote schema_migrations.statements.
+# Reconciled 2026-11-06 so local mirrors remote history (remote is what ran):
+#   20261015061249 recorded verbatim; the never-applied competing fix
+#     20261014200000_govchain_public_views_invoker_grants moved to migrations.archive.
+#   20261016213335 is 20261016200000_x402_claim_free_call renamed (identical bytes).
+#   20261031195157 recorded verbatim; the superseded draft 20261016000000_* moved to
+#     migrations.archive (its extra revoke landed live as 20261031195247).
+# Every version here MUST have a matching supabase/migrations/<version>_*.sql
+# or GitHub branching / `supabase db push` fails with:
+#   Remote migration versions not found in local migrations directory.
+00001
+00002
+00003
+00006
+00007
+00008
+00009
+20260706000001
+20260711000001
+20260715000001
+20260717150000
+20260807000001
+20260819000001
+20260819000002
+20260819000003
+20260819000004
+20260819000005
+20260820000001
+20260821000001
+20260821000002
+20260821000003
+20260821000004
+20260821000005
+20260821000006
+20260828000001
+20260918000001
+20260918000002
+20260919000001
+20260919000002
+20260920000001
+20260920000002
+20260920143338
+20260921194022
+20260921194040
+20260921201824
+20260921202149
+20260921215755
+20260921215816
+20260924150000
+20260925163907
+20260925203453
+20260929190000
+20260930000001
+20260930152032
+20260930153248
+20260930153535
+20261001000001
+20261001000121
+20261001103645
+20261001104022
+20261001182456
+20261001191414
+20261001194503
+20261002082748
+20261002124500
+20261002125000
+20261003000001
+20261003021901
+20261003021902
+20261004173000
+20261004220000
+20261009000001
+20261010180000
+20261012
+20261013232408
+20261014195307
+20261014195334
+20261014195349
+20261015061249
+20261016213335
+20261031195157
+20261031195247
+
+# Not on remote (keep in migrations.archive only; do not restore):
+# 20260706000003_affiliate_program
+# 20260829_add_tenant_isolation
+# 20260829_create_evidence_table

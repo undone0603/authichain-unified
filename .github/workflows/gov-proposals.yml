@@ -1,0 +1,66 @@
+name: GovChain – Generate Proposal Drafts
+
+on:
+  workflow_call:
+    inputs:
+      dry_run:
+        required: false
+        type: string
+        default: "true"
+    secrets:
+      OPENAI_API_KEY:
+        required: false
+      GROQ_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      GEMINI_API_KEY:
+        required: false
+      HUGGINGFACE_API_KEY:
+        required: false
+      LOCAL_MODEL_URL:
+        required: false
+      MISTRAL_API_KEY:
+        required: false
+      SUPABASE_URL:
+        required: true
+      SUPABASE_SERVICE_ROLE_KEY:
+        required: true
+      AIRTABLE_API_KEY:
+        required: true
+      AIRTABLE_BASE_ID:
+        required: true
+      GOVCHAIN_URL:
+        required: false
+
+jobs:
+  proposals:
+    runs-on: [self-hosted, Linux, ARM64, authichain-ops]
+
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        timeout-minutes: 15
+        with: { version: "10.28.2" }
+      - uses: actions/setup-node@v7
+        timeout-minutes: 15
+        with: { node-version: "22", cache: pnpm }
+      - run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
+        timeout-minutes: 15
+      - name: Generate AI proposal drafts
+        run: pnpm exec tsx scripts/generate-proposals.ts
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          HUGGINGFACE_API_KEY: ${{ secrets.HUGGINGFACE_API_KEY }}
+          LOCAL_MODEL_URL: ${{ secrets.LOCAL_MODEL_URL }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          AIRTABLE_API_KEY: ${{ secrets.AIRTABLE_API_KEY }}
+          AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
+          GOVCHAIN_URL: ${{ secrets.GOVCHAIN_URL || 'https://govchain.us' }}
+          DRY_RUN: ${{ inputs.dry_run || 'true' }}

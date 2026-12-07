@@ -1,0 +1,499 @@
+name: CI Main
+
+# Manual CI diagnostic matrix. CircleCI main-quality-gate is enforced.
+# On pushes, run only the protected-main secret-format check.
+# Concurrency: one group per PR branch and one group for main. A newer
+# commit cancels the superseded CI Main run so the runner is not stacked
+# behind stale SHAs. Deploy workflows keep cancel-in-progress false (PM-328).
+
+on:
+  push:
+    branches: [main]
+  # CircleCI main-quality-gate handles PR/push CI; full diagnostics manual.
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  # PRs: one active CI Main run per source branch.
+  # Pushes to main: one shared group so only the tip runs. check-deploy-invariants
+  # requires this (no github.sha in the group, cancel-in-progress: true).
+  # Deploy workflows stay on cancel-in-progress false (PM-328).
+  # Rollback: group: ci-main-${{ github.event_name == 'push' && github.sha || github.head_ref || github.ref }}
+  # and cancel-in-progress: ${{ github.event_name == 'pull_request' }}.
+  group: ci-main-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+# Self-hosted ARM64 runner cannot run this tooling yet (PM ruling Oct 24).
+# Flip to 'false' once the runner is verified; the skip step warns visibly.
+env:
+  SKIP_PLAYWRIGHT_ON_SELF_HOSTED: ${{ vars.AUTHICHAIN_CI_SELF_HOSTED == 'true' && 'true' || 'false' }}
+  PLAYWRIGHT_BROWSERS_PATH: ${{ vars.AUTHICHAIN_CI_SELF_HOSTED == 'true' && '/home/zac/.cache/ms-playwright' || '/home/runner/.cache/ms-playwright' }}
+  # Use each job's owned workspace, not /home/runner on the self-hosted zac account.
+  # Existing workspace cleanup already removes .turbo between jobs.
+  TURBO_CACHE_DIR: ${{ github.workspace }}/.turbo
+
+# Least privilege (self-hosted CI move). Jobs that need more set it per job.
+permissions:
+  contents: read
+jobs:
+  # Keep the existing protected-main secret URL checks without re-running
+  # the duplicate GitHub test/build matrix on every merge.
+  secret-format:
+    name: Protected main secret format
+    if: github.event_name == 'push'
+    # Same-repo jobs use the authichain-wsl ARM64 runners. Fork PRs stay on # pragma: allowlist secret
+    # ubuntu-24.04 so untrusted code never lands on the self-hosted machine.
+    # GitHub-hosted ubuntu-24.04 never starts under the billing lock, so this
+    # push-only check must use the labels the other passing jobs already use.
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+      - name: Use the runner Node and pnpm
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci/use-runner-pnpm.sh
+      - name: Validate secrets format
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: node scripts/check-secrets-format.mjs
+  # GB-26 fix 1: the old single "Main quality gate" job ran typecheck, lint,
+  # tests (~314 s) and the production build (~218 s) one after another. They
+  # now run as parallel jobs, tests split into 2 shards. The job below keeps
+  # the exact check name "Main quality gate" (the only required status check
+  # in ruleset main-no-direct-push) and goes green only when every
+  # parallel job succeeded.
+  # Rollback: git revert <merge sha> (restores the single serial job).
+  quality:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+    name: Typecheck and lint
+    # Same-repo jobs use the authichain-ops ARM64 runners. Fork PRs stay on
+    # ubuntu-24.04 so untrusted code never lands on the self-hosted machine.
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+      # Self-hosted WSL cannot use pnpm/action-setup for 10.28.2. The
+      # download ETIMEDOUT and the signature check then refuses to run
+      # (CI Main run 42616342706). GitHub-hosted runners still use the pin.
+      - name: Use the runner Node and pnpm
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci/use-runner-pnpm.sh
+
+      - name: Install pnpm
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: "10.28.2"
+
+      - name: Setup Node.js
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Validate secrets format (skipped on pull_request)
+        # CFA-215: secrets never reach pull_request runs; PR code is untrusted.
+        if: github.event_name != 'pull_request'
+        run: node scripts/check-secrets-format.mjs
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Type check
+        run: pnpm check
+
+      - name: Lint
+        run: pnpm lint:ci
+
+      # Persistent self-hosted runner: drop deps and build outputs so state
+      # never leaks into the next run. Workspace-only; never outside it.
+      - name: Clean workspace (self-hosted)
+        if: always()
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws"
+          find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +
+
+  test:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+    # The workspace suites mix Vitest, node:test and tsx --test, so
+    # `vitest --shard` cannot split them. Shards split turbo's package graph
+    # instead: shard 1 = workers/*, shard 2 = every other workspace package.
+    # `pnpm test` is `turbo test --filter=!.`, so the two shards together
+    # equal the old run (and check-node-test-runners still sees `pnpm test`).
+    name: Tests (shard ${{ matrix.shard }}/2)
+    # Same-repo jobs use the authichain-ops ARM64 runners. Fork PRs stay on
+    # ubuntu-24.04 so untrusted code never lands on the self-hosted machine.
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            filter: "--filter=./workers/*"
+            # Shard 1 passed at 1792 (run 42735444994).
+            heap: 1792
+          - shard: 2
+            # Exclude qron-platform: its Next build OOMs or V8-aborts on
+            # this 2800 MiB unit at every heap we tried (1280–1792).
+            # CircleCI test-other still builds and tests it.
+            filter: "--filter=!./workers/* --filter=!*worker* --filter=!qron-platform"
+            heap: 1536
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+      # Self-hosted WSL cannot use pnpm/action-setup for 10.28.2. The
+      # download ETIMEDOUT and the signature check then refuses to run
+      # (CI Main run 42616342706). GitHub-hosted runners still use the pin.
+      - name: Use the runner Node and pnpm
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci/use-runner-pnpm.sh
+
+      - name: Install pnpm
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: "10.28.2"
+
+      - name: Setup Node.js
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      # The workflow-level vars flag may be unset even when the job runs on
+      # a self-hosted account. Always install browsers into that runner's HOME.
+      - name: Select runner-owned Playwright browser path
+        if: matrix.shard == 2
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" >> "$GITHUB_ENV"
+
+      - name: "Skipped on self-hosted: Playwright browser install"
+        if: env.SKIP_PLAYWRIGHT_ON_SELF_HOSTED == 'true' && matrix.shard == 2
+        run: |
+          if [ -d "$PLAYWRIGHT_BROWSERS_PATH" ] && [ "$(ls -A "$PLAYWRIGHT_BROWSERS_PATH" 2>/dev/null)" ]; then
+            echo "Using pre-cached Playwright browsers at $PLAYWRIGHT_BROWSERS_PATH"
+          else
+            echo "::warning title=Skipped on self-hosted::Playwright Chromium install not run (needs apt/sudo and ARM64 Chromium). Browser-dependent tests in shard 2 may fail or be absent. Not a pass."
+          fi
+
+      # GB-26 fix 2: cache the Chromium download (~26 s); system deps still
+      # install on a hit. Keyed on the lockfile, so a Playwright bump misses.
+      - name: Cache Playwright browsers
+        id: pw-cache
+        if: env.SKIP_PLAYWRIGHT_ON_SELF_HOSTED != 'true' && (matrix.shard == 2)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright browsers
+        if: env.SKIP_PLAYWRIGHT_ON_SELF_HOSTED != 'true' && matrix.shard == 2 && steps.pw-cache.outputs.cache-hit != 'true'
+        run: |
+          # --with-deps needs passwordless sudo. The self-hosted runner does not
+          # have it; its system libraries are already installed.
+          if sudo -n true 2>/dev/null; then
+            pnpm --filter agent-browser exec playwright install --with-deps chromium
+          else
+            pnpm --filter agent-browser exec playwright install chromium
+          fi
+
+      - name: Install Playwright system deps (cache hit)
+        if: env.SKIP_PLAYWRIGHT_ON_SELF_HOSTED != 'true' && matrix.shard == 2 && steps.pw-cache.outputs.cache-hit == 'true'
+        run: |
+          if sudo -n true 2>/dev/null; then
+            pnpm --filter agent-browser exec playwright install-deps chromium
+          else
+            echo "No passwordless sudo; using the libraries already on this runner."
+          fi
+
+      # turbo.json's test task dependsOn build, so each shard builds the
+      # workspace apps it tests. One retry for the next/font/google fetch
+      # flake; the second run keeps the step's exit code (no `set +e`).
+      # --continue=dependencies-successful keeps other packages' tests
+      # running after one fails; turbo still exits non-zero.
+      - name: Run tests
+        env:
+          # Shard 1 keeps 1792. Shard 2 uses 1280 under MemoryMax 2800 MiB.
+          # Do not raise MemoryMax. Do not go back to 2048.
+          NODE_OPTIONS: --max-old-space-size=${{ matrix.heap }} --dns-result-order=ipv4first --no-network-family-autoselection
+        run: |
+          if pnpm test ${{ matrix.filter }} --concurrency=1 --log-order=stream --continue=dependencies-successful; then
+            exit 0
+          fi
+          echo "Tests failed; retrying once for a possible next/font fetch flake in a workspace build"
+          sleep 15
+          pnpm test ${{ matrix.filter }} --concurrency=1 --log-order=stream --continue=dependencies-successful
+
+      # Persistent self-hosted runner: drop deps and build outputs so state
+      # never leaks into the next run. Workspace-only; never outside it.
+      - name: Clean workspace (self-hosted)
+        if: always()
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws"
+          find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +
+
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+    name: Production build
+    # Same-repo jobs use the authichain-ops ARM64 runners. Fork PRs stay on
+    # ubuntu-24.04 so untrusted code never lands on the self-hosted machine.
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+      # Self-hosted WSL cannot use pnpm/action-setup for 10.28.2. The
+      # download ETIMEDOUT and the signature check then refuses to run
+      # (CI Main run 42616342706). GitHub-hosted runners still use the pin.
+      - name: Use the runner Node and pnpm
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci/use-runner-pnpm.sh
+
+      - name: Install pnpm
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: "10.28.2"
+
+      - name: Setup Node.js
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      # Same-repo runs land on the 3.8 GiB WSL runner and do not install or
+      # next-build there. Fork PRs stay on ubuntu-24.04 and still install.
+      - name: Install dependencies
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      # Next build is ~218s. The baseline lists roots Next does not compile
+      # (.github, docs, workers). A diff that stays inside them skips the
+      # build. Any other path, a missing base, or workflow_dispatch still
+      # runs pnpm build. A bad baseline fails this step. Self-hosted skips
+      # this; CircleCI is the Next-build gate (see the next steps).
+      - name: Build baseline
+        if: runner.environment != 'self-hosted'
+        id: baseline
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/ci/build-baseline.mjs --ci
+
+      # Next build (pnpm build) does not run on the self-hosted WSL runner.
+      # The VM is 3.8 GiB total and the runner service MemoryMax is ~2.86 GiB;
+      # next-build peaked at 2.7 GiB RSS and OOM-killed the runner at 3:38 AM
+      # EST on 2026-11-11. Do not raise MemoryMax. Fork PRs still run
+      # `pnpm build` on ubuntu-24.04. Same-repo push, workflow_dispatch and
+      # PR runs skip here so the job stays green (`needs.build.result` must
+      # stay `success` for "Main quality gate"); CircleCI `ci/circleci: build`
+      # already gates every main commit. Hosted path keeps 1792 MB.
+      # Retries live in scripts/build-with-retry.sh (a second invocation
+      # here would drop the machine-wide build lock during the pause).
+      - name: Production build
+        if: runner.environment != 'self-hosted' && steps.baseline.outputs.skip != 'true'
+        env:
+          NODE_OPTIONS: --max-old-space-size=1792 --dns-result-order=ipv4first --no-network-family-autoselection
+        run: pnpm build
+
+      - name: "Skipped on self-hosted: pnpm build"
+        if: runner.environment == 'self-hosted'
+        run: >-
+          echo "::notice title=Skipped on self-hosted::Next build (pnpm build) does not run on the 3.8 GiB WSL runner (MemoryMax ~2.86 GiB; next-build 2.7 GiB RSS OOM-killed the runner). CircleCI ci/circleci: build gates every main commit."
+
+      # Persistent self-hosted runner: drop deps and build outputs so state
+      # never leaks into the next run. Workspace-only; never outside it.
+      - name: Clean workspace (self-hosted)
+        if: always()
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws"
+          find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +
+
+  ci:
+    name: Main quality gate
+    needs: [quality, test, build]
+    # Report failed dependencies, but let cancellation release the workflow's
+    # concurrency group instead of queueing a finalizer on the busy runner.
+    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && !cancelled() }}
+    # Same-repo jobs use the authichain-ops ARM64 runners. Fork PRs stay on
+    # ubuntu-24.04 so untrusted code never lands on the self-hosted machine.
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    steps:
+      - name: All CI Main jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "quality/test/build results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then
+              echo "::error::A CI Main job did not succeed ($r)"
+              exit 1
+            fi
+          done
+
+      # Persistent self-hosted runner: drop deps and build outputs so state
+      # never leaks into the next run. Workspace-only; never outside it.
+      - name: Clean workspace (self-hosted)
+        if: always()
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws"
+          find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +
+
+  production-proof:
+    name: Production launch proof
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[pipeline-proof]')
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+      # Self-hosted WSL cannot use pnpm/action-setup for 10.28.2. The
+      # download ETIMEDOUT and the signature check then refuses to run
+      # (CI Main run 42616342706). GitHub-hosted runners still use the pin.
+      - name: Use the runner Node and pnpm
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci/use-runner-pnpm.sh
+
+      - name: Install pnpm
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: "10.28.2"
+
+      - name: Setup Node.js
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
+
+      - name: Run autonomous revenue pipeline
+        env:
+          AUTONOMOUS_PIPELINE_ENABLED: ${{ vars.PIPELINE_TICK_ENABLED != 'false' && 'true' || 'false' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          APOLLO_API_KEY: ${{ secrets.APOLLO_API_KEY }}
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          HUBSPOT_ACCESS_TOKEN: ${{ secrets.HUBSPOT_ACCESS_TOKEN }}
+          NODE_OPTIONS: --dns-result-order=ipv4first
+        run: pnpm tsx server/jobs/pipeline-tick.ts
+
+      - name: Produce cryptographic QRON + StoryMode proof
+        if: always()
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          AUTHICHAIN_ATTESTATION_KEY_ID: ${{ secrets.AUTHICHAIN_ATTESTATION_KEY_ID }}
+          AUTHICHAIN_ATTESTATION_PRIVATE_KEY_B64: ${{ secrets.AUTHICHAIN_ATTESTATION_PRIVATE_KEY_B64 }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: pnpm tsx scripts/launch-proof.ts
+
+      - name: Upload launch proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: authichain-production-launch-proof
+          path: |
+            artifacts/production-launch-proof.json
+            artifacts/launch-proof-qron.png
+          if-no-files-found: warn
+
+      # Persistent self-hosted runner: drop deps and build outputs so state
+      # never leaks into the next run. Workspace-only; never outside it.
+      - name: Clean workspace (self-hosted)
+        if: always()
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws"
+          find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +

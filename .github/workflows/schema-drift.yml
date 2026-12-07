@@ -1,0 +1,85 @@
+name: Schema Drift Check
+
+# Compares src/db/schema.ts against the live database.
+# Read-only: it queries information_schema and writes nothing.
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      strict:
+        description: "Also fail on database columns the schema does not declare"
+        required: false
+        default: "false"
+        type: boolean
+  pull_request:
+    paths:
+      - "src/db/schema.ts"
+      - "supabase/migrations/**"
+      - "drizzle/migrations/**"
+      - "scripts/check-schema-drift.mjs"
+      - "agentz/core/schema.sql"
+      - "apps/qron-platform/src/db/schema.ts"
+      - ".github/workflows/schema-drift.yml"
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  PNPM_VERSION: "10.28.2"
+
+jobs:
+  drift:
+    name: Compare schema to database
+    # Fork PRs stay on ubuntu-24.04; same-repo PRs keep WSL.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }} # pragma: allowlist secret
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        timeout-minutes: 15
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v7
+        timeout-minutes: 15
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "pnpm"
+
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
+
+      - name: Check for drift
+        env:
+          DATABASE_URL: ${{ github.event_name != 'pull_request' && secrets.DATABASE_URL || '' }} # CFA-215: empty on pull_request
+        run: |
+          set -o pipefail
+          if [ -z "$DATABASE_URL" ]; then
+            echo "DATABASE_URL repo secret not set — skipping."
+            echo "Set it to have this check run against the live database."
+            exit 0
+          fi
+          ARGS=""
+          STRICT=false
+          if [ "${{ inputs.strict }}" = "true" ]; then
+            ARGS="--strict"
+            STRICT=true
+          fi
+          set +e
+          node scripts/check-schema-drift.mjs $ARGS \
+            --also=apps/qron-platform/src/db/schema.ts \
+            | tee "$GITHUB_STEP_SUMMARY"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -eq 2 ] && [ "$STRICT" != "true" ]; then
+            echo "::warning::Schema drift check could not reach DATABASE_URL; schema comparison was skipped."
+            exit 0
+          fi
+          exit "$status"

@@ -1,0 +1,19 @@
+Subject: AuthiChain intake for {{company}}
+
+Hi {{name}},
+
+If {{company}} wants a digital product passport / authenticity QR for packaging
+or the tasting room, the live AuthiChain intake is here (not a mock batch claim):
+
+{{passport_url}}
+
+Company, first product, work email. We only print origin / batch copy you
+verify. If product storytelling / packaging / brand protection isn't your desk,
+a redirect to the right owner is just as helpful.
+
+Worth a 10-minute look?
+
+— Zac
+Zachary Kietzman
+AuthiChain / QRON
+https://authichain.com | https://authichain.com/onboard

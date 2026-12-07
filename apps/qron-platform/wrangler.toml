@@ -1,0 +1,10 @@
+name = "qron-edge-fleet"
+main = "src/edge.ts"
+compatibility_date = "2026-08-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+MAX_TEMP_F = "75"
+
+[observability]
+enabled = true

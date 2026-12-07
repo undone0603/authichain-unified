@@ -1,0 +1,151 @@
+name: AgentZ Autonomous CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# One check per PR revision. The old push + PR pair accumulated obsolete
+# jobs on the single ops runner and delayed the required quality gate.
+concurrency:
+  group: ci-agentz-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tinyfish-offline:
+    name: TinyFish offline safety (no credentials or service calls)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install declared AgentZ Python dependencies
+        timeout-minutes: 15
+        run: python3 -m pip install --disable-pip-version-check -r requirements-agentz.txt
+      - name: Validate read-only MCP, scout, daemon and CLI regression
+        env:
+          TINYFISH_API_KEY: ""
+          AGENTZ_TINYFISH_SCOUT_ENABLED: ""
+        run: |
+          PYTHONPATH="${GITHUB_WORKSPACE}" python3 -m pytest -q \
+            agentz/tests/test_agentz_tinyfish_mcp.py \
+            agentz/tests/test_agentz_tinyfish_scout.py \
+            agentz/tests/test_agentz_cli_exit_status.py \
+            agentz/tests/test_agentz_ci_runner_policy.py \
+            agentz/tests/test_agentz_peer_learning.py
+      - name: Verify real AgentZ dry-run and missing-key failure
+        env:
+          TINYFISH_API_KEY: ""
+          AGENTZ_TINYFISH_SCOUT_ENABLED: ""
+        run: |
+          python3 -m agentz.cli run tinyfish_a2a_scout --mode dry-run
+          if python3 -m agentz.cli run tinyfish_a2a_scout --mode confirm; then
+            echo "FAIL: TinyFish scout ran without a credential" >&2
+            exit 1
+          fi
+          echo "PASS: live scout is refused (containment or missing key; see next step for the key)"
+          python3 - <<'PY'
+          import json
+          from agentz.core.runner import DEFAULT_AUDIT_LOG
+          rows = DEFAULT_AUDIT_LOG.read_text(encoding="utf-8").splitlines()
+          assert rows, "AgentZ wrote no run audit"
+          last = json.loads(rows[-1])
+          assert last["workflow_id"] == "tinyfish_a2a_scout", last
+          assert last["status"] == "blocked", last
+          print("PASS: audit records a blocked TinyFish live attempt")
+          PY
+      - name: Verify missing TinyFish key blocks live scout (containment bypassed in-process, test only)
+        # The #2792 containment gate refuses every live run before the credential
+        # preflight, so the CLI check above no longer proves the key gate. Stub
+        # only the admission function in this test process (production code is
+        # unchanged), then assert the refusal is the missing-credential one.
+        env:
+          TINYFISH_API_KEY: ""
+          AGENTZ_TINYFISH_SCOUT_ENABLED: ""
+        run: |
+          python3 - <<'PY'
+          import os, tempfile
+          from pathlib import Path
+          from agentz.core import runner
+          from agentz.core.credentials import check_all
+          from agentz.core.modes import Mode
+
+          wf = runner.load_registry()["tinyfish_a2a_scout"]
+          assert wf.requires == ["tinyfish_api_key"], wf.requires
+          runner.live_dispatch_denial = lambda *a, **k: None  # test process only
+          log = Path(tempfile.mkdtemp()) / "runs.jsonl"
+          res = runner.execute(wf, Mode.CONFIRM, verbose=False, audit_log_path=log)
+          assert res.status == "blocked", res
+          assert res.notes.startswith("missing credentials:") and "tinyfish_api_key" in res.notes, res.notes
+          print("PASS: missing TinyFish key blocks live scout for the key reason")
+          # Expected-config control: with a key present the preflight is satisfied.
+          os.environ["TINYFISH_API_KEY"] = "ci-fixture-not-a-secret-0000"
+          present, missing = check_all(wf.requires)
+          assert present == ["tinyfish_api_key"] and not missing, (present, missing)
+          print("PASS: credential preflight accepts a present key")
+          PY
+  verify-and-heal:
+    # Never execute unreviewed pull-request code on the [REDACTED]-capable
+    # self-hosted runner. Only main-branch pushes may opt into authichain-ops.
+    runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AUTHICHAIN_CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux","ARM64","authichain-ops"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+
+      # Hosted runners need an explicit interpreter. Self-hosted ARM64 already
+      # has python3; setup-python downloads have been unreliable there (#2156).
+      - uses: actions/setup-python@v7
+        if: runner.environment != 'self-hosted'
+        with:
+          python-version: "3.12"
+
+      - name: Compile AgentZ Python sources
+        run: python3 -m compileall -q agentz
+
+      - name: Install AgentZ Python deps
+        timeout-minutes: 15
+        run: |
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            VENV="/home/zac/.cache/agentz-venv-${{ runner.name }}"
+          else
+            VENV="${GITHUB_WORKSPACE}/.venv-agentz"
+          fi
+          if [ ! -x "$VENV/bin/python" ]; then
+            python3 -m venv "$VENV"
+          fi
+          "$VENV/bin/pip" install -r requirements-agentz.txt
+          echo "AGENTZ_VENV=$VENV" >> "$GITHUB_ENV"
+
+      - name: Run AgentZ pytest suites
+        run: |
+          PYTHONPATH="${GITHUB_WORKSPACE}" "$AGENTZ_VENV/bin/python" -m pytest -q \
+            agentz/tests
+
+      - name: Confirm the web-client stub is not sold as an ABI
+        run: |
+          # apps/web-client.ts is an unused stub. Nothing imports AuthTokenABI.
+          # Failing on the word "Placeholder" only triggered agentz/healing/auto-fix.js,
+          # which then died on a missing @modelcontextprotocol/sdk install and, when
+          # it ran, wrote { status: "secure" } and opened a pull request. That object
+          # is not an ABI. Do not treat this file as a contract.
+          test -f apps/web-client.ts
+          if grep -q 'status: "secure"' apps/web-client.ts; then
+            echo "web-client.ts must not claim a secure ABI that is not wired"
+            exit 1
+          fi
+          echo "web-client.ts is a stub. No contract ABI is wired."
