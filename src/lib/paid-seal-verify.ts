@@ -193,6 +193,9 @@ const PENDING = "pending";
 /** Replay persistence interface. KV get/put alone is insufficient for paid claims. */
 export type ReplayStore = {
   get(key: string): Promise<string | null>;
+  /** Legacy read/write methods are not accepted as atomic claim implementations. */
+  put?(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
+  delete?(key: string): Promise<void>;
   /** Atomic all-or-none claim. token is a per-attempt UUID owner. */
   claim?(
     keys: string[],
