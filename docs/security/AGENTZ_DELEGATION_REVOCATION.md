@@ -14,10 +14,14 @@ Status: isolated implementation proposal; **not active in production**.
 3. An organizationally independent revocation custodian signs Ed25519
    snapshots. A root-owned sequence floor prevents stale snapshots from being
    replayed. AgentZ has read-only access and no revocation-administration key.
-4. The runner checks authorization before importing a handler, before every
-   dispatch/retry, and again through `ExecutionContext.step` immediately
-   before managed side effects. The consequence-gate commit path rechecks too.
-5. Any missing, invalid, expired, out-of-scope, revoked, stale, or unavailable
+4. The runner checks owner delegation and revocation before importing a handler
+   and before each dispatch/retry. `ExecutionContext.step` and consequence-gate
+   commits recheck authority before managed effects.
+5. A separate execution-boundary guard currently denies **all handler dispatch
+   in every mode**, including dry-run, because handlers can bypass `ExecutionContext`
+   with direct Python network, filesystem, subprocess, or database calls. This
+   prevents a valid delegation from accidentally activating uncontained code.
+6. Any missing, invalid, expired, out-of-scope, revoked, stale, or unavailable
    proof denies execution. No fallback to self-identity, environment claims,
    caller-supplied booleans, or AgentZ-generated signatures is allowed.
 
@@ -43,6 +47,20 @@ The two RPC hosts are required to agree on chain ID, owner contract presence,
 and ERC-1271 signature validity. They are an availability/cross-check measure,
 not proof of two independent legal custodians.
 
+## Execution boundary status
+
+The current fail-closed boundary is a safety fence, not yet an operational
+capability broker. It prevents handlers from running at all until the broker
+exists. The next implementation stage must add a separate OS-isolated worker
+with no ambient network access, no inherited API secrets, read-only code/root
+filesystem, and a narrowly mounted Unix-domain socket to a broker. The broker
+must expose named operations only (never arbitrary shell, URL fetch, Python,
+or filesystem access), validate the signed delegation and fresh revocation
+state on every operation, bind each operation to workflow scope and payload,
+and return signed receipts. The worker must not be able to connect around the
+broker. Migrate one low-risk read-only workflow first, then prove network,
+filesystem, process, and direct-handler bypass attempts are denied.
+
 ## Required adversarial acceptance tests
 
 - Wrong wallet, invalid ERC-1271 signature, wrong chain, unavailable RPC,
@@ -62,17 +80,13 @@ not proof of two independent legal custodians.
 
 - No independent organization has accepted revocation custody yet. The
   custodian public key and identity must not be invented or self-assigned.
-- The exact Coinbase Smart Wallet address and two independently operated RPC
-  endpoints must be confirmed in owner-controlled configuration. This
-  implementation does not infer the wallet from a payment address.
+- The repository identifies Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` as the owner/tax wallet. This is a candidate trust root, not proof of AgentZ delegation. The owner must personally authorize the exact EIP-712 delegation through that wallet. The verifier uses Coinbase Smart Wallet ERC-1271 `SignatureWrapper(ownerIndex, signatureData)` encoding; the wallet applies its own replay-safe hash. Two HTTPS RPC providers must be selected and independently operated.
 - The local minimum-sequence floor must be updated atomically by the external
   custodian synchronization process; a static floor is not sufficient for
   ongoing revocation.
-- The current runner can recheck at managed `ctx.step` boundaries, but Python
-  handlers that perform direct network, filesystem, process, or financial
-  effects without that boundary are not yet protected against in-flight
-  revocation. They must be denied live execution until moved behind a
-  capability-enforced executor.
+- The execution boundary denies every handler in every mode until an isolated
+  worker and capability broker are implemented and tested. No handler is
+  considered safe merely because it claims to support dry-run.
 - The code in this branch is not deployed, no production keys were created or
   used, and no live delegation has been issued. Runtime HOLD remains.
 
