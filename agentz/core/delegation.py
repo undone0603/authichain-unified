@@ -103,7 +103,10 @@ def verify_owner_delegation(d: dict[str, Any], config: dict[str, Any],
     if set(d) != required:
         return "delegation schema invalid"
     try:
-        if (Web3.to_checksum_address(config["owner_wallet"]) != EXPECTED_OWNER_WALLET or\n                int(config["chain_id"]) != EXPECTED_CHAIN_ID):\n            return "owner wallet or chain does not match the reviewed trust root"\n        if d["subject_did"] != config["agent_did"] or d["audience"] != config["audience"]:
+        if (Web3.to_checksum_address(config["owner_wallet"]) != EXPECTED_OWNER_WALLET or
+                int(config["chain_id"]) != EXPECTED_CHAIN_ID):
+            return "owner wallet or chain does not match the reviewed trust root"
+        if d["subject_did"] != config["agent_did"] or d["audience"] != config["audience"]:
             return "delegation subject or audience mismatch"
         if type(d["not_before"]) is not int or type(d["expires_at"]) is not int:
             return "delegation time fields invalid"
@@ -113,9 +116,16 @@ def verify_owner_delegation(d: dict[str, Any], config: dict[str, Any],
             return "delegation lifetime exceeds policy"
         if f"workflow:{workflow_id}" not in d["scopes"]:
             return "workflow outside delegated scope"
-        if type(d["owner_index"]) is not int or d["owner_index"] < 0:\n            return "Coinbase Smart Wallet owner index invalid"\n        signature_data = bytes.fromhex(d["signature_data"].removeprefix("0x"))\n        if not signature_data:\n            return "owner signature data missing"\n        # Coinbase Smart Wallet expects ABI-encoded SignatureWrapper(ownerIndex, signatureData).\n        # Its ERC-1271 implementation applies its own replaySafeHash to digest.\n        signature_wrapper = encode(["uint256", "bytes"], [d["owner_index"], signature_data])\n        digest = delegation_digest(d, int(config["chain_id"]), config["owner_wallet"])
+        if type(d["owner_index"]) is not int or d["owner_index"] < 0:
+            return "Coinbase Smart Wallet owner index invalid"
+        signature_data = bytes.fromhex(d["signature_data"].removeprefix("0x"))
+        if not signature_data:
+            return "owner signature data missing"
+        # Coinbase Smart Wallet expects ABI-encoded SignatureWrapper(ownerIndex, signatureData).\n        # Its ERC-1271 implementation applies its own replaySafeHash to digest.\n        signature_wrapper = encode(["uint256", "bytes"], [d["owner_index"], signature_data])\n        digest = delegation_digest(d, int(config["chain_id"]), config["owner_wallet"])
         urls = config["rpc_urls"]
-        if not isinstance(urls, list) or len(urls) != 2:\n            return "exactly two independent Base RPC endpoints are required"\n        hosts = {urlparse(u).hostname.lower() for u in urls if isinstance(u, str) and urlparse(u).scheme == "https" and urlparse(u).hostname}
+        if not isinstance(urls, list) or len(urls) != 2:
+            return "exactly two independent Base RPC endpoints are required"
+        hosts = {urlparse(u).hostname.lower() for u in urls if isinstance(u, str) and urlparse(u).scheme == "https" and urlparse(u).hostname}
         if len(hosts) != len(urls):
             return "RPC endpoints must use distinct hosts"
         results = [_erc1271_valid(u, int(config["chain_id"]), config["owner_wallet"], digest, signature_wrapper) for u in urls]
