@@ -121,7 +121,10 @@ def verify_owner_delegation(d: dict[str, Any], config: dict[str, Any],
         signature_data = bytes.fromhex(d["signature_data"].removeprefix("0x"))
         if not signature_data:
             return "owner signature data missing"
-        # Coinbase Smart Wallet expects ABI-encoded SignatureWrapper(ownerIndex, signatureData).\n        # Its ERC-1271 implementation applies its own replaySafeHash to digest.\n        signature_wrapper = encode(["uint256", "bytes"], [d["owner_index"], signature_data])\n        digest = delegation_digest(d, int(config["chain_id"]), config["owner_wallet"])
+        # Coinbase Smart Wallet expects ABI-encoded SignatureWrapper(ownerIndex, signatureData).
+        # Its ERC-1271 implementation applies its own replaySafeHash to digest.
+        signature_wrapper = encode(["uint256", "bytes"], [d["owner_index"], signature_data])
+        digest = delegation_digest(d, int(config["chain_id"]), config["owner_wallet"])
         urls = config["rpc_urls"]
         if not isinstance(urls, list) or len(urls) != 2:
             return "exactly two independent Base RPC endpoints are required"
