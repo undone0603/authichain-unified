@@ -1,0 +1,25 @@
+{
+  "lane": "Signals",
+  "status": "HARNESS_ADDED_NOT_RUN",
+  "source_commit": "5be44fc8d44183d6e5c936f7f8696ab45a937b6d",
+  "test": "worker-app/benchmarks/signals/replay-race.test.ts",
+  "actual_component": "claimReplay from src/lib/paid-seal-verify.ts",
+  "attempted": null,
+  "successful_unique": null,
+  "duplicate_rejected": null,
+  "errors": null,
+  "latency_ms": {
+    "p50": null,
+    "p95": null,
+    "p99": null
+  },
+  "peak_rss_kib": null,
+  "restart_recovery": "test authored; not executed",
+  "race_result": "test authored to deterministically expose check-then-put race; not executed",
+  "atomic_claim": "SQLite unique-key comparison authored; not production-wired or independently multi-process validated",
+  "limitations": [
+    "not full HTTP route/facilitator benchmark",
+    "SQLite adapter is test-only",
+    "production KV remains non-atomic"
+  ]
+}
