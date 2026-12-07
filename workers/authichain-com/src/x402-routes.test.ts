@@ -220,8 +220,15 @@ describe("tryHandleX402", () => {
       expect(body.description).toContain(
         "A valid signature is not real-world truth"
       );
+      expect(body.description).toContain(
+        "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
+      );
       expect(body.skills.some(s => s.id === "paid-evidence-check")).toBe(true);
       expect(body.skills.some(s => s.id === "dpp-readiness-check")).toBe(true);
+      expect(JSON.stringify(body)).not.toContain("is law from");
+      expect(JSON.stringify(body)).toContain(
+        "battery passport required from 18 February 2027"
+      );
       expect(body.x402.scheme).toBe("exact");
       expect(body.x402.payTo).toBe(env.X402_PAY_TO);
       expect(body.x402.amount).toBe("50000");
