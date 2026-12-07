@@ -86,6 +86,23 @@ class SQLiteReplayStore implements ReplayStore {
     }
   }
 
+  async release(keys: string[], token: string): Promise<boolean> {
+    const marks = keys.map(() => '?').join(',');
+    const row = this.db.prepare('SELECT count(*) AS n FROM replay WHERE key IN (' + marks + ') AND claim_token = ?').get(...keys, token) as { n: number };
+    if (row.n !== new Set(keys).size) return false;
+    this.db.prepare('DELETE FROM replay WHERE key IN (' + marks + ') AND claim_token = ?').run(...keys, token);
+    return true;
+  }
+  async settle(keys: string[], token: string, value: string, txKey: string | null, opts?: { expirationTtl?: number }): Promise<boolean> {
+    const marks = keys.map(() => '?').join(',');
+    const row = this.db.prepare('SELECT count(*) AS n FROM replay WHERE key IN (' + marks + ') AND claim_token = ?').get(...keys, token) as { n: number };
+    if (row.n !== new Set(keys).size) return false;
+    if (txKey && !keys.includes(txKey) && this.db.prepare('SELECT key FROM replay WHERE key = ?').get(txKey)) return false;
+    const expiry = Date.now() + (opts?.expirationTtl ?? 604800) * 1000;
+    this.db.prepare('UPDATE replay SET value = ?, expires_at = ? WHERE key IN (' + marks + ') AND claim_token = ?').run(value, expiry, ...keys, token);
+    if (txKey && !keys.includes(txKey)) this.db.prepare('INSERT INTO replay(key, claim_token, value, expires_at) VALUES (?, ?, ?, ?)').run(txKey, token, value, expiry);
+    return true;
+  }
   close(): void { this.db.close(); }
 }
 
