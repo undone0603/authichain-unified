@@ -199,6 +199,16 @@ export type ReplayStore = {
     opts?: { expirationTtl?: number }
   ): Promise<void>;
   delete(key: string): Promise<void>;
+  /**
+   * Atomic multi-key claim. Implementations must durably claim every key or
+   * none, across concurrent processes/isolates. Eventual-consistency KV
+   * stores must not implement this by composing get() and put().
+   */
+  claim?(
+    keys: string[],
+    value: string,
+    opts?: { expirationTtl?: number }
+  ): Promise<boolean>;
 };
 
 function decodeHeader(proofHeader: string): Record<string, unknown> | null {
@@ -286,11 +296,16 @@ export function scopedReplayStore(
 ): ReplayStore | null {
   if (!store) return null;
   const p = `site:${site}:`;
-  return {
+  const scoped: ReplayStore = {
     get: k => store.get(p + k),
     put: (k, v, o) => store.put(p + k, v, o),
     delete: k => store.delete(p + k),
   };
+  if (store.claim) {
+    scoped.claim = (keys, value, opts) =>
+      store.claim!(keys.map(k => p + k), value, opts);
+  }
+  return scoped;
 }
 
 /** KV keys for one payment: nonce (else signature, else sha256 of header) + tx hash. */
@@ -343,25 +358,25 @@ export async function replayRefusal(
 }
 
 /**
- * Check, then write a "pending" marker BEFORE settle (CFA-351). KV is
- * eventually consistent (~60s), so this narrows but does not close the race.
+ * Atomically claim every replay key before settlement (CFA-351).
+ * A store that only exposes eventually-consistent get/put is not safe:
+ * fail closed until an atomic, durable claim implementation is bound.
  */
 export async function claimReplay(
   store: ReplayStore | null | undefined,
   keys: string[]
 ): Promise<{ status: number; body: unknown } | null> {
-  const refusal = await replayRefusal(store, keys);
-  if (refusal || !store) return refusal;
+  if (!store || !store.claim || keys.length === 0) return STORE_DOWN;
   try {
-    await Promise.all(
-      keys.map(k =>
-        store.put(k, PENDING, { expirationTtl: PENDING_TTL_SECONDS })
-      )
-    );
+    const claimed = await store.claim(keys, PENDING, {
+      expirationTtl: PENDING_TTL_SECONDS,
+    });
+    return claimed
+      ? null
+      : { status: 409, body: REPLAY_REJECTED_BODY };
   } catch {
     return STORE_DOWN;
   }
-  return null;
 }
 
 /** Settle failed: drop the pending markers so the payer can retry. */
