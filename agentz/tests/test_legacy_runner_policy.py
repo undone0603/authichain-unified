@@ -88,10 +88,10 @@ def test_unregistered_handler_refused_outside_dry_run(probe, mode):
     assert probe.calls == []
 
 
-def test_unregistered_handler_may_dry_run(probe):
+def test_unregistered_handler_is_also_refused_in_dry_run(probe):
     probe.registry.clear()
-    assert wf_runner.main(["--handler", "policy_probe", "--mode", "dry-run"]) == 0
-    assert probe.calls == [Mode.DRY_RUN]
+    assert wf_runner.main(["--handler", "policy_probe", "--mode", "dry-run"]) == wf_runner.POLICY_REFUSED
+    assert probe.calls == []
 
 
 def test_invalid_handler_name_rejected(probe):
