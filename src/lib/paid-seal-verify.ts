@@ -538,7 +538,7 @@ export async function guardedForward(input: {
     throw err;
   }
   if (!upstream.ok) {
-    await releaseReplay(input.replayStore, keys);
+    await releaseReplay(input.replayStore, keys, claimToken);
     return upstream;
   }
   if (input.replayStore) {
@@ -551,7 +551,7 @@ export async function guardedForward(input: {
     // CFA-366 P3: a JSON-RPC error (or result.isError) inside HTTP 200 is not
     // a settled payment. Drop the pending marker so the payer can retry.
     if (isRpcFailure(body)) {
-      await releaseReplay(input.replayStore, keys);
+      await releaseReplay(input.replayStore, keys, claimToken);
       return upstream;
     }
     await rememberSettledProof(input.replayStore, keys, claimToken, {
@@ -704,14 +704,14 @@ export async function resolvePaidSealVerify(input: {
       required.body.accepts[0]
     );
   } catch (err) {
-    await releaseReplay(replayStore, keys);
+    await releaseReplay(replayStore, keys, claimToken);
     throw err;
   }
   if (
     !settlement.settled ||
     (!settlement.trustless && !nonTrustlessAllowed())
   ) {
-    await releaseReplay(replayStore, keys);
+    await releaseReplay(replayStore, keys, claimToken);
     return {
       action: "answer",
       status: 402,
@@ -723,7 +723,7 @@ export async function resolvePaidSealVerify(input: {
     };
   }
 
-  await rememberSettledProof(replayStore, keys, {
+  await rememberSettledProof(replayStore, keys, claimToken, {
     sealId,
     txHash: settlement.txHash ?? proof.txHash ?? null,
   });
