@@ -61,7 +61,11 @@
       "result": "failed before runner assignment"
     },
     "retry_attempt": 2,
-    "retry_status": "QUEUED_AT_LAST_CHECK"
+    "retry_status": "FAILED_BEFORE_RUNNER_ASSIGNMENT",
+    "runner_id": 0,
+    "executed_steps": 0,
+    "note": "The initial run and one explicit job retry both failed before GitHub assigned a hosted runner. No Vitest/PGlite assertion ran. Do not interpret this as a code/test pass or failure.",
+    "latest_url": "https://github.com/undone0603/authichain-unified/actions/runs/47939755338"
   },
   "production": {
     "migration_applied": false,
