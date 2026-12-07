@@ -47,6 +47,12 @@ function memKv() {
     async delete(k) {
       map.delete(k);
     },
+    // Test-only single-isolate atomic compare-and-set.
+    async claim(keys, value, opts) {
+      if (keys.some(k => map.has(k))) return false;
+      for (const key of keys) map.set(key, { v: value, ttl: opts?.expirationTtl });
+      return true;
+    },
   };
   return { store, map };
 }
