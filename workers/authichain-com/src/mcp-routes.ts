@@ -48,7 +48,8 @@ import {
 } from "../../../src/lib/agent-verify";
 import {
   guardedForward,
-  scopedReplayStore,
+  supabaseReplayStore,
+  sealLookupCredentials,
   resolvePaidSealVerify,
 } from "../../../src/lib/paid-seal-verify";
 import { resolveTierRequest } from "../../../src/lib/x402-tiers";
@@ -1552,7 +1553,7 @@ async function unpaidOrRefusedVerify(
     payTo,
     description: "AuthiChain MCP verify",
     env,
-    replayStore: scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
+    replayStore: supabaseReplayStore(sealLookupCredentials(env), fetch),
   });
   if (decision.action === "answer") {
     if (decision.status !== 200) {
@@ -1581,7 +1582,7 @@ async function unpaidOrRefusedVerify(
     // VERIFY_APP settles: guard the replay at this edge (CFA-343/351).
     return guardedForward({
       proofHeader,
-      replayStore: scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
+      replayStore: supabaseReplayStore(sealLookupCredentials(env), fetch),
       sealId: typeof args.sealId === "string" ? args.sealId : null,
       forward: () =>
         forwardPaidVerifyMcp(verifyApp, request, proofHeader, args, id),
