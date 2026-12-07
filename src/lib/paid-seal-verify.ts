@@ -2,7 +2,7 @@
  * Worker-local auth_seals read for paid verify. Settle only after that read
  * succeeds. Return independently reproducible signature/validity evidence.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   coerceSealBody,
   listedSealId,
@@ -187,26 +187,27 @@ async function recordSpend(
 /** Replay guard (CFA-343/351): a proof is remembered this long. */
 export const REPLAY_TTL_SECONDS = 7 * 24 * 60 * 60;
 /** CFA-356: a pending marker outlives a settle attempt, not a week. */
-export const PENDING_TTL_SECONDS = 300;
+// Hold a claim for the maximum accepted authorization lifetime. A worker crash\n// after settlement must not make a still-valid proof claimable again.\nexport const PENDING_TTL_SECONDS = REPLAY_TTL_SECONDS;
 const PENDING = "pending";
 
 /** Replay persistence interface. KV get/put alone is insufficient for paid claims. */
 export type ReplayStore = {
   get(key: string): Promise<string | null>;
-  put(
-    key: string,
-    value: string,
-    opts?: { expirationTtl?: number }
-  ): Promise<void>;
-  delete(key: string): Promise<void>;
-  /**
-   * Atomic multi-key claim. Implementations must durably claim every key or
-   * none, across concurrent processes/isolates. Eventual-consistency KV
-   * stores must not implement this by composing get() and put().
-   */
-  claim?(
+  /** Atomic all-or-none claim. token is a per-attempt UUID owner. */
+  claim(
     keys: string[],
     value: string,
+    token: string,
+    opts?: { expirationTtl?: number }
+  ): Promise<boolean>;
+  /** Release only rows still owned by token. */
+  release(keys: string[], token: string): Promise<boolean>;
+  /** Finalize all owned rows and optionally claim the settlement tx key atomically. */
+  settle(
+    keys: string[],
+    token: string,
+    value: string,
+    txKey: string | null,
     opts?: { expirationTtl?: number }
   ): Promise<boolean>;
 };
@@ -296,18 +297,69 @@ export function scopedReplayStore(
 ): ReplayStore | null {
   if (!store) return null;
   const p = `site:${site}:`;
-  const scoped: ReplayStore = {
+  return {
     get: k => store.get(p + k),
-    put: (k, v, o) => store.put(p + k, v, o),
-    delete: k => store.delete(p + k),
+    claim: (keys, value, token, opts) =>
+      store.claim(keys.map(k => p + k), value, token, opts),
+    release: (keys, token) => store.release(keys.map(k => p + k), token),
+    settle: (keys, token, value, txKey, opts) =>
+      store.settle(
+        keys.map(k => p + k),
+        token,
+        value,
+        txKey ? p + txKey : null,
+        opts
+      ),
   };
-  if (store.claim) {
-    scoped.claim = (keys, value, opts) =>
-      store.claim!(keys.map(k => p + k), value, opts);
-  }
-  return scoped;
 }
 
+/**
+ * Production replay backend: Supabase Postgres RPCs. Only service-role
+ * credentials may construct it; anon/public keys fail closed.
+ */
+export function supabaseReplayStore(
+  creds: SealLookupCredentials | null,
+  fetchImpl: typeof fetch = fetch
+): ReplayStore | null {
+  if (!creds || creds.role !== "service") return null;
+  const rpc = async (name: string, body: Record<string, unknown>): Promise<boolean> => {
+    const response = await fetchImpl(`${creds.url}/rest/v1/rpc/${name}`, {
+      method: "POST",
+      headers: restHeaders(creds.key, { "Content-Type": "application/json" }),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error(`replay RPC ${name} failed: ${response.status}`);
+    const result: unknown = await response.json();
+    return result === true;
+  };
+  return {
+    async get(key) {
+      const query = `x402_replay_claims?select=value&replay_key=eq.${encodeURIComponent(key)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`;
+      const read = await readJson(fetchImpl, `${creds.url}/rest/v1/${query}`, creds.key);
+      if (!read.ok || !Array.isArray(read.body)) throw new Error("replay read unavailable");
+      const row = read.body[0] as { value?: unknown } | undefined;
+      return typeof row?.value === "string" ? row.value : null;
+    },
+    claim: (keys, value, token, opts) =>
+      rpc("claim_x402_replay", {
+        p_keys: keys,
+        p_claim_token: token,
+        p_value: value,
+        p_ttl_seconds: opts?.expirationTtl ?? PENDING_TTL_SECONDS,
+      }),
+    release: (keys, token) =>
+      rpc("release_x402_replay", { p_keys: keys, p_claim_token: token }),
+    settle: (keys, token, value, txKey, opts) =>
+      rpc("settle_x402_replay", {
+        p_keys: keys,
+        p_claim_token: token,
+        p_value: value,
+        p_ttl_seconds: opts?.expirationTtl ?? REPLAY_TTL_SECONDS,
+        p_tx_key: txKey,
+      }),
+  };
+}
 /** KV keys for one payment: nonce (else signature, else sha256 of header) + tx hash. */
 export function replayKeys(
   proofHeader: string,
@@ -364,11 +416,12 @@ export async function replayRefusal(
  */
 export async function claimReplay(
   store: ReplayStore | null | undefined,
-  keys: string[]
+  keys: string[],
+  token: string
 ): Promise<{ status: number; body: unknown } | null> {
-  if (!store || !store.claim || keys.length === 0) return STORE_DOWN;
+  if (!store || keys.length === 0 || !token) return STORE_DOWN;
   try {
-    const claimed = await store.claim(keys, PENDING, {
+    const claimed = await store.claim(keys, PENDING, token, {
       expirationTtl: PENDING_TTL_SECONDS,
     });
     return claimed
@@ -382,13 +435,14 @@ export async function claimReplay(
 /** Settle failed: drop the pending markers so the payer can retry. */
 export async function releaseReplay(
   store: ReplayStore | null | undefined,
-  keys: string[]
+  keys: string[],
+  token: string
 ): Promise<void> {
   if (!store) return;
   try {
-    await Promise.all(keys.map(k => store.delete(k)));
+    await store.release(keys, token);
   } catch {
-    // Worst case the payer re-signs; never a second charge.
+    // The durable claim expires only after the maximum accepted proof lifetime.
   }
 }
 
@@ -396,22 +450,30 @@ export async function releaseReplay(
 export async function rememberSettledProof(
   store: ReplayStore | null | undefined,
   keys: string[],
+  token: string,
   record: { sealId?: string | null; txHash?: string | null }
 ): Promise<void> {
   if (!store) return;
   const tx = record.txHash ? record.txHash.toLowerCase() : null;
-  const all = tx ? [...new Set([...keys, `x402:tx:${tx}`])] : keys;
   const value = JSON.stringify({
     sealId: record.sealId ?? null,
     txHash: tx,
     at: new Date().toISOString(),
   });
   try {
-    await Promise.all(
-      all.map(k => store.put(k, value, { expirationTtl: REPLAY_TTL_SECONDS }))
+    const finalized = await store.settle(
+      keys,
+      token,
+      value,
+      tx ? `x402:tx:${tx}` : null,
+      { expirationTtl: REPLAY_TTL_SECONDS }
     );
+    if (!finalized) {
+      console.error(JSON.stringify({ evt: "x402_replay_finalize_ownership_lost" }));
+    }
   } catch {
-    // Pending markers stay (still block reuse); the on-chain nonce blocks a second charge.
+    // The long-lived pending claim remains and blocks reuse until proof expiry.
+    console.error(JSON.stringify({ evt: "x402_replay_finalize_unavailable" }));
   }
 }
 
@@ -465,13 +527,14 @@ export async function guardedForward(input: {
   if (tooLong) return jsonRefusal(tooLong);
   const proof = parsePaymentHeader(input.proofHeader);
   const keys = replayKeys(input.proofHeader, proof ?? {});
-  const refusal = await claimReplay(input.replayStore, keys);
+  const claimToken = randomUUID();
+  const refusal = await claimReplay(input.replayStore, keys, claimToken);
   if (refusal) return jsonRefusal(refusal);
   let upstream: Response;
   try {
     upstream = await input.forward();
   } catch (err) {
-    await releaseReplay(input.replayStore, keys);
+    await releaseReplay(input.replayStore, keys, claimToken);
     throw err;
   }
   if (!upstream.ok) {
@@ -491,7 +554,7 @@ export async function guardedForward(input: {
       await releaseReplay(input.replayStore, keys);
       return upstream;
     }
-    await rememberSettledProof(input.replayStore, keys, {
+    await rememberSettledProof(input.replayStore, keys, claimToken, {
       sealId: input.sealId,
       txHash: settledTxHash(upstream.headers.get("PAYMENT-RESPONSE"), body),
     });
@@ -631,7 +694,8 @@ export async function resolvePaidSealVerify(input: {
   const answer = sealBaseline(seal);
 
   // Pending marker BEFORE settle (CFA-351); released if settle fails.
-  const claim = await claimReplay(replayStore, keys);
+  const claimToken = randomUUID();
+  const claim = await claimReplay(replayStore, keys, claimToken);
   if (claim) return { action: "answer", ...claim };
   let settlement: Awaited<ReturnType<typeof settlePayment>>;
   try {
