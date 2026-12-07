@@ -44,6 +44,11 @@ from achieved successful throughput.
 Only after all three pass independently may an aggregate test be considered.
 
 ## Status
-Harness committed does not mean tests passed. No tests were executed by creating this
-branch. All measured fields must be populated from an actual isolated run; never
-substitute estimates or mock-server timings.
+The standalone Node sandbox validated the deterministic legacy race (32/32 incorrectly
+accepted) and the SQLite transaction primitive (32 independent connections, exactly
+one winner, restart persistence). The GitHub-hosted Vitest workflow failed before
+runner assignment (runner_id=0; no steps ran), so the imported suite remains
+AUTHORED_NOT_EXECUTED. No production backend is wired and no production replay-safety
+claim is authorized. Harness commits do not equal test-suite success. All measured
+fields must be populated from an actual isolated run; never substitute estimates or
+mock-server timings.
