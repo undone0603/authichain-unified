@@ -69,10 +69,12 @@ def delegation_digest(d: dict[str, Any], chain_id: int, wallet: str) -> bytes:
             any(not isinstance(s, str) or not re.fullmatch(r"workflow:[a-zA-Z0-9_.:-]{1,160}", s) for s in scopes) or
             len(scopes) != len(set(scopes))):
         raise ValueError("invalid delegation scopes")
-    did = bytes.fromhex(d["delegation_id"].removeprefix("0x"))
-    nonce = bytes.fromhex(d["nonce"].removeprefix("0x"))
-    if len(did) != 32 or len(nonce) != 32:
-        raise ValueError("delegation id and nonce must be bytes32")
+    if not re.fullmatch(r"0x[0-9a-f]{64}", d["delegation_id"]):
+        raise ValueError("delegation id must be canonical bytes32")
+    if not re.fullmatch(r"0x[0-9a-f]{64}", d["nonce"]):
+        raise ValueError("nonce must be canonical bytes32")
+    did = bytes.fromhex(d["delegation_id"][2:])
+    nonce = bytes.fromhex(d["nonce"][2:])
     domain = Web3.keccak(encode(
         ["bytes32","bytes32","bytes32","uint256","address"],
         [DOMAIN_TYPE, Web3.keccak(text="AuthiChain AgentZ Delegation"),
