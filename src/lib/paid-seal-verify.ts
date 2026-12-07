@@ -186,8 +186,8 @@ async function recordSpend(
 
 /** Replay guard (CFA-343/351): a proof is remembered this long. */
 export const REPLAY_TTL_SECONDS = 7 * 24 * 60 * 60;
-/** CFA-356: a pending marker outlives a settle attempt, not a week. */
-// Hold a claim for the maximum accepted authorization lifetime. A worker crash\n// after settlement must not make a still-valid proof claimable again.\nexport const PENDING_TTL_SECONDS = REPLAY_TTL_SECONDS;
+/** Pending claims last through the maximum accepted proof lifetime. */
+export const PENDING_TTL_SECONDS = REPLAY_TTL_SECONDS;
 const PENDING = "pending";
 
 /** Replay persistence interface. KV get/put alone is insufficient for paid claims. */
