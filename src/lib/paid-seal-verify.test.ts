@@ -10,6 +10,12 @@ function kvStub() {
     get: async (k: string) => m.get(k) ?? null,
     put: async (k: string, v: string) => void m.set(k, v),
     delete: async (k: string) => void m.delete(k),
+    // Test-only atomic compare-and-set within this single JS isolate.
+    claim: async (keys: string[], value: string) => {
+      if (keys.some(k => m.has(k))) return false;
+      for (const key of keys) m.set(key, value);
+      return true;
+    },
   };
 }
 
