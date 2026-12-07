@@ -102,11 +102,11 @@ def test_owner_signature_must_verify_at_both_rpcs(monkeypatch):
         "audience": "authichain-agentz",
         "scopes": ["workflow:verify_record"],
         "not_before": 100, "expires_at": 200,
-        "nonce": "0x" + "22" * 32, "signature": "0x1234",
+        "nonce": "0x" + "22" * 32, "owner_index": 0, "signature_data": "0x1234",
     }
     config = {
         "agent_did": d["subject_did"], "audience": d["audience"],
-        "chain_id": 8453, "owner_wallet": "0x0000000000000000000000000000000000000001",
+        "chain_id": 8453, "owner_wallet": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
         "max_ttl_seconds": 120,
         "rpc_urls": ["https://rpc-one.example", "https://rpc-two.example"],
     }
