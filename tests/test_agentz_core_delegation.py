@@ -5,6 +5,7 @@ import json
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from eth_abi import decode
 
 from agentz.core import delegation, revocation
 
@@ -168,3 +169,50 @@ def test_runner_denies_before_handler_when_owner_authority_missing(monkeypatch, 
     assert result.status == "blocked"
     assert "owner delegation unavailable" in result.notes
     handler.assert_not_called()
+
+
+def test_coinbase_signature_wrapper_is_abi_encoded(monkeypatch):
+    d = {
+        "delegation_id": "0x" + "11" * 32,
+        "subject_did": "did:web:authichain.com:agents:agentz",
+        "audience": "authichain-agentz",
+        "scopes": ["workflow:verify_record"],
+        "not_before": 100, "expires_at": 200,
+        "nonce": "0x" + "22" * 32,
+        "owner_index": 3, "signature_data": "0xaabbcc",
+    }
+    config = {
+        "agent_did": d["subject_did"], "audience": d["audience"],
+        "chain_id": 8453, "owner_wallet": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
+        "max_ttl_seconds": 120,
+        "rpc_urls": ["https://rpc-one.example", "https://rpc-two.example"],
+    }
+    wrappers = []
+    monkeypatch.setattr(delegation, "_erc1271_valid",
+        lambda url, chain, wallet, digest, wrapper:
+            wrappers.append(decode(["uint256", "bytes"], wrapper)) or True)
+    assert delegation.verify_owner_delegation(d, config, "verify_record", 150) is None
+    assert wrappers == [(3, bytes.fromhex("aabbcc")), (3, bytes.fromhex("aabbcc"))]
+
+
+@pytest.mark.parametrize("wallet,chain", [
+    ("0x0000000000000000000000000000000000000001", 8453),
+    ("0xC0D26735fd9e868eacc60400ef3171Fa4161177f", 1),
+])
+def test_owner_trust_root_cannot_be_substituted(wallet, chain):
+    d = {
+        "delegation_id": "0x" + "11" * 32,
+        "subject_did": "did:web:authichain.com:agents:agentz",
+        "audience": "authichain-agentz",
+        "scopes": ["workflow:verify_record"],
+        "not_before": 100, "expires_at": 200,
+        "nonce": "0x" + "22" * 32,
+        "owner_index": 0, "signature_data": "0x1234",
+    }
+    config = {
+        "agent_did": d["subject_did"], "audience": d["audience"],
+        "chain_id": chain, "owner_wallet": wallet,
+        "max_ttl_seconds": 120,
+        "rpc_urls": ["https://rpc-one.example", "https://rpc-two.example"],
+    }
+    assert "trust root" in delegation.verify_owner_delegation(d, config, "verify_record", 150)
