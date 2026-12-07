@@ -36,21 +36,24 @@ function header(nonce = NONCE): string {
 }
 
 function memKv() {
-  const map = new Map<string, { v: string; ttl?: number }>();
+  const map = new Map<string, { v: string; ttl?: number; token: string }>();
   const store: ReplayStore = {
-    async get(k) {
-      return map.get(k)?.v ?? null;
-    },
-    async put(k, v, o) {
-      map.set(k, { v, ttl: o?.expirationTtl });
-    },
-    async delete(k) {
-      map.delete(k);
-    },
-    // Test-only single-isolate atomic compare-and-set.
-    async claim(keys, value, opts) {
+    async get(k) { return map.get(k)?.v ?? null; },
+    async claim(keys, value, token, opts) {
       if (keys.some(k => map.has(k))) return false;
-      for (const key of keys) map.set(key, { v: value, ttl: opts?.expirationTtl });
+      for (const key of keys) map.set(key, { v: value, ttl: opts?.expirationTtl, token });
+      return true;
+    },
+    async release(keys, token) {
+      if (keys.some(k => map.get(k)?.token !== token)) return false;
+      for (const key of keys) map.delete(key);
+      return true;
+    },
+    async settle(keys, token, value, txKey, opts) {
+      if (keys.some(k => map.get(k)?.token !== token)) return false;
+      if (txKey && !keys.includes(txKey) && map.has(txKey)) return false;
+      for (const key of keys) map.set(key, { v: value, ttl: opts?.expirationTtl, token });
+      if (txKey && !keys.includes(txKey)) map.set(txKey, { v: value, ttl: opts?.expirationTtl, token });
       return true;
     },
   };
