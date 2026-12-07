@@ -61,6 +61,7 @@ import {
   readSeal,
   guardedForward,
   supabaseReplayStore,
+  scopedReplayStore,
   resolvePaidSealVerify,
   type ReplayStore,
   sealLookupCredentials,
@@ -85,7 +86,9 @@ export type X402Env = X402EnvVars &
     X402_FREE_IP_SALT?: string;
     /** [vars] in wrangler.toml; edge router derives the same via paidVerifyPath. */
     X402_PAID_VERIFY_PATH?: string;
-   };
+    /** Test seam only; production Cloudflare KV lacks atomic lifecycle methods. */
+    X402_REPLAY_KV?: ReplayStore;
+  };
 
 /** Test seams: inject the free-tier counter store and clock. */
 export type X402Options = {
@@ -108,10 +111,11 @@ function paidReplayStore(
   opts: X402Options | undefined
 ): ReplayStore | null {
   if (opts && "replayStore" in opts) return opts.replayStore ?? null;
-  return supabaseReplayStore(
-    sealLookupCredentials(env),
-    opts?.fetchImpl ?? fetch
-  );
+  const injected = env?.X402_REPLAY_KV;
+  if (injected?.claim && injected.release && injected.settle) {
+    return scopedReplayStore(injected, "authichain-com");
+  }
+  return supabaseReplayStore(sealLookupCredentials(env), opts?.fetchImpl ?? fetch);
 }
 
 function json(
