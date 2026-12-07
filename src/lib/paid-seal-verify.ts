@@ -403,7 +403,7 @@ export async function replayRefusal(
   keys: string[]
 ): Promise<{ status: number; body: unknown } | null> {
   if (!store) {
-    // CFA-363: a paid path without X402_REPLAY_KV fails closed, never open.
+    // A paid path without an atomic durable replay store fails closed, never open.
     console.warn(JSON.stringify({ evt: "x402_replay_store_unbound" }));
     return STORE_DOWN;
   }
@@ -585,7 +585,7 @@ export async function resolvePaidSealVerify(input: {
   description: string;
   env?: SealLookupEnv;
   fetchImpl?: typeof fetch;
-  /** KV for the replay guard. Absent = 503 replay_store_unavailable (CFA-363). */
+  /** Atomic durable replay backend. Absent = 503 replay_store_unavailable. */
   replayStore?: ReplayStore | null;
 }): Promise<PaidSealDecision> {
   const creds = sealLookupCredentials(input.env);
