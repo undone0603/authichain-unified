@@ -86,10 +86,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[runner] ERROR: invalid handler name {args.handler!r}", file=sys.stderr)
         return 1
 
+    requested_mode = Mode(args.mode)
     # Intentionally unconditional. Do not load the registry, apply a risk-mode
     # exception, import a handler, or treat dry-run as a security boundary.
     return _refuse(
-        "legacy direct handler dispatch is disabled in every mode; "
+        f"legacy direct handler dispatch is disabled in mode '{requested_mode.value}'; "
         "the isolated capability broker is not installed"
     )
 
