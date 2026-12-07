@@ -123,14 +123,23 @@ describe("Supabase Postgres atomic x402 replay backend", () => {
       "00000000-0000-4000-8000-000000000401",
       { expirationTtl: 604800 }
     )).toBe(true);
+    expect(await store.settle?.(
+      ["site:authichain-com:x402:nonce:rpc"],
+      "00000000-0000-4000-8000-000000000401",
+      "settled",
+      "site:authichain-com:x402:tx:rpc",
+      { expirationTtl: 604800 }
+    )).toBe(true);
     expect(await store.release?.(
       ["site:authichain-com:x402:nonce:rpc"],
       "00000000-0000-4000-8000-000000000401"
     )).toBe(true);
     expect(requests.map(request => request.url)).toEqual([
       "https://example.supabase.co/rest/v1/rpc/claim_x402_replay",
+      "https://example.supabase.co/rest/v1/rpc/settle_x402_replay",
       "https://example.supabase.co/rest/v1/rpc/release_x402_replay",
     ]);
     expect(requests[0]?.body.p_claim_token).toBe("00000000-0000-4000-8000-000000000401");
+    expect(requests[1]?.body.p_tx_key).toBe("site:authichain-com:x402:tx:rpc");
   });
 });
