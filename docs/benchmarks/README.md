@@ -10,14 +10,31 @@ or dispatch CI.
 ## Evidence lanes (never aggregate pass/fail)
 
 ### Signals
-Target the real `claimReplay` function in `src/lib/paid-seal-verify.ts` through
-the actual paid-route test harness. Use a persistent SQLite adapter. First reproduce
-the existing check-then-put race under a barrier; then compare an atomic SQLite
-`INSERT OR IGNORE` unique-key claim. Restart the adapter and prove claims remain
-rejected. SQLite is a benchmark adapter, not a production Cloudflare KV replacement.
-Do not claim the production handler is fixed until its runtime store interface is
-atomic and production binding is independently verified.
+The production paid-verification path uses Supabase Postgres, not Cloudflare KV, for
+replay claims. Migration
+`supabase/migrations/20261207000000_atomic_x402_replay_claims.sql` creates a
+unique-key ledger and service-role-only RPCs:
 
+- `claim_x402_replay`: transactionally acquires all nonce/signature/tx keys or none.
+- `release_x402_replay`: releases only rows still owned by the claim UUID.
+- `settle_x402_replay`: finalizes all owned rows and adds the settlement tx key in
+  one transaction.
+- Claims live through the maximum accepted authorization validity (7 days); stale
+  owners cannot delete or overwrite a newer claim.
+
+The paid x402 and MCP handlers use the Supabase adapter when a service-role key is
+present. The old Cloudflare KV binding is not accepted as an atomic backend. Missing
+service-role credentials or missing RPCs fail closed before settlement. In-memory
+stores are test injection only.
+
+The Signals suite tests the SQL migration with PGlite, RPC adapter request shapes,
+owner-token semantics, the actual paid helper, route forwarding, the deterministic
+legacy race, and a 32-connection SQLite concurrency/restart comparison. SQLite is
+a local test adapter, not the production backend. The migration is committed but
+NOT applied to the live Supabase project; the Worker secret is NOT verified or
+changed; no production deploy has occurred. Do not claim production replay safety
+until the migration and service-role Worker binding are provisioned under the
+protected release process and independently verified.
 ### DEX
 Repository tree at base commit was inspected recursively. No DEX-specific service
 implementation or DEX Worker source was located. Issue #2674 describes a strategy
@@ -44,11 +61,9 @@ from achieved successful throughput.
 Only after all three pass independently may an aggregate test be considered.
 
 ## Status
-The standalone Node sandbox validated the deterministic legacy race (32/32 incorrectly
-accepted) and the SQLite transaction primitive (32 independent connections, exactly
-one winner, restart persistence). The GitHub-hosted Vitest workflow failed before
-runner assignment (runner_id=0; no steps ran), so the imported suite remains
-AUTHORED_NOT_EXECUTED. No production backend is wired and no production replay-safety
-claim is authorized. Harness commits do not equal test-suite success. All measured
-fields must be populated from an actual isolated run; never substitute estimates or
-mock-server timings.
+Supabase Postgres atomic claim/release/finalize code and migration are authored.
+The PGlite migration suite and full Signals Vitest suite have not yet completed on
+an available hosted runner. The prior GitHub-hosted job failed before runner
+assignment (runner_id=0; no steps ran). No production migration was applied and no
+Worker secret was modified. All measured fields must come from an actual isolated
+run; do not substitute estimates or mock-server timings.
