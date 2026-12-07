@@ -1394,7 +1394,7 @@ export async function x402AgentCard(
   const accepts = paid.find(e => e.accepts && e.accepts.length > 0)?.accepts;
   return {
     name: "AuthiChain",
-    description: X402_RESOURCE_DESCRIPTION,
+    description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
     url: "https://authichain.com/api/a2a",
     version: "1.3.2",
     documentationUrl: "https://authichain.com/x402",
@@ -1428,7 +1428,7 @@ export async function x402AgentCard(
         id: "dpp-readiness-check",
         name: "EU DPP readiness check (free)",
         description:
-          "Free, informational EU Digital Product Passport readiness score by product category: 0-100, concrete gaps, and the dated obligation (battery passport is law from 18 Feb 2027; other categories are ESPR targets). Not legal advice and not a certification.",
+          "Free, informational EU Digital Product Passport readiness score by product category: 0-100, concrete gaps, and the dated obligation (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice and not a certification.",
         tags: ["dpp", "espr", "battery-passport", "compliance", "free"],
         examples: [
           'POST https://authichain.com/mcp tools/call dpp_readiness_check {"category":"battery_passport","sells_in_eu":true}',
@@ -1438,7 +1438,7 @@ export async function x402AgentCard(
       {
         id: "paid-evidence-check",
         name: "Paid evidence check",
-        description: X402_RESOURCE_DESCRIPTION,
+        description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
         tags: [...X402_RESOURCE_TAGS],
         examples: [
           "POST https://authichain.com/api/v1/agent-verify with an X-PAYMENT header",
