@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from agentz.core import browser, closer, execution_boundary, workflow_engine
+from agentz.core import browser, closer, workflow_engine
 from agentz.core.modes import ExecutionContext, Mode
 from agentz.core.stripe import create_stripe_payment_link
 
