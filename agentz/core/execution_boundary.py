@@ -1,0 +1,23 @@
+"""Fail-closed live handler execution boundary.
+
+The current AgentZ handler runtime is a general-purpose Python process.
+Handlers can perform direct network, filesystem, subprocess, database, and
+payment effects without passing through ExecutionContext. In-process checks
+cannot reliably constrain hostile or simply unreviewed Python code.
+
+Until a separate OS-isolated worker and narrow capability broker are present,
+all live handler dispatch is denied. Dry-run remains available. This module
+intentionally has no environment-variable or caller-controlled bypass.
+"""
+from __future__ import annotations
+
+from agentz.core.modes import Mode
+
+
+def live_execution_boundary_denial(mode: Mode) -> str | None:
+    if mode == Mode.DRY_RUN:
+        return None
+    return (
+        "live execution denied: isolated capability broker is not installed; "
+        "direct handler side effects are not contained"
+    )
