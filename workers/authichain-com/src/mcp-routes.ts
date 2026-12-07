@@ -133,7 +133,7 @@ function mcpReplayStore(env?: X402Env) {
   if (injected?.claim && injected.release && injected.settle) {
     return scopedReplayStore(injected, "authichain-com");
   }
-  return mcpReplayStore(env);
+  return supabaseReplayStore(sealLookupCredentials(env), fetch);
 }
 
 /**
