@@ -1,5 +1,5 @@
-import pytest
 """Tests for the deny-by-default live execution boundary."""
+import pytest
 from agentz.core.execution_boundary import live_execution_boundary_denial
 from agentz.core.modes import Mode
 
