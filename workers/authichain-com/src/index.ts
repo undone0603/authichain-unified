@@ -88,6 +88,7 @@ import {
   renderSampleAuditPage,
 } from "./battery-sample-audit-page";
 import { tryHandleBatteryPassportSample } from "./battery-passport-sample-page";
+import { isNonLithiumPath, renderNonLithiumPage } from "./battery-non-lithium-page";
 import { tryHandleCoffee } from "./coffee-page";
 import {
   dppCheckCompleteEvent,
@@ -3272,6 +3273,9 @@ interface Env {
   X402_USDC_ASSET?: string;
   X402_PRICE_USD?: string;
   X402_DAILY_CAP_USD?: string;
+  /** PayAI merchant JWT credentials for authenticated /settle (secrets). */
+  PAYAI_API_KEY_ID?: string;
+  PAYAI_API_KEY_SECRET?: string;
   /** Public auth_seals read for paid verify. Service role stays a secret. */
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
@@ -3584,6 +3588,11 @@ async function handleAuthichainCom(
     if (batterySample) return batterySample;
     if (isSampleAuditPath(p)) {
       return new Response(renderSampleAuditPage(), {
+        headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+    if (isNonLithiumPath(p)) {
+      return new Response(renderNonLithiumPage(), {
         headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
       });
     }

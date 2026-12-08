@@ -50,9 +50,12 @@ const hydrateProcessEnv = indexModule.hydrateProcessEnv;
 
 describe("Cloudflare Resend outbound secret hydration", () => {
   const priorResendKey = process.env.RESEND_API_KEY;
+  const priorActivationKey = process.env.RESEND_ACTIVATION_API_KEY;
   afterEach(() => {
     if (priorResendKey === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = priorResendKey;
+    if (priorActivationKey === undefined) delete process.env.RESEND_ACTIVATION_API_KEY;
+    else process.env.RESEND_ACTIVATION_API_KEY = priorActivationKey;
   });
 
   it("prefers the bound outbound credential over a stale process.env snapshot", () => {
@@ -65,6 +68,20 @@ describe("Cloudflare Resend outbound secret hydration", () => {
     delete process.env.RESEND_API_KEY;
     hydrateProcessEnv({} as Parameters<typeof hydrateProcessEnv>[0]);
     expect(process.env.RESEND_API_KEY).toBeUndefined();
+  });
+
+  it("hydrates the optional DPP activation key when it is bound", () => {
+    delete process.env.RESEND_ACTIVATION_API_KEY;
+    hydrateProcessEnv({
+      RESEND_ACTIVATION_API_KEY: "test-activation-key",
+    } as Parameters<typeof hydrateProcessEnv>[0]);
+    expect(process.env.RESEND_ACTIVATION_API_KEY).toBe("test-activation-key");
+  });
+
+  it("does not create an activation credential when the Worker binding is missing", () => {
+    delete process.env.RESEND_ACTIVATION_API_KEY;
+    hydrateProcessEnv({} as Parameters<typeof hydrateProcessEnv>[0]);
+    expect(process.env.RESEND_ACTIVATION_API_KEY).toBeUndefined();
   });
 });
 
@@ -1198,5 +1215,51 @@ describe("POST /api/stripe/webhook — claim unavailable (PM-338)", () => {
       headers: { "stripe-signature": "t=123,v1=fake" },
     });
     expect(res.status).toBe(400);
+  });
+});
+
+
+describe("private database attestation route before internal middleware", () => {
+  const token = "Bearer " + "r".repeat(40);
+
+  it("rejects an unauthenticated external caller without requiring the legacy internal key", async () => {
+    const res = await app.request("/api/internal/runtime-db-attestation");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("fails closed when the private app service binding is missing", async () => {
+    const res = await app.request("/api/internal/runtime-db-attestation", {
+      headers: { authorization: token },
+    });
+    expect(res.status).toBe(503);
+  });
+
+  it("forwards an authenticated exact route to VERIFY_APP, never the generic internal handler", async () => {
+    const fetch = vi.fn(async (request: Request) => {
+      expect(request.url).toBe("https://app.authichain.com/api/internal/runtime-db-attestation");
+      expect(request.headers.get("authorization")).toBe(token);
+      return new Response(JSON.stringify({ verified: true, deployedVersion: "a".repeat(40) }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const res = await app.request(
+      "/api/internal/runtime-db-attestation",
+      { headers: { authorization: token } },
+      { VERIFY_APP: { fetch } } as any,
+    );
+    expect(res.status).toBe(200);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("does not relax other internal routes or accept POST at the new route", async () => {
+    const post = await app.request("/api/internal/runtime-db-attestation", {
+      method: "POST",
+      headers: { authorization: token },
+    });
+    expect(post.status).toBe(405);
+    const other = await app.request("/api/internal/verify", { method: "POST" });
+    expect(other.status).toBe(401);
   });
 });

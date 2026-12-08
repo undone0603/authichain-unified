@@ -8,6 +8,7 @@ import {
   wouldExceedCap,
   dailyCapUsd,
   settlePayment,
+  payaiAuthorization,
   decodeFacilitatorPaymentPayload,
   attachResourceToPaymentPayload,
   resolveX402Asset,
@@ -429,6 +430,46 @@ describe("settlePayment (facilitator)", () => {
     delete process.env.X402_FACILITATOR_URL;
     const s = await settlePayment("proof", req);
     expect(s).toMatchObject({ settled: true, trustless: false });
+  });
+
+  it("keeps the facilitator errorReason on a refused settle", async () => {
+    process.env.X402_FACILITATOR_URL = "https://facilitator.example";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          success: false,
+          errorReason: "free_tier_exhausted: top up",
+          errorMessage: "x",
+        }),
+        { status: 403, headers: { "content-type": "application/json" } }
+      )
+    );
+    const s = await settlePayment("proof", req);
+    expect(s).toMatchObject({
+      settled: false,
+      trustless: true,
+      reason: "facilitator_http_403:free_tier_exhausted_top_up",
+    });
+  });
+
+  it("labels a non-JSON refusal without echoing the body", async () => {
+    process.env.X402_FACILITATOR_URL = "https://facilitator.example";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("<html>Attention Required</html>", { status: 403 })
+    );
+    const s = await settlePayment("proof", req);
+    expect(s.reason).toBe("facilitator_http_403:non_json_body");
+  });
+
+  it("identifies itself to the facilitator", async () => {
+    process.env.X402_FACILITATOR_URL = "https://facilitator.example";
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, txHash: "0xbeef" }),
+    } as Response);
+    await settlePayment("proof", req);
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(headers["User-Agent"]).toMatch(/^authichain-x402-merchant\//);
   });
 
   it("settles trustlessly when the facilitator confirms", async () => {
@@ -853,6 +894,16 @@ describe("x402AgentCard", () => {
     expect(card.description).toContain(
       "A valid signature is not real-world truth"
     );
+    expect(card.description).toContain(
+      "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
+    );
+    const cardText = JSON.stringify(card);
+    expect(cardText).not.toContain("is law from");
+    expect(cardText).toContain("battery passport required from 18 February 2027");
+    const paid = card.skills.find(s => s.id === "paid-evidence-check");
+    expect(paid?.description).toContain(
+      "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
+    );
     expect(card.provider.url).toBe("https://authichain.com");
     expect(card.documentationUrl).toBe("https://authichain.com/x402");
     expect(card.url).toBe("https://authichain.com/api/a2a");
@@ -908,6 +959,17 @@ describe("x402ScanFanout", () => {
 });
 
 describe("x402OpenApiDocument", () => {
+  it("serves the Research-gated info.description (sha256 fd6949e5) and contact email when bound", async () => {
+    const spec = await x402OpenApiDocument({
+      X402_PAID_VERIFY_PATH: "seal_lookup",
+    });
+    const { createHash } = await import("node:crypto");
+    expect(
+      createHash("sha256").update(spec.info.description, "utf8").digest("hex")
+    ).toBe("fd6949e551c6eb8928ab8f3e5f3e41edc719280444a4af26f9b215c79eca9a0b");
+    expect(spec.info.contact).toEqual({ email: "authichain@mail.grokbot.com" });
+  });
+
   it("copies price from health and marks POST /api/x402 as x402", async () => {
     const spec = await x402OpenApiDocument(
       { X402_PRICE_USD: "0.10", X402_NETWORK: "base" },
@@ -1011,5 +1073,85 @@ describe("x402PaidVerifyPathBound", () => {
     expect(x402PaidVerifyPathBound("verify_app")).toBe(true);
     expect(x402PaidVerifyPathBound("yes")).toBe(false);
     expect(x402PaidVerifyPathBound(undefined)).toBe(false);
+  });
+});
+
+describe("payaiAuthorization (PayAI merchant JWT)", () => {
+  async function keyPair() {
+    const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
+    const pkcs8 = new Uint8Array(
+      await crypto.subtle.exportKey("pkcs8", kp.privateKey)
+    );
+    return {
+      publicKey: kp.publicKey,
+      secret: "payai_sk_" + Buffer.from(pkcs8).toString("base64"),
+    };
+  }
+  const part = (s: string) =>
+    JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
+
+  it("returns null without both credentials", async () => {
+    expect(await payaiAuthorization(undefined, "x")).toBeNull();
+    expect(await payaiAuthorization("id", "  ")).toBeNull();
+  });
+
+  it("signs an EdDSA JWT that verifies with the key's public half", async () => {
+    const { publicKey, secret } = await keyPair();
+    const auth = await payaiAuthorization("key-123", secret, 1_800_000_000);
+    expect(auth).toMatch(/^Bearer /);
+    const [h, p, sig] = auth!.slice(7).split(".");
+    expect(part(h)).toEqual({ alg: "EdDSA", typ: "JWT", kid: "key-123" });
+    const claims = part(p);
+    expect(claims).toMatchObject({
+      sub: "key-123",
+      iss: "payai-merchant",
+      iat: 1_800_000_000,
+      exp: 1_800_000_120,
+    });
+    expect(claims.jti).toMatch(/^[0-9a-f-]{36}$/);
+    const ok = await crypto.subtle.verify(
+      "Ed25519",
+      publicKey,
+      Buffer.from(sig, "base64url"),
+      new TextEncoder().encode(`${h}.${p}`)
+    );
+    expect(ok).toBe(true);
+  });
+
+  it("mints a fresh jti per call because PayAI consumes it", async () => {
+    const { secret } = await keyPair();
+    const a = part(
+      (await payaiAuthorization("k", secret))!.slice(7).split(".")[1]
+    ).jti;
+    const b = part(
+      (await payaiAuthorization("k", secret))!.slice(7).split(".")[1]
+    ).jti;
+    expect(a).not.toBe(b);
+  });
+
+  it("settlePayment sends Authorization only when credentials are configured", async () => {
+    const { secret } = await keyPair();
+    process.env.X402_FACILITATOR_URL = "https://facilitator.example";
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, txHash: "0x1" }),
+    } as Response);
+    delete process.env.PAYAI_API_KEY_ID;
+    delete process.env.PAYAI_API_KEY_SECRET;
+    await settlePayment("proof", req);
+    expect(
+      (spy.mock.calls[0][1]?.headers as Record<string, string>).Authorization
+    ).toBeUndefined();
+    process.env.PAYAI_API_KEY_ID = "key-123";
+    process.env.PAYAI_API_KEY_SECRET = secret;
+    await settlePayment("proof", req);
+    expect(
+      (spy.mock.calls[1][1]?.headers as Record<string, string>).Authorization
+    ).toMatch(/^Bearer ey/);
+    delete process.env.PAYAI_API_KEY_ID;
+    delete process.env.PAYAI_API_KEY_SECRET;
   });
 });

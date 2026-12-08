@@ -181,7 +181,9 @@ describe("launch mode", () => {
 
   it("holds the 2026-10-08 manual disables and still classifies every file", () => {
     const manifest = loadManifest();
-    expect([...(manifest.operator_hold?.workflows ?? [])].sort()).toEqual([
+    // The 2026-10-08 disables must stay held. The 2026-11-18 staged restart
+    // holds more on top of them; releasing those is a manifest edit.
+    expect([...(manifest.operator_hold?.workflows ?? [])].sort()).toEqual(expect.arrayContaining([
       "b2b-outreach.yml",
       "content-publish.yml",
       "deploy-authichain-edge-router.yml",
@@ -189,7 +191,7 @@ describe("launch mode", () => {
       "gov-mint.yml",
       "marketing-autonomous.yml",
       "pipeline-tick.yml",
-    ]);
+    ]));
     expect(validateManifest(manifest, listWorkflowFiles())).toEqual([]);
   });
 
@@ -528,6 +530,26 @@ describe("ops pulse", () => {
         greenReport
       ).action
     ).toBe("close");
+  });
+
+  it("pages a silent bot fleet through the same ops-alert issue", () => {
+    const report = {
+      at: "t",
+      probes: [],
+      workflows: [],
+      fleet: [
+        {
+          bot: "ai-adapt-research",
+          kind: "silent",
+          detail: "no ops_bot_log run in the last 36h",
+        },
+      ],
+    };
+    expect(signature(report)).toBe("fleet:ai-adapt-research:silent");
+    expect(decideIssueAction(null, report).action).toBe("create");
+    expect(renderReport(report)).toContain("#### Bot fleet");
+    expect(renderReport(report)).toContain("`ai-adapt-research` (silent)");
+    expect(signature({ ...report, fleet: [] })).toBe("");
   });
 
   const red = {
