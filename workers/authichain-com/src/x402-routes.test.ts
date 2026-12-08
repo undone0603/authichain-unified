@@ -168,35 +168,48 @@ describe("tryHandleX402", () => {
     expect(body.catalog).toBe("/api/x402/catalog");
   });
 
-  it("GET /.well-known/x402 is the x402scan fan-out", async () => {
+  it("GET /.well-known/x402 serves the same v2 catalog as /.well-known/x402.json", async () => {
+    const jsonRes = await tryHandleX402(req("/.well-known/x402.json"));
+    const bareRes = await tryHandleX402(req("/.well-known/x402"));
+    expect(jsonRes!.status).toBe(200);
+    expect(bareRes!.status).toBe(200);
+    const jsonBody = (await jsonRes!.json()) as {
+      catalog: string;
+      x402Version: number;
+      protocol: string;
+    };
+    const bareBody = (await bareRes!.json()) as {
+      catalog: string;
+      x402Version: number;
+      protocol: string;
+    };
+    expect(jsonBody.catalog).toBe("/api/x402/catalog");
+    const { timestamp: jsonTs, ...jsonRest } = jsonBody as typeof jsonBody & {
+      timestamp?: string;
+    };
+    const { timestamp: bareTs, ...bareRest } = bareBody as typeof bareBody & {
+      timestamp?: string;
+    };
+    expect(bareRest).toEqual(jsonRest);
+    expect(typeof jsonTs).toBe("string");
+    expect(typeof bareTs).toBe("string");
+    expect(bareBody.x402Version).toBe(2);
+    expect(bareBody.protocol).toBe("x402");
+    expect(bareBody).not.toHaveProperty("version");
+  });
+
+  it("GET /.well-known/x402 preserves the v2 catalog and links the signal only through instructions", async () => {
     const res = await tryHandleX402(req("/.well-known/x402"));
     expect(res!.status).toBe(200);
     const body = (await res!.json()) as {
-      version: number;
-      resources: string[];
-      protocol?: string;
-    };
-    expect(body.version).toBe(1);
-    expect(body.resources).toEqual([
-      "https://authichain.com/api/v1/agent-verify",
-      "https://authichain.com/api/x402",
-    ]);
-    expect(body.protocol).toBeUndefined();
-  });
-
-  it("GET /.well-known/x402 links the signal origin only through instructions, with no price", async () => {
-    const res = await tryHandleX402(req("/.well-known/x402"));
-    const body = (await res!.json()) as {
-      version: number;
-      resources: string[];
+      catalog: string;
+      x402Version: number;
+      protocol: string;
       instructions?: string;
     };
-    expect(Object.keys(body).sort()).toEqual([
-      "instructions",
-      "resources",
-      "version",
-    ]);
-    expect(body.resources.every(u => u.startsWith("https://authichain.com/"))).toBe(true);
+    expect(body.catalog).toBe("/api/x402/catalog");
+    expect(body.x402Version).toBe(2);
+    expect(body.protocol).toBe("x402");
     expect(body.instructions).toContain("https://signal.authichain.com");
     expect(body.instructions).toContain(
       "https://signal.authichain.com/.well-known/x402"
@@ -229,8 +242,15 @@ describe("tryHandleX402", () => {
       expect(body.description).toContain(
         "A valid signature is not real-world truth"
       );
+      expect(body.description).toContain(
+        "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
+      );
       expect(body.skills.some(s => s.id === "paid-evidence-check")).toBe(true);
       expect(body.skills.some(s => s.id === "dpp-readiness-check")).toBe(true);
+      expect(JSON.stringify(body)).not.toContain("is law from");
+      expect(JSON.stringify(body)).toContain(
+        "battery passport required from 18 February 2027"
+      );
       expect(body.x402.scheme).toBe("exact");
       expect(body.x402.payTo).toBe(env.X402_PAY_TO);
       expect(body.x402.amount).toBe("50000");
