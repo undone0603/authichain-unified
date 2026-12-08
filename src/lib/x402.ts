@@ -21,12 +21,8 @@
  */
 
 import { BASE_USDC, TOKENOMICS_PAY_TO } from "../../scripts/lib/evm-chains";
-import {
-  catalogOffers,
-  planPaymentLink,
-  planUsd,
-  type CatalogOffer,
-} from "./plans";
+import { planPaymentLink, planUsd, type CatalogOffer } from "./plans";
+import { openCatalogOffers } from "./retired-plans";
 
 export interface PaymentRequirement {
   scheme: "exact";
@@ -675,6 +671,88 @@ export function attachResourceToPaymentPayload(
   return { ...raw, resource };
 }
 
+function base64UrlBytes(data: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < data.byteLength; i++)
+    binary += String.fromCharCode(data[i]);
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+/**
+ * PayAI merchant JWT (EdDSA over the PKCS#8 Ed25519 API key secret), matching
+ * @payai/facilitator 2.4.x. Without it, settlement draws on the payTo's free
+ * allowance and the shared pool for Cloudflare egress IPs, and /settle answers
+ * HTTP 403 free_tier_exhausted once that runs out. PayAI consumes the `jti` on
+ * /verify and /settle, so every call gets a fresh token; nothing is cached.
+ */
+export async function payaiAuthorization(
+  apiKeyId: string | undefined = process.env.PAYAI_API_KEY_ID,
+  apiKeySecret: string | undefined = process.env.PAYAI_API_KEY_SECRET,
+  nowSeconds: number = Math.floor(Date.now() / 1000)
+): Promise<string | null> {
+  const id = apiKeyId?.trim();
+  const secret = apiKeySecret?.trim().replace(/^payai_sk_/, "");
+  if (!id || !secret) return null;
+  const enc = new TextEncoder();
+  const header = base64UrlBytes(
+    enc.encode(JSON.stringify({ alg: "EdDSA", typ: "JWT", kid: id }))
+  );
+  const payload = base64UrlBytes(
+    enc.encode(
+      JSON.stringify({
+        sub: id,
+        iss: "payai-merchant",
+        iat: nowSeconds,
+        exp: nowSeconds + 120,
+        jti: crypto.randomUUID(),
+      })
+    )
+  );
+  const message = `${header}.${payload}`;
+  const raw = atob(secret.replace(/-/g, "+").replace(/_/g, "/"));
+  const keyBytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) keyBytes[i] = raw.charCodeAt(i);
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    keyBytes,
+    { name: "Ed25519" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign(
+    "Ed25519",
+    key,
+    enc.encode(message)
+  );
+  return `Bearer ${message}.${base64UrlBytes(new Uint8Array(signature))}`;
+}
+
+/**
+ * Short machine code from a facilitator error body, e.g. ":free_tier_exhausted".
+ * PayAI answers /settle failures with JSON `errorReason` (or RFC 9457 `title`).
+ * Without it a 403 for exhausted credits and a 403 from an edge block look the
+ * same. Only a sanitized token is kept; the body is never echoed.
+ */
+export async function facilitatorErrorSuffix(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    const j = JSON.parse(text) as { errorReason?: unknown; title?: unknown };
+    const raw = typeof j.errorReason === "string" ? j.errorReason : j.title;
+    if (typeof raw !== "string") return "";
+    const code = raw
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_.-]+/g, "_")
+      .slice(0, 80);
+    return code ? `:${code}` : "";
+  } catch {
+    return ":non_json_body";
+  }
+}
+
 export async function settlePayment(
   paymentHeaderB64: string,
   requirement: PaymentRequirement
@@ -692,9 +770,15 @@ export async function settlePayment(
       toFacilitatorV1Payload(decodeFacilitatorPaymentPayload(paymentHeaderB64)),
       requirement.resource
     );
+    const authorization = await payaiAuthorization().catch(() => null);
     const res = await fetch(`${facilitator.replace(/\/$/, "")}/settle`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent":
+          "authichain-x402-merchant/1 (+https://authichain.com/x402)",
+        ...(authorization ? { Authorization: authorization } : {}),
+      },
       body: JSON.stringify({
         x402Version: 1,
         paymentPayload,
@@ -705,7 +789,7 @@ export async function settlePayment(
       return {
         settled: false,
         trustless: true,
-        reason: `facilitator_http_${res.status}`,
+        reason: `facilitator_http_${res.status}${await facilitatorErrorSuffix(res)}`,
       };
     const j = (await res.json()) as {
       success?: boolean;
@@ -901,6 +985,9 @@ export function x402PriceUsd(raw?: string): number {
 export type X402HealthEnv = {
   X402_PAY_TO?: string;
   X402_FACILITATOR_URL?: string;
+  /** PayAI merchant credentials (Worker secrets). Never reported by health. */
+  PAYAI_API_KEY_ID?: string;
+  PAYAI_API_KEY_SECRET?: string;
   X402_NETWORK?: string;
   X402_CHAIN_ID?: string;
   X402_USDC_ASSET?: string;
@@ -930,6 +1017,8 @@ export type X402EnvVars = Pick<
   | "X402_USDC_ASSET"
   | "X402_PRICE_USD"
   | "X402_DAILY_CAP_USD"
+  | "PAYAI_API_KEY_ID"
+  | "PAYAI_API_KEY_SECRET"
 >;
 
 export type X402FacilitatorStatus = {
@@ -1106,12 +1195,10 @@ export type X402CatalogBody = {
     rail: "stripe";
     passportUsd: number;
     dppUsd: number;
-    farmUsd: number;
     starterUsd: number;
     creatorUsd: number;
     passportPaymentLink?: string;
     dppPaymentLink?: string;
-    farmPaymentLink?: string;
     starterPaymentLink?: string;
     creatorPaymentLink?: string;
     offers: CatalogOffer[];
@@ -1206,7 +1293,7 @@ export async function x402Catalog(
       free("/api/x402/health", "Public rail health (no secrets)"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents and MCP"),
       free("/.well-known/x402.json", "Well-known catalog document"),
-      free("/.well-known/x402", "x402scan fan-out (version + resources)"),
+      free("/.well-known/x402", "Well-known catalog document (same body as /.well-known/x402.json)"),
       free("/openapi.json", "OpenAPI 3.1 with x-payment-info for x402scan"),
       paid(
         "/api/x402",
@@ -1227,15 +1314,13 @@ export async function x402Catalog(
       rail: "stripe",
       passportUsd: planUsd("strainchain_passport"),
       dppUsd: planUsd("dpp_readiness"),
-      farmUsd: planUsd("strainchain_farm"),
       starterUsd: planUsd("starter"),
       creatorUsd: planUsd("creator"),
       passportPaymentLink: planPaymentLink("strainchain_passport"),
       dppPaymentLink: planPaymentLink("dpp_readiness"),
-      farmPaymentLink: planPaymentLink("strainchain_farm"),
       starterPaymentLink: planPaymentLink("starter"),
       creatorPaymentLink: planPaymentLink("creator"),
-      offers: catalogOffers(),
+      offers: openCatalogOffers(),
       source: "src/lib/plans.ts",
     },
     discovery: {
@@ -1293,7 +1378,7 @@ export type X402AgentCard = {
 /**
  * A2A Agent Card at `/.well-known/agent-card.json`.
  * Identity + skills + x402 payment metadata for Trust Passport probes.
- * This host has no A2A JSON-RPC and no ERC-8004 registration — do not claim either.
+ * JSON-RPC 1.0 is POST /api/a2a. There is no ERC-8004 registration.
  * A valid signature is not real-world truth. Do not add contact email.
  */
 export async function x402AgentCard(
@@ -1309,8 +1394,8 @@ export async function x402AgentCard(
   const accepts = paid.find(e => e.accepts && e.accepts.length > 0)?.accepts;
   return {
     name: "AuthiChain",
-    description: X402_RESOURCE_DESCRIPTION,
-    url: "https://authichain.com/mcp",
+    description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
+    url: "https://authichain.com/api/a2a",
     version: "1.3.2",
     documentationUrl: "https://authichain.com/x402",
     provider: {
@@ -1326,9 +1411,9 @@ export async function x402AgentCard(
     defaultOutputModes: ["application/json"],
     supportedInterfaces: [
       {
-        url: "https://authichain.com/mcp",
-        protocolBinding: "HTTP",
-        protocolVersion: "2025-03-26",
+        url: "https://authichain.com/api/a2a",
+        protocolBinding: "JSONRPC",
+        protocolVersion: "1.0",
       },
     ],
     additionalInterfaces: [
@@ -1340,9 +1425,20 @@ export async function x402AgentCard(
     ],
     skills: [
       {
+        id: "dpp-readiness-check",
+        name: "EU DPP readiness check (free)",
+        description:
+          "Free, informational EU Digital Product Passport readiness score by product category: 0-100, concrete gaps, and the dated obligation (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice and not a certification.",
+        tags: ["dpp", "espr", "battery-passport", "compliance", "free"],
+        examples: [
+          'POST https://authichain.com/mcp tools/call dpp_readiness_check {"category":"battery_passport","sells_in_eu":true}',
+          "https://authichain.com/dpp-check",
+        ],
+      },
+      {
         id: "paid-evidence-check",
         name: "Paid evidence check",
-        description: X402_RESOURCE_DESCRIPTION,
+        description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
         tags: [...X402_RESOURCE_TAGS],
         examples: [
           "POST https://authichain.com/api/v1/agent-verify with an X-PAYMENT header",
@@ -1365,9 +1461,9 @@ export async function x402AgentCard(
 }
 
 /**
- * x402scan compatibility fan-out (`GET /.well-known/x402`). Keep this
- * document tiny — scanners expect `version` + `resources`, not the catalog.
- * Rich catalog stays at `/.well-known/x402.json`.
+ * Legacy x402scan fan-out document (`version` + `resources`). Kept as a
+ * helper for existing unit tests. Public `GET /.well-known/x402` now serves
+ * the same v2 catalog as `/.well-known/x402.json` (see x402Catalog).
  */
 export type X402ScanFanout = {
   version: 1;
@@ -1386,7 +1482,12 @@ export function x402ScanFanout(
 
 type X402OpenApiDocument = {
   openapi: "3.1.0";
-  info: { title: string; version: string; description: string };
+  info: {
+    title: string;
+    version: string;
+    description: string;
+    contact: { email: string };
+  };
   servers: Array<{ url: string }>;
   paths: Record<string, unknown>;
 };
@@ -1457,8 +1558,9 @@ export async function x402OpenApiDocument(
       title: "AuthiChain x402",
       version: "1.0.0",
       description: health.paidVerify.bound
-        ? "Canonical paid verify is POST /api/v1/agent-verify. sealId must be a UUID. An empty body or quote JSON without sealId is HTTP 402. A sealId that is not a UUID is HTTP 400 before payment. Human SKUs are Stripe Payment Links on /pricing."
+        ? "Canonical paid verify is POST /api/v1/agent-verify ($0.05 USDC on Base). sealId must be a UUID. An empty body or quote JSON without sealId is HTTP 402. A sealId that is not a UUID is HTTP 400 before payment. The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result. Human SKUs are Stripe Payment Links on /pricing."
         : `Canonical paid verify is POST /api/v1/agent-verify. sealId must be a UUID. An empty body or quote JSON without sealId is HTTP 402. A sealId that is not a UUID is HTTP 400 before payment. ${health.paidVerify.detail} Human SKUs are Stripe Payment Links on /pricing.`,
+      contact: { email: "authichain@mail.grokbot.com" },
     },
     servers: [{ url: origin.replace(/\/+$/, "") || "https://authichain.com" }],
     paths: {

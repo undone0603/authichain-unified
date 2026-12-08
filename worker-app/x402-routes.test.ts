@@ -100,20 +100,34 @@ describe("GET /api/x402/health", () => {
     expect(body.catalog).toBe("/api/x402/catalog");
   });
 
-  it("GET /.well-known/x402 is the x402scan fan-out", async () => {
-    const res = await app().request("/.well-known/x402");
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      version: number;
-      resources: string[];
-      protocol?: string;
+  it("GET /.well-known/x402 serves the same v2 catalog as /.well-known/x402.json", async () => {
+    const jsonRes = await app().request("/.well-known/x402.json");
+    const bareRes = await app().request("/.well-known/x402");
+    expect(jsonRes.status).toBe(200);
+    expect(bareRes.status).toBe(200);
+    const jsonBody = (await jsonRes.json()) as {
+      catalog: string;
+      x402Version: number;
+      protocol: string;
     };
-    expect(body.version).toBe(1);
-    expect(body.resources).toEqual([
-      "https://authichain.com/api/v1/agent-verify",
-      "https://authichain.com/api/x402",
-    ]);
-    expect(body.protocol).toBeUndefined();
+    const bareBody = (await bareRes.json()) as {
+      catalog: string;
+      x402Version: number;
+      protocol: string;
+    };
+    expect(jsonBody.catalog).toBe("/api/x402/catalog");
+    const { timestamp: jsonTs, ...jsonRest } = jsonBody as typeof jsonBody & {
+      timestamp?: string;
+    };
+    const { timestamp: bareTs, ...bareRest } = bareBody as typeof bareBody & {
+      timestamp?: string;
+    };
+    expect(bareRest).toEqual(jsonRest);
+    expect(typeof jsonTs).toBe("string");
+    expect(typeof bareTs).toBe("string");
+    expect(bareBody.x402Version).toBe(2);
+    expect(bareBody.protocol).toBe("x402");
+    expect(bareBody).not.toHaveProperty("version");
   });
 
   it("GET /openapi.json declares x-payment-info for POST /api/x402", async () => {
@@ -425,5 +439,45 @@ describe("CFA-363/366: edge-router paid forward needs X402_REPLAY_KV", () => {
       error: "replay_store_unavailable",
     });
     expect(calls).toBe(0);
+  });
+});
+
+describe("signal tiers on /api/x402", () => {
+  const PAY_TO = "0xabc0000000000000000000000000000000000001";
+
+  async function quote(path: string, init?: RequestInit) {
+    process.env.X402_PAY_TO = PAY_TO;
+    const res = await app().request(path, init);
+    const body = (await res.json()) as {
+      accepts?: Array<{ amount?: string; maxAmountRequired?: string }>;
+    };
+    const a = body.accepts?.[0];
+    return { status: res.status, amount: a?.amount ?? a?.maxAmountRequired, body };
+  }
+
+  it.each([
+    ["/api/x402", "50000"],
+    ["/api/x402?tier=verify", "50000"],
+    ["/api/x402?tier=ping", "10000"],
+    ["/api/x402?tier=evidence", "100000"],
+  ])("GET %s quotes %s atomic USDC", async (path, atomic) => {
+    const q = await quote(path);
+    expect(q.status).toBe(402);
+    expect(q.amount).toBe(atomic);
+  });
+
+  it("POST ?tier=ping quotes $0.01, not the default $0.05", async () => {
+    const q = await quote("/api/x402?tier=ping", { method: "POST", body: "{}" });
+    expect(q.status).toBe(402);
+    expect(q.amount).toBe("10000");
+  });
+
+  it("refuses an unknown tier with 400 before quoting any price", async () => {
+    const res = await (async () => {
+      process.env.X402_PAY_TO = PAY_TO;
+      return app().request("/api/x402?tier=free", { method: "POST", body: "{}" });
+    })();
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "unknown_tier" });
   });
 });

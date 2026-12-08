@@ -47,6 +47,7 @@ import {
 } from "./rate-limit";
 import { getDb } from "../db";
 import { getOpsSummary } from "./db-helpers";
+import { isRetryableFulfillment } from "../../src/lib/retryable-fulfillment";
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -109,7 +110,10 @@ export function createApp() {
       const message = getErrorMessage(err);
       console.error(`[Stripe Webhook] Error: ${message}`);
       // PM-338: duplicate guard unavailable -> 500 so Stripe retries.
-      if ((err as { name?: string } | null)?.name === "StripeEventClaimUnavailableError") {
+      if (
+        (err as { name?: string } | null)?.name === "StripeEventClaimUnavailableError" ||
+        isRetryableFulfillment(err)
+      ) {
         return res.status(500).json({ error: "Temporarily unavailable; retry" });
       }
       res.status(400).json({ error: message });
@@ -135,11 +139,10 @@ export function createApp() {
   // ─── Instantly.ai Webhook ────────────────────────────────────────────────
   app.post("/api/webhooks/instantly", async (req, res) => {
     const secret = process.env.INSTANTLY_WEBHOOK_SECRET;
-    if (secret) {
-      const provided = req.headers["x-webhook-secret"] as string | undefined;
-      if (!provided || !timingSafeEqual(provided, secret)) {
-        return res.status(401).json({ error: "Invalid webhook secret" });
-      }
+    if (!secret) return res.status(503).json({ error: "Instantly webhook secret not configured" });
+    const provided = req.headers["x-webhook-secret"] as string | undefined;
+    if (!provided || !timingSafeEqual(provided, secret)) {
+      return res.status(401).json({ error: "Invalid webhook secret" });
     }
     try {
       const { handleInstantlyWebhook } = await import("../webhooks/instantly.js");
