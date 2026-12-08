@@ -16,7 +16,7 @@ const submission={
   settlementClaimed:true,measurementDefinition:"Finalized x402 protocol settlements",
   settlementClaims:[{id:"sample-unverified",measurementType:"protocol_settlement",protocolVerified:false,finalized:false,chainId:8453,transactionHash:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",asset:"USDC",amount:"0.05",paymentRequestId:"sample-request",receiptEvidenceId:"not-collected"}]
 };
-const assessment=assessResource(submission,evidence,{reviewedAt});
+const assessment=assessResource(submission,evidence,{reviewedAt,verifyEvidence:()=>true});
 const manifest=createManifest(assessment);
 const report=renderCustomerReport(manifest);
 await writeFile(new URL("./sample-customer-report.md",import.meta.url),report,"utf8");
