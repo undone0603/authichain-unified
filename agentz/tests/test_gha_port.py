@@ -112,8 +112,17 @@ def test_registry_runner_reports_disabled_execution_as_failed(monkeypatch, tmp_p
     workflow = runner.Workflow(
         id="gha_honest_launch_gate", title="test", priority="medium",
         blocks_revenue=False, handler="handlers.gha_port", type="shell",
-        estimated_minutes=1,
+        estimated_minutes=1, risk_class="low",
     )
+    from agentz.core import containment
+
+    policy = {"version": 1, "halt": False, "expires_at": 2**62, "allowed": []}
+    monkeypatch.setattr(containment, "_read_operator_policy", lambda: policy)
+    denied = runner.execute(workflow, Mode.AUTO, audit_log_path=tmp_path / "runs.jsonl")
+    assert denied.status == "blocked"
+    assert denied.notes == "workflow not admitted by containment policy"
+
+    policy["allowed"].append({"workflow_id": workflow.id, "handler": workflow.handler})
     result = runner.execute(workflow, Mode.AUTO, audit_log_path=tmp_path / "runs.jsonl")
     assert result.status == "failed"
     assert "host execution disabled" in result.error
