@@ -150,3 +150,76 @@ def test_api_and_cli_route_registry_execution_through_shared_runner():
     assert "result = execute(wf, m, verbose=False, parameters=body)" in api
     assert "from agentz.core.runner import (" in cli
     assert "res = execute(wf, mode, verbose=verbose)" in cli
+
+@pytest.mark.parametrize("mode", [Mode.DRY_RUN, Mode.CONFIRM, Mode.AUTO])
+def test_checkpoint_save_is_denied_before_directory_creation(tmp_path, monkeypatch, mode):
+    checkpoint_dir = tmp_path / "checkpoints"
+    monkeypatch.setattr("agentz.core.modes.CHECKPOINT_DIR", checkpoint_dir)
+    ctx = ExecutionContext(mode=mode, workflow_id="checkpoint_save_test", verbose=False)
+
+    with pytest.raises(PermissionError, match="capability broker"):
+        ctx.save_state({"fixture": "must not persist"})
+
+    assert not checkpoint_dir.exists()
+
+
+@pytest.mark.parametrize("mode", [Mode.DRY_RUN, Mode.CONFIRM, Mode.AUTO])
+def test_checkpoint_clear_is_denied_before_deletion(tmp_path, monkeypatch, mode):
+    checkpoint_dir = tmp_path / "checkpoints"
+    checkpoint_dir.mkdir()
+    checkpoint = checkpoint_dir / "checkpoint_clear_test.json"
+    checkpoint.write_text("preserve", encoding="utf-8")
+    monkeypatch.setattr("agentz.core.modes.CHECKPOINT_DIR", checkpoint_dir)
+    ctx = ExecutionContext(mode=mode, workflow_id="checkpoint_clear_test", verbose=False)
+
+    with pytest.raises(PermissionError, match="capability broker"):
+        ctx.clear_state()
+
+    assert checkpoint.read_text(encoding="utf-8") == "preserve"
+
+
+def test_live_openclaw_cli_dispatch_is_denied_before_client_initialization(monkeypatch, capsys):
+    import sys
+    import types
+    from agentz.cli import main
+
+    class ForbiddenClient:
+        def __init__(self):
+            pytest.fail("OpenClaw client must not be initialized for a live command")
+
+    module = types.ModuleType("agentz.integrations.openclaw")
+    module.OpenClawClient = ForbiddenClient
+    module.status_summary = lambda *_: {}
+    monkeypatch.setitem(sys.modules, "agentz.integrations.openclaw", module)
+
+    assert main(["openclaw", "notify", "fixture", "--send"]) == 2
+    assert "isolated capability broker" in capsys.readouterr().err
+    assert main(["openclaw", "command", "run"]) == 2
+    assert "isolated capability broker" in capsys.readouterr().err
+
+
+def test_api_mutating_methods_are_denied_before_route_dispatch():
+    from fastapi.testclient import TestClient
+    from agentz.api.main import app
+
+    client = TestClient(app)
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        response = client.request(method, "/agentz/github/dispatch-protected", json={})
+        assert response.status_code == 503, (method, response.text)
+        assert response.json()["error"] == "agentz_execution_held"
+
+    # Cover representative write, workflow, browser, credential, CI and code-write routes.
+    paths = (
+        "/products",
+        "/workflows/probe/run",
+        "/agentz/browser/navigate",
+        "/agentz/github/dispatch-arm64-evidence",
+        "/agentz/github/draft-pr",
+        "/credentials/linkedin_session",
+    )
+    for path in paths:
+        response = client.post(path, json={})
+        assert response.status_code == 503, (path, response.text)
+
+    health = client.get("/health")
+    assert health.status_code == 200
