@@ -1,6 +1,9 @@
 name: AuthiChain Worker release candidate (isolated, no deployment)
 
 on:
+  push:
+    paths:
+      - .github/workflows/authichain-com-release-candidate.yml
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -18,8 +21,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  workflow-change-check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm workflow changes do not release
+        run: echo "Candidate workflow change check only; no deployment."
+
   candidate:
     if: >-
+      github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&
       github.ref_protected &&
       github.sha == inputs.expected_sha

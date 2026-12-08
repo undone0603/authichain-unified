@@ -100,7 +100,7 @@ export async function verifyLive(env = process.env, fetchImpl = fetch, {candidat
   ]);
   return assertReleasePolicy({repo: REPOSITORY, expectedSha: TARGET_SHA,
     dispatchSha: DISPATCH_SHA, branch, ruleset, environment, statuses,
-    shaMatchPath: env.SHA_MATCH_PATH, candidate});
+    candidate, shaMatchPath: env.SHA_MATCH_PATH});
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
