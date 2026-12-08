@@ -71,7 +71,7 @@ export async function collectDocumentationEvidence({ urls, allowedHosts, fetchIm
  * A protocolDecoder must independently decode x402 payment/request correlation from receipt logs;
  * generic native/token transfers are never promoted to protocol settlements.
  */
-export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedChainId, transactionHash, finalityDepth = 12, protocolDecoder, fetchImpl = fetch, attestEvidence, evidenceIdPrefix = "" }) {
+export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedChainId, transactionHash, finalityDepth = 12, protocolDecoder, fetchImpl = fetch, attestEvidence, evidenceIdPrefix = "", collectorOperator = null }) {
   const u = safeUrl(rpcUrl,allowedRpcOrigins);
   if (!Number.isSafeInteger(expectedChainId) || expectedChainId <= 0 || !hex(transactionHash)) throw new Error("invalid_rpc_target");
   const call = async (method,params) => {
@@ -102,7 +102,7 @@ export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedCh
     throw new Error("x402_protocol_receipt_not_verified");
   const rpcObservation = {chainId:actualChainId,transactionHash:receipt.transactionHash,blockNumber:Number(BigInt(receipt.blockNumber)),blockHash:receipt.blockHash,confirmations,finalized:true};
   const settlementReceipt = {...protocol,finalized:true,blockNumber:rpcObservation.blockNumber,blockHash:receipt.blockHash};
-  const pack = (id,kind,value) => { const bytes=jsonBytes(value); return {id:evidenceIdPrefix+id,kind,sourceUrl:u.href,observedAt:new Date().toISOString(),mediaType:"application/json",byteLength:bytes.length,sha256:sha256(bytes),contentBase64:bytes.toString("base64")}; };
+  const pack = (id,kind,value) => { const bytes=jsonBytes(value); return {id:evidenceIdPrefix+id,kind,collectorOperator,sourceUrl:u.href,observedAt:new Date().toISOString(),mediaType:"application/json",byteLength:bytes.length,sha256:sha256(bytes),contentBase64:bytes.toString("base64")}; };
   const evidence=[pack("rpc-"+transactionHash,"rpc_observation",rpcObservation),pack("x402-receipt-"+transactionHash,"protocol_settlement_receipt",settlementReceipt)];
   return {collector:"authichain.rpc.v1",independentFetch:true,network:{chainId:actualChainId,transactionHash,blockNumber:rpcObservation.blockNumber},evidence:await attest(evidence,"authichain.rpc.v1",attestEvidence)};
 }
@@ -114,8 +114,8 @@ export async function collectRpcQuorum({ providers, minimumIndependentProviders 
   const operators = providers.map(p=>p.operatorId);
   if (operators.some(x=>typeof x!=="string" || !x.trim()) || new Set(operators).size !== operators.length)
     throw new Error("rpc_operator_independence_not_established");
-  const results = await Promise.all(providers.map(p=>collectRpcEvidence({...p,fetchImpl,protocolDecoder,attestEvidence,evidenceIdPrefix:p.operatorId+"-"})));
+  const results = await Promise.all(providers.map(p=>collectRpcEvidence({...p,fetchImpl,protocolDecoder,attestEvidence,evidenceIdPrefix:p.operatorId+"-",collectorOperator:p.operatorId})));
   const canonical = results.map(r=>JSON.stringify({network:r.network,receipt:r.evidence.find(e=>e.kind==="protocol_settlement_receipt")?.sha256}));
   if (new Set(canonical).size !== 1) throw new Error("rpc_provider_disagreement");
-  return {collector:"authichain.rpc-quorum.v1",independentProviderCount:results.length,operatorIds:operators,evidence:results.flatMap((r,i)=>r.evidence.map(e=>({...e,collectorOperator:operators[i]})))};
+  return {collector:"authichain.rpc-quorum.v1",independentProviderCount:results.length,operatorIds:operators,evidence:results.flatMap(r=>r.evidence)};
 };
