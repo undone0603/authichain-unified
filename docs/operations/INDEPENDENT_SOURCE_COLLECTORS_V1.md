@@ -17,6 +17,7 @@ Three independently injectable collection boundaries:
 - Review approvals are candidates only. Reviewer identity, independence, signing authority, and owner authorization remain separate checks.
 - Documentation hashes identify observed bytes; they do not prove authorship or truth.
 - RPC defaults to the public free MCP endpoint and permits only initialize, tools/list, and selected read-only tools. Negotiation, payment, mutation, and outbound message tools are rejected.
+- RPC response payloads are SHA-256 fingerprinted and size-bounded; raw response contents are not retained by the collector.
 - Every successful result is COLLECTED_UNVERIFIED; every failure is INCOMPLETE. No collector can set independentlyVerified=true.
 - No production sends, deployments, merges, financial transactions, runtime changes, or stateful service calls occur.
 
