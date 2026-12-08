@@ -12,7 +12,7 @@ const assess = (s,e,options={}) => assessResource(s,e,{...options,verifyEvidence
 function fixture() {
   const evidence=preserveEvidence([
     {id:"owner",kind:"maintainer_authorization",content:JSON.stringify({repository:"acme/service",permissions:{admin:true},checkedCommit:"a".repeat(40)})},
-    {id:"docs",kind:"official_documentation",content:"official docs"},
+    {id:"docs",kind:"official_documentation",sourceUrl:"https://docs.example",content:"official docs"},
     {id:"repo",kind:"commit_history",content:"history"},
     {id:"ci",kind:"ci_run",content:"ci"},
     {id:"rpc",kind:"rpc_observation",content:JSON.stringify({chainId:8453,blockNumber:100,transactionHash:tx})},
