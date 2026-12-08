@@ -95,7 +95,7 @@ export function assessResource(s, evidence, options = {}) {
     score, domains, settlement:{ claimed:s.settlementClaimed === true, verifiedClaimCount:accepted.length, rejectedClaimIds:rejected, measurementDefinition:s.measurementDefinition ?? null },
     status:eligible ? "verified_eligible" : "unverified",
     findings:Object.values(domains).flatMap(d => d.reasons),
-    evidence:(evidence ?? []).map(({id,kind,sha256,byteLength,sourceUrl,observedAt}) => ({id,kind,sha256,byteLength,sourceUrl,observedAt})),
+    evidence:(evidence ?? []).map(({id,kind,sha256,byteLength,sourceUrl,observedAt,collectorId,collectorOperator,collectorAttestation}) => ({id,kind,sha256,byteLength,sourceUrl,observedAt,...(collectorId?{collectorId}:{}),...(collectorOperator?{collectorOperator}:{}),...(collectorAttestation?{collectorAttestation}:{})})),
     listing:{publishable:false,reason:"independent_appraisal_required"}
   };
 }
