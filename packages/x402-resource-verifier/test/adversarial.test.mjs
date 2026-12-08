@@ -82,6 +82,22 @@ test("RPC collector verifies successful receipt finality and x402 protocol corre
   assert.equal(result.network.chainId,8453);
   assert.equal(result.evidence.find(x=>x.kind==="protocol_settlement_receipt").kind,"protocol_settlement_receipt");
 });
+test("RPC quorum accepts matching receipts from distinct configured operators",async()=>{
+  const blockHash="c".repeat(64);
+  const fetchImpl=async(_url,opts)=>{
+    const q=JSON.parse(opts.body); let result;
+    if(q.method==="eth_chainId") result="0x2105";
+    else if(q.method==="eth_getTransactionReceipt") result={transactionHash:tx,blockNumber:"0x64",blockHash,status:"0x1"};
+    else if(q.method==="eth_getBlockByNumber" && q.params[0]==="latest") result={number:"0x70",hash:"d".repeat(64)};
+    else result={number:"0x64",hash:blockHash};
+    return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result}),{status:200});
+  };
+  const protocolDecoder=async()=>({protocol:"x402",status:"settled",chainId:8453,transactionHash:tx,paymentRequestId:"req-1",asset:"USDC",amount:"0.05"});
+  const providers=["operator-a","operator-b"].map((operatorId,i)=>({operatorId,rpcUrl:"https://rpc-"+i+".example",allowedRpcOrigins:["rpc-"+i+".example"],expectedChainId:8453,transactionHash:tx,finalityDepth:12}));
+  const result=await collectRpcQuorum({providers,protocolDecoder,fetchImpl});
+  assert.equal(result.independentProviderCount,2);
+  assert.equal(new Set(result.evidence.map(e=>e.id)).size,4);
+});
 test("RPC quorum rejects duplicate operator identities",async()=>{
   await assert.rejects(()=>collectRpcQuorum({providers:[
     {operatorId:"same"},{operatorId:"same"}
@@ -108,5 +124,5 @@ test("sample report is byte-for-byte reproducible and explicitly unverified",asy
   const checkedIn=await readFile(new URL("../examples/sample-customer-report.md",import.meta.url),"utf8");
   assert.equal(report,checkedIn);
   assert.match(report,/Status: unverified/);
-  assert.match(report,/Publication is prohibited/);
+  assert.match(report,/Publication requires a valid manifest signature/);
 });
