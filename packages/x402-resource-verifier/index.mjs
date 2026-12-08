@@ -141,6 +141,8 @@ export function detectRecheckTriggers(previous,current) {
   compare("network",previous?.network,current?.network);
   compare("settlement",previous?.settlementClaims,current?.settlementClaims);
   compare("settlement_measurement",previous?.measurementDefinition,current?.measurementDefinition);
+  compare("evidence",previous?.evidence,current?.evidence);
+  compare("collector_configuration",previous?.collectorConfiguration,current?.collectorConfiguration);
   return { recheckRequired:changed.length>0, changedDomains:changed };
 }
 
