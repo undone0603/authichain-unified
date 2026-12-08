@@ -126,6 +126,8 @@ export async function collectRpcQuorum({ providers, minimumIndependentProviders 
   const operators = providers.map(p=>p.operatorId);
   if (operators.some(x=>typeof x!=="string" || !x.trim()) || new Set(operators).size !== operators.length)
     throw new Error("rpc_operator_independence_not_established");
+  const origins=providers.map(p=>new URL(p.rpcUrl).origin);
+  if (new Set(origins).size!==origins.length) throw new Error("rpc_provider_origins_must_be_distinct");
   const results = await Promise.all(providers.map(p=>collectRpcEvidence({...p,fetchImpl,protocolDecoder,attestEvidence,evidenceIdPrefix:p.operatorId+"-",collectorOperator:p.operatorId})));
   const canonical = results.map(r=>JSON.stringify({network:r.network,receipt:r.evidence.find(e=>e.kind==="protocol_settlement_receipt")?.sha256}));
   if (new Set(canonical).size !== 1) throw new Error("rpc_provider_disagreement");
