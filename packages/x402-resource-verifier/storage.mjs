@@ -19,6 +19,7 @@ export function createPostgresEvidenceStore(db,{verifyManifest}={}) {
         return {submissionId};
       } catch (error) {
         await db.query("rollback");
+        if (error?.code==="23505") error.code="IDEMPOTENCY_CONFLICT";
         throw error;
       }
     },
