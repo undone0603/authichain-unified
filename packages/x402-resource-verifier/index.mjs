@@ -15,7 +15,10 @@ export function canonicalJson(v) {
 
 export function preserveEvidence(items = [], observedAt = new Date().toISOString()) {
   if (!Array.isArray(items)) throw new TypeError("evidence_items_must_be_array");
+  const ids = new Set();
   return items.map((item, i) => {
+    if (ids.has(item?.id)) throw new Error("duplicate_evidence_id:" + item.id);
+    ids.add(item?.id);
     if (!record(item) || !text(item.id) || !text(item.kind)) throw new TypeError("invalid_evidence_item_" + i);
     const bytes = Buffer.isBuffer(item.content) ? item.content : Buffer.from(String(item.content ?? ""), "utf8");
     const actual = digest(bytes);
@@ -41,6 +44,7 @@ const domain = (ok, reason, points, weight) => ({ status: ok ? "pass" : "fail", 
 
 export function assessResource(s, evidence, options = {}) {
   if (!record(s) || !text(s.name) || !text(s.url)) throw new TypeError("submission_requires_name_and_url");
+  if (!Array.isArray(evidence) || new Set(evidence.map(x => x?.id)).size !== evidence.length) throw new Error("duplicate_or_invalid_evidence_set");
   const idx = indexEvidence(evidence), src = s.source ?? {}, docs = s.documentation ?? {}, act = s.activity ?? {}, net = s.network ?? {};
   const domains = {};
   const own = text(src.repositoryUrl) && hex(src.commitSha, [40,64]) && evidenceOk(idx, src.ownershipEvidenceIds, ["signed_commit","domain_control","maintainer_authorization"]);
@@ -102,6 +106,9 @@ export function signManifest(manifest, { privateKeyPem, keyId }) {
 export function verifyManifestSignature(manifest, publicKeyPem) {
   if (!manifest?.signature || manifest.signature.algorithm !== "Ed25519" || !text(publicKeyPem)) return false;
   const body = { ...manifest }, sig = body.signature; delete body.signature;
+  const claimedDigest = body.digest; delete body.digest;
+  if (!hex(claimedDigest,[64]) || digest(Buffer.from(canonicalJson(body),"utf8")) !== claimedDigest) return false;
+  body.digest = claimedDigest;
   try { return cryptoVerify(null,Buffer.from(canonicalJson(body),"utf8"),publicKeyPem,Buffer.from(sig.value,"base64")); } catch { return false; }
 }
 
