@@ -7,6 +7,7 @@ Exposes core agents for Mobile, GPT, and Third-party integrations.
 from fastapi import FastAPI, Header, HTTPException, Depends, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 
@@ -38,6 +39,24 @@ app.add_middleware(
     allow_methods=list(CORS_METHODS),
     allow_headers=list(CORS_HEADERS),
 )
+
+# Runtime HOLD: the current Python service has no isolated capability broker.
+# Deny every non-read-only HTTP method before authentication dependencies,
+# request parsing, imports, or route handlers can perform work.
+SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+@app.middleware("http")
+async def deny_mutating_http_requests(request: Request, call_next):
+    if request.method.upper() not in SAFE_HTTP_METHODS:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "agentz_execution_held",
+                "detail": "Mutating API requests are disabled until owner delegation, independent revocation, and an isolated capability broker are verified.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+    return await call_next(request)
 
 # --- Dependency ---
 def get_supabase():
