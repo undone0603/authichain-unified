@@ -95,6 +95,15 @@ jobs:
           assert identity["key_possession"]["status"] == "unproven"
           assert identity["can_sign_as_self"] is False
           PY
+          # agent-browser is present and runnable; the wrapper fails closed with no isolated browser.
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --entrypoint /opt/agentz-browser/agent-browser \
+            "$image" --version
+          set +e
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --entrypoint /opt/agentz-browser/agentz-browser \
+            "$image" open https://example.com
+          rc=$?
+          set -e
+          test "$rc" = 3 || { echo "::error::agentz-browser wrapper did not fail closed (rc=$rc)"; exit 1; }
           mkdir -p "$RUNNER_TEMP/agentz-release"
           docker save "$image" | gzip -n > "$RUNNER_TEMP/agentz-release/agentz-linux-arm64.tar.gz"
           image_bytes="$(docker image inspect --format '{{.Size}}' "$image")"

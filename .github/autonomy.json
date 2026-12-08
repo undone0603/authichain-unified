@@ -142,7 +142,6 @@
       "workflows": {
         "agentz-ci.yml": "on",
         "agentz-protected-provenance-build.yml": "on",
-        "agentz-host-executable-identity.yml": "on",
         "agentz-mcp-verify.yml": "on",
         "ci.yml": "on",
         "main.yml": "on",
@@ -257,11 +256,14 @@
       "purpose": "One-shot operator tools (secret binding, backfills, manual sends). Run by hand only; state is not managed.",
       "managed": false,
       "workflows": {
+        "agentz-host-executable-identity.yml": "manual",
         "agentz-host-runtime-preflight.yml": "manual",
         "agentz-protected-host-artifact.yml": "manual",
         "self-hosted-ops-smoke.yml": "manual",
         "agentz-manual-post.yml": "manual",
+        "agentz-mention.yml": "manual",
         "agentz-tunnel-bringup.yml": "manual",
+        "authichain-com-release-candidate.yml": "manual",
         "authichain-ledger-reconstruction.yml": "manual",
         "autonomous-business-cycle.yml": "manual",
         "bind-claw-agentz-url.yml": "manual",
@@ -298,7 +300,8 @@
         "verify-scheduled-jobs.yml": "manual",
         "wsl-net-check.yml": "manual",
         "x402-smoke.yml": "manual",
-        "anchor-polygon-record.yml": "manual"
+        "anchor-polygon-record.yml": "manual",
+        "fulfillment-private-report.yml": "manual"
       }
     },
     "retired": {

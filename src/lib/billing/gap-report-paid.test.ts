@@ -113,6 +113,8 @@ describe("gap report intake email", () => {
     expect(e.body).toContain("Not a conformity assessment");
     // No delivery date is promised anywhere in the email.
     expect(e.body).not.toMatch(/business days|within \d+ days/i);
+    // Team rule: no street address in outbound email.
+    expect(e.body).not.toMatch(/\b\d{1,6} [\w. ]+ (St|Ave|Rd|Blvd|Dr|Ln)\b|\b[A-Z]{2} \d{5}\b/);
   });
 
   it("emails the buyer before alerting, and reports the outcome", async () => {

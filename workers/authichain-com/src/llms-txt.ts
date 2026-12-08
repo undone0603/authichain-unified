@@ -42,7 +42,7 @@ export function renderLlmsTxt(): string {
     "- Listing pack: https://authichain.com/api/x402/listing",
     "- Growth registry: https://authichain.com/api/x402/growth",
     "- Well-known catalog: https://authichain.com/.well-known/x402.json",
-    "- x402scan fan-out: https://authichain.com/.well-known/x402",
+    "- Well-known catalog (same body): https://authichain.com/.well-known/x402",
     "- OpenAPI: https://authichain.com/openapi.json",
     "- MCP: GET https://authichain.com/mcp (get_pricing free; tools/call verify is unpaid HTTP 402)",
     "- Docs: https://authichain.com/x402",
