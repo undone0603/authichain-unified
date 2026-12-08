@@ -26,8 +26,16 @@ export function preserveEvidence(items = [], observedAt = new Date().toISOString
 }
 
 const indexEvidence = evidence => new Map((evidence ?? []).map(x => [x.id, x]));
+const evidenceBytesValid = x => {
+  if (!x || !hex(x.sha256, [64]) || typeof x.contentBase64 !== "string") return false;
+  try { return digest(Buffer.from(x.contentBase64, "base64")) === x.sha256.toLowerCase(); } catch { return false; }
+};
+const evidenceJson = x => {
+  if (!evidenceBytesValid(x)) return null;
+  try { return JSON.parse(Buffer.from(x.contentBase64, "base64").toString("utf8")); } catch { return null; }
+};
 const evidenceOk = (idx, ids, kinds) => Array.isArray(ids) && ids.length > 0 && ids.every(id => {
-  const x = idx.get(id); return x && (!kinds || kinds.includes(x.kind));
+  const x = idx.get(id); return evidenceBytesValid(x) && (!kinds || kinds.includes(x.kind));
 });
 const domain = (ok, reason, points, weight) => ({ status: ok ? "pass" : "fail", reasons: ok ? [] : [reason], points: ok ? points : 0, weight });
 
@@ -43,18 +51,25 @@ export function assessResource(s, evidence) {
   const activityOk = evidenceOk(idx, act.evidenceIds, ["commit_history","release_history","ci_run"]) &&
     act.ciConclusion === "success" && hex(act.testedCommitSha,[40,64]) && act.testedCommitSha.toLowerCase() === (src.commitSha ?? "").toLowerCase();
   domains.repositoryActivity = domain(activityOk, "matching_source_activity_and_successful_exact_commit_ci_evidence_missing", 15, 15);
+  const rpcRecord = evidenceJson(idx.get(net.rpcEvidenceId));
   const networkOk = Number.isSafeInteger(net.chainId) && net.chainId > 0 && text(net.networkName) && hex(net.transactionHash,[64]) &&
-    evidenceOk(idx, [net.rpcEvidenceId], ["rpc_observation","block_explorer_record"]);
+    evidenceOk(idx, [net.rpcEvidenceId], ["rpc_observation","block_explorer_record"]) &&
+    rpcRecord?.chainId === net.chainId && rpcRecord?.transactionHash?.toLowerCase() === net.transactionHash.toLowerCase() &&
+    Number.isSafeInteger(rpcRecord?.blockNumber) && rpcRecord.blockNumber > 0;
   domains.networkEvidence = domain(networkOk, "chain_identity_and_independently_retrievable_network_record_missing", 25, 25);
 
   const claims = Array.isArray(s.settlementClaims) ? s.settlementClaims : [];
   const rejected = [], accepted = [];
   for (const c of claims) {
     const forbidden = c?.simulated === true || c?.selfTransfer === true || ["api_request","wallet_transfer"].includes(c?.measurementType);
+    const receipt = evidenceJson(idx.get(c?.receiptEvidenceId));
     const ok = !forbidden && c?.measurementType === "protocol_settlement" && c?.protocolVerified === true && c?.finalized === true &&
       Number.isSafeInteger(c?.chainId) && c.chainId > 0 && hex(c?.transactionHash,[64]) && text(c?.asset) &&
       typeof c?.amount === "string" && Number(c.amount) > 0 && text(c?.paymentRequestId) &&
-      evidenceOk(idx,[c?.receiptEvidenceId],["protocol_settlement_receipt"]);
+      evidenceOk(idx,[c?.receiptEvidenceId],["protocol_settlement_receipt"]) &&
+      receipt?.protocol === "x402" && receipt?.status === "settled" && receipt?.finalized === true &&
+      receipt?.chainId === c.chainId && receipt?.transactionHash?.toLowerCase() === c.transactionHash.toLowerCase() &&
+      receipt?.asset === c.asset && receipt?.amount === c.amount && receipt?.paymentRequestId === c.paymentRequestId;
     if (ok) accepted.push(c); else rejected.push(c?.id ?? "unnamed_claim");
   }
   const settlementOk = s.settlementClaimed !== true || (claims.length > 0 && rejected.length === 0);

@@ -9,8 +9,8 @@ function fixture() {
     {id:"docs",kind:"official_documentation",content:"official docs snapshot"},
     {id:"repo",kind:"commit_history",content:"commit history"},
     {id:"ci",kind:"ci_run",content:"successful exact-head CI"},
-    {id:"rpc",kind:"rpc_observation",content:"chainId=8453 block=100"},
-    {id:"receipt",kind:"protocol_settlement_receipt",content:"finalized protocol receipt"}
+    {id:"rpc",kind:"rpc_observation",content:JSON.stringify({chainId:8453,blockNumber:100,transactionHash:"b".repeat(64)})},
+    {id:"receipt",kind:"protocol_settlement_receipt",content:JSON.stringify({protocol:"x402",status:"settled",finalized:true,chainId:8453,transactionHash:"b".repeat(64),asset:"USDC",amount:"0.05",paymentRequestId:"req-1"})}
   ],"2026-12-07T00:00:00.000Z");
   const submission = {
     name:"Example x402 service",url:"https://example.test",category:"payment-service",
