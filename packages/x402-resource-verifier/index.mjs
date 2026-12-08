@@ -47,17 +47,17 @@ export function assessResource(s, evidence, options = {}) {
   if (!Array.isArray(evidence) || new Set(evidence.map(x => x?.id)).size !== evidence.length) throw new Error("duplicate_or_invalid_evidence_set");
   const idx = indexEvidence(evidence), src = s.source ?? {}, docs = s.documentation ?? {}, act = s.activity ?? {}, net = s.network ?? {};
   const domains = {};
-  const own = text(src.repositoryUrl) && hex(src.commitSha, [40,64]) && evidenceOk(idx, src.ownershipEvidenceIds, ["signed_commit","domain_control","maintainer_authorization"]);
+  const verifyEvidence = options.verifyEvidence;\n  const own = text(src.repositoryUrl) && hex(src.commitSha, [40,64]) && evidenceOk(idx, src.ownershipEvidenceIds, ["signed_commit","domain_control","maintainer_authorization"], verifyEvidence);
   domains.sourceOwnership = domain(own, "repository_commit_or_independent_ownership_proof_missing", 20, 20);
   const docOk = Array.isArray(docs.urls) && docs.urls.length && docs.urls.every(u => typeof u === "string" && u.startsWith("https://")) &&
-    evidenceOk(idx, docs.evidenceIds, ["official_documentation","domain_control","repository_link"]);
+    evidenceOk(idx, docs.evidenceIds, ["official_documentation","domain_control","repository_link"], verifyEvidence);
   domains.officialDocumentation = domain(docOk, "official_https_documentation_and_cross_reference_evidence_missing", 15, 15);
-  const activityOk = evidenceOk(idx, act.evidenceIds, ["commit_history","release_history","ci_run"]) &&
+  const activityOk = evidenceOk(idx, act.evidenceIds, ["commit_history","release_history","ci_run"], verifyEvidence) &&
     act.ciConclusion === "success" && hex(act.testedCommitSha,[40,64]) && act.testedCommitSha.toLowerCase() === (src.commitSha ?? "").toLowerCase();
   domains.repositoryActivity = domain(activityOk, "matching_source_activity_and_successful_exact_commit_ci_evidence_missing", 15, 15);
   const rpcRecord = evidenceJson(idx.get(net.rpcEvidenceId));
   const networkOk = Number.isSafeInteger(net.chainId) && net.chainId > 0 && text(net.networkName) && hex(net.transactionHash,[64]) &&
-    evidenceOk(idx, [net.rpcEvidenceId], ["rpc_observation","block_explorer_record"]) &&
+    evidenceOk(idx, [net.rpcEvidenceId], ["rpc_observation","block_explorer_record"], verifyEvidence) &&
     rpcRecord?.chainId === net.chainId && rpcRecord?.transactionHash?.toLowerCase() === net.transactionHash.toLowerCase() &&
     Number.isSafeInteger(rpcRecord?.blockNumber) && rpcRecord.blockNumber > 0;
   domains.networkEvidence = domain(networkOk, "chain_identity_and_independently_retrievable_network_record_missing", 25, 25);
@@ -70,7 +70,7 @@ export function assessResource(s, evidence, options = {}) {
     const replayKey = Number.isSafeInteger(c?.chainId) && text(c?.transactionHash) ? c.chainId + ":" + c.transactionHash.toLowerCase() : null;\n    const requestKey = text(c?.paymentRequestId) ? c.paymentRequestId : null;\n    const receiptKey = text(c?.receiptEvidenceId) ? c.receiptEvidenceId : null;\n    const replayed = (replayKey && seenTransactions.has(replayKey)) || (requestKey && seenRequests.has(requestKey)) || (receiptKey && seenReceipts.has(receiptKey));\n    if (replayKey) seenTransactions.add(replayKey);\n    if (requestKey) seenRequests.add(requestKey);\n    if (receiptKey) seenReceipts.add(receiptKey);\n    const ok = !replayed && !forbidden && c?.measurementType === "protocol_settlement" && c?.protocolVerified === true && c?.finalized === true &&
       Number.isSafeInteger(c?.chainId) && c.chainId > 0 && hex(c?.transactionHash,[64]) && text(c?.asset) &&
       typeof c?.amount === "string" && Number(c.amount) > 0 && text(c?.paymentRequestId) &&
-      evidenceOk(idx,[c?.receiptEvidenceId],["protocol_settlement_receipt"]) &&
+      evidenceOk(idx,[c?.receiptEvidenceId],["protocol_settlement_receipt"], verifyEvidence) &&
       receipt?.protocol === "x402" && receipt?.status === "settled" && receipt?.finalized === true &&
       receipt?.chainId === c.chainId && receipt?.transactionHash?.toLowerCase() === c.transactionHash.toLowerCase() &&
       receipt?.asset === c.asset && receipt?.amount === c.amount && receipt?.paymentRequestId === c.paymentRequestId;
