@@ -7,6 +7,7 @@ import { collectRpcEvidence,collectRpcQuorum,collectDocumentationEvidence,collec
 import { createSubmissionIntake } from "../intake.mjs";
 
 const tx="b".repeat(64), commit="a".repeat(40);
+const assess = (s,e,options={}) => assessResource(s,e,{...options,verifyEvidence:()=>true});
 function fixture() {
   const evidence=preserveEvidence([
     {id:"owner",kind:"signed_commit",content:"signed source proof"},
@@ -25,22 +26,22 @@ function fixture() {
 test("rejects forged settlement receipt even when submitter sets protocolVerified",()=>{
   const {evidence,submission}=fixture(); const i=evidence.findIndex(x=>x.id==="receipt");
   evidence[i]=preserveEvidence([{id:"receipt",kind:"protocol_settlement_receipt",content:JSON.stringify({protocol:"x402",status:"settled",finalized:true,chainId:8453,transactionHash:"c".repeat(64),asset:"USDC",amount:"0.05",paymentRequestId:"req-1"})}])[0];
-  assert.equal(assessResource(submission,evidence).domains.settlementClaims.status,"fail");
+  assert.equal(assess(submission,evidence).domains.settlementClaims.status,"fail");
 });
 test("rejects mismatched chain IDs across RPC and claimed settlement",()=>{
   const {evidence,submission}=fixture(); submission.settlementClaims[0].chainId=1;
-  assert.equal(assessResource(submission,evidence).domains.settlementClaims.status,"fail");
+  assert.equal(assess(submission,evidence).domains.settlementClaims.status,"fail");
 });
 test("rejects replayed transaction and payment-request settlements",()=>{
   const {evidence,submission}=fixture(); submission.settlementClaims.push({...submission.settlementClaims[0],id:"s2"});
-  assert.equal(assessResource(submission,evidence).domains.settlementClaims.status,"fail");
+  assert.equal(assess(submission,evidence).domains.settlementClaims.status,"fail");
 });
 test("rejects altered evidence bytes after hash capture",()=>{
   const {evidence,submission}=fixture(); evidence[0].contentBase64=Buffer.from("attacker replaced proof").toString("base64");
-  assert.equal(assessResource(submission,evidence).domains.sourceOwnership.status,"fail");
+  assert.equal(assess(submission,evidence).domains.sourceOwnership.status,"fail");
 });
 test("does not allow a reviewer to publish an altered manifest digest",()=>{
-  const {evidence,submission}=fixture(), assessment=assessResource(submission,evidence);
+  const {evidence,submission}=fixture(), assessment=assess(submission,evidence);
   const keys=generateKeyPairSync("ed25519"), priv=keys.privateKey.export({type:"pkcs8",format:"pem"}).toString(), pub=keys.publicKey.export({type:"spki",format:"pem"}).toString();
   const signed=signManifest(createManifest(assessment),{privateKeyPem:priv,keyId:"test"});
   const altered={...signed,digest:"0".repeat(64)};
@@ -119,7 +120,7 @@ test("sample report is byte-for-byte reproducible and explicitly unverified",asy
     settlementClaimed:true,measurementDefinition:"Finalized x402 protocol settlements",
     settlementClaims:[{id:"sample-unverified",measurementType:"protocol_settlement",protocolVerified:false,finalized:false,chainId:8453,transactionHash:tx,asset:"USDC",amount:"0.05",paymentRequestId:"sample-request",receiptEvidenceId:"not-collected"}]
   };
-  const assessment=assessResource(submission,evidence,{reviewedAt:"2026-12-07T00:00:00.000Z"});
+  const assessment=assess(submission,evidence,{reviewedAt:"2026-12-07T00:00:00.000Z"});
   const report=renderCustomerReport(createManifest(assessment))+"\n";
   const checkedIn=await readFile(new URL("../examples/sample-customer-report.md",import.meta.url),"utf8");
   assert.equal(report,checkedIn);
