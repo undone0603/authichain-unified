@@ -142,6 +142,9 @@ def test_managed_side_effect_is_denied_after_revocation(monkeypatch):
     from unittest.mock import Mock
     from agentz.core.delegation import execution_authority_denial
     from agentz.core.modes import ExecutionContext, Mode
+    # Isolate the independent revocation check after the earlier broker gate.
+    monkeypatch.setattr("agentz.core.execution_boundary.require_isolated_capability_broker",
+                        lambda *args: None)
     monkeypatch.setattr("agentz.core.delegation.execution_authority_denial",
                         lambda *args: "delegation revoked")
     action = Mock()
