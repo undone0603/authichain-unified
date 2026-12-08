@@ -110,7 +110,7 @@ export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedCh
   if (typeof protocolDecoder !== "function") throw new Error("independent_x402_protocol_decoder_required");
   const protocol = await protocolDecoder({chainId:actualChainId,transactionHash:receipt.transactionHash,receipt,block,latest});
   if (!protocol || protocol.protocol !== "x402" || protocol.status !== "settled" || protocol.chainId !== actualChainId ||
-      protocol.transactionHash?.toLowerCase() !== transactionHash.toLowerCase() || typeof protocol.paymentRequestId!=="string" || !protocol.paymentRequestId || typeof protocol.asset!=="string" || !protocol.asset || typeof protocol.amount!=="string" || !/^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$/.test(protocol.amount) || Number(protocol.amount)<=0)
+      protocol.transactionHash?.toLowerCase() !== transactionHash.toLowerCase() || typeof protocol.paymentRequestId!=="string" || !protocol.paymentRequestId || typeof protocol.asset!=="string" || !protocol.asset || typeof protocol.amount!=="string" || !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(protocol.amount) || Number(protocol.amount)<=0)
     throw new Error("x402_protocol_receipt_not_verified");
   const rpcObservation = {chainId:actualChainId,transactionHash:receipt.transactionHash,blockNumber:Number(BigInt(receipt.blockNumber)),blockHash:receipt.blockHash,confirmations,finalized:true};
   const settlementReceipt = {...protocol,finalized:true,blockNumber:rpcObservation.blockNumber,blockHash:receipt.blockHash};
