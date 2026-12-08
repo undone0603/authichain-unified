@@ -19,5 +19,5 @@ const submission={
 const assessment=assessResource(submission,evidence,{reviewedAt});
 const manifest=createManifest(assessment);
 const report=renderCustomerReport(manifest);
-await writeFile(new URL("./sample-customer-report.md",import.meta.url),report+"\n","utf8");
+await writeFile(new URL("./sample-customer-report.md",import.meta.url),report,"utf8");
 process.stdout.write("Wrote deterministic synthetic report: "+manifest.digest+"\n");
