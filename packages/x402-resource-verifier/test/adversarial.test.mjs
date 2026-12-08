@@ -83,6 +83,23 @@ test("GitHub collector pins commit SHA and rejects upstream mismatch",async()=>{
   const fetchImpl=async url=>new Response(JSON.stringify({sha:"f".repeat(40)}),{status:200});
   await assert.rejects(()=>collectGitHubEvidence({owner:"acme",repo:"svc",commitSha:commit,fetchImpl}),/github_commit_sha_mismatch/);
 });
+test("GitHub collector confirms pinned commit, CI and authenticated maintainer permission",async()=>{
+  const base="https://api.github.com/repos/acme/svc";
+  const fetchImpl=async url=>{
+    let body;
+    if(url===base+"/commits/"+commit) body={sha:commit,commit:{verification:{verified:true}}};
+    else if(url===base+"/commits/"+commit+"/check-runs?per_page=100") body={check_runs:[{head_sha:commit,status:"completed",conclusion:"success"}]};
+    else if(url===base+"/commits/"+commit+"/status") body={state:"success",statuses:[{state:"success"}]};
+    else if(url===base) body={full_name:"acme/svc",owner:{login:"acme"},permissions:{admin:true}};
+    else if(url==="https://api.github.com/user") body={login:"maintainer"};
+    else throw new Error("unexpected_github_url:"+url);
+    return new Response(JSON.stringify(body),{status:200});
+  };
+  const result=await collectGitHubEvidence({owner:"acme",repo:"svc",commitSha:commit,token:"test-token",expectedMaintainerLogin:"maintainer",fetchImpl,attestEvidence:async e=>({...e,collectorAttestation:{test:true}})});
+  assert.equal(result.ciConclusion,"success");
+  assert.ok(result.evidence.some(e=>e.kind==="signed_commit"));
+  assert.ok(result.evidence.some(e=>e.kind==="maintainer_authorization"));
+});
 test("documentation collector rejects non-allowlisted hosts and redirects",async()=>{
   await assert.rejects(()=>collectDocumentationEvidence({urls:["https://evil.example/"],allowedHosts:["docs.example"]}),/allowlist/);
   const fetchImpl=async()=>new Response("",{status:302,headers:{location:"https://evil.example"}});
