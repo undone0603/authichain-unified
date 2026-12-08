@@ -49,7 +49,8 @@ export async function collectGitHubEvidence({ owner, repo, commitSha, token, exp
   ].map(x=>({...x,sha256:sha256(x.content),byteLength:x.content.length,contentBase64:x.content.toString("base64"),observedAt:new Date().toISOString()}));
   if (expectedMaintainerLogin) {
     if (!token) throw new Error("github_maintainer_check_requires_user_token");
-    const [userResponse,repositoryBytes]=await Promise.all([fetchImpl("https://api.github.com/user",{headers,redirect:"error"}),get("")]);\n    const userBytes=await readBounded(userResponse,maxBytes);
+    const [userResponse,repositoryBytes]=await Promise.all([fetchImpl("https://api.github.com/user",{headers,redirect:"error"}),get("")]);
+    const userBytes=await readBounded(userResponse,maxBytes);
     const user=JSON.parse(userBytes.toString("utf8")), repository=JSON.parse(repositoryBytes.toString("utf8"));
     if (user.login?.toLowerCase()!==expectedMaintainerLogin.toLowerCase()) throw new Error("github_maintainer_identity_mismatch");
     if (repository.owner?.login?.toLowerCase()!==owner.toLowerCase()) throw new Error("github_repository_owner_mismatch");
