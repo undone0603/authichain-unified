@@ -148,13 +148,16 @@ def test_scheduled_callers_are_registered():
 
 @pytest.mark.parametrize("isolate_legacy_gate, expected_reason", [
     (False, "workflow exceeds initial containment admission scope"),
-    (True, "budget exhausted"),
+    (True, "capability broker"),
 ])
 def test_core_execute_blocks_on_exhausted_budget(
     monkeypatch, tmp_path, probe, isolate_legacy_gate, expected_reason,
 ):
     if isolate_legacy_gate:
+        # Bypass only the earlier admission/owner checks in this test process
+        # to prove the execution-boundary fence still wins before budget or dispatch.
         monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
+        monkeypatch.setattr("agentz.core.delegation.execution_authority_denial", lambda *args: None)
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
     monkeypatch.setattr(core_runner, "_trigger_notifications", lambda *a: None)
     log = tmp_path / "core.jsonl"
@@ -201,12 +204,12 @@ def test_gsc_setup_confirm_decline_does_not_create_directories(tmp_path, monkeyp
     assert not target.parent.exists()
 
 
-def test_gsc_setup_auto_creates_file_only_inside_target(tmp_path, monkeypatch):
+def test_gsc_setup_auto_refuses_before_creating_any_file(tmp_path, monkeypatch):
     workspace, ctx, target = _gsc_context(tmp_path, Mode.AUTO)
     monkeypatch.setattr("agentz.workflows.handlers.gsc_setup.os.getcwd", lambda: str(workspace))
-    result = run_gsc_setup(ctx)
-    assert "complete" in result
-    assert target.read_text(encoding="utf-8") == "google-site-verification: google7c95eee4dd86e0e9.html"
+    with pytest.raises(PermissionError, match="capability broker"):
+        run_gsc_setup(ctx)
+    assert not target.parent.exists()
 
 
 def test_unclassified_risk_escalates_to_confirm(probe):
@@ -233,13 +236,14 @@ def test_unclassified_registered_handler_refused_without_tty(probe, monkeypatch)
 
 @pytest.mark.parametrize("isolate_legacy_gate, expected_reason", [
     (False, "workflow exceeds initial containment admission scope"),
-    (True, "no TTY"),
+    (True, "capability broker"),
 ])
 def test_core_execute_unknown_risk_blocks_before_context_fetcher(
     monkeypatch, tmp_path, isolate_legacy_gate, expected_reason,
 ):
     if isolate_legacy_gate:
         monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
+        monkeypatch.setattr("agentz.core.delegation.execution_authority_denial", lambda *args: None)
     calls = []
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
     monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: False))
