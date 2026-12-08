@@ -13,7 +13,7 @@ export function createPostgresEvidenceStore(db) {
         }
         await db.query("insert into public.x402_submissions(submission_id,owner_id,idempotency_key,request_sha256,payload,status) values($1,$2,$3,$4,$5::jsonb,'received')",[submissionId,principalId,idempotencyKey,requestSha256,JSON.stringify(payload)]);
         for (const item of evidence) {
-          await db.query("insert into public.x402_evidence_objects(submission_id,evidence_id,kind,source_url,media_type,byte_length,sha256,content_bytes) values($1,$2,$3,$4,$5,$6,$7,$8)",[submissionId,item.id,item.kind,item.sourceUrl,item.mediaType,item.byteLength,item.sha256,Buffer.from(item.contentBase64,"base64")]);
+          await db.query("insert into public.x402_evidence_objects(submission_id,evidence_id,kind,collector_id,collector_operator,attestation_json,source_url,media_type,byte_length,sha256,content_bytes) values($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11)",[submissionId,item.id,item.kind,item.collectorId,item.collectorOperator,item.collectorAttestation ? JSON.stringify(item.collectorAttestation) : null,item.sourceUrl,item.mediaType,item.byteLength,item.sha256,Buffer.from(item.contentBase64,"base64")]);
         }
         await db.query("commit");
         return {submissionId};
