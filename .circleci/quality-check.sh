@@ -45,6 +45,8 @@ case "$task" in
     # Run x402's offline receipt and signed-delivery tests on the exact CircleCI SHA.
     # The static runner check alone does not execute these tests.
     node --test scripts/growth/x402-authenticated.test.mjs scripts/growth/x402-base-receipt.test.mjs scripts/growth/x402-reconcile.test.mjs
+    # Full payment-to-product fulfillment evidence chain; no credentials or network calls.
+    node --test scripts/autonomy/fulfillment-private-report.test.mjs scripts/autonomy/full-chain-reconciliation.test.mjs
     # Independent negative-case tests for the human-free production release policy.
     node --test scripts/ci/autonomous-release-gate.test.mjs
     # Bounded synthetic peer negative fixture: no network, keys, or payments.
@@ -141,6 +143,7 @@ PY
       echo "FAIL: TinyFish scout accepted live mode without credentials" >&2
       exit 1
     fi
+    echo "PASS: live scout is refused (containment or missing key; see next step for the key)"
     /tmp/agentz-ci-venv/bin/python - <<'PY'
 import json
 from agentz.core.runner import DEFAULT_AUDIT_LOG
@@ -149,7 +152,32 @@ assert rows, "AgentZ wrote no run audit"
 last = json.loads(rows[-1])
 assert last["workflow_id"] == "tinyfish_a2a_scout", last
 assert last["status"] == "blocked", last
-print("AgentZ TinyFish missing-credential fail-closed: PASS")
+print("PASS: audit records a blocked TinyFish live attempt")
+PY
+    # The #2792 containment gate refuses every live run before the credential
+    # preflight, so the CLI check above no longer proves the key gate. Stub
+    # only the admission function in this test process (production code is
+    # unchanged), then assert the refusal is the missing-credential one.
+    /tmp/agentz-ci-venv/bin/python - <<'PY'
+import os, tempfile
+from pathlib import Path
+from agentz.core import runner
+from agentz.core.credentials import check_all
+from agentz.core.modes import Mode
+
+wf = runner.load_registry()["tinyfish_a2a_scout"]
+assert wf.requires == ["tinyfish_api_key"], wf.requires
+runner.live_dispatch_denial = lambda *a, **k: None  # test process only
+log = Path(tempfile.mkdtemp()) / "runs.jsonl"
+res = runner.execute(wf, Mode.CONFIRM, verbose=False, audit_log_path=log)
+assert res.status == "blocked", res
+assert res.notes.startswith("missing credentials:") and "tinyfish_api_key" in res.notes, res.notes
+print("PASS: missing TinyFish key blocks live scout for the key reason")
+# Expected-config control: with a key present the preflight is satisfied.
+os.environ["TINYFISH_API_KEY"] = "ci-fixture-not-a-secret-0000"
+present, missing = check_all(wf.requires)
+assert present == ["tinyfish_api_key"] and not missing, (present, missing)
+print("PASS: credential preflight accepts a present key")
 PY
     # The wheel is the AgentZ release unit. Prove it builds, carries its data
     # files, and runs outside the repo with no PYTHONPATH, against the pins.
