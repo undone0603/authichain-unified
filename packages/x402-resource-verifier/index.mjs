@@ -52,7 +52,7 @@ export function assessResource(s, evidence, options = {}) {
   let repositoryUrl = null;
   try { repositoryUrl = new URL(src.repositoryUrl); } catch {}
   const githubRepoSlug = repositoryUrl?.hostname.toLowerCase()==="github.com"
-    ? repositoryUrl.pathname.split("/").filter(Boolean).slice(0,2).join("/").replace(/\\.git$/i,"") : null;
+    ? repositoryUrl.pathname.split("/").filter(Boolean).slice(0,2).join("/").replace(/\.git$/i,"") : null;
   const ownershipProof = Array.isArray(src.ownershipEvidenceIds) && src.ownershipEvidenceIds.some(id=>{
     const item=idx.get(id), proof=evidenceJson(item);
     if (item?.kind==="maintainer_authorization") return !!githubRepoSlug &&
