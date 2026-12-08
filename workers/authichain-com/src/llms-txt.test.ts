@@ -65,6 +65,20 @@ describe("llms.txt", () => {
     expect(text.toLowerCase()).not.toContain("facilitator.payai");
   });
 
+  it("links the signal origin factually, with no price and the paper disclaimer", () => {
+    const text = renderLlmsTxt();
+    const start = text.indexOf("## Related x402 origin");
+    expect(start).toBeGreaterThan(-1);
+    const section = text.slice(start, text.indexOf("\n\n", start));
+    expect(section).toContain("https://signal.authichain.com");
+    expect(section).toContain("https://signal.authichain.com/.well-known/x402");
+    expect(section).toContain("https://signal.authichain.com/llms.txt");
+    expect(section).toContain(
+      "Paper signal, not financial advice; no order is placed."
+    );
+    expect(section).not.toMatch(/\$|USDC|0\.\d\d/);
+  });
+
   it("answers GET and ignores other paths", async () => {
     const hit = tryHandleLlmsTxt(
       new Request("https://authichain.govchain.us/llms.txt")
