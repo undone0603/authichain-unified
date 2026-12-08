@@ -2,7 +2,7 @@
 export function createPostgresEvidenceStore(db,{verifyManifest}={}) {
   if (typeof db?.query !== "function") throw new Error("parameterized_postgres_client_required");
   return {
-    async createSubmission({submissionId,principalId,idempotencyKey,payload,evidence,requestSha256}) {
+    async createSubmission({submissionId,principalId,operatorId,idempotencyKey,payload,evidence,requestSha256}) {
       await db.query("begin");
       try {
         const prior=await db.query("select submission_id, request_sha256 from public.x402_submissions where owner_id=$1 and idempotency_key=$2 for update",[principalId,idempotencyKey]);
@@ -11,7 +11,7 @@ export function createPostgresEvidenceStore(db,{verifyManifest}={}) {
           await db.query("commit");
           return {submissionId:prior.rows[0].submission_id};
         }
-        await db.query("insert into public.x402_submissions(submission_id,owner_id,idempotency_key,request_sha256,payload,status) values($1,$2,$3,$4,$5::jsonb,'received')",[submissionId,principalId,idempotencyKey,requestSha256,JSON.stringify(payload)]);
+        await db.query("insert into public.x402_submissions(submission_id,owner_id,operator_id,idempotency_key,request_sha256,payload,status) values($1,$2,$3,$4,$5,$6::jsonb,'received')",[submissionId,principalId,operatorId,idempotencyKey,requestSha256,JSON.stringify(payload)]);
         for (const item of evidence) {
           await db.query("insert into public.x402_evidence_objects(submission_id,evidence_id,kind,collector_id,collector_operator,attestation_json,source_url,media_type,byte_length,sha256,content_bytes) values($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11)",[submissionId,item.id,item.kind,item.collectorId,item.collectorOperator,item.collectorAttestation ? JSON.stringify(item.collectorAttestation) : null,item.sourceUrl,item.mediaType,item.byteLength,item.sha256,Buffer.from(item.contentBase64,"base64")]);
         }
@@ -52,7 +52,7 @@ export function createPostgresEvidenceStore(db,{verifyManifest}={}) {
         `insert into public.x402_appraisals(submission_id,manifest_digest,reviewer_id,decision,independence_attested,rationale)
          select $1,$2,$3,$4,true,$5
          where exists(select 1 from public.x402_reviewers r where r.user_id=$3 and r.active)
-           and exists(select 1 from public.x402_submissions s where s.submission_id=$1 and s.owner_id<>$3)
+           and exists(select 1 from public.x402_submissions s where s.submission_id=$1 and s.owner_id<>$3 and s.operator_id<>$3)
            and exists(select 1 from public.x402_manifests m where m.submission_id=$1 and m.manifest_digest=$2)
          returning appraisal_id`,
         [submissionId,manifestDigest,reviewerId,decision,rationale]
