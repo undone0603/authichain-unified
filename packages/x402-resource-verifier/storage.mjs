@@ -1,5 +1,5 @@
 /** Thin durable-store adapter. SQL client must use parameterized queries and a server-only credential. */
-export function createPostgresEvidenceStore(db) {
+export function createPostgresEvidenceStore(db,{verifyManifest}={}) {
   if (typeof db?.query !== "function") throw new Error("parameterized_postgres_client_required");
   return {
     async createSubmission({submissionId,principalId,idempotencyKey,payload,evidence,requestSha256}) {
@@ -23,8 +23,8 @@ export function createPostgresEvidenceStore(db) {
       }
     },
     async saveManifest({submissionId,manifest}) {
-      if (!manifest?.digest || !manifest?.signature?.value || manifest.signature.algorithm!=="Ed25519")
-        throw new Error("signed_manifest_required");
+      if (!manifest?.digest || !manifest?.signature?.value || manifest.signature.algorithm!=="Ed25519" || typeof verifyManifest!=="function" || await verifyManifest(manifest)!==true)
+        throw new Error("verified_signed_manifest_required");
       const manifestJson={...manifest}; delete manifestJson.signature;
       const result=await db.query(
         "insert into public.x402_manifests(submission_id,manifest_version,manifest_digest,manifest_json,signature_json,signing_key_id) values($1,$2,$3,$4::jsonb,$5::jsonb,$6) returning manifest_id",
@@ -60,7 +60,10 @@ export function createPostgresEvidenceStore(db) {
       if (!result.rows.length) throw new Error("independent_reviewer_or_manifest_check_failed");
       return result.rows[0];
     },
-    async publishListing({submissionId,manifestDigest,reviewerId}) {
+    async publishListing({submissionId,manifestDigest,reviewerId,manifest}) {
+      if (typeof verifyManifest!=="function" || manifest?.digest!==manifestDigest || await verifyManifest(manifest)!==true) throw new Error("verified_exact_manifest_required");
+      const approval=await db.query("select 1 from public.x402_appraisals a join public.x402_reviewers r on r.user_id=a.reviewer_id and r.active join public.x402_submissions s on s.submission_id=a.submission_id where a.submission_id=$1 and a.manifest_digest=$2 and a.reviewer_id=$3 and a.reviewer_id<>s.owner_id and a.decision='approve' and a.independence_attested=true",[submissionId,manifestDigest,reviewerId]);
+      if (!approval.rows.length) throw new Error("independent_approval_for_exact_manifest_required");
       const result=await db.query(
         `insert into public.x402_listings(submission_id,manifest_digest,status,published_by,published_at)
          values($1,$2,'published',$3,now())
