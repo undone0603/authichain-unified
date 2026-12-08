@@ -196,7 +196,7 @@ test("RPC quorum rejects duplicate operator identities",async()=>{
 test("sample report is byte-for-byte reproducible and explicitly unverified",async()=>{
   const evidence=preserveEvidence([
     {id:"owner",kind:"maintainer_authorization",content:JSON.stringify({repository:"acme/service",permissions:{admin:true},checkedCommit:"a".repeat(40)})},
-    {id:"docs",kind:"official_documentation",content:"sample docs snapshot"},
+    {id:"docs",kind:"official_documentation",sourceUrl:"https://docs.example",content:"sample docs snapshot"},
     {id:"repo",kind:"commit_history",content:"sample repo activity"},
     {id:"ci",kind:"ci_run",content:"sample exact-head CI"}
   ],"2026-12-07T00:00:00.000Z");
