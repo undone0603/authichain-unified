@@ -67,8 +67,9 @@ export function assessResource(s, evidence, options = {}) {
   const own = repositoryUrl?.protocol==="https:" && hex(src.commitSha, [40,64]) &&
     evidenceOk(idx, src.ownershipEvidenceIds, ["domain_control","maintainer_authorization"], verifyEvidence) && ownershipProof;
   domains.sourceOwnership = domain(own, "repository_commit_or_independent_ownership_proof_missing", 20, 20);
+  const normalizeUrl = value => { const href=new URL(value).href; return href.endsWith("/") ? href.slice(0,-1) : href; };
   const docSourcesMatch = Array.isArray(docs.evidenceIds) && docs.evidenceIds.every(id=>{
-    try { return docs.urls.some(u=>new URL(u).href.replace(/\\/$/,"")===new URL(idx.get(id)?.sourceUrl).href.replace(/\\/$/,"")); } catch { return false; }
+    try { return docs.urls.some(u=>normalizeUrl(u)===normalizeUrl(idx.get(id)?.sourceUrl)); } catch { return false; }
   });
   const docOk = Array.isArray(docs.urls) && docs.urls.length && docs.urls.every(u => typeof u === "string" && u.startsWith("https://")) &&
     evidenceOk(idx, docs.evidenceIds, ["official_documentation","domain_control","repository_link"], verifyEvidence) && docSourcesMatch;
