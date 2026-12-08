@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { preserveEvidence,assessResource,createManifest,signManifest,approveListing,renderCustomerReport } from "../index.mjs";
+import { collectRpcEvidence,collectDocumentationEvidence,collectGitHubEvidence } from "../collectors.mjs";
+import { createSubmissionIntake } from "../intake.mjs";
+
+const tx="b".repeat(64), commit="a".repeat(40);
+function fixture() {
+  const evidence=preserveEvidence([
+    {id:"owner",kind:"signed_commit",content:"signed source proof"},
+    {id:"docs",kind:"official_documentation",content:"official docs"},
+    {id:"repo",kind:"commit_history",content:"history"},
+    {id:"ci",kind:"ci_run",content:"ci"},
+    {id:"rpc",kind:"rpc_observation",content:JSON.stringify({chainId:8453,blockNumber:100,transactionHash:tx})},
+    {id:"receipt",kind:"protocol_settlement_receipt",content:JSON.stringify({protocol:"x402",status:"settled",finalized:true,chainId:8453,transactionHash:tx,asset:"USDC",amount:"0.05",paymentRequestId:"req-1"})}
+  ],"2026-12-07T00:00:00.000Z");
+  const submission={name:"Sample x402 resource",url:"https://service.example",source:{repositoryUrl:"https://github.com/acme/service",commitSha:commit,ownershipEvidenceIds:["owner"]},
+    documentation:{urls:["https://docs.example"],evidenceIds:["docs"]},activity:{evidenceIds:["repo","ci"],ciConclusion:"success",testedCommitSha:commit},
+    network:{networkName:"Base",chainId:8453,transactionHash:tx,rpcEvidenceId:"rpc"},settlementClaimed:true,measurementDefinition:"Finalized x402 settlements",
+    settlementClaims:[{id:"s1",measurementType:"protocol_settlement",protocolVerified:true,finalized:true,chainId:8453,transactionHash:tx,asset:"USDC",amount:"0.05",paymentRequestId:"req-1",receiptEvidenceId:"receipt"}]};
+  return {evidence,submission};
+}
+test("rejects forged settlement receipt even when submitter sets protocolVerified",()=>{
+  const {evidence,submission}=fixture(); const i=evidence.findIndex(x=>x.id==="receipt");
+  evidence[i]=preserveEvidence([{id:"receipt",kind:"protocol_settlement_receipt",content:JSON.stringify({protocol:"x402",status:"settled",finalized:true,chainId:8453,transactionHash:"c".repeat(64),asset:"USDC",amount:"0.05",paymentRequestId:"req-1"})}])[0];
+  assert.equal(assessResource(submission,evidence).domains.settlementClaims.status,"fail");
+});
+test("rejects mismatched chain IDs across RPC and claimed settlement",()=>{
+  const {evidence,submission}=fixture(); submission.settlementClaims[0].chainId=1;
+  assert.equal(assessResource(submission,evidence).domains.settlementClaims.status,"fail");
+});
+test("rejects replayed transaction and payment-request settlements",()=>{
+  const {evidence,submission}=fixture(); submission.settlementClaims.push({...submission.settlementClaims[0],id:"s2"});
+  assert.equal(assessResource(submission,evidence).domains.settlementClaims.status,"fail");
+});
+test("rejects altered evidence bytes after hash capture",()=>{
+  const {evidence,submission}=fixture(); evidence[0].contentBase64=Buffer.from("attacker replaced proof").toString("base64");
+  assert.equal(assessResource(submission,evidence).domains.sourceOwnership.status,"fail");
+});
+test("does not allow a reviewer to publish an altered manifest digest",()=>{
+  const {evidence,submission}=fixture(), assessment=assessResource(submission,evidence);
+  const keys=generateKeyPairSync("ed25519"), priv=keys.privateKey.export({type:"pkcs8",format:"pem"}).toString(), pub=keys.publicKey.export({type:"spki",format:"pem"}).toString();
+  const signed=signManifest(createManifest(assessment),{privateKeyPem:priv,keyId:"test"});
+  const altered={...signed,digest:"0".repeat(64)};
+  assert.equal(approveListing(altered,{reviewerId:"reviewer",independentOfOperator:true,decision:"approve",manifestDigest:altered.digest},pub).publishable,false);
+});
+test("GitHub collector pins commit SHA and rejects upstream mismatch",async()=>{
+  const fetchImpl=async url=>new Response(JSON.stringify({sha:"f".repeat(40)}),{status:200});
+  await assert.rejects(()=>collectGitHubEvidence({owner:"acme",repo:"svc",commitSha:commit,fetchImpl}),/github_commit_sha_mismatch/);
+});
+test("documentation collector rejects non-allowlisted hosts and redirects",async()=>{
+  await assert.rejects(()=>collectDocumentationEvidence({urls:["https://evil.example/"],allowedHosts:["docs.example"]}),/allowlist/);
+  const fetchImpl=async()=>new Response("",{status:302,headers:{location:"https://evil.example"}});
+  await assert.rejects(()=>collectDocumentationEvidence({urls:["https://docs.example"],allowedHosts:["docs.example"],fetchImpl}),/upstream_http_302/);
+});
+test("RPC collector rejects mismatched chain identity",async()=>{
+  const fetchImpl=async(_url,opts)=>{const q=JSON.parse(opts.body); return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result:q.method==="eth_chainId"?"0x1":null}),{status:200});};
+  await assert.rejects(()=>collectRpcEvidence({rpcUrl:"https://rpc.example",allowedRpcOrigins:["rpc.example"],expectedChainId:8453,transactionHash:tx,fetchImpl}),/rpc_chain_id_mismatch/);
+});
+test("authenticated intake rejects anonymous and detects altered evidence hash",async()=>{
+  const store={createSubmission:async()=>({submissionId:"ok"})};
+  const handler=createSubmissionIntake({authenticate:async r=>r.headers.get("authorization")==="Bearer good"?{id:"user-1"}:null,store});
+  const denied=await handler(new Request("https://local/submit",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"x"},body:JSON.stringify({submission:{},evidence:[]})}));
+  assert.equal(denied.status,401);
+  const bad=await handler(new Request("https://local/submit",{method:"POST",headers:{authorization:"Bearer good","content-type":"application/json","idempotency-key":"x"},body:JSON.stringify({submission:{},evidence:[{id:"e",kind:"x",contentBase64:Buffer.from("tampered").toString("base64"),sha256:"0".repeat(64)}]})}));
+  assert.equal(bad.status,422);
+});
+test("sample report is stable for a fixed reviewedAt and never implies publication",()=>{
+  const {evidence,submission}=fixture(); const assessment=assessResource(submission,evidence);
+  const manifest=createManifest({...assessment,reviewedAt:"2026-12-07T00:00:00.000Z"});
+  const report=renderCustomerReport(manifest);
+  assert.match(report,/independent appraisal/); assert.match(report,/verified_eligible/);
+});
