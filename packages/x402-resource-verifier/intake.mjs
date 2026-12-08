@@ -35,7 +35,7 @@ export function createSubmissionIntake({ authenticate, store, maxBodyBytes = 2_0
       if (bytes.toString("base64") !== item.contentBase64 || bytes.length > 1_000_000) return json({error:"invalid_evidence_encoding_or_size_"+i},400);
       const actual=sha256(bytes);
       if (item.sha256 && item.sha256.toLowerCase() !== actual) return json({error:"evidence_hash_mismatch_"+i},422);
-      evidence.push({id:item.id,kind:item.kind,mediaType:item.mediaType || "application/octet-stream",sourceUrl:item.sourceUrl || null,byteLength:bytes.length,sha256:actual,contentBase64:item.contentBase64});
+      evidence.push({id:item.id,kind:item.kind,collectorId:item.collectorId || null,collectorOperator:item.collectorOperator || null,collectorAttestation:item.collectorAttestation || null,mediaType:item.mediaType || "application/octet-stream",sourceUrl:item.sourceUrl || null,byteLength:bytes.length,sha256:actual,contentBase64:item.contentBase64});
     }
     const submissionId=randomUUID();
     try {
