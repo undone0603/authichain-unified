@@ -14,8 +14,17 @@ export function createSubmissionIntake({ authenticate, store, maxBodyBytes = 2_0
     if (!idempotencyKey || idempotencyKey.length > 128) return json({error:"idempotency_key_required"},400);
     const declared = Number(request.headers.get("content-length") || 0);
     if (declared > maxBodyBytes) return json({error:"payload_too_large"},413);
-    const raw = Buffer.from(await request.arrayBuffer());
-    if (raw.length > maxBodyBytes) return json({error:"payload_too_large"},413);
+    const reader=request.body?.getReader();
+    if (!reader) return json({error:"request_body_required"},400);
+    const chunks=[]; let total=0;
+    while (true) {
+      const part=await reader.read();
+      if (part.done) break;
+      total+=part.value.byteLength;
+      if (total>maxBodyBytes) { await reader.cancel(); return json({error:"payload_too_large"},413); }
+      chunks.push(Buffer.from(part.value));
+    }
+    const raw=Buffer.concat(chunks,total);
     let payload;
     try { payload=JSON.parse(raw.toString("utf8")); } catch { return json({error:"invalid_json"},400); }
     if (!payload || typeof payload !== "object" || Array.isArray(payload) || !payload.submission || !Array.isArray(payload.evidence)) return json({error:"submission_and_evidence_required"},400);
