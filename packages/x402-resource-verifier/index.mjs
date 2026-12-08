@@ -49,10 +49,26 @@ export function assessResource(s, evidence, options = {}) {
   const idx = indexEvidence(evidence), src = s.source ?? {}, docs = s.documentation ?? {}, act = s.activity ?? {}, net = s.network ?? {};
   const domains = {};
   const verifyEvidence = options.verifyEvidence;
-  const own = text(src.repositoryUrl) && hex(src.commitSha, [40,64]) && evidenceOk(idx, src.ownershipEvidenceIds, ["domain_control","maintainer_authorization"], verifyEvidence);
+  let repositoryUrl = null;
+  try { repositoryUrl = new URL(src.repositoryUrl); } catch {}
+  const githubRepoSlug = repositoryUrl?.hostname.toLowerCase()==="github.com"
+    ? repositoryUrl.pathname.split("/").filter(Boolean).slice(0,2).join("/").replace(/\\.git$/i,"") : null;
+  const ownershipProof = Array.isArray(src.ownershipEvidenceIds) && src.ownershipEvidenceIds.some(id=>{
+    const item=idx.get(id), proof=evidenceJson(item);
+    if (item?.kind==="maintainer_authorization") return !!githubRepoSlug &&
+      proof?.repository?.toLowerCase()===githubRepoSlug.toLowerCase() &&
+      proof?.checkedCommit?.toLowerCase()===src.commitSha?.toLowerCase() &&
+      (proof?.permissions?.admin===true || proof?.permissions?.maintain===true);
+    if (item?.kind==="domain_control") return !!repositoryUrl &&
+      proof?.domain?.toLowerCase()===repositoryUrl.hostname.toLowerCase() && proof?.verified===true;
+    return false;
+  });
+  const own = repositoryUrl?.protocol==="https:" && hex(src.commitSha, [40,64]) &&
+    evidenceOk(idx, src.ownershipEvidenceIds, ["domain_control","maintainer_authorization"], verifyEvidence) && ownershipProof;
   domains.sourceOwnership = domain(own, "repository_commit_or_independent_ownership_proof_missing", 20, 20);
   const docOk = Array.isArray(docs.urls) && docs.urls.length && docs.urls.every(u => typeof u === "string" && u.startsWith("https://")) &&
-    evidenceOk(idx, docs.evidenceIds, ["official_documentation","domain_control","repository_link"], verifyEvidence);
+    evidenceOk(idx, docs.evidenceIds, ["official_documentation","domain_control","repository_link"], verifyEvidence) &&
+    docs.evidenceIds.every(id=>docs.urls.includes(idx.get(id)?.sourceUrl));
   domains.officialDocumentation = domain(docOk, "official_https_documentation_and_cross_reference_evidence_missing", 15, 15);
   const activityOk = evidenceOk(idx, act.evidenceIds, ["commit_history","release_history","ci_run"], verifyEvidence) &&
     act.ciConclusion === "success" && hex(act.testedCommitSha,[40,64]) && act.testedCommitSha.toLowerCase() === (src.commitSha ?? "").toLowerCase();
