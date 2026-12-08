@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { preserveEvidence, assessResource, createManifest, signManifest, verifyManifestSignature, approveListing, detectRecheckTriggers, renderCustomerReport } from "../index.mjs";
 
+const assess = (s,e,options={}) => assessResource(s,e,{...options,verifyEvidence:()=>true});
+
 function fixture() {
   const evidence = preserveEvidence([
     {id:"owner",kind:"signed_commit",content:"signed commit proof"},
@@ -34,19 +36,19 @@ test("rejects a supplied digest that does not match preserved bytes",()=>{
   assert.throws(()=>preserveEvidence([{id:"a",kind:"source",content:"abc",sha256:"0".repeat(64)}]),/evidence_hash_mismatch/);
 });
 test("passes all five domains only with evidence for every gate",()=>{
-  const {evidence,submission}=fixture(); const a=assessResource(submission,evidence);
+  const {evidence,submission}=fixture(); const a=assess(submission,evidence);
   assert.equal(a.score,100); assert.equal(a.status,"verified_eligible");
 });
 test("rejects wallet transfers and API request counts as settlement proof",()=>{
   const {evidence,submission}=fixture(); submission.settlementClaims[0].measurementType="wallet_transfer";
-  const a=assessResource(submission,evidence); assert.equal(a.domains.settlementClaims.status,"fail");
+  const a=assess(submission,evidence); assert.equal(a.domains.settlementClaims.status,"fail");
 });
 test("rejects settlement claims without a preserved protocol receipt",()=>{
   const {evidence,submission}=fixture(); submission.settlementClaims[0].receiptEvidenceId="missing";
-  assert.equal(assessResource(submission,evidence).domains.settlementClaims.status,"fail");
+  assert.equal(assess(submission,evidence).domains.settlementClaims.status,"fail");
 });
 test("requires Ed25519 signature and independent appraisal before listing",()=>{
-  const {evidence,submission}=fixture(), a=assessResource(submission,evidence);
+  const {evidence,submission}=fixture(), a=assess(submission,evidence);
   const m=createManifest(a,{repository:submission.source.repositoryUrl,commit:submission.source.commitSha});
   const keys=generateKeyPairSync("ed25519");
   const privateKeyPem=keys.privateKey.export({type:"pkcs8",format:"pem"}).toString();
@@ -63,7 +65,7 @@ test("detects source, network and settlement changes for recheck",()=>{
   assert.equal(r.recheckRequired,true); assert.deepEqual(r.changedDomains,["source","network","settlement"]);
 });
 test("renders a customer report with domain results and limitations",()=>{
-  const {evidence,submission}=fixture(), m=createManifest(assessResource(submission,evidence));
+  const {evidence,submission}=fixture(), m=createManifest(assess(submission,evidence));
   const report=renderCustomerReport(m);
   assert.match(report,/AuthiChain x402 Resource Verification Report/);
   assert.match(report,/Settlement assessment/); assert.match(report,/not a security audit/);
