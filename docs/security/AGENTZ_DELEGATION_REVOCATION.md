@@ -94,6 +94,23 @@ filesystem, process, and direct-handler bypass attempts are denied.
   non-spending owner-control challenge must still be signed and independently
   verified through ERC-1271 on two distinct Base RPC providers before the
   owner trust root is marked cryptographically verified.
+- Independent public Base RPC read verification completed 2026-12-07 against
+  `https://mainnet.base.org` and `https://base-rpc.publicnode.com`. Both reported
+  chain ID 8453, identical 61-byte deployed proxy code, owner count 3, and the
+  same owner-slot contents at indices 0–2. Index 0 is a 64-byte public-key
+  owner (WebAuthn/passkey form); indices 1 and 2 are 32-byte ABI-encoded
+  Ethereum-address owners. Both returned the Coinbase Smart Wallet EIP-712
+  domain: name `Coinbase Smart Wallet`, version `1`, chain ID `8453`, and
+  verifying contract equal to the designated wallet. The providers were at
+  Base blocks 67504820 and 67504823 respectively. This independently confirms
+  contract configuration and read consistency, **not human control of any
+  individual owner key**.
+- The owner-control proof is a separate, non-operational challenge; it must not
+  reuse the operational delegation signature as a grant of workflow authority.
+  ERC-1271 verification must include Coinbase's replay-safe hash and the
+  correct `SignatureWrapper(ownerIndex, signatureData)`. The owner index and
+  signature type must match one of the on-chain owner slots; no index is
+  presumed.
 - The code in this branch is not deployed, no production keys were created or
   used, and no live operational delegation has been issued. Runtime HOLD remains.
 
