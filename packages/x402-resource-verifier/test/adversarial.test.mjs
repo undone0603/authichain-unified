@@ -11,7 +11,7 @@ const tx="b".repeat(64), commit="a".repeat(40);
 const assess = (s,e,options={}) => assessResource(s,e,{...options,verifyEvidence:()=>true});
 function fixture() {
   const evidence=preserveEvidence([
-    {id:"owner",kind:"signed_commit",content:"signed source proof"},
+    {id:"owner",kind:"maintainer_authorization",content:"signed source proof"},
     {id:"docs",kind:"official_documentation",content:"official docs"},
     {id:"repo",kind:"commit_history",content:"history"},
     {id:"ci",kind:"ci_run",content:"ci"},
@@ -195,7 +195,7 @@ test("RPC quorum rejects duplicate operator identities",async()=>{
 });
 test("sample report is byte-for-byte reproducible and explicitly unverified",async()=>{
   const evidence=preserveEvidence([
-    {id:"owner",kind:"signed_commit",content:"sample signed commit proof"},
+    {id:"owner",kind:"maintainer_authorization",content:"sample signed commit proof"},
     {id:"docs",kind:"official_documentation",content:"sample docs snapshot"},
     {id:"repo",kind:"commit_history",content:"sample repo activity"},
     {id:"ci",kind:"ci_run",content:"sample exact-head CI"}
