@@ -48,7 +48,8 @@ export function assessResource(s, evidence, options = {}) {
   if (!Array.isArray(evidence) || new Set(evidence.map(x => x?.id)).size !== evidence.length) throw new Error("duplicate_or_invalid_evidence_set");
   const idx = indexEvidence(evidence), src = s.source ?? {}, docs = s.documentation ?? {}, act = s.activity ?? {}, net = s.network ?? {};
   const domains = {};
-  const verifyEvidence = options.verifyEvidence;\n  const own = text(src.repositoryUrl) && hex(src.commitSha, [40,64]) && evidenceOk(idx, src.ownershipEvidenceIds, ["signed_commit","domain_control","maintainer_authorization"], verifyEvidence);
+  const verifyEvidence = options.verifyEvidence;
+  const own = text(src.repositoryUrl) && hex(src.commitSha, [40,64]) && evidenceOk(idx, src.ownershipEvidenceIds, ["signed_commit","domain_control","maintainer_authorization"], verifyEvidence);
   domains.sourceOwnership = domain(own, "repository_commit_or_independent_ownership_proof_missing", 20, 20);
   const docOk = Array.isArray(docs.urls) && docs.urls.length && docs.urls.every(u => typeof u === "string" && u.startsWith("https://")) &&
     evidenceOk(idx, docs.evidenceIds, ["official_documentation","domain_control","repository_link"], verifyEvidence);
