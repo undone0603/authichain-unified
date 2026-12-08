@@ -5,7 +5,7 @@ import { generateKeyPairSync,sign as cryptoSign } from "node:crypto";
 import { preserveEvidence,assessResource,createManifest,signManifest,approveListing,renderCustomerReport } from "../index.mjs";
 import { collectRpcEvidence,collectRpcQuorum,collectDocumentationEvidence,collectGitHubEvidence } from "../collectors.mjs";
 import { createSubmissionIntake } from "../intake.mjs";
-import { attestCollectedEvidence,verifyCollectedEvidenceAttestation } from "../signing.mjs";
+import { attestCollectedEvidence,verifyCollectedEvidenceAttestation,signManifestWithCustody,createCustodySignerAdapter } from "../signing.mjs";
 
 const tx="b".repeat(64), commit="a".repeat(40);
 const assess = (s,e,options={}) => assessResource(s,e,{...options,verifyEvidence:()=>true});
@@ -24,6 +24,18 @@ function fixture() {
     settlementClaims:[{id:"s1",measurementType:"protocol_settlement",protocolVerified:true,finalized:true,chainId:8453,transactionHash:tx,asset:"USDC",amount:"0.05",paymentRequestId:"req-1",receiptEvidenceId:"receipt"}]};
   return {evidence,submission};
 }
+test("manifest signing uses a custody capability and self-verifies its exact digest",async()=>{
+  const keys=generateKeyPairSync("ed25519");
+  const privateKey=keys.privateKey.export({type:"pkcs8",format:"pem"}).toString();
+  const publicKey=keys.publicKey.export({type:"spki",format:"pem"}).toString();
+  const {evidence,submission}=fixture();
+  const assessment=assess(submission,evidence);
+  const manifest=createManifest(assessment);
+  const signer=createCustodySignerAdapter({signOperation:async({message})=>cryptoSign(null,message,privateKey)});
+  const signed=await signManifestWithCustody(manifest,{signer,keyId:"custody-test",keyVersion:"v1",publicKeyResolver:async()=>publicKey});
+  assert.equal(signed.signature.custody,"external_kms_or_hsm");
+  assert.equal(approveListing(signed,{reviewerId:"reviewer",independentOfOperator:true,decision:"approve",manifestDigest:signed.digest},publicKey).publishable,true);
+});
 test("collector attestations are cryptographically bound to evidence bytes and identity",async()=>{
   const keys=generateKeyPairSync("ed25519");
   const privateKey=keys.privateKey.export({type:"pkcs8",format:"pem"}).toString();
