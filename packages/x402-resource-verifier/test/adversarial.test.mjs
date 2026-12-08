@@ -11,7 +11,7 @@ const tx="b".repeat(64), commit="a".repeat(40);
 const assess = (s,e,options={}) => assessResource(s,e,{...options,verifyEvidence:()=>true});
 function fixture() {
   const evidence=preserveEvidence([
-    {id:"owner",kind:"maintainer_authorization",content:"maintainer control proof"},
+    {id:"owner",kind:"maintainer_authorization",content:JSON.stringify({repository:"acme/service",permissions:{admin:true},checkedCommit:"a".repeat(40)})},
     {id:"docs",kind:"official_documentation",content:"official docs"},
     {id:"repo",kind:"commit_history",content:"history"},
     {id:"ci",kind:"ci_run",content:"ci"},
