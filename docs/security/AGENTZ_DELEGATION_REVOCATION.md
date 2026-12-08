@@ -87,8 +87,15 @@ filesystem, process, and direct-handler bypass attempts are denied.
 - The execution boundary denies every handler in every mode until an isolated
   worker and capability broker are implemented and tested. No handler is
   considered safe merely because it claims to support dry-run.
+- On 2026-12-07 the human owner explicitly confirmed personal control of
+  Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` on Base
+  (8453) and designated it as the permanent AuthiChain owner-signing authority.
+  This is a recorded human attestation, not cryptographic proof. A fresh
+  non-spending owner-control challenge must still be signed and independently
+  verified through ERC-1271 on two distinct Base RPC providers before the
+  owner trust root is marked cryptographically verified.
 - The code in this branch is not deployed, no production keys were created or
-  used, and no live delegation has been issued. Runtime HOLD remains.
+  used, and no live operational delegation has been issued. Runtime HOLD remains.
 
 ## Intention
 
