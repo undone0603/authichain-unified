@@ -58,7 +58,9 @@ export async function collectRpcEvidence(input,adapter,options={}){
    if(req.method==="tools/call"&&(!READ_ONLY_RPC_TOOLS.includes(req.params?.name)||!req.params?.arguments||typeof req.params.arguments!=="object"||Array.isArray(req.params.arguments)))return fail("rpc","tool_not_allowlisted",at);
    const res=await adapter.call({endpoint,id:req.id,method:req.method,params:req.params??{}});
    if(!res||res.jsonrpc!=="2.0"||res.id!==req.id||res.error||!Object.hasOwn(res,"result"))return fail("rpc","invalid_or_error_jsonrpc_response",at);
-   responses.push({id:req.id,method:req.method,resultSha256:sha256(res.result),result:res.result});
+   const resultBytes=Buffer.from(canonicalJson(res.result),"utf8");
+   if(resultBytes.length>1024*1024)return fail("rpc","response_size_limit_exceeded",at);
+   responses.push({id:req.id,method:req.method,resultSha256:sha256(resultBytes),resultByteLength:resultBytes.length});
   }
   return envelope("rpc",at,"COLLECTED_UNVERIFIED",{endpoint,responses,paidCalls:0,writeMethodsInvoked:0},["No authentication, payment or write method is performed.","A JSON-RPC success does not prove server identity or business truth.","Endpoint allowlist must be controlled by the trusted operator."]);
  }catch{return fail("rpc","provider_read_failed",at);}
