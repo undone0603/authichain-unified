@@ -5,7 +5,7 @@
 - Reviewed: 2026-12-07T00:00:00.000Z
 - Status: unverified
 - Score: 50/100
-- Manifest SHA-256: 780b6d1ae70e6d7fb6244636c987743cc0b8d0f7c234f1199353515f9f71e718
+- Manifest SHA-256: 3165a6d0da32ace37664aff14307747a91417b9a90c3a1906ea12ba13180d8d1
 
 ## Domain results
 
