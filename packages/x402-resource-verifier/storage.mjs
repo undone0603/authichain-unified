@@ -27,7 +27,7 @@ export function createPostgresEvidenceStore(db,{verifyManifest}={}) {
         "select evidence_id as id,kind,collector_id as \"collectorId\",collector_operator as \"collectorOperator\",attestation_json as \"collectorAttestation\",source_url as \"sourceUrl\",media_type as \"mediaType\",byte_length as \"byteLength\",sha256,content_bytes as bytes from public.x402_evidence_objects where submission_id=$1 order by evidence_id",
         [submissionId]
       );
-      return result.rows;
+      return result.rows.map(({bytes,...row})=>({...row,contentBase64:Buffer.from(bytes).toString("base64")}));
     },
     async getManifest({submissionId,manifestDigest}) {
       const result=await db.query(
