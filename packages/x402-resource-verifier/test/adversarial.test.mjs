@@ -67,9 +67,46 @@ test("authenticated intake rejects anonymous and detects altered evidence hash",
   const bad=await handler(new Request("https://local/submit",{method:"POST",headers:{authorization:"Bearer good","content-type":"application/json","idempotency-key":"x"},body:JSON.stringify({submission:{},evidence:[{id:"e",kind:"x",contentBase64:Buffer.from("tampered").toString("base64"),sha256:"0".repeat(64)}]})}));
   assert.equal(bad.status,422);
 });
-test("sample report is stable for a fixed reviewedAt and never implies publication",()=>{
-  const {evidence,submission}=fixture(); const assessment=assessResource(submission,evidence);
-  const manifest=createManifest({...assessment,reviewedAt:"2026-12-07T00:00:00.000Z"});
-  const report=renderCustomerReport(manifest);
-  assert.match(report,/independent appraisal/); assert.match(report,/verified_eligible/);
+test("RPC collector verifies successful receipt finality and x402 protocol correlation",async()=>{
+  const blockHash="c".repeat(64);
+  const fetchImpl=async(_url,opts)=>{
+    const q=JSON.parse(opts.body); let result;
+    if(q.method==="eth_chainId") result="0x2105";
+    else if(q.method==="eth_getTransactionReceipt") result={transactionHash:tx,blockNumber:"0x64",blockHash,status:"0x1"};
+    else if(q.method==="eth_getBlockByNumber" && q.params[0]==="latest") result={number:"0x70",hash:"d".repeat(64)};
+    else result={number:"0x64",hash:blockHash};
+    return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result}),{status:200});
+  };
+  const protocolDecoder=async()=>({protocol:"x402",status:"settled",chainId:8453,transactionHash:tx,paymentRequestId:"req-1",asset:"USDC",amount:"0.05"});
+  const result=await collectRpcEvidence({rpcUrl:"https://rpc.example",allowedRpcOrigins:["rpc.example"],expectedChainId:8453,transactionHash:tx,finalityDepth:12,protocolDecoder,fetchImpl});
+  assert.equal(result.network.chainId,8453);
+  assert.equal(result.evidence.find(x=>x.kind==="protocol_settlement_receipt").kind,"protocol_settlement_receipt");
+});
+test("RPC quorum rejects duplicate operator identities",async()=>{
+  await assert.rejects(()=>collectRpcQuorum({providers:[
+    {operatorId:"same"},{operatorId:"same"}
+  ]}),/rpc_operator_independence_not_established/);
+});
+test("sample report is byte-for-byte reproducible and explicitly unverified",async()=>{
+  const evidence=preserveEvidence([
+    {id:"owner",kind:"signed_commit",content:"sample signed commit proof"},
+    {id:"docs",kind:"official_documentation",content:"sample docs snapshot"},
+    {id:"repo",kind:"commit_history",content:"sample repo activity"},
+    {id:"ci",kind:"ci_run",content:"sample exact-head CI"}
+  ],"2026-12-07T00:00:00.000Z");
+  const submission={
+    name:"Sample x402 resource",url:"https://service.example",
+    source:{repositoryUrl:"https://github.com/acme/service",commitSha:commit,ownershipEvidenceIds:["owner"]},
+    documentation:{urls:["https://docs.example"],evidenceIds:["docs"]},
+    activity:{evidenceIds:["repo","ci"],ciConclusion:"success",testedCommitSha:commit},
+    network:{networkName:"Base",chainId:8453,transactionHash:tx,rpcEvidenceId:"not-collected"},
+    settlementClaimed:true,measurementDefinition:"Finalized x402 protocol settlements",
+    settlementClaims:[{id:"sample-unverified",measurementType:"protocol_settlement",protocolVerified:false,finalized:false,chainId:8453,transactionHash:tx,asset:"USDC",amount:"0.05",paymentRequestId:"sample-request",receiptEvidenceId:"not-collected"}]
+  };
+  const assessment=assessResource(submission,evidence,{reviewedAt:"2026-12-07T00:00:00.000Z"});
+  const report=renderCustomerReport(createManifest(assessment))+"\\n";
+  const checkedIn=await readFile(new URL("../examples/sample-customer-report.md",import.meta.url),"utf8");
+  assert.equal(report,checkedIn);
+  assert.match(report,/Status: unverified/);
+  assert.match(report,/Publication is prohibited/);
 });
