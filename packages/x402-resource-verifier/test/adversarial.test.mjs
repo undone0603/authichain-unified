@@ -170,7 +170,7 @@ test("sample report is byte-for-byte reproducible and explicitly unverified",asy
     settlementClaims:[{id:"sample-unverified",measurementType:"protocol_settlement",protocolVerified:false,finalized:false,chainId:8453,transactionHash:tx,asset:"USDC",amount:"0.05",paymentRequestId:"sample-request",receiptEvidenceId:"not-collected"}]
   };
   const assessment=assess(submission,evidence,{reviewedAt:"2026-12-07T00:00:00.000Z"});
-  const report=renderCustomerReport(createManifest(assessment))+"\n";
+  const report=renderCustomerReport(createManifest(assessment));
   const checkedIn=await readFile(new URL("../examples/sample-customer-report.md",import.meta.url),"utf8");
   assert.equal(report,checkedIn);
   assert.match(report,/Status: unverified/);
