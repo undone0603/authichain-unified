@@ -1,4 +1,6 @@
 import { canonicalJson } from "./index.mjs";
+import { createHash as hashPrimitive, verify as verifyPrimitive } from "node:crypto";
+const cryptoPrimitives={createHash:hashPrimitive,verify:verifyPrimitive};
 
 /**
  * Uses a non-exportable KMS/HSM signer. The application receives only a signing capability,
@@ -25,4 +27,38 @@ export async function signManifestWithCustody(manifest,{signer,keyId,keyVersion,
 export function createCustodySignerAdapter({signOperation}) {
   if (typeof signOperation !== "function") throw new Error("kms_hsm_sign_operation_required");
   return {sign:({keyId,keyVersion,algorithm,message})=>signOperation({keyId,keyVersion,algorithm,message})};
+}
+
+const evidenceAttestationPayload = evidence => canonicalJson({
+  schema:"authichain.x402.evidence-attestation.v1",
+  collectorId:evidence.collectorId,id:evidence.id,kind:evidence.kind,sourceUrl:evidence.sourceUrl ?? null,
+  observedAt:evidence.observedAt,sha256:evidence.sha256,byteLength:evidence.byteLength
+});
+
+export async function attestCollectedEvidence(evidence,{signer,keyId,keyVersion}) {
+  const {createHash}=await import("node:crypto");
+  const bytes=Buffer.from(evidence.contentBase64 ?? "","base64");
+  if (bytes.length!==evidence.byteLength || createHash("sha256").update(bytes).digest("hex")!==evidence.sha256)
+    throw new Error("evidence_bytes_hash_mismatch");
+  if (!evidence.collectorId || !signer || typeof signer.sign!=="function" || !keyId || !keyVersion)
+    throw new Error("collector_attestation_custody_required");
+  const signature=await signer.sign({keyId,keyVersion,algorithm:"Ed25519",message:Buffer.from(evidenceAttestationPayload(evidence),"utf8")});
+  return {...evidence,collectorAttestation:{algorithm:"Ed25519",keyId,keyVersion,value:Buffer.from(signature).toString("base64")}};
+}
+
+export function verifyCollectedEvidenceAttestation(evidence,{trustedPublicKeys}) {
+  if (!evidence?.collectorAttestation || !evidence.collectorId || !trustedPublicKeys) return false;
+  const {createHash,verify}=requireCrypto();
+  const bytes=Buffer.from(evidence.contentBase64 ?? "","base64");
+  if (bytes.length!==evidence.byteLength || createHash("sha256").update(bytes).digest("hex")!==evidence.sha256) return false;
+  const a=evidence.collectorAttestation;
+  if (a.algorithm!=="Ed25519" || !a.keyId || !a.keyVersion) return false;
+  const publicKey=trustedPublicKeys[a.keyId+":"+a.keyVersion];
+  if (!publicKey) return false;
+  try { return verify(null,Buffer.from(evidenceAttestationPayload(evidence),"utf8"),publicKey,Buffer.from(a.value,"base64")); } catch { return false; }
+}
+
+function requireCrypto() {
+  // Static import keeps verification synchronous and independent of network access.
+  return cryptoPrimitives;
 }
