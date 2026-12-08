@@ -58,6 +58,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Sparse-checkout settings persist in the shared self-hosted worktree.
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f pnpm-lock.yaml
+
       - name: Setup pnpm
         timeout-minutes: 15
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
@@ -69,7 +77,10 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: "pnpm"
+          # Self-hosted only: no Actions cache. Saving the ~1.9 GB pnpm store
+          # in Post Setup Node.js hung for 15 min and failed run 45310951740;
+          # the runner keeps its own local pnpm store between runs.
+          package-manager-cache: false
 
       - name: Install dependencies
         timeout-minutes: 15

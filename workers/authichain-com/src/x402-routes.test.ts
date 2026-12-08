@@ -75,7 +75,7 @@ describe("tryHandleX402", () => {
         priceUsd: number | null;
       }>;
       humanCheckout: {
-        farmUsd: number;
+        farmUsd?: number;
         farmPaymentLink?: string;
         starterPaymentLink?: string;
       };
@@ -96,7 +96,12 @@ describe("tryHandleX402", () => {
         e => e.path === "/api/x402/health" && e.method === "GET" && e.paid
       )
     ).toBe(false);
-    expect(body.humanCheckout.farmUsd).toBe(149);
+    expect(body.humanCheckout.farmUsd).toBeUndefined();
+    expect(body.humanCheckout).not.toHaveProperty("farmUsd");
+    expect(JSON.stringify(body.humanCheckout)).not.toContain("farmUsd");
+    expect(JSON.stringify(body.humanCheckout)).not.toContain(
+      "strainchain_farm"
+    );
     expect(body.humanCheckout.farmPaymentLink).toBeUndefined();
     expect(body.humanCheckout.starterPaymentLink).toBe(
       "https://authichain.com/checkout/starter"
@@ -163,20 +168,34 @@ describe("tryHandleX402", () => {
     expect(body.catalog).toBe("/api/x402/catalog");
   });
 
-  it("GET /.well-known/x402 is the x402scan fan-out", async () => {
-    const res = await tryHandleX402(req("/.well-known/x402"));
-    expect(res!.status).toBe(200);
-    const body = (await res!.json()) as {
-      version: number;
-      resources: string[];
-      protocol?: string;
+  it("GET /.well-known/x402 serves the same v2 catalog as /.well-known/x402.json", async () => {
+    const jsonRes = await tryHandleX402(req("/.well-known/x402.json"));
+    const bareRes = await tryHandleX402(req("/.well-known/x402"));
+    expect(jsonRes!.status).toBe(200);
+    expect(bareRes!.status).toBe(200);
+    const jsonBody = (await jsonRes!.json()) as {
+      catalog: string;
+      x402Version: number;
+      protocol: string;
     };
-    expect(body.version).toBe(1);
-    expect(body.resources).toEqual([
-      "https://authichain.com/api/v1/agent-verify",
-      "https://authichain.com/api/x402",
-    ]);
-    expect(body.protocol).toBeUndefined();
+    const bareBody = (await bareRes!.json()) as {
+      catalog: string;
+      x402Version: number;
+      protocol: string;
+    };
+    expect(jsonBody.catalog).toBe("/api/x402/catalog");
+    const { timestamp: jsonTs, ...jsonRest } = jsonBody as typeof jsonBody & {
+      timestamp?: string;
+    };
+    const { timestamp: bareTs, ...bareRest } = bareBody as typeof bareBody & {
+      timestamp?: string;
+    };
+    expect(bareRest).toEqual(jsonRest);
+    expect(typeof jsonTs).toBe("string");
+    expect(typeof bareTs).toBe("string");
+    expect(bareBody.x402Version).toBe(2);
+    expect(bareBody.protocol).toBe("x402");
+    expect(bareBody).not.toHaveProperty("version");
   });
 
   it("GET /.well-known/agent-card.json is a 200 A2A card with x402 payment metadata", async () => {
@@ -201,7 +220,15 @@ describe("tryHandleX402", () => {
       expect(body.description).toContain(
         "A valid signature is not real-world truth"
       );
+      expect(body.description).toContain(
+        "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
+      );
       expect(body.skills.some(s => s.id === "paid-evidence-check")).toBe(true);
+      expect(body.skills.some(s => s.id === "dpp-readiness-check")).toBe(true);
+      expect(JSON.stringify(body)).not.toContain("is law from");
+      expect(JSON.stringify(body)).toContain(
+        "battery passport required from 18 February 2027"
+      );
       expect(body.x402.scheme).toBe("exact");
       expect(body.x402.payTo).toBe(env.X402_PAY_TO);
       expect(body.x402.amount).toBe("50000");
@@ -275,7 +302,9 @@ describe("tryHandleX402", () => {
     };
     expect(listing.result.tasks).toEqual([]);
     expect(listing.result.totalSize).toBe(0);
-    expect(JSON.stringify(listing)).not.toContain("private-peer-evidence-never-echo");
+    expect(JSON.stringify(listing)).not.toContain(
+      "private-peer-evidence-never-echo"
+    );
 
     const lookedUp = await tryHandleX402(post("GetTask", { id: taskId }));
     const lookup = (await lookedUp!.json()) as { error: { code: number } };
@@ -283,15 +312,21 @@ describe("tryHandleX402", () => {
   });
 
   it("retains only same-request batch task visibility", async () => {
-    const res = await tryHandleX402(req("/api/a2a", {
-      method: "POST",
-      headers: { "content-type": "application/json", "A2A-Version": "1.0" },
-      body: JSON.stringify([
-        { jsonrpc: "2.0", id: 1, method: "SendMessage",
-          params: { message: { parts: [{ text: "only-this-batch" }] } } },
-        { jsonrpc: "2.0", id: 2, method: "ListTasks", params: {} },
-      ]),
-    }));
+    const res = await tryHandleX402(
+      req("/api/a2a", {
+        method: "POST",
+        headers: { "content-type": "application/json", "A2A-Version": "1.0" },
+        body: JSON.stringify([
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "SendMessage",
+            params: { message: { parts: [{ text: "only-this-batch" }] } },
+          },
+          { jsonrpc: "2.0", id: 2, method: "ListTasks", params: {} },
+        ]),
+      })
+    );
     const replies = (await res!.json()) as Array<{
       result: { task?: { id: string }; tasks?: Array<{ history: unknown[] }> };
     }>;
@@ -304,7 +339,9 @@ describe("tryHandleX402", () => {
       method: "POST",
       headers: { "content-type": "application/json", "A2A-Version": "1.0" },
       body: JSON.stringify({
-        jsonrpc: "2.0", id: 1, method: "SendMessage",
+        jsonrpc: "2.0",
+        id: 1,
+        method: "SendMessage",
         params: { message: { parts: [{ text: "x".repeat(70_000) }] } },
       }),
     });
@@ -318,7 +355,9 @@ describe("tryHandleX402", () => {
       method: "POST",
       headers: { "content-type": "application/json", "A2A-Version": "1.0" },
       body: JSON.stringify({
-        jsonrpc: "2.0", id: 2, method: "SendMessage",
+        jsonrpc: "2.0",
+        id: 2,
+        method: "SendMessage",
         params: { message: { parts: [{ text: "🔥".repeat(20_000) }] } },
       }),
     });

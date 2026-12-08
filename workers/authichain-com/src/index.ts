@@ -4,6 +4,7 @@ import {
   renderVerifyManufacturerPage,
 } from "./verify-manufacturer-page.ts";
 import { isIsThisRealPath, renderIsThisRealPage } from "./is-this-real-page.ts";
+import { tryHandleSealVerify } from "./seal-verify-page";
 import { handleSalesInquiry } from './routes/sales';
 // The DPP regulatory timeline is shared with the Next.js page rather than
 // duplicated here: content/dpp/regulatory-timeline.json is the single source of
@@ -87,6 +88,7 @@ import {
   renderSampleAuditPage,
 } from "./battery-sample-audit-page";
 import { tryHandleBatteryPassportSample } from "./battery-passport-sample-page";
+import { isNonLithiumPath, renderNonLithiumPage } from "./battery-non-lithium-page";
 import { tryHandleCoffee } from "./coffee-page";
 import {
   dppCheckCompleteEvent,
@@ -3271,6 +3273,9 @@ interface Env {
   X402_USDC_ASSET?: string;
   X402_PRICE_USD?: string;
   X402_DAILY_CAP_USD?: string;
+  /** PayAI merchant JWT credentials for authenticated /settle (secrets). */
+  PAYAI_API_KEY_ID?: string;
+  PAYAI_API_KEY_SECRET?: string;
   /** Public auth_seals read for paid verify. Service role stays a secret. */
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
@@ -3586,6 +3591,13 @@ async function handleAuthichainCom(
         headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
       });
     }
+    if (isNonLithiumPath(p)) {
+      return new Response(renderNonLithiumPage(), {
+        headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+    const sealVerify = await tryHandleSealVerify(request);
+    if (sealVerify) return sealVerify;
     if (isIsThisRealPath(p)) {
       return new Response(renderIsThisRealPage(), {
         headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
