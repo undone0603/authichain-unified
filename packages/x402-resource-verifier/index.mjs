@@ -37,8 +37,9 @@ const evidenceJson = x => {
   if (!evidenceBytesValid(x)) return null;
   try { return JSON.parse(Buffer.from(x.contentBase64, "base64").toString("utf8")); } catch { return null; }
 };
-const evidenceOk = (idx, ids, kinds) => Array.isArray(ids) && ids.length > 0 && ids.every(id => {
-  const x = idx.get(id); return evidenceBytesValid(x) && (!kinds || kinds.includes(x.kind));
+const evidenceOk = (idx, ids, kinds, verifyEvidence) => Array.isArray(ids) && ids.length > 0 && ids.every(id => {
+  const x = idx.get(id);
+  return evidenceBytesValid(x) && (!kinds || kinds.includes(x.kind)) && typeof verifyEvidence === "function" && verifyEvidence(x) === true;
 });
 const domain = (ok, reason, points, weight) => ({ status: ok ? "pass" : "fail", reasons: ok ? [] : [reason], points: ok ? points : 0, weight });
 
