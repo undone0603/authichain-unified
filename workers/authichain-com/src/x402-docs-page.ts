@@ -190,7 +190,7 @@ export function renderX402DocsPage(): string {
       mono: true,
     },
     {
-      label: "Fan-out",
+      label: "Well-known (no extension)",
       value: p.fanoutUrl,
       href: p.fanoutUrl,
       mono: true,
@@ -350,7 +350,7 @@ ${CHECKOUT_EMAIL_FORM_CSS}
         <figure>
           <figcaption>curl — catalog</figcaption>
           <pre><code>curl -sS https://authichain.com/api/x402/catalog</code></pre>
-          <p>Machine-readable paid endpoints, price, payTo, and health URL. Same numbers as health — not a second price list. Catalog also at <a href="${esc(p.wellKnownUrl)}"><code>/.well-known/x402.json</code></a>. x402scan fan-out is <a href="${esc(p.fanoutUrl)}"><code>/.well-known/x402</code></a>. OpenAPI with <code>x-payment-info</code> is <a href="${esc(p.openApiUrl)}"><code>/openapi.json</code></a>.</p>
+          <p>Machine-readable paid endpoints, price, payTo, and health URL. Same numbers as health — not a second price list. Catalog also at <a href="${esc(p.wellKnownUrl)}"><code>/.well-known/x402.json</code></a> and <a href="${esc(p.fanoutUrl)}"><code>/.well-known/x402</code></a> (same body). OpenAPI with <code>x-payment-info</code> is <a href="${esc(p.openApiUrl)}"><code>/openapi.json</code></a>.</p>
         </figure>
         <figure>
           <figcaption>curl — settle retry (Agent A → AuthiChain)</figcaption>
@@ -371,7 +371,7 @@ ${CHECKOUT_EMAIL_FORM_CSS}
       <dl class="spec">
         <dt>Catalog</dt><dd class="mono"><a href="${esc(p.catalogUrl)}">${esc(p.catalogUrl)}</a></dd>
         <dt>Well-known</dt><dd class="mono"><a href="${esc(p.wellKnownUrl)}">${esc(p.wellKnownUrl)}</a></dd>
-        <dt>Fan-out</dt><dd class="mono"><a href="${esc(p.fanoutUrl)}">${esc(p.fanoutUrl)}</a></dd>
+        <dt>Well-known (no extension)</dt><dd class="mono"><a href="${esc(p.fanoutUrl)}">${esc(p.fanoutUrl)}</a></dd>
         <dt>OpenAPI</dt><dd class="mono"><a href="${esc(p.openApiUrl)}">${esc(p.openApiUrl)}</a></dd>
         <dt>Health</dt><dd class="mono"><a href="${esc(p.healthUrl)}">${esc(p.healthUrl)}</a></dd>
         <dt>Pricing</dt><dd class="mono"><a href="https://authichain.com/pricing">Pricing</a></dd>

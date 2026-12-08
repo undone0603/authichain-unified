@@ -47,6 +47,7 @@ import {
 } from "./rate-limit";
 import { getDb } from "../db";
 import { getOpsSummary } from "./db-helpers";
+import { isRetryableFulfillment } from "../../src/lib/retryable-fulfillment";
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -109,7 +110,10 @@ export function createApp() {
       const message = getErrorMessage(err);
       console.error(`[Stripe Webhook] Error: ${message}`);
       // PM-338: duplicate guard unavailable -> 500 so Stripe retries.
-      if ((err as { name?: string } | null)?.name === "StripeEventClaimUnavailableError") {
+      if (
+        (err as { name?: string } | null)?.name === "StripeEventClaimUnavailableError" ||
+        isRetryableFulfillment(err)
+      ) {
         return res.status(500).json({ error: "Temporarily unavailable; retry" });
       }
       res.status(400).json({ error: message });
