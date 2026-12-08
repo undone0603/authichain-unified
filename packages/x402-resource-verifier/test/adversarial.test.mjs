@@ -43,6 +43,18 @@ test("rejects duplicate evidence identifiers before appraisal",()=>{
   const {evidence,submission}=fixture();
   assert.throws(()=>assess(submission,[...evidence,evidence[0]]),/duplicate_or_invalid_evidence_set/);
 });
+test("appraisal accepts evidence only after trusted Ed25519 attestation verification",async()=>{
+  const keys=generateKeyPairSync("ed25519");
+  const privateKey=keys.privateKey.export({type:"pkcs8",format:"pem"}).toString();
+  const publicKey=keys.publicKey.export({type:"spki",format:"pem"}).toString();
+  const {evidence,submission}=fixture();
+  const signer={sign:async({message})=>cryptoSign(null,message,privateKey)};
+  const attested=await Promise.all(evidence.map(e=>attestCollectedEvidence({...e,collectorId:"test-collector.v1"},{signer,keyId:"test-collector",keyVersion:"v1"})));
+  const trustedPublicKeys={"test-collector:v1":publicKey};
+  const result=assessResource(submission,attested,{verifyEvidence:e=>verifyCollectedEvidenceAttestation(e,{trustedPublicKeys})});
+  assert.equal(result.score,100);
+  assert.equal(result.status,"verified_eligible");
+});
 test("rejects forged settlement receipt even when submitter sets protocolVerified",()=>{
   const {evidence,submission}=fixture(); const i=evidence.findIndex(x=>x.id==="receipt");
   evidence[i]=preserveEvidence([{id:"receipt",kind:"protocol_settlement_receipt",content:JSON.stringify({protocol:"x402",status:"settled",finalized:true,chainId:8453,transactionHash:"c".repeat(64),asset:"USDC",amount:"0.05",paymentRequestId:"req-1"})}])[0];
