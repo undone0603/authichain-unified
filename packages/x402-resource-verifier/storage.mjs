@@ -22,6 +22,21 @@ export function createPostgresEvidenceStore(db,{verifyManifest}={}) {
         throw error;
       }
     },
+    async getEvidence({submissionId}) {
+      const result=await db.query(
+        "select evidence_id as id,kind,collector_id as \"collectorId\",collector_operator as \"collectorOperator\",attestation_json as \"collectorAttestation\",source_url as \"sourceUrl\",media_type as \"mediaType\",byte_length as \"byteLength\",sha256,encode(content_bytes,'base64') as \"contentBase64\" from public.x402_evidence_objects where submission_id=$1 order by evidence_id",
+        [submissionId]
+      );
+      return result.rows;
+    },
+    async getManifest({submissionId,manifestDigest}) {
+      const result=await db.query(
+        "select manifest_json,signature_json from public.x402_manifests where submission_id=$1 and manifest_digest=$2",
+        [submissionId,manifestDigest]
+      );
+      if (!result.rows.length) return null;
+      return {...result.rows[0].manifest_json,signature:result.rows[0].signature_json};
+    },
     async saveManifest({submissionId,manifest}) {
       if (!manifest?.digest || !manifest?.signature?.value || manifest.signature.algorithm!=="Ed25519" || typeof verifyManifest!=="function" || await verifyManifest(manifest)!==true)
         throw new Error("verified_signed_manifest_required");
