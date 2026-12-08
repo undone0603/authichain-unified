@@ -31,7 +31,7 @@ export function preserveEvidence(items = [], observedAt = new Date().toISOString
 const indexEvidence = evidence => new Map((evidence ?? []).map(x => [x.id, x]));
 const evidenceBytesValid = x => {
   if (!x || !hex(x.sha256, [64]) || typeof x.contentBase64 !== "string") return false;
-  try { return digest(Buffer.from(x.contentBase64, "base64")) === x.sha256.toLowerCase(); } catch { return false; }
+  try { const bytes=Buffer.from(x.contentBase64,"base64"); return bytes.toString("base64")===x.contentBase64 && digest(bytes)===x.sha256.toLowerCase(); } catch { return false; }
 };
 const evidenceJson = x => {
   if (!evidenceBytesValid(x)) return null;
