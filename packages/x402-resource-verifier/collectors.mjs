@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+const attest = async (items,collectorId,attestEvidence) => Promise.all(items.map(async item=>{ const e={...item,collectorId}; return typeof attestEvidence==="function" ? attestEvidence(e) : e; }));
 const jsonBytes = value => Buffer.from(JSON.stringify(value, null, 2) + "\n");
 const hex = (v,n=64) => typeof v === "string" && v.length === n && /^[0-9a-f]+$/i.test(v);
 const safeUrl = (value, allowedHosts) => {
@@ -19,7 +20,7 @@ async function readBounded(response, maxBytes) {
 }
 
 /** Independently retrieves a pinned GitHub commit and its exact-SHA CI/check evidence. */
-export async function collectGitHubEvidence({ owner, repo, commitSha, token, fetchImpl = fetch, maxBytes = 2_000_000 }) {
+export async function collectGitHubEvidence({ owner, repo, commitSha, token, fetchImpl = fetch, maxBytes = 2_000_000, attestEvidence }) {
   if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo) || !hex(commitSha,40) && !hex(commitSha,64))
     throw new Error("invalid_github_target");
   const base = `https://api.github.com/repos/${owner}/${repo}`;
@@ -42,7 +43,7 @@ export async function collectGitHubEvidence({ owner, repo, commitSha, token, fet
   const checkPass = allChecks.length > 0 && allChecks.every(x => x.head_sha?.toLowerCase() === commitSha.toLowerCase() && x.status === "completed" && x.conclusion === "success");
   const statusPass = status.state === "success" && (status.statuses ?? []).every(x => x.state === "success");
   const evidence = [
-    {id:"github-commit-"+commitSha,kind:"github_commit_snapshot",sourceUrl:base+"/commits/"+commitSha,content:commitBytes,mediaType:"application/json"},
+    {id:"github-commit-"+commitSha,kind:"commit_history",sourceUrl:base+"/commits/"+commitSha,content:commitBytes,mediaType:"application/json"},
     {id:"github-checks-"+commitSha,kind:"ci_run",sourceUrl:base+"/commits/"+commitSha+"/check-runs",content:checksBytes,mediaType:"application/json"},
     {id:"github-status-"+commitSha,kind:"ci_status",sourceUrl:base+"/commits/"+commitSha+"/status",content:statusBytes,mediaType:"application/json"}
   ].map(x=>({...x,sha256:sha256(x.content),byteLength:x.content.length,contentBase64:x.content.toString("base64")}));
@@ -50,7 +51,7 @@ export async function collectGitHubEvidence({ owner, repo, commitSha, token, fet
 }
 
 /** Fetches allowlisted HTTPS documentation without following redirects or trusting submitted snapshots. */
-export async function collectDocumentationEvidence({ urls, allowedHosts, fetchImpl = fetch, maxBytes = 1_000_000 }) {
+export async function collectDocumentationEvidence({ urls, allowedHosts, fetchImpl = fetch, maxBytes = 1_000_000, attestEvidence }) {
   if (!Array.isArray(urls) || !Array.isArray(allowedHosts) || !allowedHosts.length) throw new Error("documentation_allowlist_required");
   const evidence = [];
   for (const raw of [...new Set(urls)]) {
@@ -60,7 +61,7 @@ export async function collectDocumentationEvidence({ urls, allowedHosts, fetchIm
     const item = {id:"docs-"+sha256(Buffer.from(u.href)).slice(0,20),kind:"official_documentation",sourceUrl:u.href,observedAt:new Date().toISOString(),mediaType:response.headers.get("content-type") || "application/octet-stream",byteLength:bytes.length,sha256:sha256(bytes),contentBase64:bytes.toString("base64")};
     evidence.push(item);
   }
-  return {collector:"authichain.docs.v1",independentFetch:true,evidence};
+  return {collector:"authichain.docs.v1",independentFetch:true,evidence:await attest(evidence,"authichain.docs.v1",attestEvidence)};
 }
 
 /**
@@ -68,7 +69,7 @@ export async function collectDocumentationEvidence({ urls, allowedHosts, fetchIm
  * A protocolDecoder must independently decode x402 payment/request correlation from receipt logs;
  * generic native/token transfers are never promoted to protocol settlements.
  */
-export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedChainId, transactionHash, finalityDepth = 12, protocolDecoder, fetchImpl = fetch }) {
+export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedChainId, transactionHash, finalityDepth = 12, protocolDecoder, fetchImpl = fetch, attestEvidence, evidenceIdPrefix = "" }) {
   const u = safeUrl(rpcUrl,allowedRpcOrigins);
   if (!Number.isSafeInteger(expectedChainId) || expectedChainId <= 0 || !hex(transactionHash)) throw new Error("invalid_rpc_target");
   const call = async (method,params) => {
@@ -107,14 +108,14 @@ export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedCh
 }
 
 /** Requires agreement from separately administered RPC operators before treating an observation as corroborated. */
-export async function collectRpcQuorum({ providers, minimumIndependentProviders = 2, fetchImpl = fetch, protocolDecoder }) {
+export async function collectRpcQuorum({ providers, minimumIndependentProviders = 2, fetchImpl = fetch, protocolDecoder, attestEvidence }) {
   if (!Array.isArray(providers) || providers.length < minimumIndependentProviders || minimumIndependentProviders < 2)
     throw new Error("independent_rpc_quorum_not_configured");
   const operators = providers.map(p=>p.operatorId);
   if (operators.some(x=>typeof x!=="string" || !x.trim()) || new Set(operators).size !== operators.length)
     throw new Error("rpc_operator_independence_not_established");
-  const results = await Promise.all(providers.map(p=>collectRpcEvidence({...p,fetchImpl,protocolDecoder})));
+  const results = await Promise.all(providers.map(p=>collectRpcEvidence({...p,fetchImpl,protocolDecoder,attestEvidence,evidenceIdPrefix:p.operatorId+"-"})));
   const canonical = results.map(r=>JSON.stringify({network:r.network,receipt:r.evidence.find(e=>e.kind==="protocol_settlement_receipt")?.sha256}));
   if (new Set(canonical).size !== 1) throw new Error("rpc_provider_disagreement");
-  return {collector:"authichain.rpc-quorum.v1",independentProviderCount:results.length,operatorIds:operators,evidence:results.flatMap((r,i)=>r.evidence.map(e=>({...e,id:operators[i]+"-"+e.id,collectorOperator:operators[i]})))};
+  return {collector:"authichain.rpc-quorum.v1",independentProviderCount:results.length,operatorIds:operators,evidence:results.flatMap((r,i)=>r.evidence.map(e=>({...e,collectorOperator:operators[i]})))};
 };
