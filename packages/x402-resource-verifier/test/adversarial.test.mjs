@@ -82,7 +82,7 @@ test("RPC collector rejects mismatched chain identity",async()=>{
 });
 test("authenticated intake rejects anonymous and detects altered evidence hash",async()=>{
   const store={createSubmission:async()=>({submissionId:"ok"})};
-  const handler=createSubmissionIntake({authenticate:async r=>r.headers.get("authorization")==="Bearer good"?{id:"user-1"}:null,store});
+  const handler=createSubmissionIntake({authenticate:async r=>r.headers.get("authorization")==="Bearer good"?{id:"user-1"}:null,operatorId:"00000000-0000-4000-8000-000000000001",store});
   const denied=await handler(new Request("https://local/submit",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"x"},body:JSON.stringify({submission:{},evidence:[]})}));
   assert.equal(denied.status,401);
   const bad=await handler(new Request("https://local/submit",{method:"POST",headers:{authorization:"Bearer good","content-type":"application/json","idempotency-key":"x"},body:JSON.stringify({submission:{},evidence:[{id:"e",kind:"x",contentBase64:Buffer.from("tampered").toString("base64"),sha256:"0".repeat(64)}]})}));
