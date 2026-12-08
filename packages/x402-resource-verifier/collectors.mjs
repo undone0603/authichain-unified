@@ -20,7 +20,7 @@ async function readBounded(response, maxBytes) {
 }
 
 /** Independently retrieves a pinned GitHub commit and its exact-SHA CI/check evidence. */
-export async function collectGitHubEvidence({ owner, repo, commitSha, token, fetchImpl = fetch, maxBytes = 2_000_000, attestEvidence }) {
+export async function collectGitHubEvidence({ owner, repo, commitSha, token, expectedMaintainerLogin, fetchImpl = fetch, maxBytes = 2_000_000, attestEvidence }) {
   if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo) || !hex(commitSha,40) && !hex(commitSha,64))
     throw new Error("invalid_github_target");
   const base = `https://api.github.com/repos/${owner}/${repo}`;
@@ -47,6 +47,17 @@ export async function collectGitHubEvidence({ owner, repo, commitSha, token, fet
     {id:"github-checks-"+commitSha,kind:"ci_run",sourceUrl:base+"/commits/"+commitSha+"/check-runs",content:checksBytes,mediaType:"application/json"},
     {id:"github-status-"+commitSha,kind:"ci_status",sourceUrl:base+"/commits/"+commitSha+"/status",content:statusBytes,mediaType:"application/json"}
   ].map(x=>({...x,sha256:sha256(x.content),byteLength:x.content.length,contentBase64:x.content.toString("base64"),observedAt:new Date().toISOString()}));
+  if (expectedMaintainerLogin) {
+    if (!token) throw new Error("github_maintainer_check_requires_user_token");
+    const [userBytes,repositoryBytes]=await Promise.all([get("/user"),get("")]);
+    const user=JSON.parse(userBytes.toString("utf8")), repository=JSON.parse(repositoryBytes.toString("utf8"));
+    if (user.login?.toLowerCase()!==expectedMaintainerLogin.toLowerCase()) throw new Error("github_maintainer_identity_mismatch");
+    if (repository.owner?.login?.toLowerCase()!==owner.toLowerCase()) throw new Error("github_repository_owner_mismatch");
+    if (repository.permissions?.admin===true || repository.permissions?.maintain===true) {
+      const proof=Buffer.from(JSON.stringify({authenticatedLogin:user.login,repository:repository.full_name,permissions:repository.permissions,checkedCommit:commitSha}));
+      evidence.push({id:"github-maintainer-"+commitSha,kind:"maintainer_authorization",sourceUrl:base,mediaType:"application/json",content:proof,sha256:sha256(proof),byteLength:proof.length,contentBase64:proof.toString("base64"),observedAt:new Date().toISOString()});
+    }
+  }
   if (commit.commit?.verification?.verified === true) evidence.push({...evidence[0],id:"github-signed-commit-"+commitSha,kind:"signed_commit"});
   const attested=await attest(evidence,"authichain.github.v1",attestEvidence);
   return {collector:"authichain.github.v1",independentFetch:true,commitSha:commit.sha,ciConclusion:checkPass && statusPass ? "success" : "not_verified",evidence:attested};
