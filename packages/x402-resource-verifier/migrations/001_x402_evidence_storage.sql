@@ -4,6 +4,7 @@ create extension if not exists pgcrypto;
 create table if not exists public.x402_submissions (
   submission_id uuid primary key,
   owner_id uuid not null references auth.users(id),
+  operator_id uuid not null references auth.users(id),
   idempotency_key text not null,
   request_sha256 char(64) not null,
   payload jsonb not null,
@@ -83,7 +84,7 @@ create or replace function public.x402_listing_requires_independent_approval()
 returns trigger language plpgsql as $$
 begin
   if new.status='published' then
-    if new.published_by is null or new.published_by = (select owner_id from public.x402_submissions where submission_id=new.submission_id) then
+    if new.published_by is null or new.published_by in (select owner_id from public.x402_submissions where submission_id=new.submission_id) or new.published_by in (select operator_id from public.x402_submissions where submission_id=new.submission_id) then
       raise exception 'independent_reviewer_required';
     end if;
     if not exists (
