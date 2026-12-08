@@ -6,7 +6,7 @@ const SHA = 'a'.repeat(40);
 // Job destination shape is verified against actual CircleCI statuses on main.
 const WORKFLOW = '49ccea43-060d-4fcb-b0fe-a1229ceb7512';
 const JOB = 'fa56472c-4a4b-4348-bda2-ef4cbbd1be9d';
-const URL = 'https://app.circleci.com/workflow/' + WORKFLOW + '/job/' + JOB;
+const CIRCLE_URL = 'https://app.circleci.com/workflow/' + WORKFLOW + '/job/' + JOB;
 function fixture() {
   return {
     repo: REPO, expectedSha: SHA, dispatchSha: SHA,
@@ -18,9 +18,11 @@ function fixture() {
       deployment_branch_policy: {protected_branches: true, custom_branch_policies: false},
       protection_rules: []},
     statuses: {total_count: 7,
-      statuses: REQUIRED.map(context => ({context, state: 'success', target_url: URL}))},
+      statuses: REQUIRED.map(context => ({context, state: 'success', target_url: CIRCLE_URL}))},
   };
 }
+const OWNER_REVIEW = () => ({type: 'required_reviewers', prevent_self_review: true,
+  reviewers: [{type: 'User', reviewer: {login: 'Z-kie'}}]});
 function rejects(change, why) {const x=fixture();change(x);assert.throws(() => assertReleasePolicy(x), why);}
 
 test('accepts exact main SHA, protected branch, no human gate and all seven successful jobs', () => {
@@ -31,7 +33,7 @@ test('preserves legacy CircleCI URL support from main without accepting mixed fo
   const legacyURL = 'https://circleci.com/gh/undone0603/authichain-unified/2914';
   for (const status of x.statuses.statuses) status.target_url = legacyURL;
   assert.equal(assertReleasePolicy(x).checks, 7);
-  x.statuses.statuses[0].target_url = URL;
+  x.statuses.statuses[0].target_url = CIRCLE_URL;
   assert.throws(() => assertReleasePolicy(x), /mixed CircleCI workflows/);
 });
 test('accepts the current CircleCI app job format from main', () => {
@@ -47,6 +49,36 @@ test('rejects wrong repository, malformed SHA, dispatch mismatch and stale main'
   rejects(x => x.branch.commit.sha = 'b'.repeat(40), /main has moved/);
   rejects(x => x.branch.protected = false, /not protected/);
 });
+test('accepts ancestor match when live main is ahead and SHA_MATCH_PATH is ancestor', () => {
+  const x = fixture();
+  x.shaMatchPath = 'ancestor';
+  x.dispatchSha = 'b'.repeat(40);
+  x.branch.commit.sha = 'b'.repeat(40);
+  assert.deepEqual(assertReleasePolicy(x), {sha: SHA, checks: 7, environment: ENV});
+});
+test('ancestor path still requires all seven CircleCI jobs on expected_sha', () => {
+  const x = fixture();
+  x.shaMatchPath = 'ancestor';
+  x.dispatchSha = 'b'.repeat(40);
+  x.branch.commit.sha = 'b'.repeat(40);
+  x.statuses.statuses[0].state = 'pending';
+  assert.throws(() => assertReleasePolicy(x), /test-workers/);
+});
+test('ancestor path rejects when expected_sha is still live main HEAD', () => {
+  const x = fixture();
+  x.shaMatchPath = 'ancestor';
+  assert.throws(() => assertReleasePolicy(x), /behind main HEAD/);
+});
+test('ancestor path rejects when dispatch SHA is not live main HEAD', () => {
+  const x = fixture();
+  x.shaMatchPath = 'ancestor';
+  x.dispatchSha = 'c'.repeat(40);
+  x.branch.commit.sha = 'b'.repeat(40);
+  assert.throws(() => assertReleasePolicy(x), /dispatch not from current main/);
+});
+test('unknown SHA match path is rejected', () => {
+  rejects(x => x.shaMatchPath = 'maybe', /unknown SHA match path/);
+});
 test('requires active main PR ruleset with no explicit bypass actor', () => {
   rejects(x => x.ruleset.enforcement = 'disabled', /ruleset/);
   rejects(x => x.ruleset.conditions.ref_name.include = ['refs/heads/dev'], /ruleset/);
@@ -60,6 +92,16 @@ test('requires the exact environment and protected branch restrictions', () => {
   rejects(x => x.environment.deployment_branch_policy.custom_branch_policies = true, /environment/);
   rejects(x => x.environment.protection_rules = [{type: 'required_reviewers'}], /environment/);
   rejects(x => x.environment.protection_rules = [{type: 'wait_timer'}], /environment/);
+  // Owner-chosen human gate (2026-11-25): one named reviewer who is not the dispatcher.
+  const reviewed = fixture();
+  reviewed.environment.protection_rules = [{type: 'branch_policy'}, OWNER_REVIEW()];
+  assert.deepEqual(assertReleasePolicy(reviewed), {sha: SHA, checks: 7, environment: ENV});
+  rejects(x => x.environment.protection_rules = [{...OWNER_REVIEW(), reviewers: []}], /environment/);
+  rejects(x => x.environment.protection_rules = [{...OWNER_REVIEW(), prevent_self_review: false}], /environment/);
+  rejects(x => x.environment.protection_rules = [{...OWNER_REVIEW(), prevent_self_review: undefined}], /environment/);
+  rejects(x => x.environment.protection_rules = [OWNER_REVIEW(), OWNER_REVIEW()], /environment/);
+  rejects(x => x.environment.protection_rules = [OWNER_REVIEW(), {type: 'wait_timer', wait_timer: 0}], /environment/);
+  rejects(x => x.environment.protection_rules = [{type: 'branch_policy'}, OWNER_REVIEW(), {type: 'custom'}], /environment/);
   // GitHub API echo of protected_branches — must still pass.
   const withBranchPolicy = fixture();
   withBranchPolicy.environment.protection_rules = [{type: 'branch_policy'}];
@@ -70,14 +112,14 @@ test('fails when any required status is absent, failed, pending or has a fake de
   rejects(x => {x.statuses.statuses.pop();x.statuses.total_count = 6;}, /status evidence/);
   rejects(x => {x.statuses.statuses[0].state = 'pending';}, /test-workers/);
   rejects(x => {x.statuses.statuses[0].state = 'failure';}, /test-workers/);
-  rejects(x => {x.statuses.statuses[0].target_url = URL.replace('app.circleci.com', 'app.circleci.com.evil.test');}, /test-workers/);
+  rejects(x => {x.statuses.statuses[0].target_url = CIRCLE_URL.replace('app.circleci.com', 'app.circleci.com.evil.test');}, /test-workers/);
   rejects(x => {x.statuses.statuses[0].target_url = URL + '/evil';}, /test-workers/);
   rejects(x => {x.statuses.statuses[0].target_url = 'https://circleci.com/gh/undone0603/authichain-unified/2914/extra';}, /test-workers/);
   rejects(x => {x.statuses.statuses[0].target_url = 'https://circleci.com/gh/other-owner/authichain-unified/2914';}, /test-workers/);
   rejects(x => {x.statuses.statuses[0].target_url = 'https://circleci.com/gh/undone0603/authichain-unified/2914';}, /mixed CircleCI workflows/);
-  rejects(x => {x.statuses.statuses[0].target_url = URL.replace('/job/', '/task/');}, /test-workers/);
-  rejects(x => {x.statuses.statuses[0].target_url = URL.replace(JOB, 'invalid-uuid');}, /test-workers/);
-  rejects(x => {x.statuses.statuses[0].target_url = URL.replace(WORKFLOW, '11111111-2222-3333-4444-555555555555');}, /mixed CircleCI workflows/);
+  rejects(x => {x.statuses.statuses[0].target_url = CIRCLE_URL.replace('/job/', '/task/');}, /test-workers/);
+  rejects(x => {x.statuses.statuses[0].target_url = CIRCLE_URL.replace(JOB, 'invalid-uuid');}, /test-workers/);
+  rejects(x => {x.statuses.statuses[0].target_url = CIRCLE_URL.replace(WORKFLOW, '11111111-2222-3333-4444-555555555555');}, /mixed CircleCI workflows/);
   rejects(x => {x.statuses.total_count = 101;}, /status evidence/);
 });
 test('newest status for each context wins over previously green result', () => {
@@ -96,6 +138,27 @@ test('read-only live verifier accepts only four scoped GitHub reads', async () =
   assert.equal(paths.length,4);
   assert(paths.every(p => p in responses));
 });
+
+test('live verifier honors an explicit protected deployment environment override', async () => {
+  const x = fixture();
+  const name = 'production-cloudflare-edge-router';
+  x.environment.name = name;
+  const paths = [];
+  const responses = {'/branches/main':x.branch,
+    ['/rulesets/' + RULESET]:x.ruleset,
+    ['/environments/' + name]:x.environment,
+    ['/commits/' + SHA + '/status?per_page=100']:x.statuses};
+  const fakeFetch = async url => {
+    const path = url.replace('https://api.github.com/repos/' + REPO, '');
+    paths.push(path);
+    return {ok:true,json:async()=>responses[path]};
+  };
+  const result = await verifyLive({GH_TOKEN:'token',REPOSITORY:REPO,TARGET_SHA:SHA,
+    DISPATCH_SHA:SHA,RELEASE_ENVIRONMENT:name},fakeFetch);
+  assert.equal(result.environment, name);
+  assert(paths.includes('/environments/' + name));
+});
+
 test('missing GitHub response rejects the release before deployment', async () => {
   await assert.rejects(verifyLive({GH_TOKEN:'token',REPOSITORY:REPO,TARGET_SHA:SHA,DISPATCH_SHA:SHA},
     async()=>({ok:false,status:404})),/HTTP 404/);
@@ -108,17 +171,21 @@ test('payment Worker edge release remains manual-only, SHA-pinned and policy-pro
   );
   assert.match(workflow, /^on:\n  workflow_dispatch:\n    inputs:\n      expected_sha:/m);
   assert.doesNotMatch(workflow, /^  push:/m);
-  assert.match(workflow, /if: github\.ref == 'refs\/heads\/main'/);
-  assert.match(workflow, /environment:\s*\n\s+name: production-cloudflare/);
+  assert.match(workflow, /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /environment:\s*\n\s+name: production-cloudflare-edge-router/);
   assert.match(workflow, /TARGET_SHA: \$\{\{ inputs\.expected_sha \}\}/);
   assert.match(workflow, /DISPATCH_SHA: \$\{\{ github\.sha \}\}/);
+  assert.match(workflow, /RELEASE_ENVIRONMENT: production-cloudflare-edge-router/);
+  assert.match(workflow, /runs-on: \[self-hosted, Linux, ARM64, authichain-deploy\]/);
+  assert.match(workflow, /pnpm install --frozen-lockfile --prefer-offline/);
+  assert.doesNotMatch(workflow, /minimumReleaseAge=0|no-frozen-lockfile/);
   assert.match(workflow, /test "\$\(git rev-parse HEAD\)" = "\$TARGET_SHA"/);
   assert.match(workflow, /node --test scripts\/ci\/autonomous-release-gate\.test\.mjs/);
   assert.match(workflow, /node scripts\/ci\/autonomous-release-gate\.mjs/);
   assert.match(workflow, /persist-credentials: false/);
   // Payment Worker releases must not inherit broad repository token aliases.
-  assert.match(workflow, /secrets\.AUTHICHAIN_PRODUCTION_CLOUDFLARE_API_TOKEN/);
-  assert.match(workflow, /secrets\.AUTHICHAIN_PRODUCTION_CLOUDFLARE_ACCOUNT_ID/);
+  assert.match(workflow, /CF_TOKEN: \$\{\{ secrets\.[A-Z0-9_]+ \}\}/);
+  assert.match(workflow, /CF_ACCOUNT: \$\{\{ secrets\.[A-Z0-9_]+ \}\}/);
   assert.doesNotMatch(workflow, /secrets\.CLOUDFLARE_API_TOKEN/);
   assert.doesNotMatch(workflow, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
   assert.ok(
@@ -137,4 +204,39 @@ test('payment Worker edge release remains manual-only, SHA-pinned and policy-pro
   const promotion = publish.indexOf('promote-worker-version.mjs authichain-edge-router');
   assert.ok(guards[0] < upload && upload < guards[1] && guards[1] < promotion,
     'slow upload must not permit an unapproved newer main SHA to be published');
+
+});
+
+test('live verifier on ancestor path still reads CircleCI statuses for expected_sha', async () => {
+  const x = fixture();
+  x.branch.commit.sha = 'b'.repeat(40);
+  const paths=[];
+  const responses = {'/branches/main':x.branch,
+    ['/rulesets/' + RULESET]:x.ruleset,
+    ['/environments/' + ENV]:x.environment,
+    ['/commits/' + SHA + '/status?per_page=100']:x.statuses};
+  const fakeFetch = async url => {const path = url.replace('https://api.github.com/repos/' + REPO, '');
+    paths.push(path);return {ok:true,json:async()=>responses[path]};};
+  assert.equal((await verifyLive({GH_TOKEN:'test-token',REPOSITORY:REPO,TARGET_SHA:SHA,
+    DISPATCH_SHA:'b'.repeat(40),SHA_MATCH_PATH:'ancestor'},fakeFetch)).checks,7);
+  assert.equal(paths.filter(p => p.startsWith('/commits/')).join(),
+    '/commits/' + SHA + '/status?per_page=100');
+});
+
+test('candidate requires exact main, the AuthiChain product gate, and database integration', () => {
+  const x = fixture();
+  x.candidate = true;
+  x.statuses.statuses.pop();
+  for (const name of ['authichain-quality-gate', 'runtime-db-attestation-postgres']) {
+    x.statuses.statuses.push({context: 'ci/circleci: ' + name, state: 'success', target_url: CIRCLE_URL});
+  }
+  x.statuses.total_count = x.statuses.statuses.length;
+  assert.equal(assertReleasePolicy(x).checks, 8);
+  assert.throws(() => assertReleasePolicy({...x, candidate: false}), /main-quality-gate/);
+  assert.throws(() => assertReleasePolicy({...x, shaMatchPath: 'ancestor'}), /candidate requires/);
+  for (const status of x.statuses.statuses.slice(-2)) {
+    status.state = 'pending';
+    assert.throws(() => assertReleasePolicy(x), new RegExp(status.context));
+    status.state = 'success';
+  }
 });

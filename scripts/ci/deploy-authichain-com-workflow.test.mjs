@@ -28,13 +28,13 @@ test("Publish uses versions upload + API promote, not wrangler deploy", () => {
   assert.doesNotMatch(yml, /secret put AUTHICHAIN_ATTESTATION_PRIVATE_KEY/);
 });
 
-test("both jobs run on the self-hosted WSL runner with IPv4 NODE_OPTIONS", () => {
+test("both jobs run on the dedicated self-hosted publish runner with IPv4 NODE_OPTIONS", () => {
   assert.match(
     yml,
-    /runs-on: \[self-hosted, Linux, ARM64, authichain-wsl\]/
+    /runs-on: \[self-hosted, Linux, ARM64, authichain-deploy\]/
   );
   assert.equal(
-    (yml.match(/runs-on: \[self-hosted, Linux, ARM64, authichain-wsl\]/g) || []).length,
+    (yml.match(/runs-on: \[self-hosted, Linux, ARM64, authichain-deploy\]/g) || []).length,
     2
   );
   assert.doesNotMatch(yml, /runs-on: ubuntu-24\.04/);
@@ -49,23 +49,22 @@ test("shared self-hosted workspace is restored to a full tree after every checko
   assert.equal(titles.length, 2, "verify and deploy jobs must each restore the tree");
   const first = yml.indexOf("- name: Restore full tree after sparse checkout");
   const second = yml.indexOf("- name: Restore full tree after sparse checkout", first + 1);
-  const checkouts = [];
-  let from = 0;
-  while (true) {
-    const at = yml.indexOf("uses: actions/checkout@v4", from);
-    if (at === -1) break;
-    checkouts.push(at);
-    from = at + 1;
-  }
+  // Accept version-tagged or full-SHA checkout actions; retain the
+  // fail-closed count/order checks for both restored self-hosted jobs.
+  const checkouts = [
+    ...yml.matchAll(/uses: actions\/checkout@(?:v\d+|[0-9a-f]{40})\b/g),
+  ].map(match => match.index);
   assert.equal(checkouts.length, 2);
   assert.ok(checkouts[0] < first && first < checkouts[1], "first restore follows the verify checkout");
   assert.ok(checkouts[1] < second, "second restore follows the deploy checkout");
+  assert.ok(first < yml.indexOf("- name: Resolve expected SHA vs current main"));
   assert.ok(first < yml.indexOf("- name: Test fail-closed automated release policy"));
-  assert.ok(second < yml.indexOf("- name: Confirm checked-out and current main SHA"));
+  assert.ok(second < yml.indexOf("- name: Use runner pnpm + Node 22"));
+  assert.ok(second < yml.indexOf("- name: Confirm checked-out SHA and main identity"));
   assert.ok(second < yml.indexOf("- name: Install pinned dependencies"));
 
   const verifyRestore = step("Restore full tree after sparse checkout");
-  const deployRestore = yml.slice(second, yml.indexOf("- name: Confirm checked-out and current main SHA"));
+  const deployRestore = yml.slice(second, yml.indexOf("- name: Use runner pnpm + Node 22"));
   for (const block of [verifyRestore, deployRestore]) {
     assert.match(block, /if: runner\.environment == 'self-hosted'/);
     assert.match(block, /set -euo pipefail/);
@@ -83,6 +82,30 @@ test("shared self-hosted workspace is restored to a full tree after every checko
   }
   assert.match(verifyRestore, /steps\.head\.outputs\.sha/);
   assert.match(deployRestore, /needs\.verify\.outputs\.sha/);
+});
+
+test("SHA pin requires the exact current protected main commit", () => {
+  const pin = step("Pin dispatch commit");
+  assert.match(pin, /\[\[ "\$TARGET_SHA" =~ \^\[a-f0-9\]\{40\}\$ \]\]/);
+  assert.match(pin, /test "\$TARGET_SHA" = "\$DISPATCH_SHA"/);
+  assert.match(pin, /test "\$REF" = "refs\/heads\/main"/);
+  assert.match(pin, /test "\$REF_PROTECTED" = "true"/);
+  const resolve = step("Resolve expected SHA vs current main");
+  assert.match(resolve, /git fetch --no-tags origin main/);
+  assert.match(resolve, /test "\$\(git rev-parse origin\/main\)" = "\$TARGET_SHA"/);
+  assert.match(resolve, /resolve-com-deploy-sha\.mjs/);
+  const confirm = step("Confirm checked-out SHA and main identity");
+  assert.match(confirm, /test "\$\(git rev-parse HEAD\)" = "\$TARGET_SHA"/);
+  assert.match(confirm, /test "\$\(git rev-parse origin\/main\)" = "\$TARGET_SHA"/);
+  assert.match(confirm, /resolve-com-deploy-sha\.mjs/);
+  assert.match(yml, /ref: \$\{\{ steps\.head\.outputs\.sha \}\}/);
+  assert.match(yml, /ref: \$\{\{ needs\.verify\.outputs\.sha \}\}/);
+  assert.equal((yml.match(/SHA_MATCH_PATH: exact-head/g) || []).length, 2);
+  assert.doesNotMatch(yml, /steps\.match\.outputs\.path/);
+  assert.match(yml, /github\.ref_protected && github\.sha == inputs\.expected_sha/);
+  assert.match(yml, /^\s+cancel-in-progress: false\s*$/m);
+  assert.equal((yml.match(/^[ \t]+fetch-depth: 0[ \t]*$/gm) || []).length, 2);
+  assert.doesNotMatch(yml, /^[ \t]+fetch-depth: 1[ \t]*$/m);
 });
 
 test("x402 secrets stay pinned and this publish does not re-put them", () => {
@@ -115,4 +138,3 @@ test("agent-verify exports coerceSealBody and listedSealId for the worker bundle
   assert.match(routes, /from "\.\.\/\.\.\/\.\.\/src\/lib\/agent-verify"/);
   assert.match(routes, /from "\.\.\/\.\.\/\.\.\/src\/lib\/paid-seal-verify"/);
 });
-

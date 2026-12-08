@@ -9,9 +9,10 @@ on:
         required: true
 
 permissions:
+  actions: read
   contents: read
   statuses: read
-  actions: read
+  deployments: read
 
 concurrency:
   group: deploy-authichain-com
@@ -20,10 +21,10 @@ concurrency:
 jobs:
   verify:
     name: Verify exact-main commit and CircleCI gate
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.sha == inputs.expected_sha
     # Self-hosted: GitHub-hosted ubuntu is billing-locked on this account.
-    # Free path is the local WSL runner (wsl-zac-arm64 / authichain-wsl).
-    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    # Free path is the dedicated local WSL publish runner (wsl-deploy-arm64 / authichain-deploy).
+    runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 5
     env:
       NODE_OPTIONS: "--dns-result-order=ipv4first --no-network-family-autoselection"
@@ -35,19 +36,26 @@ jobs:
         env:
           TARGET_SHA: ${{ inputs.expected_sha }}
           DISPATCH_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          REF_PROTECTED: ${{ github.ref_protected }}
         run: |
           set -euo pipefail
-          [[ "$TARGET_SHA" =~ ^[[:xdigit:]]{40}$ ]]
+          [[ "$TARGET_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$REF" = "refs/heads/main"
+          test "$REF_PROTECTED" = "true"
           test "$TARGET_SHA" = "$DISPATCH_SHA"
           echo "sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
       # Separately tested, fail-closed automated protection instead of a human
       # environment reviewer. Missing/stale evidence stops the release.
-      - uses: actions/checkout@v4
+      # Always check out expected_sha. The release requires exact current main,
+      # never an ancestor/stale commit. fetch-depth: 0 is retained so the
+      # resolver can independently compare the pinned commit with origin/main.
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.head.outputs.sha }}
           persist-credentials: false
           clean: true
-          fetch-depth: 1
+          fetch-depth: 0
       # Sparse-checkout settings persist in the shared self-hosted work dir
       # (gov-engine.yml and agentz-orchestration.yml check out two files), so a
       # job that inherits them sees a partial tree while HEAD still names the
@@ -80,48 +88,61 @@ jobs:
           node --version
           echo "NODE=$(command -v node)" >> "$GITHUB_ENV"
           echo "PATH=$PATH" >> "$GITHUB_ENV"
+      - name: Resolve expected SHA vs current main
+        env:
+          TARGET_SHA: ${{ steps.head.outputs.sha }}
+          MAIN_REF: origin/main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          test "$(git rev-parse origin/main)" = "$TARGET_SHA"
+          node "$GITHUB_WORKSPACE/scripts/ci/resolve-com-deploy-sha.mjs"
       - name: Test fail-closed automated release policy
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
           echo "cwd=$(pwd) head=$(git rev-parse HEAD) node=$(command -v node)"
-          if ! test -f scripts/ci/autonomous-release-gate.test.mjs || ! test -f scripts/ci/autonomous-release-gate.mjs; then
+          if ! test -f scripts/ci/autonomous-release-gate.test.mjs || ! test -f scripts/ci/autonomous-release-gate.mjs || ! test -f scripts/ci/resolve-com-deploy-sha.test.mjs || ! test -f scripts/ci/resolve-com-deploy-sha.mjs; then
             echo "::error::Release-gate files missing from the worktree after checkout."
             if [ -d scripts/ci ]; then ls -la scripts/ci; elif [ -d scripts ]; then ls -la scripts; else echo "no scripts directory"; fi
             git status --short | head -50
             git ls-files -v | awk '$1 == "S" { print }' | head -50
             exit 1
           fi
-          ls -la scripts/ci/autonomous-release-gate*
+          ls -la scripts/ci/autonomous-release-gate* scripts/ci/resolve-com-deploy-sha*
           node --test "$GITHUB_WORKSPACE/scripts/ci/autonomous-release-gate.test.mjs"
+          node --test "$GITHUB_WORKSPACE/scripts/ci/resolve-com-deploy-sha.test.mjs"
       - name: Enforce automated exact-main release policy
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           TARGET_SHA: ${{ steps.head.outputs.sha }}
           DISPATCH_SHA: ${{ github.sha }}
+          SHA_MATCH_PATH: exact-head
         run: node "$GITHUB_WORKSPACE/scripts/ci/autonomous-release-gate.mjs"
 
   deploy:
     name: Publish exact automatically policy-approved Worker
     needs: verify
-    if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.sha == inputs.expected_sha
+    runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 30
     environment:
       name: production-cloudflare
     env:
       NODE_OPTIONS: "--dns-result-order=ipv4first --no-network-family-autoselection"
     permissions:
+      actions: read
       contents: read
       statuses: read
+      deployments: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify.outputs.sha }}
           persist-credentials: false
           clean: true
-          fetch-depth: 1
+          fetch-depth: 0
       # Sparse-checkout settings persist in the shared self-hosted work dir
       # (gov-engine.yml and agentz-orchestration.yml check out two files), so a
       # job that inherits them sees a partial tree while HEAD still names the
@@ -141,16 +162,6 @@ jobs:
           test -f scripts/ci/parse-wrangler-version-id.mjs
           test -f scripts/ci/promote-worker-version.mjs
           test -f workers/authichain-com/wrangler.toml
-      - name: Confirm checked-out and current main SHA
-        env:
-          EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          HEAD_SHA=$(node --input-type=module -e "const r=await fetch('https://api.github.com/repos/' + process.env.REPOSITORY + '/branches/main',{headers:{authorization:'Bearer ' + process.env.GH_TOKEN,accept:'application/vnd.github+json'}});if(!r.ok)process.exit(1);const d=await r.json();console.log(d.commit.sha)")
-          test "$HEAD_SHA" = "$EXPECTED_SHA"
       - name: Use runner pnpm + Node 22
         run: |
           set -euo pipefail
@@ -164,7 +175,18 @@ jobs:
           command -v node
           node --version
           echo "PATH=$PATH" >> "$GITHUB_ENV"
+      - name: Confirm checked-out SHA and main identity
+        env:
+          TARGET_SHA: ${{ needs.verify.outputs.sha }}
+          MAIN_REF: origin/main
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          git fetch --no-tags origin main
+          test "$(git rev-parse origin/main)" = "$TARGET_SHA"
+          node "$GITHUB_WORKSPACE/scripts/ci/resolve-com-deploy-sha.mjs"
       - name: Install pinned dependencies
+        timeout-minutes: 15
         env:
           npm_config_build_from_source: "false"
         run: pnpm install --frozen-lockfile --prefer-offline --config.minimumReleaseAge=0
@@ -187,6 +209,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           TARGET_SHA: ${{ needs.verify.outputs.sha }}
           DISPATCH_SHA: ${{ github.sha }}
+          SHA_MATCH_PATH: exact-head
         run: node "$GITHUB_WORKSPACE/scripts/ci/autonomous-release-gate.mjs"
       # Require these names to be configured ONLY as production-cloudflare environment secrets.
       # Never define these aliases as repository/org secrets: GitHub falls back to broader scope.
