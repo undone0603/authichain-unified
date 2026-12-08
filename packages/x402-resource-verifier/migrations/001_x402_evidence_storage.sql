@@ -89,6 +89,10 @@ begin
       join public.x402_manifests m on m.submission_id=a.submission_id and m.manifest_digest=a.manifest_digest
       where a.submission_id=new.submission_id and a.manifest_digest=new.manifest_digest
         and a.reviewer_id=new.published_by and a.decision='approve' and a.independence_attested
+        and m.manifest_json->>'status'='verified_eligible'
+        and m.signature_json is not null
+        and m.signature_json->>'algorithm'='Ed25519'
+        and nullif(m.signature_json->>'value','') is not null
     ) then raise exception 'approval_for_exact_manifest_required'; end if;
     new.published_at=coalesce(new.published_at,now());
   end if;
