@@ -63,10 +63,10 @@ create table if not exists public.x402_appraisals (
 
 create table if not exists public.x402_settlement_observations (
   chain_id bigint not null check (chain_id > 0),
-  transaction_hash char(66) not null check (transaction_hash ~ '^0x[0-9a-fA-F]{64}
+  transaction_hash char(66) not null check (transaction_hash ~ '^0x[0-9a-fA-F]{64}$'),
   payment_request_id text not null,
   submission_id uuid not null references public.x402_submissions(submission_id) on delete restrict,
-  receipt_sha256 char(64) not null check (receipt_sha256 ~ '^[0-9a-fA-F]{64}
+  receipt_sha256 char(64) not null check (receipt_sha256 ~ '^[0-9a-fA-F]{64}$'),
   observed_at timestamptz not null default now(),
   primary key(chain_id,transaction_hash),
   unique(chain_id,payment_request_id)
@@ -130,7 +130,7 @@ grant select on public.x402_listings to anon,authenticated;
 ),
   payment_request_id text not null,
   submission_id uuid not null references public.x402_submissions(submission_id) on delete restrict,
-  receipt_sha256 char(64) not null,
+  receipt_sha256 char(64) not null check (receipt_sha256 ~ '^[0-9a-fA-F]{64}$'),
   observed_at timestamptz not null default now(),
   primary key(chain_id,transaction_hash),
   unique(chain_id,payment_request_id)
@@ -255,7 +255,7 @@ grant select on public.x402_listings to anon,authenticated;
 ),
   payment_request_id text not null,
   submission_id uuid not null references public.x402_submissions(submission_id) on delete restrict,
-  receipt_sha256 char(64) not null,
+  receipt_sha256 char(64) not null check (receipt_sha256 ~ '^[0-9a-fA-F]{64}$'),
   observed_at timestamptz not null default now(),
   primary key(chain_id,transaction_hash),
   unique(chain_id,payment_request_id)
