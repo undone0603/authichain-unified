@@ -35,6 +35,14 @@ test("collector attestations are cryptographically bound to evidence bytes and i
   const altered={...signed,contentBase64:Buffer.from("replaced").toString("base64")};
   assert.equal(verifyCollectedEvidenceAttestation(altered,{trustedPublicKeys}),false);
 });
+test("appraisal fails closed when evidence has no trusted collector verifier",()=>{
+  const {evidence,submission}=fixture();
+  assert.equal(assessResource(submission,evidence).status,"unverified");
+});
+test("rejects duplicate evidence identifiers before appraisal",()=>{
+  const {evidence,submission}=fixture();
+  assert.throws(()=>assess(submission,[...evidence,evidence[0]]),/duplicate_or_invalid_evidence_set/);
+});
 test("rejects forged settlement receipt even when submitter sets protocolVerified",()=>{
   const {evidence,submission}=fixture(); const i=evidence.findIndex(x=>x.id==="receipt");
   evidence[i]=preserveEvidence([{id:"receipt",kind:"protocol_settlement_receipt",content:JSON.stringify({protocol:"x402",status:"settled",finalized:true,chainId:8453,transactionHash:"c".repeat(64),asset:"USDC",amount:"0.05",paymentRequestId:"req-1"})}])[0];
