@@ -1,10 +1,11 @@
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync,sign as cryptoSign } from "node:crypto";
 import { preserveEvidence,assessResource,createManifest,signManifest,approveListing,renderCustomerReport } from "../index.mjs";
 import { collectRpcEvidence,collectRpcQuorum,collectDocumentationEvidence,collectGitHubEvidence } from "../collectors.mjs";
 import { createSubmissionIntake } from "../intake.mjs";
+import { attestCollectedEvidence,verifyCollectedEvidenceAttestation } from "../signing.mjs";
 
 const tx="b".repeat(64), commit="a".repeat(40);
 const assess = (s,e,options={}) => assessResource(s,e,{...options,verifyEvidence:()=>true});
@@ -23,6 +24,17 @@ function fixture() {
     settlementClaims:[{id:"s1",measurementType:"protocol_settlement",protocolVerified:true,finalized:true,chainId:8453,transactionHash:tx,asset:"USDC",amount:"0.05",paymentRequestId:"req-1",receiptEvidenceId:"receipt"}]};
   return {evidence,submission};
 }
+test("collector attestations are cryptographically bound to evidence bytes and identity",async()=>{
+  const keys=generateKeyPairSync("ed25519");
+  const privateKey=keys.privateKey.export({type:"pkcs8",format:"pem"}).toString();
+  const publicKey=keys.publicKey.export({type:"spki",format:"pem"}).toString();
+  const [item]=preserveEvidence([{id:"source-1",kind:"official_documentation",content:"captured bytes"}],"2026-12-07T00:00:00.000Z");
+  const signed=await attestCollectedEvidence({...item,collectorId:"authichain.docs.v1"},{signer:{sign:async({message})=>cryptoSign(null,message,privateKey)},keyId:"collector-key",keyVersion:"v1"});
+  const trustedPublicKeys={"collector-key:v1":publicKey};
+  assert.equal(verifyCollectedEvidenceAttestation(signed,{trustedPublicKeys}),true);
+  const altered={...signed,contentBase64:Buffer.from("replaced").toString("base64")};
+  assert.equal(verifyCollectedEvidenceAttestation(altered,{trustedPublicKeys}),false);
+});
 test("rejects forged settlement receipt even when submitter sets protocolVerified",()=>{
   const {evidence,submission}=fixture(); const i=evidence.findIndex(x=>x.id==="receipt");
   evidence[i]=preserveEvidence([{id:"receipt",kind:"protocol_settlement_receipt",content:JSON.stringify({protocol:"x402",status:"settled",finalized:true,chainId:8453,transactionHash:"c".repeat(64),asset:"USDC",amount:"0.05",paymentRequestId:"req-1"})}])[0];
