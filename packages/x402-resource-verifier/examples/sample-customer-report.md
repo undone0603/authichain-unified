@@ -5,7 +5,7 @@
 - Reviewed: 2026-12-07T00:00:00.000Z
 - Status: unverified
 - Score: 50/100
-- Manifest SHA-256: 1ae3624640d3b6fee70e01f8b7a12021bca8cc369a3f6f20c36b606fdbd87b3a
+- Manifest SHA-256: 87cfc7eb753159137f2486e2d049b656387cc78f9eb13ef75f6348532ee985e6
 
 ## Domain results
 
@@ -26,7 +26,7 @@
 
 ## Evidence
 
-- owner (signed_commit): SHA-256 9fa3ac3092a84062e73ace21776da53c2c09f6bcf730118ed9f36bf9a9a4221f, 26 bytes
+- owner (maintainer_authorization): SHA-256 562606169dd4f617cc06b303f7b467e8d3e43a82652e6331b8894c71d6191a32, 31 bytes
 - docs (official_documentation): SHA-256 de26ab8e9782164878e837586941efa6f9305d80b000f983b886faed96052d8e, 20 bytes
 - repo (commit_history): SHA-256 3478a44c2de4272c86a990d2ae386446f81b9d25890218a27d11a8915bdd5a54, 20 bytes
 - ci (ci_run): SHA-256 8e42b5360ff10ffca21cd76858adba312a262b748d329f203e547925a6855a2f, 20 bytes
