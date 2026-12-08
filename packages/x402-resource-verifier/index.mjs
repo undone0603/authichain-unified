@@ -39,7 +39,7 @@ const evidenceOk = (idx, ids, kinds) => Array.isArray(ids) && ids.length > 0 && 
 });
 const domain = (ok, reason, points, weight) => ({ status: ok ? "pass" : "fail", reasons: ok ? [] : [reason], points: ok ? points : 0, weight });
 
-export function assessResource(s, evidence) {
+export function assessResource(s, evidence, options = {}) {
   if (!record(s) || !text(s.name) || !text(s.url)) throw new TypeError("submission_requires_name_and_url");
   const idx = indexEvidence(evidence), src = s.source ?? {}, docs = s.documentation ?? {}, act = s.activity ?? {}, net = s.network ?? {};
   const domains = {};
@@ -63,7 +63,7 @@ export function assessResource(s, evidence) {
   for (const c of claims) {
     const forbidden = c?.simulated === true || c?.selfTransfer === true || ["api_request","wallet_transfer"].includes(c?.measurementType);
     const receipt = evidenceJson(idx.get(c?.receiptEvidenceId));
-    const ok = !forbidden && c?.measurementType === "protocol_settlement" && c?.protocolVerified === true && c?.finalized === true &&
+    const replayKey = Number.isSafeInteger(c?.chainId) && text(c?.transactionHash) ? c.chainId + ":" + c.transactionHash.toLowerCase() : null;\n    const requestKey = text(c?.paymentRequestId) ? c.paymentRequestId : null;\n    const receiptKey = text(c?.receiptEvidenceId) ? c.receiptEvidenceId : null;\n    const replayed = (replayKey && seenTransactions.has(replayKey)) || (requestKey && seenRequests.has(requestKey)) || (receiptKey && seenReceipts.has(receiptKey));\n    if (replayKey) seenTransactions.add(replayKey);\n    if (requestKey) seenRequests.add(requestKey);\n    if (receiptKey) seenReceipts.add(receiptKey);\n    const ok = !replayed && !forbidden && c?.measurementType === "protocol_settlement" && c?.protocolVerified === true && c?.finalized === true &&
       Number.isSafeInteger(c?.chainId) && c.chainId > 0 && hex(c?.transactionHash,[64]) && text(c?.asset) &&
       typeof c?.amount === "string" && Number(c.amount) > 0 && text(c?.paymentRequestId) &&
       evidenceOk(idx,[c?.receiptEvidenceId],["protocol_settlement_receipt"]) &&
@@ -77,7 +77,7 @@ export function assessResource(s, evidence) {
   const score = Object.values(domains).reduce((n,d) => n + d.points, 0);
   const eligible = Object.values(domains).every(d => d.status === "pass") && score >= 85;
   return {
-    schema: SCHEMA, resource: { name:s.name, url:s.url, category:s.category ?? "unspecified" }, reviewedAt:new Date().toISOString(),
+    schema: SCHEMA, resource: { name:s.name, url:s.url, category:s.category ?? "unspecified" }, reviewedAt:options.reviewedAt ?? new Date().toISOString(),
     score, domains, settlement:{ claimed:s.settlementClaimed === true, verifiedClaimCount:accepted.length, rejectedClaimIds:rejected, measurementDefinition:s.measurementDefinition ?? null },
     status:eligible ? "verified_eligible" : "unverified",
     findings:Object.values(domains).flatMap(d => d.reasons),
