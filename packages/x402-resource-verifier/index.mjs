@@ -66,10 +66,12 @@ export function assessResource(s, evidence, options = {}) {
 
   const claims = Array.isArray(s.settlementClaims) ? s.settlementClaims : [];
   const rejected = [], accepted = [];
+  const seenTransactions = new Set(), seenRequests = new Set(), seenReceipts = new Set();
   for (const c of claims) {
     const forbidden = c?.simulated === true || c?.selfTransfer === true || ["api_request","wallet_transfer"].includes(c?.measurementType);
     const receipt = evidenceJson(idx.get(c?.receiptEvidenceId));
-    const replayKey = Number.isSafeInteger(c?.chainId) && text(c?.transactionHash) ? c.chainId + ":" + c.transactionHash.toLowerCase() : null;\n    const requestKey = text(c?.paymentRequestId) ? c.paymentRequestId : null;\n    const receiptKey = text(c?.receiptEvidenceId) ? c.receiptEvidenceId : null;\n    const replayed = (replayKey && seenTransactions.has(replayKey)) || (requestKey && seenRequests.has(requestKey)) || (receiptKey && seenReceipts.has(receiptKey));\n    if (replayKey) seenTransactions.add(replayKey);\n    if (requestKey) seenRequests.add(requestKey);\n    if (receiptKey) seenReceipts.add(receiptKey);\n    const ok = !replayed && !forbidden && c?.measurementType === "protocol_settlement" && c?.protocolVerified === true && c?.finalized === true &&
+    const replayKey = Number.isSafeInteger(c?.chainId) && text(c?.transactionHash) ? c.chainId + ":" + c.transactionHash.toLowerCase() : null;
+    const requestKey = text(c?.paymentRequestId) ? c.paymentRequestId : null;\n    const receiptKey = text(c?.receiptEvidenceId) ? c.receiptEvidenceId : null;\n    const replayed = (replayKey && seenTransactions.has(replayKey)) || (requestKey && seenRequests.has(requestKey)) || (receiptKey && seenReceipts.has(receiptKey));\n    if (replayKey) seenTransactions.add(replayKey);\n    if (requestKey) seenRequests.add(requestKey);\n    if (receiptKey) seenReceipts.add(receiptKey);\n    const ok = !replayed && !forbidden && c?.measurementType === "protocol_settlement" && c?.protocolVerified === true && c?.finalized === true &&
       Number.isSafeInteger(c?.chainId) && c.chainId > 0 && hex(c?.transactionHash,[64]) && text(c?.asset) &&
       typeof c?.amount === "string" && Number(c.amount) > 0 && text(c?.paymentRequestId) &&
       evidenceOk(idx,[c?.receiptEvidenceId],["protocol_settlement_receipt"], verifyEvidence) &&
