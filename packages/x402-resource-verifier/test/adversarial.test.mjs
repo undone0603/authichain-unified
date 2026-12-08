@@ -1,8 +1,9 @@
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { preserveEvidence,assessResource,createManifest,signManifest,approveListing,renderCustomerReport } from "../index.mjs";
-import { collectRpcEvidence,collectDocumentationEvidence,collectGitHubEvidence } from "../collectors.mjs";
+import { collectRpcEvidence,collectRpcQuorum,collectDocumentationEvidence,collectGitHubEvidence } from "../collectors.mjs";
 import { createSubmissionIntake } from "../intake.mjs";
 
 const tx="b".repeat(64), commit="a".repeat(40);
