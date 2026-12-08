@@ -10,9 +10,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planPaymentLink, planUsd } from "../../../src/lib/plans.ts";
+import { planPaymentLink } from "../../../src/lib/plans.ts";
 import { X402_PUBLISHED_PAY_TO } from "../../../src/lib/x402.ts";
-import { TERMS_EFFECTIVE } from "./legal-pages.ts";
+import { LEGAL_EFFECTIVE, TERMS_EFFECTIVE } from "./legal-pages.ts";
 import worker from "./index.ts";
 import { VS_PAGES } from "./vs-pages.ts";
 
@@ -23,9 +23,12 @@ const ENV = {
   APP_WORKER: { fetch: async () => new Response("app", { status: 200 }) },
 } as unknown as Env;
 
-async function get(path: string, env: Env = ENV) {
+async function get(path: string, env: Env = ENV, headers?: HeadersInit) {
   return worker.fetch(
-    new Request(`https://authichain.govchain.us${path}`),
+    new Request(
+      `https://authichain.govchain.us${path}`,
+      headers ? { headers } : undefined
+    ),
     env
   );
 }
@@ -41,6 +44,42 @@ test("an unknown path is a 404, not the homepage at 200", async () => {
     const res = await get(path);
     assert.equal(res.status, 404, `${path} should 404`);
   }
+});
+
+test("homepage Accept text/markdown states the paid offer", async () => {
+  const res = await get("/", ENV, { Accept: "text/markdown" });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /text\/markdown/);
+  assert.match(res.headers.get("vary") ?? "", /Accept/i);
+  const body = await res.text();
+  assert.match(body, /WHAT IS SOLD/);
+  assert.match(body, /WHAT IT COSTS/);
+  assert.match(body, /HOW TO PAY/);
+  assert.match(body, /WHAT YOU RECEIVE/);
+  assert.match(body, /HOW DELIVERY IS VERIFIED/);
+  assert.match(body, /X-PAYMENT/);
+  assert.match(body, /\/api\/v1\/agent-verify/);
+  assert.ok(body.length > 20);
+});
+
+test("homepage without markdown Accept stays HTML", async () => {
+  const res = await get("/", ENV, { Accept: "text/html" });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  const body = await res.text();
+  assert.match(body, /<!DOCTYPE html>/i);
+});
+
+test("unknown path Accept text/markdown is a markdown 404", async () => {
+  const res = await get("/__ora-404-probe-s5rhi5v1", ENV, {
+    Accept: "text/markdown",
+  });
+  assert.equal(res.status, 404);
+  assert.match(res.headers.get("content-type") ?? "", /text\/markdown/);
+  const body = await res.text();
+  assert.ok(body.length > 20);
+  assert.match(body, /llms\.txt/);
+  assert.match(body, /__ora-404-probe-s5rhi5v1/);
 });
 
 test("unknown 404s still offer catalogue Payment Links", async () => {
@@ -102,14 +141,16 @@ test("/vs/* and /mcp/install make no Polygon contract claim (RES-162)", async ()
 
 test("CFA-460: / and /checkout/starter show no Launch $19 copy", async () => {
   const starterDesc =
-    "100 AI QR generations for $29, paid once. No subscription. Starting a monthly plan replaces unused pack credits.";
+    "100 AI QR generations for $29, paid once. No subscription.";
   for (const path of ["/", "/checkout/starter"]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
     const html = await res.text();
+    // Launch is retired for new buyers; homepage and Starter confirm stay
+    // free of $19/mo Launch copy.
+    const launchLinks = ["$19", "qron_launch"];
     for (const banned of [
-      "$19",
-      "qron_launch",
+      ...launchLinks,
       "Launch subscription",
       "unless you switch to a Launch",
       "Pack credits never expire.",
@@ -122,10 +163,6 @@ test("CFA-460: / and /checkout/starter show no Launch $19 copy", async () => {
   }
   const starter = await (await get("/checkout/starter")).text();
   assert.ok(starter.includes(starterDesc));
-  assert.ok(
-    !starter.includes("never expire"),
-    "/checkout/starter must not say never expire"
-  );
   assert.ok(
     !starter.includes("never-expire"),
     "/checkout/starter must not say never-expire"
@@ -145,15 +182,19 @@ test("CFA-460: / and /checkout/starter show no Launch $19 copy", async () => {
   const home = await (await get("/")).text();
   assert.ok(
     home.includes(starterDesc),
-    "home JSON-LD Starter offer uses the Research PASS FREE-PREVIEW sentence"
+    "home JSON-LD Starter offer uses the one-time pack sentence"
+  );
+  assert.equal(
+    home.toLowerCase().includes("never expire"),
+    false,
+    "home must have 0 hits on never expire"
   );
 });
 
-test("CFA-758: money routes have no 50-workspace-generation or never-expire pack claims", async () => {
+test("CFA-758: money routes have no 50-workspace-generation or bare pack-credit expiry slogan", async () => {
   const banned = [
     "50 workspace generations",
     "50 workspace generation",
-    "never expire",
     "never-expire",
     "no expiry",
     "no-expiry",
@@ -166,12 +207,19 @@ test("CFA-758: money routes have no 50-workspace-generation or never-expire pack
     "/checkout/dpp_readiness",
     "/dpp",
     "/battery-passport",
+    "/battery-passport/sample",
+    "/coffee",
     "/trumark",
     "/docs/dpp-architecture",
   ]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
     const html = await res.text();
+    assert.equal(
+      html.includes("Pack credits never expire."),
+      false,
+      `${path} must have 0 hits on Pack credits never expire.`
+    );
     for (const phrase of banned) {
       assert.equal(
         html.toLowerCase().includes(phrase),
@@ -179,7 +227,25 @@ test("CFA-758: money routes have no 50-workspace-generation or never-expire pack
         `${path} must have 0 hits on ${phrase}`
       );
     }
+    assert.equal(
+      html.toLowerCase().includes("never expire"),
+      false,
+      `${path} must have 0 hits on never expire`
+    );
   }
+  const pricing = await (await get("/pricing")).text();
+  assert.ok(
+    pricing.includes(
+      "100 AI QR generations for $29, paid once. No subscription."
+    ),
+    "/pricing uses the one-time pack sentence"
+  );
+  assert.ok(
+    pricing.includes(
+      "<li>Starter and Creator include one-time pack credits.</li>"
+    ),
+    "/pricing list item names one-time pack credits with no expiry promise"
+  );
 });
 
 test("the apex still renders the homepage", async () => {
@@ -217,10 +283,16 @@ test("the apex still renders the homepage", async () => {
   // LOOP-03: hero + bottom email checkout lead Starter $29; DPP stays lower.
   assert.match(html, /Buy Starter Pack/);
   assert.doesNotMatch(html, /Start Launch/);
-  assert.match(html, /href="https:\/\/authichain.com\/checkout\/qron_launch"/);
-  assert.match(html, /QRON Launch \$19\/mo/);
-  assert.match(html, /href="https:\/\/authichain.com\/checkout\/qron_launch_annual"/);
-  assert.match(html, /QRON Launch \$190\/yr/);
+  assert.doesNotMatch(
+    html,
+    /href="https:\/\/authichain\.com\/checkout\/qron_launch"/
+  );
+  assert.doesNotMatch(html, /QRON Launch \$19\/mo/);
+  assert.doesNotMatch(
+    html,
+    /href="https:\/\/authichain\.com\/checkout\/qron_launch_annual"/
+  );
+  assert.doesNotMatch(html, /QRON Launch \$190\/yr/);
   assert.match(html, /Start DPP checkout/);
   assert.match(html, /Signed QR seals for real products\./);
   assert.doesNotMatch(html, /Agent consensus/);
@@ -248,6 +320,14 @@ test("the apex still renders the homepage", async () => {
     /action="https:\/\/authichain\.com\/checkout\/dpp_readiness"/
   );
   assert.match(html, /The authentic agentic economy/);
+  assert.match(html, /id="lead-capture"/);
+  assert.match(html, /Request follow-up/);
+  assert.match(html, /1-to-1 follow-up/);
+  assert.match(html, /consent:"yes"/);
+  assert.match(html, /novalidate/);
+  assert.match(html, /lead_captures/);
+  assert.match(html, /https:\/\/authichain\.com\/api\/leads\/capture/);
+  assert.match(html, /https:\/\/authichain\.com\/privacy/);
   // AE-20261002-CFD-09: no Apollo visitor tracker anywhere on authichain.com.
   assert.ok(!html.includes("6ab2b3b358b37e000c06b0fa"));
   assert.ok(!html.includes("tracker.iife.js"));
@@ -331,13 +411,13 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
       "/privacy",
       "Privacy Policy — AuthiChain",
       "https://authichain.com/privacy",
-      "24 October 2026",
+      LEGAL_EFFECTIVE,
     ],
     [
       "/privacy/",
       "Privacy Policy — AuthiChain",
       "https://authichain.com/privacy",
-      "24 October 2026",
+      LEGAL_EFFECTIVE,
     ],
     [
       "/terms",
@@ -410,7 +490,7 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
   );
   assert.match(
     privacy,
-    /Resend, for the opt-in sequence; Google \(Gmail\), which Zachary uses to send and receive 1-to-1 emails with business contacts at US brands;/
+    /Resend, for the opt-in sequence and for 1-to-1 outreach email to business contacts at brands in the EU, sent only from the authichain.com sending subdomain \(send\.authichain\.com\); Google \(Gmail\), which Zachary uses to send and receive 1-to-1 emails with business contacts at US brands;/
   );
   assert.match(
     privacy,
@@ -424,9 +504,17 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
     privacy,
     /We have two email streams|If we start, there will be two kinds|No outbound marketing email sends are active yet|if we start them|will store the contact records/
   );
+  assert.doesNotMatch(
+    privacy,
+    /we have not yet confirmed their transfer safeguards on this page/
+  );
   assert.match(
     privacy,
-    /Resend and Google process data in the United States; we have not yet confirmed their transfer safeguards on this page\./
+    /Zenleads Inc\. \(dba Apollo\.io\) is listed as active under the EU-U\.S\. Data Privacy Framework \(https:\/\/www\.dataprivacyframework\.gov\/participant\/5934\)\. Resend \(PLUS FIVE FIVE\) is listed as active, with re-certification under review, under the EU-U\.S\. Data Privacy Framework \(https:\/\/www\.dataprivacyframework\.gov\/participant\/8907\)\. Google LLC is listed as active under the EU-U\.S\. Data Privacy Framework \(https:\/\/www\.dataprivacyframework\.gov\/participant\/5780\)/
+  );
+  assert.match(
+    privacy,
+    /We also do not claim a data processing agreement covering a consumer Gmail account/
   );
   assert.match(
     privacy,
@@ -446,9 +534,17 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
   );
   assert.equal(
     privacy.split(
-      "No automated marketing email sequence is active yet. Zachary does send individual 1-to-1 emails to business contacts at US brands, which you can stop by replying 'stop'. If we start the automated sequence, it will go only to recipients in the United States who confirmed a double opt-in, and every message will carry an unsubscribe link."
+      "No automated marketing email sequence is active yet. Zachary does send individual 1-to-1 emails to business contacts at US brands, and may send them to business contacts at brands in the EU, which you can stop by replying 'stop'. If we start the automated sequence, it will go only to recipients in the United States who confirmed a double opt-in, and every message will carry an unsubscribe link."
     ).length - 1,
     2
+  );
+  assert.doesNotMatch(
+    privacy,
+    /does send individual 1-to-1 emails to business contacts at US brands and at brands in the EU/
+  );
+  assert.match(
+    privacy,
+    /and may send them to business contacts at brands in the EU, which you can stop by replying 'stop'/
   );
   assert.doesNotMatch(privacy, /If we start sending marketing email/);
   assert.match(
@@ -482,6 +578,29 @@ test("/privacy and /terms are the operator's pages, not a placeholder", async ()
   );
   assert.doesNotMatch(privacy, /pending legal check|\[EU representative/);
   assert.doesNotMatch(privacy, /@gmail\.com/);
+  assert.doesNotMatch(privacy, /There are no sends to the EU or EEA/);
+  assert.doesNotMatch(
+    privacy,
+    /There are no outreach sends to recipients in the EU or EEA/
+  );
+  assert.doesNotMatch(
+    privacy,
+    /1-to-1 emails to business contacts at US brands, which/
+  );
+  assert.match(
+    privacy,
+    /1-to-1 outreach email to business contacts at brands in the EU is sent only through Resend, from the authichain.com sending subdomain \(send\.authichain\.com\)/
+  );
+  assert.match(
+    privacy,
+    /If you are a business contact at a US brand or at a brand in the EU/
+  );
+  assert.match(privacy, /at the latest in the first email we send you/);
+  assert.match(
+    privacy,
+    /You can ask us for the balancing test behind this at the contact address above/
+  );
+  assert.doesNotMatch(privacy, /AuthiChain, Inc\./);
   assert.doesNotMatch(privacy, /POSTAL ADDRESS|street address/i);
 
   const terms = await (await get("/terms")).text();
@@ -804,11 +923,13 @@ test("a malformed certificate id is a 404", async () => {
   assert.equal((await get("/cert/garbage")).status, 404);
 });
 
-test("/thanks and /success serve the DPP thanks page", async () => {
+test("/thanks and /success never claim payment without a checkout reference", async () => {
   for (const path of ["/thanks", "/success"]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
-    assert.match(await res.text(), /Payment received/);
+    const html = await res.text();
+    assert.match(html, /No checkout reference provided/);
+    assert.doesNotMatch(html, /Payment received|Workspace opened/);
   }
 });
 
@@ -1000,15 +1121,28 @@ test("/llms.txt points agents at Payment Links and unpaid POST x402", async () =
   }
 });
 
-test("/mcp and /api/mcp discovery stays on_hold without a bound registry path", async () => {
+test("/mcp and /api/mcp discovery lists live Stripe checkouts without a bound x402 path", async () => {
   for (const path of ["/mcp", "/api/mcp", "/.well-known/mcp.json"]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
     const body = (await res.json()) as {
-      pricing: { paidPlans: { status: string } };
+      pricing: { paidPlans: { status: string; stripe?: { status: string } } };
     };
-    assert.equal(body.pricing.paidPlans.status, "on_hold", path);
-    assert.equal(JSON.stringify(body).includes("$0.05"), false, path);
+    assert.equal(body.pricing.paidPlans.status, "live", path);
+    const text = JSON.stringify(body);
+    assert.equal(text.includes("$0.05"), false, path);
+    assert.equal(text.includes("on_hold"), false, path);
+    assert.equal(text.includes("wait_buyer"), false, path);
+    assert.equal(
+      text.includes("https://authichain.com/checkout/starter"),
+      true,
+      path
+    );
+    assert.equal(
+      text.includes("https://authichain.com/checkout/dpp_readiness"),
+      true,
+      path
+    );
   }
 });
 
@@ -1050,18 +1184,25 @@ test("/mcp and /api/mcp discovery quotes the bound x402 $0.05 rail", async () =>
     assert.equal(body.pricing.paidPlans.payTo, X402_PUBLISHED_PAY_TO, path);
     assert.equal(body.pricing.paidPlans.paidVerify?.bound, true, path);
     assert.equal(body.pricing.paidPlans.paidVerify?.status, "bound", path);
-    assert.equal(body.pricing.paidPlans.stripe?.status, "on_hold", path);
+    assert.equal(body.pricing.paidPlans.stripe?.status, "live", path);
     assert.equal(body.pricing.legacySealVerify.status, "bound", path);
-    assert.equal(body.pricing.humanCheckout, undefined, path);
     const text = JSON.stringify(body);
     assert.equal(text.includes("$0.05"), true, path);
     assert.equal(text.includes("USDC"), true, path);
     assert.equal(text.includes("QRON"), false, path);
-    for (const plan of [
-      "dpp_readiness",
-      "strainchain_passport",
-      "strainchain_farm",
-    ] as const) {
+    assert.equal(text.includes("on_hold"), false, path);
+    assert.equal(text.includes("wait_buyer"), false, path);
+    assert.equal(
+      text.includes("https://authichain.com/checkout/starter"),
+      true,
+      path
+    );
+    assert.equal(
+      text.includes("https://authichain.com/checkout/dpp_readiness"),
+      true,
+      path
+    );
+    for (const plan of ["strainchain_passport", "strainchain_farm"] as const) {
       const link = planPaymentLink(plan);
       if (link) assert.equal(text.includes(link), false, `${path} ${plan}`);
     }
@@ -1069,8 +1210,8 @@ test("/mcp and /api/mcp discovery quotes the bound x402 $0.05 rail", async () =>
   }
 });
 
-test("GET /api/x402/catalog and /.well-known/x402.json are answered here", async () => {
-  for (const path of ["/api/x402/catalog", "/.well-known/x402.json"]) {
+test("GET /api/x402/catalog, /.well-known/x402.json, and /.well-known/x402 are answered here", async () => {
+  for (const path of ["/api/x402/catalog", "/.well-known/x402.json", "/.well-known/x402"]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
     const body = (await res.json()) as {
@@ -1083,28 +1224,39 @@ test("GET /api/x402/catalog and /.well-known/x402.json are answered here", async
     assert.equal(body.catalog, "/api/x402/catalog", path);
     assert.equal(body.health, "/api/x402/health", path);
     assert.equal(body.humanCheckout?.farmPaymentLink, undefined, path);
-    assert.equal(
-      body.humanCheckout?.farmUsd,
-      planUsd("strainchain_farm"),
-      path
-    );
+    assert.equal(body.humanCheckout?.farmUsd, undefined, path);
+    const checkoutBlob = JSON.stringify(body.humanCheckout ?? {});
+    assert.equal(checkoutBlob.includes("farmUsd"), false, path);
+    assert.equal(checkoutBlob.includes("strainchain_farm"), false, path);
   }
 });
 
-test("GET /.well-known/x402 is the x402scan fan-out, not the catalog", async () => {
-  const res = await get("/.well-known/x402");
-  assert.equal(res.status, 200);
-  const body = (await res.json()) as {
-    version: number;
-    resources: string[];
-    protocol?: string;
+test("GET /.well-known/x402 serves the same v2 catalog as /.well-known/x402.json", async () => {
+  const jsonRes = await get("/.well-known/x402.json");
+  const bareRes = await get("/.well-known/x402");
+  assert.equal(jsonRes.status, 200);
+  assert.equal(bareRes.status, 200);
+  const jsonBody = (await jsonRes.json()) as {
+    catalog: string;
+    x402Version: number;
+    protocol: string;
+    timestamp?: string;
   };
-  assert.equal(body.version, 1);
-  assert.deepEqual(body.resources, [
-    "https://authichain.com/api/v1/agent-verify",
-    "https://authichain.com/api/x402",
-  ]);
-  assert.equal(body.protocol, undefined);
+  const bareBody = (await bareRes.json()) as {
+    catalog: string;
+    x402Version: number;
+    protocol: string;
+    timestamp?: string;
+  };
+  const { timestamp: jsonTs, ...jsonRest } = jsonBody;
+  const { timestamp: bareTs, ...bareRest } = bareBody;
+  assert.deepEqual(bareRest, jsonRest);
+  assert.equal(typeof jsonTs, "string");
+  assert.equal(typeof bareTs, "string");
+  assert.equal(bareBody.catalog, "/api/x402/catalog");
+  assert.equal(bareBody.x402Version, 2);
+  assert.equal(bareBody.protocol, "x402");
+  assert.equal("version" in bareBody, false);
 });
 
 test("GET /.well-known/agent-card.json is the A2A Agent Card", async () => {
@@ -1576,10 +1728,10 @@ test("sitemap lists the open Launch checkout pages", async () => {
   const xml = await res.text();
   assert.ok(xml.includes("<loc>https://authichain.com/checkout/starter</loc>"));
   assert.ok(
-    xml.includes("<loc>https://authichain.com/checkout/qron_launch</loc>")
+    !xml.includes("<loc>https://authichain.com/checkout/qron_launch</loc>")
   );
   assert.ok(
-    xml.includes(
+    !xml.includes(
       "<loc>https://authichain.com/checkout/qron_launch_annual</loc>"
     )
   );
@@ -1622,10 +1774,10 @@ test("the sitemap no longer lists pages that do not exist", async () => {
   assert.ok(xml.includes("<loc>https://authichain.com/generate</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/checkout/starter</loc>"));
   assert.ok(
-    xml.includes("<loc>https://authichain.com/checkout/qron_launch</loc>")
+    !xml.includes("<loc>https://authichain.com/checkout/qron_launch</loc>")
   );
   assert.ok(
-    xml.includes(
+    !xml.includes(
       "<loc>https://authichain.com/checkout/qron_launch_annual</loc>"
     )
   );
@@ -1633,6 +1785,8 @@ test("the sitemap no longer lists pages that do not exist", async () => {
   assert.ok(xml.includes("<loc>https://authichain.com/dpp</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/genetics</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/passport</loc>"));
+  assert.ok(xml.includes("<loc>https://authichain.com/coffee</loc>"));
+  assert.ok(xml.includes("<loc>https://authichain.com/coffee</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/trumark</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/made-in-america</loc>"));
   assert.ok(!xml.includes("mendo"));
@@ -1931,4 +2085,74 @@ test("GET /dpp/scan returns 301 to /dpp-check through the Worker fetch", async (
   );
   assert.equal(res.status, 301);
   assert.match(res.headers.get("Location") ?? "", /\/dpp-check$/);
+});
+
+// CFA-772: the sample HTML path must not shadow POST (405) or JSON artifacts.
+test("POST /battery-passport/sample returns 405 through the Worker fetch", async () => {
+  const res = await worker.fetch(
+    new Request("https://authichain.com/battery-passport/sample", {
+      method: "POST",
+    }),
+    ENV
+  );
+  assert.equal(res.status, 405);
+  assert.match(await res.text(), /method_not_allowed/);
+});
+
+test("GET /battery-passport/sample.json returns 200 through the Worker fetch", async () => {
+  const res = await worker.fetch(
+    new Request("https://authichain.com/battery-passport/sample.json"),
+    ENV
+  );
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+  assert.equal(res.headers.get("Access-Control-Allow-Origin"), "*");
+});
+
+test("GET /coffee is the Proof-of-Support page with security headers", async () => {
+  const res = await get("/coffee");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("X-Frame-Options"), "DENY");
+  assert.match(
+    res.headers.get("Content-Security-Policy") ?? "",
+    /frame-ancestors 'none'/
+  );
+  const html = await res.text();
+  assert.match(html, /id="coffee-heading">Buy AuthiChain a coffee/);
+  assert.match(html, /data-coffee-state="buy"/);
+  assert.match(html, /FREE-PREVIEW-V1/);
+  assert.match(html, /id="lead-capture"/);
+  assert.doesNotMatch(html, /AuthiChain, Inc\./);
+  assert.equal(html.includes("Proof-of-Coffee receipt"), false);
+});
+
+test("GET /coffee?thanks=1 alone does not flip to Thanks for the coffee", async () => {
+  const res = await get("/coffee?thanks=1");
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /id="coffee-heading">Buy AuthiChain a coffee/);
+  assert.match(html, /data-coffee-state="buy"/);
+  assert.equal(html.includes("Proof-of-Coffee receipt"), false);
+});
+
+test("GET /coffee Accept:application/json is HTTP 402 x402", async () => {
+  const res = await worker.fetch(
+    new Request("https://authichain.com/coffee", {
+      headers: { accept: "application/json" },
+    }),
+    ENV
+  );
+  assert.equal(res.status, 402);
+  assert.ok(res.headers.get("PAYMENT-REQUIRED"));
+  const body = (await res.json()) as {
+    accepts: Array<{ payTo: string }>;
+  };
+  assert.equal(body.accepts[0].payTo, X402_PUBLISHED_PAY_TO);
+});
+
+test("GET /coffee/jwks.json and sample-receipt.json answer 200", async () => {
+  const jwks = await get("/coffee/jwks.json");
+  assert.equal(jwks.status, 200);
+  const sample = await get("/coffee/sample-receipt.json");
+  assert.equal(sample.status, 200);
 });

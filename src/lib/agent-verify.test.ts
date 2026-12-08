@@ -55,7 +55,7 @@ describe("parseSealRequest", () => {
     }
   });
 
-  it("refuses the bazaar nil UUID as a seal key and leaves it on the unpaid 402", () => {
+  it("parseSealRequest refuses the bazaar nil UUID, and unpaid refusal leaves it on the 402 path", () => {
     const example = x402BazaarDiscovery().bazaar.info.input.body.sealId;
     expect(example).toBe("00000000-0000-4000-8000-000000000000");
     const r = parseSealRequest({ sealId: ` ${example.toUpperCase()} ` });
