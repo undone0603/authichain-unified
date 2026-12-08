@@ -64,6 +64,13 @@ test("detects source, network and settlement changes for recheck",()=>{
   const r=detectRecheckTriggers(p,c);
   assert.equal(r.recheckRequired,true); assert.deepEqual(r.changedDomains,["source","network","settlement"]);
 });
+test("detects evidence digest changes and requires a fresh appraisal",()=>{
+  const previous={evidence:[{id:"rpc",sha256:"a".repeat(64)}],collectorConfiguration:{rpcVersion:"1"}};
+  const current={evidence:[{id:"rpc",sha256:"b".repeat(64)}],collectorConfiguration:{rpcVersion:"2"}};
+  const result=detectRecheckTriggers(previous,current);
+  assert.equal(result.recheckRequired,true);
+  assert.deepEqual(result.changedDomains,["evidence","collector_configuration"]);
+});
 test("renders a customer report with domain results and limitations",()=>{
   const {evidence,submission}=fixture(), m=createManifest(assess(submission,evidence));
   const report=renderCustomerReport(m);
