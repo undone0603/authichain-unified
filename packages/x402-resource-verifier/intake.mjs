@@ -31,7 +31,7 @@ export function createSubmissionIntake({ authenticate, store, operatorId, maxBod
     const evidence = [];
     const evidenceIds = new Set();
     for (const [i,item] of payload.evidence.entries()) {
-      if (!item || typeof item.id !== "string" || typeof item.kind !== "string" || typeof item.contentBase64 !== "string" || evidenceIds.has(item.id)) return json({error:"invalid_or_duplicate_evidence_"+i},400);
+      if (!item || typeof item.id !== "string" || !item.id.trim() || typeof item.kind !== "string" || !item.kind.trim() || typeof item.contentBase64 !== "string" || evidenceIds.has(item.id)) return json({error:"invalid_or_duplicate_evidence_"+i},400);
       evidenceIds.add(item.id);
       const bytes=Buffer.from(item.contentBase64,"base64");
       if (bytes.toString("base64") !== item.contentBase64 || bytes.length > 1_000_000) return json({error:"invalid_evidence_encoding_or_size_"+i},400);
