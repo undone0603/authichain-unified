@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { assessResource,createManifest,preserveEvidence,renderCustomerReport } from "../index.mjs";
 const reviewedAt="2026-12-07T00:00:00.000Z";
 const evidence=preserveEvidence([
-  {id:"owner",kind:"maintainer_authorization",content:"sample signed commit proof"},
+  {id:"owner",kind:"maintainer_authorization",content:"sample maintainer control proof"},
   {id:"docs",kind:"official_documentation",content:"sample docs snapshot"},
   {id:"repo",kind:"commit_history",content:"sample repo activity"},
   {id:"ci",kind:"ci_run",content:"sample exact-head CI"}
