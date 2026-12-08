@@ -85,12 +85,12 @@ export async function collectDocumentationEvidence({ urls, allowedHosts, fetchIm
  */
 export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedChainId, transactionHash, finalityDepth = 12, protocolDecoder, fetchImpl = fetch, attestEvidence, evidenceIdPrefix = "", collectorOperator = null }) {
   const u = safeUrl(rpcUrl,allowedRpcOrigins);
-  if (!Number.isSafeInteger(expectedChainId) || expectedChainId <= 0 || !hex(transactionHash)) throw new Error("invalid_rpc_target");
+  if (!Number.isSafeInteger(expectedChainId) || expectedChainId <= 0 || !Number.isSafeInteger(finalityDepth) || finalityDepth < 1 || !hex(transactionHash)) throw new Error("invalid_rpc_target");
   const call = async (method,params) => {
     const response = await fetchImpl(u.href,{method:"POST",redirect:"error",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
     const raw = await readBounded(response,1_000_000);
     const body = JSON.parse(raw.toString("utf8"));
-    if (body.error || !("result" in body)) throw new Error("rpc_call_failed:"+method);
+    if (body.jsonrpc!=="2.0" || body.id!==1 || body.error || !("result" in body)) throw new Error("rpc_call_failed:"+method);
     return {value:body.result,raw};
   };
   const chain = await call("eth_chainId",[]);
@@ -110,7 +110,7 @@ export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedCh
   if (typeof protocolDecoder !== "function") throw new Error("independent_x402_protocol_decoder_required");
   const protocol = await protocolDecoder({chainId:actualChainId,transactionHash:receipt.transactionHash,receipt,block,latest});
   if (!protocol || protocol.protocol !== "x402" || protocol.status !== "settled" || protocol.chainId !== actualChainId ||
-      protocol.transactionHash?.toLowerCase() !== transactionHash.toLowerCase() || !protocol.paymentRequestId || !protocol.asset || !protocol.amount)
+      protocol.transactionHash?.toLowerCase() !== transactionHash.toLowerCase() || typeof protocol.paymentRequestId!=="string" || !protocol.paymentRequestId || typeof protocol.asset!=="string" || !protocol.asset || typeof protocol.amount!=="string" || !/^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$/.test(protocol.amount) || Number(protocol.amount)<=0)
     throw new Error("x402_protocol_receipt_not_verified");
   const rpcObservation = {chainId:actualChainId,transactionHash:receipt.transactionHash,blockNumber:Number(BigInt(receipt.blockNumber)),blockHash:receipt.blockHash,confirmations,finalized:true};
   const settlementReceipt = {...protocol,finalized:true,blockNumber:rpcObservation.blockNumber,blockHash:receipt.blockHash};
