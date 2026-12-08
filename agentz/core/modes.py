@@ -31,6 +31,7 @@ class ExecutionContext:
 
     def save_state(self, data: dict[str, Any]) -> None:
         """Persist workflow state to a checkpoint file."""
+        self._assert_live_authority()
         CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
         path = CHECKPOINT_DIR / f"{self.workflow_id}.json"
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -52,6 +53,7 @@ class ExecutionContext:
 
     def clear_state(self) -> None:
         """Remove the checkpoint file."""
+        self._assert_live_authority()
         path = CHECKPOINT_DIR / f"{self.workflow_id}.json"
         if path.exists():
             path.unlink()
