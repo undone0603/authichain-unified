@@ -198,6 +198,28 @@ describe("tryHandleX402", () => {
     expect(bareBody).not.toHaveProperty("version");
   });
 
+  it("GET /.well-known/x402 preserves the v2 catalog and links the signal only through instructions", async () => {
+    const res = await tryHandleX402(req("/.well-known/x402"));
+    expect(res!.status).toBe(200);
+    const body = (await res!.json()) as {
+      catalog: string;
+      x402Version: number;
+      protocol: string;
+      instructions?: string;
+    };
+    expect(body.catalog).toBe("/api/x402/catalog");
+    expect(body.x402Version).toBe(2);
+    expect(body.protocol).toBe("x402");
+    expect(body.instructions).toContain("https://signal.authichain.com");
+    expect(body.instructions).toContain(
+      "https://signal.authichain.com/.well-known/x402"
+    );
+    expect(body.instructions).toContain(
+      "Paper signal, not financial advice; no order is placed."
+    );
+    expect(body.instructions).not.toMatch(/\$|USDC|0\.\d\d/);
+  });
+
   it("GET /.well-known/agent-card.json is a 200 A2A card with x402 payment metadata", async () => {
     const env = {
       X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
