@@ -31,14 +31,14 @@ export function createCustodySignerAdapter({signOperation}) {
 
 const evidenceAttestationPayload = evidence => canonicalJson({
   schema:"authichain.x402.evidence-attestation.v1",
-  collectorId:evidence.collectorId,id:evidence.id,kind:evidence.kind,sourceUrl:evidence.sourceUrl ?? null,
+  collectorId:evidence.collectorId,collectorOperator:evidence.collectorOperator ?? null,id:evidence.id,kind:evidence.kind,sourceUrl:evidence.sourceUrl ?? null,
   observedAt:evidence.observedAt,sha256:evidence.sha256,byteLength:evidence.byteLength
 });
 
 export async function attestCollectedEvidence(evidence,{signer,keyId,keyVersion}) {
   const {createHash}=await import("node:crypto");
   const bytes=Buffer.from(evidence.contentBase64 ?? "","base64");
-  if (bytes.length!==evidence.byteLength || createHash("sha256").update(bytes).digest("hex")!==evidence.sha256)
+  if (bytes.toString("base64")!==evidence.contentBase64 || bytes.length!==evidence.byteLength || createHash("sha256").update(bytes).digest("hex")!==evidence.sha256)
     throw new Error("evidence_bytes_hash_mismatch");
   if (!evidence.collectorId || !signer || typeof signer.sign!=="function" || !keyId || !keyVersion)
     throw new Error("collector_attestation_custody_required");
@@ -50,9 +50,9 @@ export function verifyCollectedEvidenceAttestation(evidence,{trustedPublicKeys})
   if (!evidence?.collectorAttestation || !evidence.collectorId || !trustedPublicKeys) return false;
   const {createHash,verify}=requireCrypto();
   const bytes=Buffer.from(evidence.contentBase64 ?? "","base64");
-  if (bytes.length!==evidence.byteLength || createHash("sha256").update(bytes).digest("hex")!==evidence.sha256) return false;
+  if (bytes.toString("base64")!==evidence.contentBase64 || bytes.length!==evidence.byteLength || createHash("sha256").update(bytes).digest("hex")!==evidence.sha256) return false;
   const a=evidence.collectorAttestation;
-  if (a.algorithm!=="Ed25519" || !a.keyId || !a.keyVersion) return false;
+  if (a.algorithm!=="Ed25519" || !a.keyId || !a.keyVersion || Buffer.from(a.value ?? "","base64").toString("base64")!==a.value) return false;
   const publicKey=trustedPublicKeys[a.keyId+":"+a.keyVersion];
   if (!publicKey) return false;
   try { return verify(null,Buffer.from(evidenceAttestationPayload(evidence),"utf8"),publicKey,Buffer.from(a.value,"base64")); } catch { return false; }
