@@ -46,8 +46,10 @@ export async function collectGitHubEvidence({ owner, repo, commitSha, token, fet
     {id:"github-commit-"+commitSha,kind:"commit_history",sourceUrl:base+"/commits/"+commitSha,content:commitBytes,mediaType:"application/json"},
     {id:"github-checks-"+commitSha,kind:"ci_run",sourceUrl:base+"/commits/"+commitSha+"/check-runs",content:checksBytes,mediaType:"application/json"},
     {id:"github-status-"+commitSha,kind:"ci_status",sourceUrl:base+"/commits/"+commitSha+"/status",content:statusBytes,mediaType:"application/json"}
-  ].map(x=>({...x,sha256:sha256(x.content),byteLength:x.content.length,contentBase64:x.content.toString("base64")}));
-  return {collector:"authichain.github.v1",independentFetch:true,commitSha:commit.sha,ciConclusion:checkPass && statusPass ? "success" : "not_verified",evidence};
+  ].map(x=>({...x,sha256:sha256(x.content),byteLength:x.content.length,contentBase64:x.content.toString("base64"),observedAt:new Date().toISOString()}));
+  if (commit.commit?.verification?.verified === true) evidence.push({...evidence[0],id:"github-signed-commit-"+commitSha,kind:"signed_commit"});
+  const attested=await attest(evidence,"authichain.github.v1",attestEvidence);
+  return {collector:"authichain.github.v1",independentFetch:true,commitSha:commit.sha,ciConclusion:checkPass && statusPass ? "success" : "not_verified",evidence:attested};
 }
 
 /** Fetches allowlisted HTTPS documentation without following redirects or trusting submitted snapshots. */
@@ -100,11 +102,9 @@ export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedCh
     throw new Error("x402_protocol_receipt_not_verified");
   const rpcObservation = {chainId:actualChainId,transactionHash:receipt.transactionHash,blockNumber:Number(BigInt(receipt.blockNumber)),blockHash:receipt.blockHash,confirmations,finalized:true};
   const settlementReceipt = {...protocol,finalized:true,blockNumber:rpcObservation.blockNumber,blockHash:receipt.blockHash};
-  const pack = (id,kind,value) => { const bytes=jsonBytes(value); return {id,kind,sourceUrl:u.href,observedAt:new Date().toISOString(),mediaType:"application/json",byteLength:bytes.length,sha256:sha256(bytes),contentBase64:bytes.toString("base64")}; };
-  return {collector:"authichain.rpc.v1",independentFetch:true,network:{chainId:actualChainId,transactionHash,blockNumber:rpcObservation.blockNumber},evidence:[
-    pack("rpc-"+transactionHash,"rpc_observation",rpcObservation),
-    pack("x402-receipt-"+transactionHash,"protocol_settlement_receipt",settlementReceipt)
-  ]};
+  const pack = (id,kind,value) => { const bytes=jsonBytes(value); return {id:evidenceIdPrefix+id,kind,sourceUrl:u.href,observedAt:new Date().toISOString(),mediaType:"application/json",byteLength:bytes.length,sha256:sha256(bytes),contentBase64:bytes.toString("base64")}; };
+  const evidence=[pack("rpc-"+transactionHash,"rpc_observation",rpcObservation),pack("x402-receipt-"+transactionHash,"protocol_settlement_receipt",settlementReceipt)];
+  return {collector:"authichain.rpc.v1",independentFetch:true,network:{chainId:actualChainId,transactionHash,blockNumber:rpcObservation.blockNumber},evidence:await attest(evidence,"authichain.rpc.v1",attestEvidence)};
 }
 
 /** Requires agreement from separately administered RPC operators before treating an observation as corroborated. */
