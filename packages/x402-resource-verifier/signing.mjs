@@ -8,6 +8,11 @@ export async function signManifestWithCustody(manifest,{signer,keyId,keyVersion,
   if (!signer || typeof signer.sign !== "function" || !keyId || !keyVersion || typeof publicKeyResolver !== "function")
     throw new Error("protected_signer_and_key_metadata_required");
   const body={...manifest}; delete body.signature;
+  const { createHash }=await import("node:crypto");
+  const claimedDigest=body.digest; delete body.digest;
+  const actualDigest=createHash("sha256").update(Buffer.from(canonicalJson(body),"utf8")).digest("hex");
+  if (claimedDigest!==actualDigest) throw new Error("manifest_digest_mismatch");
+  body.digest=claimedDigest;
   const payload=Buffer.from(canonicalJson(body),"utf8");
   const signature=await signer.sign({keyId,keyVersion,algorithm:"Ed25519",message:payload});
   if (!Buffer.isBuffer(signature) && !(signature instanceof Uint8Array)) throw new Error("custody_signer_returned_invalid_signature");
