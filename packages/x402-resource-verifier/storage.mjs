@@ -21,6 +21,55 @@ export function createPostgresEvidenceStore(db) {
         await db.query("rollback");
         throw error;
       }
+    },
+    async saveManifest({submissionId,manifest}) {
+      if (!manifest?.digest || !manifest?.signature?.value || manifest.signature.algorithm!=="Ed25519")
+        throw new Error("signed_manifest_required");
+      const manifestJson={...manifest}; delete manifestJson.signature;
+      const result=await db.query(
+        "insert into public.x402_manifests(submission_id,manifest_version,manifest_digest,manifest_json,signature_json,signing_key_id) values($1,$2,$3,$4::jsonb,$5::jsonb,$6) returning manifest_id",
+        [submissionId,manifest.manifestVersion,manifest.digest,JSON.stringify(manifestJson),JSON.stringify(manifest.signature),manifest.signature.keyId]
+      );
+      return result.rows[0];
+    },
+    async recordSettlementObservations({submissionId,observations}) {
+      await db.query("begin");
+      try {
+        for (const o of observations) {
+          const tx=o.transactionHash.startsWith("0x")?o.transactionHash:"0x"+o.transactionHash;
+          await db.query(
+            "insert into public.x402_settlement_observations(chain_id,transaction_hash,payment_request_id,submission_id,receipt_sha256) values($1,$2,$3,$4,$5)",
+            [o.chainId,tx,o.paymentRequestId,submissionId,o.receiptSha256]
+          );
+        }
+        await db.query("commit");
+      } catch (error) { await db.query("rollback"); throw error; }
+    },
+    async createAppraisal({submissionId,manifestDigest,reviewerId,decision,rationale,independenceAttested}) {
+      if (independenceAttested!==true || !["approve","reject","request_changes"].includes(decision) || !rationale)
+        throw new Error("complete_independent_appraisal_required");
+      const result=await db.query(
+        `insert into public.x402_appraisals(submission_id,manifest_digest,reviewer_id,decision,independence_attested,rationale)
+         select $1,$2,$3,$4,true,$5
+         where exists(select 1 from public.x402_reviewers r where r.user_id=$3 and r.active)
+           and exists(select 1 from public.x402_submissions s where s.submission_id=$1 and s.owner_id<>$3)
+           and exists(select 1 from public.x402_manifests m where m.submission_id=$1 and m.manifest_digest=$2)
+         returning appraisal_id`,
+        [submissionId,manifestDigest,reviewerId,decision,rationale]
+      );
+      if (!result.rows.length) throw new Error("independent_reviewer_or_manifest_check_failed");
+      return result.rows[0];
+    },
+    async publishListing({submissionId,manifestDigest,reviewerId}) {
+      const result=await db.query(
+        `insert into public.x402_listings(submission_id,manifest_digest,status,published_by,published_at)
+         values($1,$2,'published',$3,now())
+         on conflict(submission_id) do update set manifest_digest=excluded.manifest_digest,status='published',
+           published_by=excluded.published_by,published_at=now()
+         returning submission_id,manifest_digest,status,published_at`,
+        [submissionId,manifestDigest,reviewerId]
+      );
+      return result.rows[0];
     }
   };
 }
