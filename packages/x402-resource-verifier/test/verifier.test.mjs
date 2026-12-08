@@ -7,7 +7,7 @@ const assess = (s,e,options={}) => assessResource(s,e,{...options,verifyEvidence
 
 function fixture() {
   const evidence = preserveEvidence([
-    {id:"owner",kind:"maintainer_authorization",content:"maintainer control proof"},
+    {id:"owner",kind:"maintainer_authorization",content:JSON.stringify({repository:"example/service",permissions:{admin:true},checkedCommit:"a".repeat(40)})},
     {id:"docs",kind:"official_documentation",content:"official docs snapshot"},
     {id:"repo",kind:"commit_history",content:"commit history"},
     {id:"ci",kind:"ci_run",content:"successful exact-head CI"},
