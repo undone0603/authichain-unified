@@ -105,3 +105,16 @@ export async function collectRpcEvidence({ rpcUrl, allowedRpcOrigins, expectedCh
     pack("x402-receipt-"+transactionHash,"protocol_settlement_receipt",settlementReceipt)
   ]};
 }
+
+/** Requires agreement from separately administered RPC operators before treating an observation as corroborated. */
+export async function collectRpcQuorum({ providers, minimumIndependentProviders = 2, fetchImpl = fetch, protocolDecoder }) {
+  if (!Array.isArray(providers) || providers.length < minimumIndependentProviders || minimumIndependentProviders < 2)
+    throw new Error("independent_rpc_quorum_not_configured");
+  const operators = providers.map(p=>p.operatorId);
+  if (operators.some(x=>typeof x!=="string" || !x.trim()) || new Set(operators).size !== operators.length)
+    throw new Error("rpc_operator_independence_not_established");
+  const results = await Promise.all(providers.map(p=>collectRpcEvidence({...p,fetchImpl,protocolDecoder})));
+  const canonical = results.map(r=>JSON.stringify({network:r.network,receipt:r.evidence.find(e=>e.kind==="protocol_settlement_receipt")?.sha256}));
+  if (new Set(canonical).size !== 1) throw new Error("rpc_provider_disagreement");
+  return {collector:"authichain.rpc-quorum.v1",independentProviderCount:results.length,operatorIds:operators,evidence:results.flatMap(r=>r.evidence)};
+};
