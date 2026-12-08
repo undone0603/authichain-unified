@@ -160,6 +160,19 @@ test("RPC quorum accepts matching receipts from distinct configured operators",a
   assert.equal(result.independentProviderCount,2);
   assert.equal(new Set(result.evidence.map(e=>e.id)).size,4);
 });
+test("RPC collector rejects a receipt below configured finality depth",async()=>{
+  const blockHash="c".repeat(64);
+  const fetchImpl=async(_url,opts)=>{
+    const q=JSON.parse(opts.body); let result;
+    if(q.method==="eth_chainId") result="0x2105";
+    else if(q.method==="eth_getTransactionReceipt") result={transactionHash:tx,blockNumber:"0x64",blockHash,status:"0x1"};
+    else if(q.method==="eth_getBlockByNumber" && q.params[0]==="latest") result={number:"0x64",hash:"d".repeat(64)};
+    else result={number:"0x64",hash:blockHash};
+    return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result}),{status:200});
+  };
+  const protocolDecoder=async()=>({protocol:"x402",status:"settled",chainId:8453,transactionHash:tx,paymentRequestId:"req-1",asset:"USDC",amount:"0.05"});
+  await assert.rejects(()=>collectRpcEvidence({rpcUrl:"https://rpc.example",allowedRpcOrigins:["rpc.example"],expectedChainId:8453,transactionHash:tx,finalityDepth:12,protocolDecoder,fetchImpl}),/rpc_finality_not_reached/);
+});
 test("RPC quorum rejects duplicate operator identities",async()=>{
   await assert.rejects(()=>collectRpcQuorum({providers:[
     {operatorId:"same"},{operatorId:"same"}
