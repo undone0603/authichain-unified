@@ -648,7 +648,7 @@ async function handleLeadCapture(c: LeadContext) {
     let { error } = await admin
       .from("lead_captures")
       .insert({ ...base, ...formFields });
-    if (error && isMissingColumnError(error)) {
+    if (error && isMissingColumnError(error) && source !== BATTERY_GAP_OPTIN_SOURCE) {
       // Migration 20261002125000 not applied yet: keep the lead, drop the extras.
       console.warn(
         "[lead-capture] form-field columns missing; stored base row"
