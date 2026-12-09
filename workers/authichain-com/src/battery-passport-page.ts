@@ -245,8 +245,10 @@ const GAP_MAP_SCRIPT = `(function () {
     var statusCounts = { user_provided: 0, needs_operator: 0, not_public: 0, not_art77: 0 };
     var gapIds = [];
     (DATA.rows[placing] || []).forEach(function (r) {
-      if (Object.prototype.hasOwnProperty.call(statusCounts, r.status)) statusCounts[r.status]++;
-      if (r.status === "needs_operator" || r.status === "not_public") gapIds.push(String(r.id).slice(0, 80));
+      var effectiveStatus = r.status;
+      if (Object.prototype.hasOwnProperty.call(typed, r.id) && typed[r.id] !== null) effectiveStatus = "user_provided";
+      if (Object.prototype.hasOwnProperty.call(statusCounts, effectiveStatus)) statusCounts[effectiveStatus]++;
+      if (effectiveStatus === "needs_operator" || effectiveStatus === "not_public") gapIds.push(String(r.id).slice(0, 80));
     });
     window.__bpGapOptinSummary = {
       category: String(form.elements.namedItem("batteryCategory").value || "unknown").slice(0, 40),
@@ -335,8 +337,8 @@ function gapMapSection(): string {
         </label>
         <div class="lf-actions"><button class="btn btn-primary" type="submit">Email my summary</button></div>
         <p class="bp-note lf-full">Consent version BP-GAP-FOLLOWUP-v1. Submission records the consent version and timestamp. You can opt out using the email's unsubscribe option.</p>
-        <div id="bp-gap-optin-status" class="lf-status" role="status" aria-live="polite" hidden></div>
       </form>
+      <div id="bp-gap-optin-status" class="lf-status" role="status" aria-live="polite" hidden></div>
       <p class="bp-note" id="gap-map-disclaimer">${esc(GAP_MAP_DISCLAIMER)}</p>
     </div>
     <script type="application/json" id="gap-map-data">${jsonForScript(data)}</script>
