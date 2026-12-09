@@ -609,6 +609,12 @@ async function handleLeadCapture(c: LeadContext) {
     source,
     c.req.header("origin")
   );
+  if (source === BATTERY_GAP_OPTIN_SOURCE && (
+    str(body.consent) !== "yes" ||
+    str(body.consent_version) !== "BP-GAP-FOLLOWUP-v2"
+  )) {
+    return c.json({ error: "Explicit one-email consent required" }, 400);
+  }
   if (estateFooter && str(body.consent) !== "yes") {
     return c.json({ error: "Consent required" }, 400);
   }
