@@ -8,7 +8,7 @@
 import { planById } from "./plans";
 
 export const BATTERY_GAP_OPTIN_SOURCE = "battery-passport-gap-map";
-export const BATTERY_GAP_OPTIN_INTEREST = "battery_passport_gap_followup_v1";
+export const BATTERY_GAP_OPTIN_INTEREST = "battery_passport_gap_followup_v2";
 export const BATTERY_GAP_CONSENT_VERSION = "BP-GAP-FOLLOWUP-v2";
 export const BATTERY_GAP_FOLLOWUP_WORKFLOW = "battery_passport_gap_followup";
 
