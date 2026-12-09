@@ -8,19 +8,19 @@ Regulatory anchor: Article 77 requires a passport from 18 February 2027 for each
 
 ## Priority 1 — EMBS Sp. z o.o. (EU LMT battery manufacturer; immediate category fit)
 
-- Public evidence: French manufacturer remanufacturing second-life cells from e-bikes, scooters, industrial/consumer electronics and storage into batteries for industrial customers. On 23 November 2026, the EU's CINEA reported VoltR's €16m scale-up, automated inventory recording and unique batch-number traceability from receipt through dismantling/testing.
-- Why pursue: traceability maturity is an asset, not evidence of a gap. The narrow question is whether the passport after remanufacturing can be linked to the prior passport and whether the new responsible operator has the issuer-backed source records for updated identity/performance data. Commission FAQ Q9.4–9.5 makes this a specific post-18-Feb-2027 obligation.
-- Offer: $950 one-model written Battery Passport Gap Report; $350 per additional model.
-- Public contact path: contact@voltr.tech and the professional project form at https://www.voltr.tech/en/contact. The site's published privacy statement says information submitted is used in connection with the request made and any resulting relationship; use the form only for a relevant business inquiry and do not imply prior contact.
-- Status: research-qualified; no known response, gap, purchase commitment, payment or acceptance.
-
-## Priority 2 — VoltR (direct manufacturer; distinctive lineage question)
-
 - Public evidence: Polish manufacturer of rechargeable lithium-ion battery systems, including e-bike and light-e-mobility applications. It describes design, BMS development, system integration, validation, testing and volume production; published capabilities include systems up to 3 kWh.
 - Why pursue: its own finished LMT batteries are in scope regardless of capacity; some industrial products above 2 kWh may also qualify. Its integration/BMS role means it is plausibly a responsible economic operator for selected finished batteries, subject to the actual product and market-placement facts.
 - Offer: $950 one-model written report; $350 per additional model. Keep the scope to one named LMT model first.
 - Public business contact: sales@embatterysystems.com, +48 32 330 2650; official contact page https://embatterysystems.com/company/contact/.
 - Status: strong fit; no public evidence found in this pass that EMBS has already selected a passport platform or that it has a data gap. Ask, do not assume.
+
+## Priority 2 — VoltR (direct manufacturer; distinctive lineage question)
+
+- Public evidence: French manufacturer remanufacturing second-life cells from e-bikes, scooters, industrial/consumer electronics and storage into batteries for industrial customers. On 23 November 2026, the EU's CINEA reported VoltR's €16m scale-up, automated inventory recording and unique batch-number traceability from receipt through dismantling/testing.
+- Why pursue: traceability maturity is an asset, not evidence of a gap. The narrow question is whether the passport after remanufacturing can be linked to the prior passport and whether the new responsible operator has the issuer-backed source records for updated identity/performance data. Commission FAQ Q9.4–9.5 makes this a specific post-18-Feb-2027 obligation.
+- Offer: $950 one-model written Battery Passport Gap Report; $350 per additional model.
+- Public contact path: contact@voltr.tech and the professional project form at https://www.voltr.tech/en/contact. The site's published privacy statement says information submitted is used in connection with the request made and any resulting relationship; use the form only for a relevant business inquiry and do not imply prior contact.
+- Status: research-qualified; no known response, gap, purchase commitment, payment or acceptance.
 
 ## Priority 3 — Tritek / Tritek Europe GmbH (LEV pack manufacturer; role qualification)
 
