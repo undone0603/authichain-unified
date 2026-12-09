@@ -14,21 +14,30 @@ The optional result form appears only after the browser has rendered the gap map
 
 The version marker is immutable for this wording. If the wording or purpose changes, introduce a new version and marker; do not silently reinterpret existing rows.
 
-## Fixed follow-up
+## Fixed follow-up and eligibility
 
-`src/lib/battery-passport-gap-followup.ts` contains:
-- strict parsing of the versioned minimal summary;
-- a deterministic one-email template using canonical `plans.ts` values;
-- a 4-hour minimum delay and 14-day maximum age;
-- oldest-first, one-per-normalized-address selection;
-- explicit source/purpose checks and caller-supplied suppression/already-sent exclusion.
+`src/lib/battery-passport-gap-followup.ts` contains strict summary parsing, a deterministic one-email template, a 4-hour minimum delay, 14-day maximum age, oldest-first selection and one row per normalized address. The template uses canonical plan prices: $299 self-serve workspace, $950 one-model written readiness report and $350 per additional model. It disclaims certification, conformity assessment, legal advice and official passport issuance.
 
-The template presents the $299 self-serve workspace separately from the $950 one-model written readiness report and $350 additional-model price. It does not claim certification, conformity assessment, legal advice, or official passport issuance.
+## Sender integration
 
-## Operational status — HOLD
+`scripts/battery-passport-gap-followup.ts` reuses the existing `guardedSend`, `checkSender`, `priorContact`, `recordContact`, and automation log pattern.
 
-This feature branch does not deploy the form. The email builder and eligibility selector are implemented, but the battery-specific sender/guarded-send orchestration, suppression-history query, checkout exclusion query, and manual dry-run operator workflow are **not yet wired**. No email has been sent and no live send path is authorized by this change.
+Before selecting recipients it must successfully read:
+1. Consent rows from `lead_captures`.
+2. Paid battery-report buyer emails from `automation_logs` workflow `battery_gap_report_paid`.
+3. Battery-report Checkout Sessions created during the 15-day opt-in window directly from Stripe (open, complete and expired sessions, matching exact canonical plan metadata or exact price IDs).
 
-Before any follow-up can run, complete that integration by reusing `guardedSend`, `priorContact`, sender preflight, and existing send-history/automation logging. Fail closed if consent, suppression, checkout, or send-history data cannot be read. The first operational mode must be a manual dry run; no schedule or new infrastructure.
+Any read failure aborts the entire run before any email. The checkout lookup is read-only and never creates a session. Cross-script suppression and already-contacted checks run for each selected address; the guarded sender enforces provenance, MX, postal address, recordable opt-out and claims.
 
-No merge, deployment, production copy change, real email, or Stripe modification is authorized by this PR.
+## Manual operation — dry-run only until separately approved
+
+Workflow: `.github/workflows/battery-passport-gap-followup.yml`.
+
+- Manual dispatch only; no schedule.
+- Dry-run is the default and runs every guard before stopping before the network.
+- Live requires all three: `DRY_RUN=false`, existing `OWNER_LIVE_SEND=true`, and a separate `BATTERY_GAP_FOLLOWUP_LIVE_SEND=true` repository variable. The dedicated variable must remain unset/false until explicit owner approval.
+- Live cap defaults to one and is hard-limited to three.
+- Do not dispatch this workflow live under the current production-send HOLD. No email has been sent by this implementation.
+- If a provider accepts a send but the automation audit insert fails, the existing guardrail send event still prevents a repeat; the run reports the audit failure for manual reconciliation.
+
+No scheduled job, paid infrastructure, public production change, merge or deployment is part of this feature. A dry-run result is not independent customer acceptance or revenue.
