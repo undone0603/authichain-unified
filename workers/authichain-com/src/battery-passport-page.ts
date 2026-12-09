@@ -254,7 +254,7 @@ const GAP_MAP_SCRIPT = `(function () {
       category: String(form.elements.namedItem("batteryCategory").value || "unknown").slice(0, 40),
       statusCounts: statusCounts,
       gapIds: gapIds.slice(0, 20),
-      consentVersion: "BP-GAP-FOLLOWUP-v1"
+      consentVersion: "BP-GAP-FOLLOWUP-v2"
     };
     var optin = document.getElementById("gap-map-optin-form");
     if (optin) optin.hidden = false;
@@ -333,10 +333,10 @@ function gapMapSection(): string {
         </label>
         <label class="lf-full" style="flex-direction:row;align-items:flex-start;font-weight:400">
           <input name="consent" type="checkbox" required>
-          I explicitly request this gap summary and authorize AuthiChain to send exactly one related follow-up about its existing Battery Passport readiness offers. No newsletter or further sequence.
+          By checking this box, I request that AuthiChain email me this gap summary and one practical next step, with information about its existing Battery Passport readiness offers. This authorizes one email only—not a newsletter or further sequence.
         </label>
         <div class="lf-actions"><button class="btn btn-primary" type="submit">Email my summary</button></div>
-        <p class="bp-note lf-full">Consent version BP-GAP-FOLLOWUP-v1. Submission records the consent version and timestamp. You can opt out using the email's unsubscribe option.</p>
+        <p class="bp-note lf-full">Consent version BP-GAP-FOLLOWUP-v2. Submission records the consent version and timestamp. You can opt out using the email's unsubscribe option.</p>
       </form>
       <div id="bp-gap-optin-status" class="lf-status" role="status" aria-live="polite" hidden></div>
       <p class="bp-note" id="gap-map-disclaimer">${esc(GAP_MAP_DISCLAIMER)}</p>
