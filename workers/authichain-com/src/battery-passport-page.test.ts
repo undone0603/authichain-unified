@@ -215,6 +215,8 @@ describe("battery gap-map result opt-in", () => {
   });
 
   it("sends only email and versioned minimal summary after form submission", () => {
+    expect(section).toContain('consent: optinForm.elements.namedItem("consent").checked ? "yes" : "no"');
+    expect(section).toContain('consent_version: "BP-GAP-FOLLOWUP-v2"');
     expect(section).toContain('source: "battery-passport-gap-map"');
     expect(section).toContain('product_interest: "battery_passport_gap_followup_v1"');
     expect(section).toContain("consentVersion: \"BP-GAP-FOLLOWUP-v2\"");
