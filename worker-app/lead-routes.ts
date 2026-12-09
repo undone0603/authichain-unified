@@ -488,6 +488,8 @@ type CapturedLead = {
 
 /** Lead source from /is-this-real; must not trigger outbound webhooks. */
 export const NO_OUTBOUND_SOURCE = "is-this-real";
+/** Battery gap-map consent authorizes one fixed follow-up only; never enrich or fan out to CRM/webhooks. */
+export const BATTERY_GAP_OPTIN_SOURCE = "battery-passport-gap-map";
 
 async function runLeadAutomation(c: LeadContext, lead: CapturedLead) {
   try {
@@ -670,7 +672,9 @@ async function handleLeadCapture(c: LeadContext) {
 
   // Estate footer captures are 1-to-1 follow-up only. Privacy names HubSpot
   // for paid orders, so Apollo/Make/n8n/HubSpot must not run here.
-  if (!estateFooter) await background(c, runLeadAutomation(c, lead));
+  if (!estateFooter && source !== BATTERY_GAP_OPTIN_SOURCE) {
+    await background(c, runLeadAutomation(c, lead));
+  }
   return c.json({ ok: true });
 }
 
