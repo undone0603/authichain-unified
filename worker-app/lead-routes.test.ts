@@ -655,6 +655,19 @@ describe("Battery Passport gap-map opt-in isolation", () => {
     expect(fetchCalls).toHaveLength(0);
   });
 
+  it("rejects consent-version mismatch between checkbox and summary", async () => {
+    const res = await post("/api/leads/capture", {
+      email: "buyer@batteryco.example",
+      consent: "yes",
+      consent_version: "BP-GAP-FOLLOWUP-v2",
+      source: BATTERY_GAP_OPTIN_SOURCE,
+      product_interest: "battery_passport_gap_followup_v2",
+      message: "battery-passport-gap:v1:{\"category\":\"lmt\",\"statusCounts\":{},\"gapIds\":[],\"consentVersion\":\"BP-GAP-FOLLOWUP-v1\"}",
+    });
+    expect(res.status).toBe(400);
+    expect(inserts.some(i => i.table === "lead_captures")).toBe(false);
+  });
+
   it("does not claim success if the consent summary column is unavailable", async () => {
     db.formColumnsMissing = true;
     const res = await post("/api/leads/capture", {
