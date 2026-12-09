@@ -44,10 +44,10 @@ export function renderReport(mode: "dry-run" | "live", considered: number, outco
 export type Admin = { from: (table: string) => any };
 export interface RunResult { code: number; report: string; outcomes: Outcome[] }
 
-export function paidBuyerEmails(rows: readonly { payload?: unknown }[]): Set<string> {
+export function paidBuyerEmails(rows: readonly { details?: unknown }[]): Set<string> {
   const emails = new Set<string>();
   for (const row of rows) {
-    let payload: unknown = row.payload;
+    let payload: unknown = row.details;
     if (typeof payload === "string") { try { payload = JSON.parse(payload); } catch { continue; } }
     if (!payload || typeof payload !== "object") continue;
     const email = (payload as Record<string, unknown>).buyerEmail;
@@ -105,8 +105,8 @@ export async function run(
   const rows = (optIns.data ?? []) as BatteryGapOptInRow[];
 
   // Stripe webhook writes this audit for every paid battery gap-report SKU.
-  const paid = await admin.from("automation_logs").select("payload")
-    .eq("workflow_name", "battery_gap_report_paid").limit(5000);
+  const paid = await admin.from("activity_log").select("details")
+    .eq("action", "battery_gap_report_paid").limit(5000);
   if (paid.error) return failure("Could not read paid battery-report history: " + paid.error.message);
 
   // Stripe is authoritative for all battery-report Checkout Sessions in the
