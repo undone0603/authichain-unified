@@ -248,12 +248,12 @@ const GAP_MAP_SCRIPT = `(function () {
       var effectiveStatus = r.status;
       if (Object.prototype.hasOwnProperty.call(typed, r.id) && typed[r.id] !== null) effectiveStatus = "user_provided";
       if (Object.prototype.hasOwnProperty.call(statusCounts, effectiveStatus)) statusCounts[effectiveStatus]++;
-      if (effectiveStatus === "needs_operator" || effectiveStatus === "not_public") gapIds.push(String(r.id).slice(0, 80));
+      if (effectiveStatus === "needs_operator" || effectiveStatus === "not_public") gapIds.push(String(r.id).slice(0, 40));
     });
     window.__bpGapOptinSummary = {
       category: String(form.elements.namedItem("batteryCategory").value || "unknown").slice(0, 40),
       statusCounts: statusCounts,
-      gapIds: gapIds.slice(0, 60),
+      gapIds: gapIds.slice(0, 30),
       consentVersion: "BP-GAP-FOLLOWUP-v1"
     };
     var optin = document.getElementById("gap-map-optin-form");
