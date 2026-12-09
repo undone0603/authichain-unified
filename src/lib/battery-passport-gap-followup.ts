@@ -9,7 +9,7 @@ import { planById } from "./plans";
 
 export const BATTERY_GAP_OPTIN_SOURCE = "battery-passport-gap-map";
 export const BATTERY_GAP_OPTIN_INTEREST = "battery_passport_gap_followup_v1";
-export const BATTERY_GAP_CONSENT_VERSION = "BP-GAP-FOLLOWUP-v1";
+export const BATTERY_GAP_CONSENT_VERSION = "BP-GAP-FOLLOWUP-v2";
 export const BATTERY_GAP_FOLLOWUP_WORKFLOW = "battery_passport_gap_followup";
 
 export const BATTERY_GAP_URL = "https://authichain.com/battery-passport";
@@ -110,7 +110,7 @@ export function buildBatteryGapFollowup(summary: BatteryGapSummary): BatteryGapE
     "",
     "These are readiness tools and reports only—not certification, a conformity assessment, legal advice, or an official Battery Passport. AuthiChain does not issue or register the official passport.",
     "",
-    "This is the only follow-up authorized by your request. No newsletter or further sequence will be sent.",
+    "This is the only email authorized by your request. No newsletter or further sequence will be sent.",
     "",
     "AuthiChain",
   ];
