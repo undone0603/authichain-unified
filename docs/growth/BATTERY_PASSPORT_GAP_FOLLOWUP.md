@@ -12,7 +12,7 @@ The optional result form appears only after the browser has rendered the gap map
 - Payload: work email plus category, status counts, gap identifiers and consent version only
 - Explicit exclusions: model name, entered Wh/Ah/V/cycle figures, free-text notes, and all data before form submission
 
-The capture endpoint stores this source without Apollo enrichment, HubSpot sync, Make or n8n fan-out; this opt-in does not grant those separate processing purposes. The version marker is immutable for this wording. If the wording or purpose changes, introduce a new version and marker; do not silently reinterpret existing rows.
+The capture endpoint stores this source without Apollo enrichment, HubSpot sync, Make or n8n fan-out; this opt-in does not grant those separate processing purposes. Unlike generic captures, this source does not fall back to a base row if the summary column is unavailable: it returns an error rather than claim the requested email was saved without its summary. The version marker is immutable for this wording. If the wording or purpose changes, introduce a new version and marker; do not silently reinterpret existing rows.
 
 ## Fixed follow-up and eligibility
 
