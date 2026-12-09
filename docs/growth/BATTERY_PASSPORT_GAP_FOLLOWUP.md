@@ -5,7 +5,7 @@
 The optional result form appears only after the browser has rendered the gap map. The assessment itself remains local. Submitting the form requires an unticked checkbox with this exact purpose: the visitor requests the gap summary and authorizes exactly one email containing the requested gap summary, one practical next step and information about existing AuthiChain Battery Passport readiness offers.
 
 - Source: `battery-passport-gap-map`
-- Purpose marker: `battery_passport_gap_followup_v1`
+- Purpose marker: `battery_passport_gap_followup_v2`
 - Consent version: `BP-GAP-FOLLOWUP-v2`
 - Consent text: the visible checkbox copy in `workers/authichain-com/src/battery-passport-page.ts`
 - Timestamp: `lead_captures.created_at`, assigned by the existing capture endpoint
