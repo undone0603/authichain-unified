@@ -67,15 +67,15 @@ export function parseBatteryGapSummary(value: string | null | undefined): Batter
       if (!Number.isInteger(n) || (n as number) < 0 || (n as number) > 500) return null;
       counts[status] = n as number;
     }
-    if (!Array.isArray(parsed.gapIds) || parsed.gapIds.length > 30) return null;
+    if (!Array.isArray(parsed.gapIds) || parsed.gapIds.length > 20) return null;
     const ids = parsed.gapIds.filter((id): id is string =>
-      typeof id === "string" && /^[a-z0-9_:-]{1,80}$/i.test(id)
+      typeof id === "string" && /^[a-z0-9_:-]{1,32}$/i.test(id)
     );
     if (ids.length !== parsed.gapIds.length) return null;
     return {
       category: parsed.category as BatteryCategory,
       statusCounts: counts,
-      gapIds: [...new Set(ids)].slice(0, 30),
+      gapIds: [...new Set(ids)].slice(0, 20),
       consentVersion: BATTERY_GAP_CONSENT_VERSION,
     };
   } catch {
