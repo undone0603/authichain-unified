@@ -24,7 +24,7 @@ The version marker is immutable for this wording. If the wording or purpose chan
 
 Before selecting recipients it must successfully read:
 1. Consent rows from `lead_captures`.
-2. Paid battery-report buyer emails from `automation_logs` workflow `battery_gap_report_paid`.
+2. Paid battery-report buyer emails from `activity_log.details` where `action = battery_gap_report_paid`.
 3. Battery-report Checkout Sessions created during the 15-day opt-in window directly from Stripe (open, complete and expired sessions, matching exact canonical plan metadata or exact price IDs).
 
 Any read failure aborts the entire run before any email. The checkout lookup is read-only and never creates a session. Cross-script suppression and already-contacted checks run for each selected address; the guarded sender enforces provenance, MX, postal address, recordable opt-out and claims.
