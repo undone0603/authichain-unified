@@ -276,6 +276,8 @@ const GAP_MAP_SCRIPT = `(function () {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: email,
+          consent: optinForm.elements.namedItem("consent").checked ? "yes" : "no",
+          consent_version: "BP-GAP-FOLLOWUP-v2",
           source: "battery-passport-gap-map",
           product_interest: "battery_passport_gap_followup_v2",
           message: message
