@@ -209,15 +209,15 @@ describe("battery gap-map result opt-in", () => {
 
   it("requires an unticked, purpose-specific one-follow-up consent", () => {
     expect(section).toContain('name="consent" type="checkbox" required');
-    expect(section).toContain("exactly one related follow-up");
-    expect(section).toContain("BP-GAP-FOLLOWUP-v1");
+    expect(section).toContain("This authorizes one email only");
+    expect(section).toContain("BP-GAP-FOLLOWUP-v2");
     expect(section).not.toMatch(/name="consent"[^>]*checked/);
   });
 
   it("sends only email and versioned minimal summary after form submission", () => {
     expect(section).toContain('source: "battery-passport-gap-map"');
     expect(section).toContain('product_interest: "battery_passport_gap_followup_v1"');
-    expect(section).toContain("consentVersion: \"BP-GAP-FOLLOWUP-v1\"");
+    expect(section).toContain("consentVersion: \"BP-GAP-FOLLOWUP-v2\"");
     expect(section).toContain("gapIds: gapIds.slice(0, 20)");
     expect(section).not.toContain("statedWh: wh");
     expect(section).not.toContain("model: model");
