@@ -6,9 +6,9 @@ describe("battery gap follow-up sender helpers", () => {
   it("extracts only buyerEmail from paid-order audit payloads", () => {
     expect([...paidBuyerEmails([
       { details: JSON.stringify({ buyerEmail: " Buyer@Example.com ", plan: "battery_gap_report" }) },
-      { payload: { buyerEmail: "buyer2@example.com" } },
-      { payload: JSON.stringify({ email: "not-a-buyer-field@example.com" }) },
-      { payload: "not json" },
+      { details: { buyerEmail: "buyer2@example.com" } },
+      { details: JSON.stringify({ email: "not-a-buyer-field@example.com" }) },
+      { details: "not json" },
     ])]).toEqual(["buyer@example.com", "buyer2@example.com"]);
   });
   it("masks recipient addresses in operator reports", () => {
