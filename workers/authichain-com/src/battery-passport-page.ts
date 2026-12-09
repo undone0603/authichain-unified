@@ -242,7 +242,54 @@ const GAP_MAP_SCRIPT = `(function () {
     });
     t2.appendChild(h2); t2.appendChild(b2); out.appendChild(t2);
     out.appendChild(el("p", DISCLAIMER, "bp-note"));
+    var statusCounts = { user_provided: 0, needs_operator: 0, not_public: 0, not_art77: 0 };
+    var gapIds = [];
+    (DATA.rows[placing] || []).forEach(function (r) {
+      if (Object.prototype.hasOwnProperty.call(statusCounts, r.status)) statusCounts[r.status]++;
+      if (r.status === "needs_operator" || r.status === "not_public") gapIds.push(String(r.id).slice(0, 80));
+    });
+    window.__bpGapOptinSummary = {
+      category: String(form.elements.namedItem("batteryCategory").value || "unknown").slice(0, 40),
+      statusCounts: statusCounts,
+      gapIds: gapIds.slice(0, 60),
+      consentVersion: "BP-GAP-FOLLOWUP-v1"
+    };
+    var optin = document.getElementById("gap-map-optin-form");
+    if (optin) optin.hidden = false;
   });
+  var optinForm = document.getElementById("gap-map-optin-form");
+  if (optinForm && window.fetch) {
+    optinForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      if (!optinForm.checkValidity()) { optinForm.reportValidity(); return; }
+      var summary = window.__bpGapOptinSummary;
+      if (!summary) return;
+      var email = String(optinForm.elements.namedItem("email").value || "").trim().slice(0, 254);
+      var message = "battery-passport-gap:v1:" + JSON.stringify(summary);
+      var submit = optinForm.querySelector("button[type=submit]");
+      var status = document.getElementById("bp-gap-optin-status");
+      if (submit) submit.disabled = true;
+      fetch("/api/leads/capture", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email,
+          source: "battery-passport-gap-map",
+          product_interest: "battery_passport_gap_followup_v1",
+          message: message
+        })
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          if (!res.ok || !data || data.ok !== true) throw new Error("capture_failed");
+          optinForm.hidden = true;
+          if (status) { status.textContent = "Your summary request and one-follow-up consent were recorded."; status.hidden = false; }
+        });
+      }).catch(function () {
+        if (status) { status.textContent = "We could not record your request. Your assessment remains only in this browser; please try again later."; status.hidden = false; }
+        if (submit) submit.disabled = false;
+      });
+    });
+  }
 })();`;
 
 function gapMapSection(): string {
@@ -262,6 +309,12 @@ function gapMapSection(): string {
         <label>Nominal voltage (V)<input name="nominalV" type="number" step="any" min="0" inputmode="decimal" required></label>
         <label>Cycle life, low (optional)<input name="cyclesLow" type="number" step="1" min="0" inputmode="numeric"></label>
         <label>Cycle life, high (optional)<input name="cyclesHigh" type="number" step="1" min="0" inputmode="numeric"></label>
+        <label>Battery category<select name="batteryCategory">
+          <option value="lmt">LMT battery</option>
+          <option value="industrial_over_2kwh">Industrial battery over 2 kWh</option>
+          <option value="ev">Electric-vehicle battery</option>
+          <option value="unknown" selected>Not sure yet</option>
+        </select></label>
         <label>Who places it on the EU market?<select name="placing">
           <option value="self">We do (self)</option>
           <option value="cell_maker">Our cell maker (cell_maker)</option>
@@ -270,6 +323,20 @@ function gapMapSection(): string {
         <div class="gm-actions"><button class="btn btn-secondary" type="submit">Map my gaps</button></div>
       </form>
       <div id="gap-map-results" aria-live="polite"></div>
+      <form class="lf-form" id="gap-map-optin-form" hidden novalidate>
+        <h3 class="lf-full">Email me this gap summary and one practical next step</h3>
+        <p class="bp-note lf-full">Optional. Your browser-only assessment remains private unless you submit this form. We send only your email address and a minimal summary of gap identifiers and status counts—not your model name, entered figures or notes.</p>
+        <label for="bp-gap-email">Work email
+          <input id="bp-gap-email" name="email" type="email" required maxlength="254" autocomplete="email">
+        </label>
+        <label class="lf-full" style="flex-direction:row;align-items:flex-start;font-weight:400">
+          <input name="consent" type="checkbox" required>
+          I explicitly request this gap summary and authorize AuthiChain to send exactly one related follow-up about its existing Battery Passport readiness offers. No newsletter or further sequence.
+        </label>
+        <div class="lf-actions"><button class="btn btn-primary" type="submit">Email my summary</button></div>
+        <p class="bp-note lf-full">Consent version BP-GAP-FOLLOWUP-v1. Submission records the consent version and timestamp. You can opt out using the email's unsubscribe option.</p>
+        <div id="bp-gap-optin-status" class="lf-status" role="status" aria-live="polite" hidden></div>
+      </form>
       <p class="bp-note" id="gap-map-disclaimer">${esc(GAP_MAP_DISCLAIMER)}</p>
     </div>
     <script type="application/json" id="gap-map-data">${jsonForScript(data)}</script>
