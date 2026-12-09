@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
-import { maskEmail, paidBuyerEmails, renderReport, stripeCheckoutEmails } from "./battery-passport-gap-followup";
+import { maskEmail, paidBuyerEmails, renderReport, run, stripeCheckoutEmails } from "./battery-passport-gap-followup";
 
 describe("battery gap follow-up sender helpers", () => {
   it("extracts only buyerEmail from paid-order audit payloads", () => {
@@ -35,5 +35,31 @@ describe("battery gap follow-up sender helpers", () => {
     const list = vi.fn().mockResolvedValue({ data: [], has_more: false });
     await stripeCheckoutEmails({ checkout: { sessions: { list } } } as unknown as Pick<Stripe, "checkout">, new Date("2026-12-09T12:00:00Z"));
     expect(list.mock.calls[0][0].created.gte).toBe(Math.floor(new Date("2026-11-24T12:00:00Z").getTime() / 1000));
+  });
+});
+
+describe("battery follow-up fail-closed behavior", () => {
+  it("aborts before any recipient processing when Stripe checkout history is unavailable", async () => {
+    const resultFor = (table: string) => table === "lead_captures"
+      ? { data: [], error: null }
+      : { data: [], error: null };
+    const admin = {
+      from(table: string) {
+        const result = resultFor(table);
+        const q: any = {
+          select: () => q, eq: () => q, gte: () => q, order: () => q, limit: () => q,
+          then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+            Promise.resolve(result).then(resolve, reject),
+        };
+        return q;
+      },
+    };
+    const stripe = {
+      checkout: { sessions: { list: vi.fn().mockRejectedValue(new Error("Stripe read unavailable")) } },
+    } as unknown as Pick<Stripe, "checkout">;
+    const result = await run(admin, stripe, { DRY_RUN: "true" }, new Date("2026-12-09T12:00:00Z"));
+    expect(result.code).toBe(1);
+    expect(result.report).toBe("");
+    expect(result.outcomes).toEqual([]);
   });
 });
