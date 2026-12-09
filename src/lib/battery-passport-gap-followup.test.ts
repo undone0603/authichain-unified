@@ -51,7 +51,7 @@ describe("fixed battery follow-up", () => {
     expect(email.body).toContain("$950");
     expect(email.body).toContain("$350");
     expect(email.body).toContain("not certification");
-    expect(email.body).toContain("only follow-up");
+    expect(email.body).toContain("only email");
     expect(email.body).not.toContain("manufacturer model name");
     expect(checkClaims(email.subject, email.body)).toEqual([]);
   });
