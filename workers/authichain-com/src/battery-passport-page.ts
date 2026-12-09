@@ -277,14 +277,14 @@ const GAP_MAP_SCRIPT = `(function () {
         body: JSON.stringify({
           email: email,
           source: "battery-passport-gap-map",
-          product_interest: "battery_passport_gap_followup_v1",
+          product_interest: "battery_passport_gap_followup_v2",
           message: message
         })
       }).then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (data) {
           if (!res.ok || !data || data.ok !== true) throw new Error("capture_failed");
           optinForm.hidden = true;
-          if (status) { status.textContent = "Your summary request and one-follow-up consent were recorded."; status.hidden = false; }
+          if (status) { status.textContent = "Your one-email summary request and consent were recorded."; status.hidden = false; }
         });
       }).catch(function () {
         if (status) { status.textContent = "We could not record your request. Your assessment remains only in this browser; please try again later."; status.hidden = false; }
