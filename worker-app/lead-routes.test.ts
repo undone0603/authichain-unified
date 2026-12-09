@@ -642,7 +642,7 @@ describe("is-this-real lead source", () => {
 });
 
 describe("Battery Passport gap-map opt-in isolation", () => {
-  it("stores the one-follow-up consent without Apollo, CRM, Make or n8n automation", async () => {
+  it("stores the one-email consent without Apollo, CRM, Make or n8n automation", async () => {
     const res = await post("/api/leads/capture", {
       email: "buyer@batteryco.example",
       source: BATTERY_GAP_OPTIN_SOURCE,
