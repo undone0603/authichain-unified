@@ -5,7 +5,7 @@ import { maskEmail, paidBuyerEmails, renderReport, stripeCheckoutEmails } from "
 describe("battery gap follow-up sender helpers", () => {
   it("extracts only buyerEmail from paid-order audit payloads", () => {
     expect([...paidBuyerEmails([
-      { payload: JSON.stringify({ buyerEmail: " Buyer@Example.com ", plan: "battery_gap_report" }) },
+      { details: JSON.stringify({ buyerEmail: " Buyer@Example.com ", plan: "battery_gap_report" }) },
       { payload: { buyerEmail: "buyer2@example.com" } },
       { payload: JSON.stringify({ email: "not-a-buyer-field@example.com" }) },
       { payload: "not json" },
