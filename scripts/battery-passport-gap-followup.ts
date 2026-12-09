@@ -71,7 +71,7 @@ export async function stripeCheckoutEmails(stripe: Pick<Stripe, "checkout">, now
       const plan = session.metadata?.plan;
       const priceId = session.metadata?.stripe_price_id;
       if (!BATTERY_PLAN_IDS.has(String(plan ?? "")) && !BATTERY_PRICE_IDS.has(String(priceId ?? ""))) continue;
-      const email = session.customer_details?.email ?? session.customer_email;
+      const email = session.customer_details?.email ?? session.customer_email ?? session.metadata?.customer_email ?? session.metadata?.email;
       if (email?.trim()) emails.add(email.trim().toLowerCase());
     }
     if (!page.has_more || !page.data.length) break;
