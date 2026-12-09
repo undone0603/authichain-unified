@@ -6,7 +6,7 @@ Find one EU-facing economic operator with a specific battery model and a live ev
 
 Regulatory anchor: Article 77 requires a passport from 18 February 2027 for each LMT battery, each industrial battery over 2 kWh, and each EV battery placed on the market or put into service. The Commission's 21 August 2026 guidance consolidates 71 category-specific data points. Its FAQ says a new passport is required after remanufacturing/repurposing and must link to the previous passport. The operator placing the finished battery on the EU market remains responsible; adding a BMS to imported packs before placing the completed battery can make the completing EU entity responsible.
 
-## Priority 1 — VoltR (direct manufacturer; distinctive lineage question)
+## Priority 1 — EMBS Sp. z o.o. (EU LMT battery manufacturer; immediate category fit)
 
 - Public evidence: French manufacturer remanufacturing second-life cells from e-bikes, scooters, industrial/consumer electronics and storage into batteries for industrial customers. On 23 November 2026, the EU's CINEA reported VoltR's €16m scale-up, automated inventory recording and unique batch-number traceability from receipt through dismantling/testing.
 - Why pursue: traceability maturity is an asset, not evidence of a gap. The narrow question is whether the passport after remanufacturing can be linked to the prior passport and whether the new responsible operator has the issuer-backed source records for updated identity/performance data. Commission FAQ Q9.4–9.5 makes this a specific post-18-Feb-2027 obligation.
@@ -14,7 +14,7 @@ Regulatory anchor: Article 77 requires a passport from 18 February 2027 for each
 - Public contact path: contact@voltr.tech and the professional project form at https://www.voltr.tech/en/contact. The site's published privacy statement says information submitted is used in connection with the request made and any resulting relationship; use the form only for a relevant business inquiry and do not imply prior contact.
 - Status: research-qualified; no known response, gap, purchase commitment, payment or acceptance.
 
-## Priority 2 — EMBS Sp. z o.o. (EU LMT battery manufacturer)
+## Priority 2 — VoltR (direct manufacturer; distinctive lineage question)
 
 - Public evidence: Polish manufacturer of rechargeable lithium-ion battery systems, including e-bike and light-e-mobility applications. It describes design, BMS development, system integration, validation, testing and volume production; published capabilities include systems up to 3 kWh.
 - Why pursue: its own finished LMT batteries are in scope regardless of capacity; some industrial products above 2 kWh may also qualify. Its integration/BMS role means it is plausibly a responsible economic operator for selected finished batteries, subject to the actual product and market-placement facts.
@@ -34,7 +34,7 @@ Regulatory anchor: Article 77 requires a passport from 18 February 2027 for each
 
 - Public evidence: Dutch battery service provider says it works with manufacturers including Greenway, Phylion, DynaPack and PortaPower on LMT/e-bike repair, firmware updates and warranty programmes.
 - Why pursue: a service partner may identify which manufacturer/importer controls serial, BMS, repair and lineage evidence. It is not automatically the Article 77 responsible operator. A warm introduction requires a willing, authorized contact; do not treat Heskon or its manufacturers as buyers.
-- Public contact: info@heskon.nl and https://www.heskon.nl/en/contact.
+- Public sales contact: business@heskon.nl and https://www.heskon.nl/en/contact. The same page lists info@heskon.nl for existing B2B customer service.
 - Status: potential channel discovery route only.
 
 ## Deprioritized / already implementing
