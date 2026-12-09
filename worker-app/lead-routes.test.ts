@@ -642,6 +642,19 @@ describe("is-this-real lead source", () => {
 });
 
 describe("Battery Passport gap-map opt-in isolation", () => {
+  it("does not claim success if the consent summary column is unavailable", async () => {
+    db.formColumnsMissing = true;
+    const res = await post("/api/leads/capture", {
+      email: "buyer@batteryco.example",
+      source: BATTERY_GAP_OPTIN_SOURCE,
+      product_interest: "battery_passport_gap_followup_v2",
+      message: "battery-passport-gap:v1:{\"category\":\"lmt\",\"statusCounts\":{\"user_provided\":0,\"needs_operator\":1,\"not_public\":0,\"not_art77\":0},\"gapIds\":[\"manufacturer_name\"],\"consentVersion\":\"BP-GAP-FOLLOWUP-v2\"}",
+    });
+    expect(res.status).toBe(500);
+    expect(inserts.some(i => i.table === "lead_captures")).toBe(false);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
   it("stores the one-email consent without Apollo, CRM, Make or n8n automation", async () => {
     const res = await post("/api/leads/capture", {
       email: "buyer@batteryco.example",
