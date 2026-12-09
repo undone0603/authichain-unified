@@ -50,6 +50,8 @@ describe("fixed battery follow-up", () => {
     expect(email.body).toContain("$299");
     expect(email.body).toContain("$950");
     expect(email.body).toContain("$350");
+    expect(email.body).toContain("https://authichain.com/battery-passport");
+    expect(email.body).toContain("scope can be confirmed before checkout");
     expect(email.body).toContain("not certification");
     expect(email.body).toContain("only email");
     expect(email.body).not.toContain("manufacturer model name");
