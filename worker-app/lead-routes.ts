@@ -568,6 +568,16 @@ async function runLeadAutomation(c: LeadContext, lead: CapturedLead) {
   }
 }
 
+function hasBatteryGapConsentSummary(message: unknown): boolean {
+  if (typeof message !== "string" || !message.startsWith("battery-passport-gap:v1:")) return false;
+  try {
+    const parsed = JSON.parse(message.slice("battery-passport-gap:v1:".length)) as Record<string, unknown>;
+    return parsed.consentVersion === "BP-GAP-FOLLOWUP-v2";
+  } catch {
+    return false;
+  }
+}
+
 function clip(value: unknown, max: number): string | undefined {
   const v = str(value);
   return v === undefined
@@ -611,7 +621,8 @@ async function handleLeadCapture(c: LeadContext) {
   );
   if (source === BATTERY_GAP_OPTIN_SOURCE && (
     str(body.consent) !== "yes" ||
-    str(body.consent_version) !== "BP-GAP-FOLLOWUP-v2"
+    str(body.consent_version) !== "BP-GAP-FOLLOWUP-v2" ||
+    !hasBatteryGapConsentSummary(body.message)
   )) {
     return c.json({ error: "Explicit one-email consent required" }, 400);
   }
