@@ -115,7 +115,7 @@ export function decideOrderPaymentAction(
     updates: {
       status: "paid",
       stripePaymentIntentId: paymentIntentId,
-      paidAmountCents: session.amount_total,
+      paidAmountCents: session.amount_total ?? 0,
     },
   };
 }
