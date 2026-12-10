@@ -141,6 +141,13 @@ export const LIVE_PRICE_MAP: Record<
     grant: 0,
     stripeLink: "https://buy.stripe.com/dRmeVd1IZ0cS8umcHG1ND3X",
   },
+  strainchain_farm: {
+    priceId: "price_1ULPgrGqTruSqV8TyD6x6D0X",
+    productId: "prod_VM7wfFZ4DCE3yf",
+    mode: "subscription",
+    grant: 0,
+    stripeLink: "https://buy.stripe.com/dRmeVd1IZ0cS8umcHG1ND3X",
+  },
   musa_claim_file: {
     priceId: "price_1UL0vVGqTruSqV8T5WYjrq6i",
     productId: "prod_VLiM8xIrFVFa1M",
