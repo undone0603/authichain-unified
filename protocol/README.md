@@ -61,6 +61,114 @@ That reports `verified`: the signature checks and the anchor carries the record'
 - Zero dependencies, Node ≥ 18, ESM only.
 - The package contains only `verifier.mjs`, its types, the CLI, the example records and attestation test fixture, `SPEC.md`, this README, `CHANGELOG.md` and `LICENSE`. The conformance suite stays in the repo: `npm run conformance`.
 
+## Independent human-reference verification runtime (v0.2.0 candidate)
+
+The package now includes an offline workflow for a qualified independent investigator to produce an aggregate human-reference receipt without sending participant identities or source material to AuthiChain.
+
+It is a **decision-recording and cryptographic packaging tool**, not an automated investigator. It does not perform identity checks, interviews, evaluate the truth of statements, verify a notary's commission, or decide whether a candidate is independent. Those are human/official checks recorded by the investigator and later appraised by the recipient's own trust authority.
+
+### Install / run from source
+
+Node.js 18 or newer; no runtime dependencies:
+
+```bash
+cd protocol
+node bin/authichain-reference.mjs --help
+node --test notarial-evidence.test.mjs reference-validation.test.mjs
+node conformance/run.mjs --strict -- node verifier.mjs
+```
+
+The npm package exposes the executable as `authichain-reference` and the programmatic module as `authichain-verify/reference-validation`. The standalone notarial integrity module is exposed as `authichain-verify/notarial-evidence`.
+
+### Runtime modules
+
+| Module | Responsibility |
+|---|---|
+| `reference-validation.mjs` | Validates the investigator's non-identifying decision record; builds the aggregate receipt; signs Ed25519 JWS; verifies receipts against caller-curated trust and signed status snapshots. |
+| `bin/authichain-reference.mjs` | Key generation, jurat manifest generation, encrypted evidence packet sealing/opening, receipt issuance, status refresh/revocation, and offline recipient verification. |
+| `notarial-evidence.mjs` | SHA-256 of the exact notarized findings instrument and byte-integrity verification. It does not authenticate the notary or prove the affidavit true. |
+| `schemas/` | Strict decision, public receipt, notarial manifest, trusted-key registry, and status snapshot contracts. |
+| `examples/reference-decision.synthetic.json` | Synthetic checklist example only. Never treat it as a real attestation or a valid case. |
+
+### Local operator sequence
+
+Set secrets in a secure local environment. Never put secret values in shell history, command-line arguments, source control, shared CI logs, or the public case receipt. The CLI accepts only the **environment variable names**.
+
+```bash
+# 1. Generate a verifier-controlled Ed25519 key pair.
+# The private key is encrypted with the passphrase in the named env var.
+node bin/authichain-reference.mjs keygen \
+  --issuer-id did:web:your-independent-verifier.example \
+  --private-key-out ./private/verifier-ed25519.pem \
+  --candidate-key-out ./private/verifier-key-candidate.json \
+  --passphrase-env AUTHICHAIN_VERIFIER_KEY_PASSPHRASE
+
+# 2. Encrypt the verifier's confidential case dossier (e.g. a ZIP).
+# It should contain original statements, consent, identity-check outcomes,
+# interview/evidence notes, the investigator affidavit and notarial certificate.
+node bin/authichain-reference.mjs vault seal \
+  --input ./private/case-dossier.zip \
+  --out ./private/case-dossier.acv \
+  --passphrase-env AUTHICHAIN_EVIDENCE_VAULT_PASSPHRASE
+
+# 3. Make and verify a non-identifying digest manifest for the exact jurat instrument.
+node bin/authichain-reference.mjs manifest \
+  --affidavit ./private/investigator-findings-affidavit.pdf \
+  --act-date 2026-12-10 \
+  --out ./private/notarial-manifest.json
+
+# 4. Issue only after the investigator completes the real work and fills
+#    decision.json from actual evidence. The issue command authenticates the
+#    encrypted packet, checks the exact affidavit bytes, validates all gates,
+#    and signs the aggregate receipt and a time-limited status snapshot.
+node bin/authichain-reference.mjs issue \
+  --decision ./private/decision.json \
+  --evidence-packet ./private/case-dossier.acv \
+  --vault-passphrase-env AUTHICHAIN_EVIDENCE_VAULT_PASSPHRASE \
+  --affidavit ./private/investigator-findings-affidavit.pdf \
+  --manifest ./private/notarial-manifest.json \
+  --private-key ./private/verifier-ed25519.pem \
+  --key-passphrase-env AUTHICHAIN_VERIFIER_KEY_PASSPHRASE \
+  --salt-env AUTHICHAIN_REFERENCE_EVIDENCE_SALT_HEX \
+  --issuer-id did:web:your-independent-verifier.example \
+  --receipt-out ./release/reference-receipt.jws \
+  --status-out ./release/reference-status.jws
+```
+
+Generate a fresh 32-byte salt for each case (for example, with `openssl rand -hex 32`) and keep it with the verifier's confidential record. The encrypted dossier and secret salt remain in the verifier's custody. Only the aggregate receipt and a signed status snapshot are intended for recipient delivery.
+
+### Recipient trust and verification
+
+The key file emitted by `keygen` is explicitly marked `untrusted` and `independent:false`. It is only a **candidate key record**. A separate trust authority or recipient must verify the investigator's legal identity, key control, conflicts, separation from the beneficiary, confidentiality arrangements, and authority for this specific purpose. The recipient then adds that verified record to its own `reference-trusted-keys` registry. Never use an issuer-supplied registry as proof of its own independence.
+
+```bash
+node bin/authichain-reference.mjs verify \
+  --receipt ./received/reference-receipt.jws \
+  --status ./received/reference-status.jws \
+  --trusted-keys ./recipient/reference-trusted-keys.json
+```
+
+The verifier signs a status snapshot valid for at most 24 hours. It is **not a live status service**. The independent verifier must provide a fresh signed status snapshot when a recipient checks the receipt; missing, stale, unknown, expired, mismatched, or revoked status fails closed. To revoke, the verifier signs a new snapshot:
+
+```bash
+node bin/authichain-reference.mjs status \
+  --receipt ./release/reference-receipt.jws \
+  --state revoked \
+  --reason-code withdrawal \
+  --private-key ./private/verifier-ed25519.pem \
+  --key-passphrase-env AUTHICHAIN_VERIFIER_KEY_PASSPHRASE \
+  --out ./release/reference-status-revoked.jws
+```
+
+### Privacy and assurance boundaries
+
+- The decision JSON is intentionally aggregate and contains no names, contact details, identity document data, per-person hashes, or source statements. Unknown fields are rejected.
+- The encrypted case dossier is authenticated with AES-256-GCM and a key derived using scrypt. This is local file encryption, not a substitute for full-disk encryption, secure backups, access control, or an investigator's retention/deletion procedures.
+- The signed receipt states that the investigator completed a defined process. It does not prove the truth of every statement, project success, customer satisfaction, payment, product performance, or procurement eligibility.
+- The notarial manifest proves only exact-byte integrity after capture. It does not prove notary commission, appearance, oath execution, impartiality, or truth.
+- A caller-curated trust registry is an external input. The software cannot independently establish that the person who curated it was independent.
+- No network, hosting, database, AuthiChain account, or paid service is used by this local runtime.
+
 ## Notarized investigator evidence (offline)
 
 The package also exposes a small, zero-dependency integrity helper for a notarized investigator findings affidavit:
