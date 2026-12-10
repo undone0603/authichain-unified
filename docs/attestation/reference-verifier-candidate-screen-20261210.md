@@ -289,3 +289,34 @@ The template also documents the split role of a Michigan notary: identity/signat
 8. **Independent acceptance:** no signed receipt or evidence commitment from an outside verifier exists.
 
 Current case status remains `NOT_STARTED_NO_VERIFIER_APPOINTED`. No identity, statement, or consent data may be placed in AuthiChain, this repository, Gmail, ChatGPT, or a public ledger. No new infrastructure or paid service is required to assess the candidate acceptance; an existing verifier-controlled secure channel and an offline signed receipt are possible only if the verifier itself proposes and documents an adequate method.
+
+
+## 2026-12-10 — candidate-ready acceptance packet and credential verification caveat
+
+A single candidate-ready acceptance and intake gate has been added:
+- `docs/attestation/reference-verifier-acceptance-and-intake-gate-v1.md`
+- The candidate can accept or decline in writing before any reference is invited.
+- It specifies $0 cost, independence and conflict disclosures, the three-person distinctness method, separate consent, first-hand interviews, relationship basis, authorized evidence review, confidentiality, retention/deletion, independent key ownership, aggregate-only disclosure, and signed lifecycle/status commitments.
+- It explicitly rejects using a notary, proof-of-human credential, identity badge, or technical signature as a substitute for substantive reference adjudication.
+
+### License verification caveat
+
+Priority Investigation's own public website lists Michigan Professional Investigation Agency License #3701206865 and describes a free initial consultation; its NALI listing shows an active directory membership and relevant specialties. The Michigan LARA page confirms that professional-investigator agency licensing is state regulated and that license verification is free. However, the LARA lookup itself rendered "Search is currently unavailable" in the current check, and the active-license summary provides only totals, not an individual match. Therefore the license number is **publisher-claimed, not independently confirmed against the current LARA register** at this point. Do not treat the online directory or the company website as final state-license proof.
+
+Sources:
+- Priority Investigation contact/license claim: https://www.spymichigan.com/contact
+- NALI directory entry: https://nalionline.org/business-directory/wpbdp_category/legal-investigators/
+- Michigan LARA Professional Investigators licensing and verification info: https://www.michigan.gov/lara/bureau-list/cscl/licensing/prof/detectives
+- LARA active-license summary (updated 2026-12-02): https://www.michigan.gov/lara/bureau-list/cscl/licensing/critical-links/cscl-license-list-and-data/monthly-cscl-active-licenses-summary
+
+### Notarial scope limitation
+
+Michigan MCL 55.285 authorizes notarial acts including acknowledgments, oaths/affirmations, and witnessing signatures, with identity evidence rules. The Secretary of State explains that notarization verifies appearance/identity/signature or oath and does not certify that a document is true, legal, valid, or enforceable. A notary can therefore be only an optional identity/oath component, not the independent reference adjudicator.
+
+Sources:
+- https://www.legislature.mi.gov/Laws/MCL?objectName=mcl-55-285
+- https://www.michigan.gov/sos/notary-services
+
+### Latest response check
+
+The immediate Gmail recheck after sending the three individual investigator inquiries found no replies from the MCPI president, NALI, Priority Investigation, Black Light Investigations, or Great Lakes Investigations. These candidates remain contacted only; there is no acceptance or appointment.
