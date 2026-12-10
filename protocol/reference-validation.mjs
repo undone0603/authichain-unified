@@ -286,8 +286,9 @@ export function validateReferenceReceiptPayload(input) {
 }
 
 export function createEvidenceCommitment(encryptedEvidencePacket, notarizedManifest, secretSalt) {
-  if (!(encryptedEvidencePacket instanceof Uint8Array) || encryptedEvidencePacket.length === 0) {
-    throw new Error('evidence_packet.must_be_nonempty_bytes');
+  if (!(encryptedEvidencePacket instanceof Uint8Array) || encryptedEvidencePacket.length <= 48 ||
+      !Buffer.from(encryptedEvidencePacket).subarray(0, 4).equals(VAULT_MAGIC)) {
+    throw new Error('evidence_packet.must_be_authenticated_acv_vault_bytes');
   }
   if (!(secretSalt instanceof Uint8Array) || secretSalt.length !== 32) {
     throw new Error('evidence_commitment.requires_32_byte_secret_salt');
@@ -325,18 +326,27 @@ function validateNotarialManifestShape(input) {
   return input;
 }
 
-export function buildReferenceReceipt(decisionInput, issuerId, keyId, commitment, options = {}) {
+export function buildReferenceReceipt(decisionInput, issuerId, keyId, options = {}) {
   const decision = validateInvestigatorDecision(decisionInput);
   if (!validIdentifier(issuerId)) throw new Error('issuer_id.invalid');
   if (typeof keyId !== 'string' || !keyId.trim()) throw new Error('key_id.required');
-  const evidence_commitment = {
-    algorithm: 'SHA-256',
-    scheme: 'sha256-secret-salt-v1',
-    digest: commitment.digest,
-    salt_bytes: 32,
-  };
-  const issuedAtMs = options.now ?? Date.now();
+
+  const evidencePacket = options.evidencePacket;
+  const secretSalt = options.secretSalt;
+  const notarizedManifest = validateNotarialManifestShape(options.notarizedManifest);
+  const notarizedInstrument = options.notarizedInstrument;
+  if (!(notarizedInstrument instanceof Uint8Array) || notarizedInstrument.length === 0) {
+    throw new Error('notarized_instrument.must_be_nonempty_bytes');
+  }
+  if ('sha256:' + sha256Hex(notarizedInstrument) !== notarizedManifest.notarized_instrument_sha256) {
+    throw new Error('notarized_instrument_digest_mismatch');
+  }
+  if (notarizedManifest.act_date !== decision.notarization.act_date) {
+    throw new Error('notarial_act_date_does_not_match_decision');
+  }
+  const commitment = createEvidenceCommitment(evidencePacket, notarizedManifest, secretSalt);
   const expiresDays = options.expiresDays ?? 90;
+  const issuedAtMs = options.now ?? Date.now();
   if (!Number.isInteger(expiresDays) || expiresDays < 1 || expiresDays > 180) {
     throw new Error('receipt.expires_days_out_of_range');
   }
@@ -359,7 +369,7 @@ export function buildReferenceReceipt(decisionInput, issuerId, keyId, commitment
       distinctness: 'three-distinct-natural-persons-confirmed',
       checks: [...REFERENCE_VALIDATION_CHECKS],
     },
-    evidence_commitment,
+    evidence_commitment: commitment,
     confidential_verifier: {
       verifier_id: issuerId,
       access_mode: 'authenticated-recipient-request',
@@ -379,7 +389,7 @@ function b64url(value) {
 function parseCompactJws(jws, expectedType) {
   if (typeof jws !== 'string') throw new Error('jws.must_be_string');
   const parts = jws.split('.');
-  if (parts.length !== 3 || parts.some(part => !part)) throw new Error('jws.compact_format_invalid');
+  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) throw new Error('jws.compact_format_invalid');
   let header;
   let payload;
   try {
@@ -388,8 +398,8 @@ function parseCompactJws(jws, expectedType) {
   } catch {
     throw new Error('jws.json_invalid');
   }
-  if (!isPlainRecord(header) || header.alg !== 'EdDSA' ||
-      header.typ !== expectedType || typeof header.kid !== 'string') {
+  exactKeys(header, ['alg', 'kid', 'typ'], 'jws.header');
+  if (header.alg !== 'EdDSA' || header.typ !== expectedType || typeof header.kid !== 'string') {
     throw new Error('jws.protected_header_not_allowed');
   }
   return { parts, header, payload, signingInput: parts[0] + '.' + parts[1] };
