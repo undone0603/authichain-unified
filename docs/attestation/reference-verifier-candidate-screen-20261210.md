@@ -197,3 +197,37 @@ At the latest inbox recheck on 2026-12-10:
 - VibeMirror/HumanMirror: separate public-artifact custody evaluation only; no explicit custody opt-in or verifier referral.
 
 **Result: NO QUALIFIED INDEPENDENT VERIFIER APPOINTED. ZERO REFERENCE SUBMISSIONS. ZERO IDENTITIES COLLECTED. NO INDEPENDENT VALIDATION RECEIPT.** Case status remains `NOT_STARTED_NO_VERIFIER_APPOINTED`. Do not open intake or send identity-collection instructions until a named, independent human/organization accepts the complete written scope, discloses conflicts, agrees to confidentiality and retention/deletion terms, and confirms a signed aggregate receipt/status process. After that gate, each of the three people must consent separately and submit directly to that verifier, not AuthiChain or the beneficiary coordinator.
+
+
+## 2026-12-10 — professional investigator referral outreach
+
+After no full-scope verifier was established through the identity/protocol leads, two professional-association referral inquiries were sent without sharing any participant data:
+
+### Michigan Council of Professional Investigators (MCPI)
+
+MCPI describes itself as a Michigan network of corporations and sole proprietors providing licensed investigative services, and says it promotes ethics, confidentiality, and member referrals. The public contact page lists its board; the president's published business email was used for this bounded referral inquiry.
+
+- Recipient: `wbisard@wbipi.org` (publicly listed association president)
+- Gmail message ID: `1a26175ec1533532`
+- Thread: `1a26175dd0bd6175`
+- Sent: 2026-12-10 19:37:27 UTC
+- Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884219185802600821%7Cmsg-f:1884219189838951730
+- Scope: asks only for a qualified investigator or pro bono referral, with explicit $0 requirement, independence/conflict checks, confidential direct-to-verifier submissions, and no identifying information in the email.
+
+### National Association of Legal Investigators (NALI)
+
+NALI publicly offers a directory of legal investigators and lists corporate investigations and background investigations among its specialty areas. Its contact page directs public inquiries to a central inbox.
+
+- Recipient: `info@nalionline.org`
+- Gmail message ID: `1a26176355619bfb`
+- Thread: `1a26176226d2d7a0`
+- Sent: 2026-12-10 19:37:46 UTC
+- Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884219204426717088%7Cmsg-f:1884219209502792699
+- Scope: asks for a qualified legal/corporate investigator willing to consider a no-cost, confidential reference-validation assignment or refer a pro bono professional; no participant data or fee authorization included.
+
+Official sources:
+- MCPI about and ethics/referral description: https://mcpihome.com/about
+- MCPI board/contact listing: https://mcpihome.starchapter.com/form.php?form_id=13
+- NALI contact and investigator directory: https://nalionline.org/contact-nali/
+
+Latest Gmail check after sending: no reply from either association yet. These are referral requests only—not verifier acceptances, appointments, or independent evidence. Continue to keep intake closed until a specific individual accepts the complete scope in writing and passes conflict, independence, confidentiality, retention/deletion, and receipt-signing checks.
