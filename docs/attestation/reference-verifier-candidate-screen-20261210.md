@@ -118,3 +118,29 @@ Two further inquiries were sent after checking the official public descriptions.
 At the latest inbox check on 2026-12-10, neither new inquiry had a reply. The ArtQR Dec 10 thread likewise contains the sent message only; no acceptance or referral has been received. Silence is not consent.
 
 **Current disposition:** ArtQR, RealHumans, and Work References Foundation are contacted leads, not appointed verifiers. RealHumans may cover a narrow personhood component if its privacy, independence, and process terms are acceptable; Work References may support signature verification but is not a confidential verification operator. None satisfies the full appointment criteria on current evidence. Keep `NOT_STARTED_NO_VERIFIER_APPOINTED`; do not invite the three references to submit identity material or private statements until an independent verifier accepts the complete scope in writing and passes the conflict/confidentiality screen.
+
+
+## 2026-12-10 — additional protocol leads screened
+
+### 5arz — Proof-of-Human-Fulfillment (PoHF)
+
+- Public specification: a signed ES256/JWS credential states that an ID-verified, live human performed a specific action. The credential includes a pseudonymous `sub_hash`, `task_type`, `work_kind`, issue/expiry timestamps, and a unique identifier; the public specification says the standard is free to verify/implement and the Free plan issues up to 1,000 seals/month without a card.
+- Public privacy statements say identity checks are performed through Stripe Identity or Didit; 5arz says it receives a signed verification result, not ID/selfie images or facial geometry. The biometric policy describes a salted one-way ID hash for duplicate-account detection. Its privacy policy also describes collection of account information and task answers and states account data is retained for the account lifetime plus seven years, while the biometric policy says its salted ID hash is retained while the account exists. Retention and exact `sub_hash` semantics therefore require direct clarification before any attestor uses the service.
+- Scope assessment: potentially useful as a **human-presence / action-execution credential** and possibly a distinct-subject signal if the operator confirms stable, collision-resistant, cross-task uniqueness semantics. It does not independently adjudicate the truth of a reference, first-hand knowledge, or relationship basis, and should never receive the reference narrative or identity documents. A generic action over a salted evidence commitment might minimize content, but that design is not yet confirmed or tested.
+- Official sources: https://5arz.com/spec ; https://5arz.com/trust ; https://5arz.com/privacy ; https://5arz.com/biometric-policy
+- Public contact: info@5arz.com
+- Status: research only; no contact, account, task, credential, or identity submission initiated.
+
+### The AI Lab — Trust Identity Protocol (TIP)
+
+- Public description: TIP provides signed identity/content provenance. Accredited Verification Providers perform ID, liveness, device-biometric and deduplication checks; public materials state accreditation is free for nonprofit, government, journalism and educational providers, while commercial identity providers pay an annual fee. The protocol publishes identity records in a federated DAG and is not described as a confidential reference-verification or private-evidence service.
+- Scope assessment: potentially relevant to identity credential infrastructure, but no evidence that The AI Lab directly validates first-hand references or issues a private aggregate reference receipt. Its public-ledger and biometric-provider model are not suitable for the confidential reference packet without a much narrower, privacy-reviewed design.
+- Official sources: https://theailab.org/trust-identity-protocol ; https://theailab.org/
+- Public contact: contact form at https://theailab.org/contact
+- Status: research only; no contact, application, enrollment, or identity submission initiated.
+
+### World ID — excluded for this case
+
+World states that Proof of Human is free to obtain and designed to prove unique humanity, but enrollment for its highest-assurance Proof of Human requires an in-person Orb visit and uses face/eye images. That does not solve reference adjudication and introduces an in-person biometric step, so it is not advanced for this remote, privacy-minimized case. Source: https://world.org/world-id-verify
+
+**Decision:** 5arz is the strongest additional technical lead for proving that a distinct verified person performed an attestation action, but it is not a substitute for a human reviewer of the content. Do not transmit reference narratives, private statements, or identity documents to any of these services. A future inquiry should ask 5arz to clarify subject-hash uniqueness, recipient-scoped presentation, retention, and whether it can refer a separate human verifier.
