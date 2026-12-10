@@ -7,8 +7,6 @@ import {
   createHash,
   createPrivateKey,
   createPublicKey,
-  createSign,
-  createVerify,
   generateKeyPairSync,
   randomUUID,
   sign as cryptoSign,
