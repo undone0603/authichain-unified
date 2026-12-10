@@ -1,5 +1,5 @@
 /**
- * dpp-fulfillment — Stripe webhook + daily report for the EU DPP Workspace ($299).
+ * dpp-fulfillment — Stripe webhook + daily report for the EU DPP Workspace ($99 entry).
  * Not an audit. Price id is unchanged.
  */
 
@@ -162,7 +162,7 @@ function onboardingBody(name: string, activateUrl: string): string {
   return `Hi ${name},\n\nThanks for opening an ${PRODUCT_NAME}. This is a workspace with self-serve activation. It is not an audit, not a certification, and not legal advice.\n\nComplete activation here:\n${activateUrl}\n\n— AuthiChain\nhello@authichain.com\n`;
 }
 function recoveryBody(name: string, paymentUrl: string): string {
-  return `Hi ${name},\n\nYou started checkout for the ${PRODUCT_NAME} but did not finish. It is still $299 and it is not an audit.\n\nFinish checkout here:\n${paymentUrl}\n\n— AuthiChain\nhello@authichain.com\n`;
+  return `Hi ${name},\n\nYou started checkout for the ${PRODUCT_NAME} but did not finish. It is still $99 and it is not an audit.\n\nFinish checkout here:\n${paymentUrl}\n\n— AuthiChain\nhello@authichain.com\n`;
 }
 async function createHubSpotDeal(
   env: Env,
@@ -222,7 +222,7 @@ async function createHubSpotDeal(
       body: JSON.stringify({
         properties: {
           dealname: `${PRODUCT_NAME} — ${email}`,
-          amount: String((amountCents || 29900) / 100),
+          amount: String((amountCents || 9900) / 100),
           pipeline: "default",
           dealstage: "closedwon",
           description: `Stripe session ${sessionId}; offer=${OFFER}`,
@@ -259,7 +259,7 @@ async function handleCompleted(env: Env, session: any): Promise<void> {
   const offer = sessionOffer(session);
   if (offer && offer !== env.OFFER_KEY && offer !== OFFER) return;
   if (isOtherPlan(session)) return;
-  const amount = session.amount_total ?? 29900;
+  const amount = session.amount_total ?? 9900;
   const email = sessionEmail(session);
   if (!email || !email.includes("@")) return;
   const idem = `sess:${session.id}:completed`;
