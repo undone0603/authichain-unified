@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
 import {
   REFERENCE_DECISION_SCHEMA,
   REFERENCE_VALIDATION_CHECKS,
@@ -17,6 +18,7 @@ import { createNotarialEvidenceManifest } from './notarial-evidence.mjs';
 
 const ISSUER = 'https://verifier.example.test';
 const PASSPHRASE = 'correct horse battery staple for local verifier';
+const VAULT_PASSPHRASE = 'confidential evidence packet test vault passphrase';
 
 function makeDecision() {
   const completedAt = new Date().toISOString();
@@ -73,7 +75,23 @@ function manifest() {
 }
 
 function encryptedPacket() {
-  return Buffer.concat([Buffer.from('ACV1'), Buffer.alloc(64, 0x5a)]);
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const key = scryptSync(VAULT_PASSPHRASE, salt, 32, {
+    N: 32768,
+    r: 8,
+    p: 1,
+    maxmem: 128 * 1024 * 1024,
+  });
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from('ACV1'));
+  const ciphertext = Buffer.concat([
+    cipher.update(Buffer.from('synthetic encrypted investigator dossier')),
+    cipher.final(),
+  ]);
+  const tag = cipher.getAuthTag();
+  key.fill(0);
+  return Buffer.concat([Buffer.from('ACV1'), salt, iv, tag, ciphertext]);
 }
 
 async function fixture() {
@@ -86,6 +104,7 @@ async function fixture() {
   const receipt = buildReferenceReceipt(decision, ISSUER, keys.key_id, {
     evidencePacket: packet,
     secretSalt: salt,
+    vaultPassphrase: VAULT_PASSPHRASE,
     notarizedManifest: affidavitManifest,
     notarizedInstrument: affidavit,
   });
@@ -160,6 +179,7 @@ test('receipt builder requires an exact notarized instrument and the matching ju
   assert.throws(() => buildReferenceReceipt(decision, ISSUER, keys.key_id, {
     evidencePacket: packet,
     secretSalt: Buffer.alloc(32, 7),
+    vaultPassphrase: VAULT_PASSPHRASE,
     notarizedManifest: goodManifest,
     notarizedInstrument: Buffer.from('altered affidavit'),
   }), /notarized_instrument_digest_mismatch/);
@@ -168,6 +188,7 @@ test('receipt builder requires an exact notarized instrument and the matching ju
   assert.throws(() => buildReferenceReceipt(decision, ISSUER, keys.key_id, {
     evidencePacket: packet,
     secretSalt: Buffer.alloc(32, 7),
+    vaultPassphrase: VAULT_PASSPHRASE,
     notarizedManifest: wrongDate,
     notarizedInstrument: affidavit,
   }), /notarial_act_date_does_not_match_decision/);
@@ -272,7 +293,7 @@ test('impossible calendar dates in UTC timestamps are rejected', async () => {
 
 test('evidence commitment requires a secret 32-byte salt', () => {
   assert.throws(
-    () => createEvidenceCommitment(encryptedPacket(), manifest(), Buffer.alloc(16)),
+    () => createEvidenceCommitment(encryptedPacket(), manifest(), Buffer.alloc(16), VAULT_PASSPHRASE),
     /requires_32_byte_secret_salt/
   );
 });
