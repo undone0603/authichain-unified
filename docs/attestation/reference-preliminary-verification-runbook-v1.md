@@ -73,7 +73,7 @@ The coordinator performs these checks using only redacted statements and non-per
 | Case linkage | Each statement concerns the defined project/service and time scope | Mark out-of-scope; do not count it |
 | Relationship basis | Actual role is described accurately and consistently | Reclassify; never upgrade observer/collaborator to client |
 | First-hand knowledge | Each statement describes what the person personally observed | Mark hearsay or unclear knowledge as incomplete |
-| Independent submission | Each person submitted separately without shared draft/coaching | Flag signs of coordination or copied language |
+| Separate independent submission | Each person submitted and was interviewed separately; the verifier checks for shared drafting, coordination, coercion, common incentives, and dependencies between evidence sources | Flag shared wording, common coaching, pressure, undisclosed dependencies, or common source material; disclose limits rather than count as independent corroboration |
 | Project consistency | Claims are compared with redacted project records and known dates/deliverables | Record mismatch without silently correcting the statement |
 | Evidence traceability | Each supporting item has a source, custodian, authorization basis, and private evidence reference | Do not rely on untraceable or unauthorized material |
 | Consent completeness | Consent choices are recorded by the verifier for the specific purpose and recipient | Stop use until consent is clear |
