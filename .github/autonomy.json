@@ -301,6 +301,7 @@
         "wsl-net-check.yml": "manual",
         "x402-smoke.yml": "manual",
         "anchor-polygon-record.yml": "manual",
+        "battery-passport-gap-followup.yml": "manual",
         "fulfillment-private-report.yml": "manual"
       }
     },
