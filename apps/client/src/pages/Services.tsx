@@ -77,7 +77,7 @@ export default function Services() {
             Authenticity as a <span className="text-primary">Service</span>
           </h1>
           <p className="text-lg md:text-xl text-muted-foreground max-w-2xl mx-auto mb-8">
-            From $99 landing pages to $2,500 government dossiers. We build trust infrastructure for your brand, products, and supply chain.
+            Scoped integration and compliance-reporting setup under a signed Contract Pilot agreement. Retired service cards are hidden until they have an active canonical Stripe offer.
           </p>
           <div className="flex items-center justify-center gap-6 text-sm text-muted-foreground">
             <span className="flex items-center gap-1"><Check className="h-4 w-4 text-green-500" /> Live Stripe Payments</span>
@@ -188,7 +188,7 @@ export default function Services() {
       <section className="container py-16 text-center border-t">
         <h2 className="text-3xl font-bold mb-4">Ready to Build Trust?</h2>
         <p className="text-muted-foreground mb-8 max-w-lg mx-auto">
-          Start with a $99 landing page or go all-in with a $2,500 government dossier. Every service includes AI-powered analysis.
+          Contract Pilot setup is $2,500 fixed under a signed service agreement. Scope, acceptance, and any recurring service are agreed before checkout.
         </p>
         <div className="flex items-center justify-center gap-4">
           <Button size="lg" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
