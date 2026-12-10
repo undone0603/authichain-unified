@@ -23,7 +23,8 @@ permissions:
 jobs:
   protocol:
     name: Offline reference kit checks
-    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    # Never execute untrusted fork code on the persistent self-hosted runner.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') }}
     timeout-minutes: 20
     defaults:
       run:
@@ -40,6 +41,12 @@ jobs:
           git sparse-checkout disable
           git reset --hard HEAD
           test -f package.json
+
+      - name: Setup Node on GitHub-hosted fork runner
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
 
       - name: Verify Node runtime
         run: |
