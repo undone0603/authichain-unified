@@ -70,9 +70,8 @@ const ecosystem = [
 ];
 
 const pricing = [
-  { name: "Cultivator", price: "$199", period: "/mo", features: ["Up to 500 plants tracked", "METRC sync", "Lab result hashing", "Basic analytics", "QR verification labels"] },
-  { name: "Dispensary", price: "$499", period: "/mo", features: ["Unlimited SKU tracking", "POS integration", "Consumer verification portal", "QRON smart labels", "Compliance reporting", "Priority support"], highlighted: true },
-  { name: "Enterprise", price: "$999", period: "/mo", features: ["Multi-location management", "White-label portal", "API access", "Strain NFT minting", "Bagiez marketplace", "Dedicated CSM"] },
+  { name: "Passport — Per Cultivar", price: "$49", period: "one-time", features: ["One published genetics passport", "Built from your existing CoAs", "Recomputed cannabinoid and terpene totals", "QR code and shareable link"] },
+  { name: "Farm Plan", price: "$149", period: "/month", features: ["Unlimited cultivars and passports", "Auto-updates on every new CoA", "Lineage and batch history across the library", "Export or withdraw your record at any time"], highlighted: true },
 ];
 
 /* ─── Component ─── */
@@ -280,10 +279,10 @@ export default function StrainChainHome() {
             <div className="text-center mb-16">
               <p className="text-xs uppercase tracking-[.2em] text-[hsl(142,71%,45%)] font-semibold mb-3">Pricing</p>
               <h2 className="text-3xl md:text-4xl font-bold mb-4">Built for Every License Type</h2>
-              <p className="text-muted-foreground max-w-2xl mx-auto">From single cultivators to multi-state operators. Every plan includes blockchain verification.</p>
+              <p className="text-muted-foreground max-w-2xl mx-auto">Choose a one-cultivar passport or recurring farm plan. Scope beyond these two offers is quoted separately.</p>
             </div>
           </Reveal>
-          <div className="grid md:grid-cols-3 gap-5 max-w-5xl mx-auto">
+          <div className="grid md:grid-cols-2 gap-5 max-w-4xl mx-auto">
             {pricing.map((plan, i) => (
               <Reveal key={plan.name} delay={i * 120}>
                 <GlowCard className={`rounded-xl p-6 border h-full flex flex-col tilt-card ${plan.highlighted ? "border-[hsl(142,71%,45%)]/50 bg-[hsl(142,71%,45%)]/5 strain-pulse" : "border-border glass-card"}`}>
