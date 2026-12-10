@@ -1,12 +1,6 @@
-// --- QRON Plans — mapped to real Stripe products/prices ---
-// Products and prices are pre-created in the Stripe dashboard.
-// priceId values are LIVE; keep in sync with Stripe.
-//
-// 2026-10-19: qron_launch_annual $190/yr (price_1USNoSGqTruSqV8ThTIW7Ej8),
-// 1,200 generations. The other catalogue rows stay in this file.
-// 2026-10-06: homepage paid product is starter $29. dpp_readiness stays
-// listed as EU DPP Workspace, not an audit. Price id unchanged.
-// Theater stays unlisted. Studio stays unlisted until a hard cap exists.
+// Canonical human-facing commercial catalog: one record per buyer offer.
+// Stripe IDs below are live. Legacy/duplicate Stripe objects are tracked separately
+// in docs/sales/2026-12-10-CANONICAL-PRICING-MAP.md; never archive by age alone.
 // generations: 0 = no grant. 999999 = unlimited sentinel (see business-tier.ts).
 
 export type PlanId =
@@ -27,7 +21,10 @@ export type PlanId =
   | "enterprise_compliance"
   | "battery_gap_report"
   | "battery_gap_report_extra"
-  | "gov_provenance_pilot";
+  | "gov_provenance_pilot"
+  | "battery_intake_report"
+  | "mcp_sandbox"
+  | "mcp_standard";
 
 export interface Plan {
   id: PlanId;
@@ -43,7 +40,7 @@ export interface Plan {
   features: string[];
   cta: string;
   highlighted?: boolean;
-  brand?: "qron" | "strainchain" | "musa";
+  brand?: "qron" | "strainchain" | "musa" | "authichain";
   listed?: boolean;
   /** Stripe Checkout adjustable quantity range (line_items[0][adjustable_quantity]). */
   adjustable_quantity?: { minimum: number; maximum: number };
@@ -192,17 +189,14 @@ export const PLANS: Plan[] = [
   },
   {
     id: "dpp_readiness",
+    brand: "authichain",
     name: "EU DPP Workspace",
-    price: 299,
+    price: 99,
     description:
-      "One-time checkout that opens an AuthiChain workspace. Not an audit, not a certification, not legal advice.",
+      "A $99 one-time entry workspace for organizing EU Digital Product Passport evidence and next steps. Not a passport issuance, audit, certification, legal opinion, or EUDAMED registration.",
     generations: 50,
-    stripe_price_id: "price_1TwmD8GqTruSqV8TpAF8dfyA",
-    // 2026-11-02: the earlier link was deleted and every card rendered dead.
-    // This one is active on the same $299 one-time price (verified live in
-    // Stripe: active=true, line item price_1TwmD8GqTruSqV8TpAF8dfyA), so the
-    // workspace can be sold again without creating a new Stripe object.
-    stripe_payment_link: "https://buy.stripe.com/5kQdR9fzP4t85iaePO1ND43",
+    stripe_price_id: "price_1Ul7M5GqTruSqV8TSVIH089s",
+    stripe_payment_link: "https://buy.stripe.com/7sY00j1IZ6BgbGydLK1NE0f",
     stripe_mode: "payment",
     tier: "pro",
     listed: true,
@@ -212,7 +206,7 @@ export const PLANS: Plan[] = [
       "Not an audit and not a legal opinion",
       "Does not register a product in EUDAMED",
     ],
-    cta: "Open DPP workspace — $299",
+    cta: "Open DPP workspace — $99",
   },
   {
     id: "strainchain_passport",
@@ -241,7 +235,7 @@ export const PLANS: Plan[] = [
     price_suffix: "/month",
     description: "Unlimited cultivars, updated on every new certificate",
     generations: 0,
-    stripe_price_id: "price_1UHjJWGqTruSqV8TePctYzO5",
+    stripe_price_id: "price_1ULPgrGqTruSqV8TyD6x6D0X",
     stripe_payment_link: "https://buy.stripe.com/00waEXafv2l03a2bDC1ND3z",
     stripe_mode: "subscription",
     tier: "pro",
@@ -308,11 +302,33 @@ export const PLANS: Plan[] = [
     ],
     cta: "Buy the audit bundle",
   },
-  // 2026-10-16 (Zac approved RES-34 prices). Unlisted: sold from
-  // /battery-passport and /made-in-america via /checkout/<id>, not /pricing.
+  // Battery Passport offers are separated by the work actually performed.
+  {
+    id: "battery_intake_report",
+    brand: "authichain",
+    name: "EU Battery Passport intake-based readiness snapshot",
+    price: 495,
+    price_suffix: " first model",
+    description:
+      "Intake-based readiness snapshot for one battery model using customer-submitted answers and declared records. No document-by-document review, battery testing, conformity assessment, legal opinion, or issued passport.",
+    generations: 0,
+    stripe_price_id: "price_1Ul7MvGqTruSqV8TVraeuii2",
+    stripe_payment_link: "https://buy.stripe.com/cNi3cv3R73p43a2dLK1NE0g",
+    stripe_mode: "payment",
+    tier: "pro",
+    listed: true,
+    return_path: "/battery-passport",
+    features: [
+      "One model intake and readiness snapshot",
+      "Uses customer-submitted answers and declared records",
+      "No document-by-document review or conformity assessment",
+    ],
+    cta: "Start intake — $495",
+  },
   {
     id: "battery_gap_report",
-    name: "EU Battery Passport written gap report",
+    brand: "authichain",
+    name: "EU Battery Passport document-reviewed gap report",
     price: 950,
     price_suffix: " first model",
     description:
@@ -321,10 +337,11 @@ export const PLANS: Plan[] = [
     stripe_price_id: "price_1UREvgGqTruSqV8TMMYXVF69",
     stripe_mode: "payment",
     tier: "pro",
-    listed: false,
+    listed: true,
+    stripe_payment_link: "https://buy.stripe.com/3cIeVddrH9NsaCubDC1NE0h",
     return_path: "/battery-passport",
     features: [
-      "Written gap report for one battery model",
+      "Document-reviewed written gap report for one battery model",
       "It arrives by email as a written document. No call.",
       "Readiness only, not legal advice",
     ],
@@ -349,6 +366,49 @@ export const PLANS: Plan[] = [
       "Choose 1 to 20 at checkout",
     ],
     cta: "Add a model — $350",
+  },
+  {
+    id: "mcp_sandbox",
+    brand: "authichain",
+    name: "MCP + A2A Integration — Sandbox",
+    price: 1500,
+    description:
+      "Bounded proof-of-concept sandbox for one MCP server and A2A agent card. Scope is limited to the signed statement of work; deployment, production support, custom workflows, and x402 payment rails are separately scoped unless expressly included.",
+    generations: 0,
+    stripe_price_id: "price_1UWyJRGqTruSqV8TPC2Md6Dg",
+    stripe_payment_link: "https://buy.stripe.com/28E6oHfzP7Fk25YePO1NE0i",
+    stripe_mode: "payment",
+    tier: "pro",
+    listed: true,
+    return_path: "/pricing",
+    features: [
+      "One bounded MCP/A2A proof of concept",
+      "Acceptance criteria fixed before work begins",
+      "No implied production deployment or ongoing support",
+    ],
+    cta: "Start sandbox — $1,500",
+  },
+  {
+    id: "mcp_standard",
+    brand: "authichain",
+    name: "MCP + A2A Integration — Standard",
+    price: 2500,
+    description:
+      "One MCP server, A2A agent card, deployment to the agreed domain, documentation, and a passing acceptance smoke test. Scope and acceptance criteria are fixed in a signed statement of work. Optional x402 is separately scoped.",
+    generations: 0,
+    stripe_price_id: "price_1Ul7M8GqTruSqV8TnbYfUacQ",
+    stripe_payment_link: "https://buy.stripe.com/3cIeVd2N31gWh0S5fe1NE0j",
+    stripe_mode: "payment",
+    tier: "pro",
+    listed: true,
+    return_path: "/pricing",
+    features: [
+      "One MCP server and A2A agent card",
+      "Deployment to one agreed domain",
+      "Documentation and acceptance smoke test",
+      "Signed scope; optional x402 quoted separately",
+    ],
+    cta: "Order standard integration — $2,500",
   },
   {
     id: "gov_provenance_pilot",
@@ -378,6 +438,10 @@ export const PUBLIC_PLAN_IDS = [
   "strainchain_passport",
   "musa_claim_file",
   "musa_audit_bundle",
+  "battery_intake_report",
+  "battery_gap_report",
+  "mcp_sandbox",
+  "mcp_standard",
 ] as const;
 
 export function isPurchasable(plan: Plan): boolean {
@@ -388,7 +452,7 @@ export function isPurchasable(plan: Plan): boolean {
 }
 
 export function listedPlans(
-  brand: "qron" | "strainchain" | "musa" = "qron"
+  brand: "qron" | "strainchain" | "musa" | "authichain" = "qron"
 ): Plan[] {
   const pub = new Set<string>(PUBLIC_PLAN_IDS);
   return PLANS.filter(
