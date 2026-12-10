@@ -10,8 +10,8 @@
     },
     {
       "path": "scripts/dhia/test_wayback_record.py",
-      "bytes": 5520,
-      "sha256": "7c8645e9eb28b8f9ff85b42145be264c65736d5dff2f0a42707efcf8b0ef2357"
+      "bytes": 5514,
+      "sha256": "cc502a7af3de00c3765c6f448ad04686b966cd246d88ce618325f968b950543a"
     },
     {
       "path": "scripts/dhia/wayback_record.py",
@@ -25,8 +25,8 @@
     },
     {
       "path": "docs/dhia/DHIA-WB-001.md",
-      "bytes": 6556,
-      "sha256": "b993e4dc395408dd8a2787896a1173ba8ed4398fe868f9a650c069341653bccc"
+      "bytes": 6526,
+      "sha256": "d481d53380f1fa6a2f13584eb36d5afa4801a73cbcbeea1080ac5ac9fe3ddc10"
     }
   ]
 }
