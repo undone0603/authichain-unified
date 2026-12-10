@@ -188,6 +188,22 @@ describe("privacy-preserving reference validation receipts", () => {
     );
   });
 
+  it("requires a separately notarized investigator findings affidavit", async () => {
+    const { payload } = await fixture();
+    const invalid = {
+      ...payload,
+      claim: {
+        ...payload.claim,
+        checks: REFERENCE_VALIDATION_CHECKS.filter(
+          check => check !== "investigator-findings-affidavit-notarized"
+        ),
+      },
+    };
+    expect(() => validateReferenceReceiptPayload(invalid)).toThrow(
+      "receipt.claim.checks.must_match_required_values"
+    );
+  });
+
   it("rejects incomplete verifier checks", async () => {
     const { payload } = await fixture();
     const invalid = {
