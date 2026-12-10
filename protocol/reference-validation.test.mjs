@@ -241,6 +241,44 @@ test('an expired status snapshot is indeterminate rather than active', async () 
   assert.match(result.reasons[0], /stale_or_expired/);
 });
 
+test('a status snapshot predating receipt issuance is rejected', async () => {
+  const f = await fixture();
+  const beforeIssue = buildStatusPayload(
+    f.receipt,
+    'active',
+    Date.parse(f.receipt.issued_at) - 60_000,
+    'initial-issue'
+  );
+  const beforeIssueJws = signJws(
+    beforeIssue,
+    f.keys.encrypted_private_key_pem,
+    PASSPHRASE,
+    f.keys.key_id,
+    'AC-REFERENCE-STATUS+JWS'
+  );
+  const result = verifyReferenceReceiptBundle(f.receiptJws, beforeIssueJws, f.registry);
+  assert.equal(result.valid, false);
+  assert.equal(result.decision, 'indeterminate');
+  assert.match(result.reasons[0], /status_snapshot_stale_or_expired/);
+});
+
+test('impossible calendar dates in UTC timestamps are rejected', async () => {
+  const f = await fixture();
+  const malformed = { ...f.receipt, issued_at: '2026-02-31T12:00:00Z' };
+  assert.throws(() => buildReferenceReceipt(
+    makeDecision(),
+    ISSUER,
+    f.keys.key_id,
+    {
+      evidencePacket: encryptedPacket(),
+      secretSalt: Buffer.alloc(32, 9),
+      notarizedManifest: manifest(),
+      notarizedInstrument: notarizedInstrument(),
+      now: Date.parse(malformed.issued_at),
+    }
+  ), /decision_completed_at_is_in_future|decision_completed_before_notarial_act/);
+});
+
 test('evidence commitment requires a secret 32-byte salt', () => {
   assert.throws(
     () => createEvidenceCommitment(encryptedPacket(), manifest(), Buffer.alloc(16)),
