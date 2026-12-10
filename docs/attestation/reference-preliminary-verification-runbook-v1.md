@@ -166,3 +166,10 @@ Only after independent verifier issuance and technical review may the receipt be
 | Independent aggregate receipt | **not issued** |
 
 The immediate next operational dependency is an independent verifier who agrees to the privacy and no-cost constraints. Until then, preserve this procedure and empty case register only. Do not ask the three people to send identity materials to AuthiChain or ChatGPT.
+
+
+## 11. Related artifacts
+
+- [Blank, non-identifying case register](./reference-case-register-template-v1.json) — three empty workflow slots; contains no human submissions.
+- [Independent verifier candidate screen](./reference-verifier-candidate-screen-20261210.md) — public-option research; no candidate appointed.
+- [Privacy-preserving receipt and disclosure contract](./privacy-preserving-reference-receipts-v1.md) — signed aggregate receipt, confidential verifier path, and system boundaries.
