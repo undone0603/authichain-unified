@@ -1,0 +1,32 @@
+{
+  "schema": "authichain.dhia.evidence-manifest.v1",
+  "generated_on_utc_date": "2026-12-10",
+  "hash_algorithm": "SHA-256",
+  "files": [
+    {
+      "path": "scripts/dhia/record.json",
+      "bytes": 5693,
+      "sha256": "71c2251dba39501955ab25744cf0019be0ba03e92a4abfc94af9774b095630b0"
+    },
+    {
+      "path": "scripts/dhia/test_wayback_record.py",
+      "bytes": 5520,
+      "sha256": "7c8645e9eb28b8f9ff85b42145be264c65736d5dff2f0a42707efcf8b0ef2357"
+    },
+    {
+      "path": "scripts/dhia/wayback_record.py",
+      "bytes": 5976,
+      "sha256": "364967eb792a556ce1eef2b0c7f0ca85ab82c386ab43e87c408d6096a5245af4"
+    },
+    {
+      "path": "docs/dhia/DHIA-WB-001-run-evidence.json",
+      "bytes": 1024,
+      "sha256": "ea695d5175664c0561dd5fc42d906ad597792c1a5525dda51a5817e640b31dbd"
+    },
+    {
+      "path": "docs/dhia/DHIA-WB-001.md",
+      "bytes": 6556,
+      "sha256": "b993e4dc395408dd8a2787896a1173ba8ed4398fe868f9a650c069341653bccc"
+    }
+  ]
+}
