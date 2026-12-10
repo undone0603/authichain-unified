@@ -515,6 +515,13 @@ export function verifyReferenceReceiptBundle(receiptJws, statusJws, trustedRegis
       !trusted.permitted_purposes.includes('human-reference-validation')) {
     return { valid: false, decision: 'indeterminate', reasons: ['verifier_not_independently_trusted_for_purpose'] };
   }
+  try {
+    if (publicKeyId(trusted.public_key_pem) !== trusted.key_id) {
+      return { valid: false, decision: 'indeterminate', reasons: ['trusted_key_fingerprint_mismatch'] };
+    }
+  } catch {
+    return { valid: false, decision: 'indeterminate', reasons: ['trusted_public_key_invalid'] };
+  }
 
   let receipt;
   try {
