@@ -16,7 +16,7 @@ async function fixture({ content = "receipt", listedPath = "receipt.json", pathO
   await writeFile(path.join(dir, "manifest.json"), JSON.stringify({ schema: "authichain.evidence-manifest.v1", run_id: "12345", commit: commitOverride, files: [entry] }));
   return dir;
 }
-function run(dir) { return spawnSync(process.execPath, [verifier, dir], { encoding: "utf8" }); }
+function run(dir, args = []) { return spawnSync(process.execPath, [verifier, dir, ...args], { encoding: "utf8" }); }
 
 test("accepts a matching evidence manifest", async () => {
   const dir = await fixture(); try { assert.equal(run(dir).status, 0); } finally { await rm(dir, { recursive: true, force: true }); }
@@ -35,4 +35,20 @@ test("rejects unlisted files", async () => {
 });
 test("rejects missing files", async () => {
   const dir = await fixture(); try { await rm(path.join(dir, "receipt.json")); assert.notEqual(run(dir).status, 0); } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("rejects a replayed receipt for a different expected run", async () => {
+  const dir = await fixture(); try { assert.notEqual(run(dir, ["--expected-run-id", "99999"]).status, 0); } finally { await rm(dir, { recursive: true, force: true }); }
+});
+test("rejects a receipt bound to a different expected commit", async () => {
+  const dir = await fixture(); try { assert.notEqual(run(dir, ["--expected-commit", "b".repeat(40)]).status, 0); } finally { await rm(dir, { recursive: true, force: true }); }
+});
+test("rejects expired evidence", async () => {
+  const dir = await fixture(); try {
+    const manifestPath = path.join(dir, "manifest.json");
+    const manifest = JSON.parse(await (await import("node:fs/promises")).readFile(manifestPath, "utf8"));
+    manifest.expires_at = "2000-01-01T00:00:00.000Z";
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    assert.notEqual(run(dir).status, 0);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
