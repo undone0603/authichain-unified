@@ -92,7 +92,11 @@ The npm package exposes the executable as `authichain-reference` and the program
 
 ### Local operator sequence
 
-Set secrets in a secure local environment. Never put secret values in shell history, command-line arguments, source control, shared CI logs, or the public case receipt. The CLI accepts only the **environment variable names**.
+Create the local output directories first. Set secrets in a secure local environment. Never put secret values in shell history, command-line arguments, source control, shared CI logs, or the public case receipt. The CLI accepts only the **environment variable names**.
+
+```bash
+mkdir -p private release
+```
 
 ```bash
 # 1. Generate a verifier-controlled Ed25519 key pair.
