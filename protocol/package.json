@@ -98,7 +98,8 @@
     "notarial-evidence.test.mjs",
     "reference-validation.test.mjs",
     "reference-cli.integration.test.mjs",
-    "workflows/reference-verification-v1.md"
+    "workflows/reference-verification-v1.md",
+    "schemas/reference-validation-receipt-v1.schema.json"
   ],
   "sideEffects": false,
   "scripts": {
