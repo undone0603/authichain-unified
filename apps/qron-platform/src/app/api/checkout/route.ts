@@ -62,6 +62,7 @@ export async function POST(request: Request) {
 
     const session = await stripe.checkout.sessions.create({
       mode: plan.stripe_mode,
+      automatic_tax: { enabled: true },
       line_items: [{ price: plan.stripe_price_id, quantity: 1 }],
       success_url: `${origin}/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/#pricing`,
