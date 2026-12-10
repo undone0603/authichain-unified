@@ -63,11 +63,11 @@ export interface ReferenceDisclosureVerificationResult {
 
 const MAX_CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;
 const MAX_RESPONSE_LIFETIME_MS = 5 * 60 * 1000;
-const PURPOSE = [
+const PURPOSES: readonly ReferenceDisclosurePurpose[] = [
   "procurement-reference-check",
   "commercial-due-diligence",
   "professional-reference-check",
-] as const;
+];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return (
@@ -110,7 +110,7 @@ function validTimestamp(value: unknown): value is string {
   );
 }
 
-function validateNonce(value: unknown): value is string {
+function validNonce(value: unknown): value is string {
   // 32 random bytes encoded as unpadded base64url.
   return typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
 }
@@ -149,10 +149,12 @@ export function validateReferenceDisclosureChallenge(
   if (!validIdentifier(input.recipient_id)) {
     throw new Error("challenge.recipient_id_invalid");
   }
-  if (!PURPOSE.includes(input.purpose as ReferenceDisclosurePurpose)) {
+  if (!PURPOSES.includes(input.purpose as ReferenceDisclosurePurpose)) {
     throw new Error("challenge.purpose_invalid");
   }
-  if (!validateNonce(input.nonce)) throw new Error("challenge.nonce_must_be_256_bit");
+  if (!validNonce(input.nonce)) {
+    throw new Error("challenge.nonce_must_be_256_bit");
+  }
   if (
     !Array.isArray(input.requested_claims) ||
     input.requested_claims.length === 0 ||
@@ -160,7 +162,9 @@ export function validateReferenceDisclosureChallenge(
     input.requested_claims.some(
       claim =>
         typeof claim !== "string" ||
-        !REFERENCE_DISCLOSURE_CLAIMS.includes(claim as ReferenceDisclosureClaim)
+        !REFERENCE_DISCLOSURE_CLAIMS.includes(
+          claim as ReferenceDisclosureClaim
+        )
     ) ||
     new Set(input.requested_claims).size !== input.requested_claims.length
   ) {
@@ -241,26 +245,30 @@ export function validateReferenceDisclosureResponse(
   }
   if (!isRecord(input.issuer)) throw new Error("response.issuer_invalid");
   exactKeys(input.issuer, ["id", "key_id"], "response.issuer");
-  if (!validIdentifier(input.issuer.id) || typeof input.issuer.key_id !== "string") {
+  if (
+    !validIdentifier(input.issuer.id) ||
+    typeof input.issuer.key_id !== "string" ||
+    !input.issuer.key_id
+  ) {
     throw new Error("response.issuer_fields_invalid");
   }
   if (!validTimestamp(input.issued_at) || !validTimestamp(input.expires_at)) {
     throw new Error("response.timestamps_invalid");
   }
-  if (!isRecord(input.disclosures)) throw new Error("response.disclosures_invalid");
+  if (!isRecord(input.disclosures)) {
+    throw new Error("response.disclosures_invalid");
+  }
   const requested = new Set(challenge.requested_claims);
   for (const key of Object.keys(input.disclosures)) {
     if (!requested.has(key as ReferenceDisclosureClaim)) {
       throw new Error("response.unrequested_disclosure:" + key);
     }
   }
+  const disclosures = input.disclosures as Record<string, unknown>;
   for (const claim of challenge.requested_claims) {
     if (
-      !Object.prototype.hasOwnProperty.call(input.disclosures, claim) ||
-      !validateDisclosureValue(
-        claim,
-        input.disclosures[claim as keyof typeof input.disclosures]
-      )
+      !Object.prototype.hasOwnProperty.call(disclosures, claim) ||
+      !validateDisclosureValue(claim, disclosures[claim])
     ) {
       throw new Error("response.requested_disclosure_missing_or_invalid:" + claim);
     }
@@ -268,6 +276,7 @@ export function validateReferenceDisclosureResponse(
   if (input.identity_disclosed !== false) {
     throw new Error("response.identity_must_not_be_disclosed");
   }
+
   const issuedAt = Date.parse(input.issued_at);
   const expiresAt = Date.parse(input.expires_at);
   if (
@@ -289,10 +298,7 @@ export async function signReferenceDisclosureResponse(
   verifierPrivateKey: unknown
 ): Promise<string> {
   const valid = validateReferenceDisclosureResponse(response, challenge);
-  const bytes = new TextEncoder().encode(
-    JSON.stringify(valid, Object.keys(valid).sort())
-  );
-  return new CompactSign(bytes)
+  return new CompactSign(new TextEncoder().encode(JSON.stringify(valid)))
     .setProtectedHeader({
       alg: "EdDSA",
       kid: valid.issuer.key_id,
@@ -302,9 +308,9 @@ export async function signReferenceDisclosureResponse(
 }
 
 /**
- * Verify a confidential, recipient-bound disclosure. The server must also
- * authenticate the recipient and atomically consume the nonce; this function
- * verifies the signed response but cannot enforce server-side replay storage.
+ * Verify a recipient-bound disclosure. The endpoint must also authenticate
+ * the recipient and atomically consume the nonce; this function verifies the
+ * signed response but cannot enforce server-side replay storage.
  */
 export async function verifyReferenceDisclosureResponse(
   compactJws: string,
