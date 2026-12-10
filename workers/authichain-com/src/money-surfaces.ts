@@ -3,7 +3,7 @@
  *
  * authichain.com 404s unknown paths. These pages must be served here (not
  * only as Next.js routes) or they are unreachable. Checkout hrefs are the
- * published Passport $49 and DPP $299 rails — do not invent TruMark prices.
+ * published Passport $49 and DPP $99 rails — do not invent TruMark prices.
  */
 import {
   ESTATE_BASE_CSS,
@@ -134,7 +134,7 @@ export function renderTrumarkPage(): string {
   return pageShell({
     title: "TruMark seals | AuthiChain",
     description:
-      "TruMark is the physical scan seal. Publish a StrainChain genetics passport at $49, or start EU DPP Readiness at $299. Self-serve checkout — no call booking.",
+      "TruMark is the physical scan seal. Publish a StrainChain genetics passport at $49, or start the EU DPP Workspace at $99. Self-serve checkout — no call booking.",
     canonical: "https://authichain.com/trumark",
     keywords:
       "TruMark, product authentication seal, StrainChain passport, blockchain QR seal",
@@ -143,7 +143,7 @@ export function renderTrumarkPage(): string {
   ${estateHero({
     eyebrow: "01 / TruMark",
     title: "The scan seal. Checkout is the SKU.",
-    lede: "TruMark is the physical mark a shopper or inspector scans. It is not a price. A cannabis brand publishes one genetics passport for $49. Origin and EU documentation run on EU DPP Readiness at $299. Larger tag programs start from the published catalogue or a written packet.",
+    lede: "TruMark is the physical mark a shopper or inspector scans. It is not a price. A cannabis brand publishes one genetics passport for $49. Origin and EU documentation run on EU DPP Workspace at $99. Larger tag programs start from the published catalogue or a written packet.",
     emailCheckout: {
       action: PASSPORT_CHECKOUT_PATH,
       label: "Start Passport checkout — $49",
@@ -181,8 +181,8 @@ export function renderTrumarkPage(): string {
         body: "One published genetics passport from existing CoAs. $49 on the published Stripe Payment Link, or enter a work email for recoverable checkout.",
       },
       {
-        title: "EU DPP Readiness — $299",
-        body: "AuthiChain workspace and self-serve activation. $299 on the published Stripe Payment Link, or enter a work email for recoverable checkout.",
+        title: "EU DPP Workspace — $99",
+        body: "AuthiChain workspace and self-serve activation. $99 on the published Stripe Payment Link, or enter a work email for recoverable checkout.",
       },
     ],
     "positioning"
@@ -192,7 +192,7 @@ export function renderTrumarkPage(): string {
     lede: "Enter a work email so abandoned-checkout recovery can reach you. For an enterprise tag program, email hello@authichain.com and ask for the written packet. Async only — no scheduled calls.",
     emailCheckout: {
       action: DPP_CHECKOUT,
-      label: "Start DPP checkout — $299",
+      label: "Start DPP checkout — $99",
     },
     actions: [
       { href: "/pricing", label: "View pricing", primary: false },
