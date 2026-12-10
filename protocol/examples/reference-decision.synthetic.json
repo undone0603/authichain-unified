@@ -1,5 +1,4 @@
 {
-  "_warning": "SYNTHETIC TEST FIXTURE ONLY. This is not a real case, evidence, consent, identity check, notarial act, or verifier decision.",
   "schema": "https://authichain.com/schemas/investigator-reference-decision/v1",
   "version": "1.0",
   "case_ref": "urn:uuid:123e4567-e89b-42d3-a456-426614174000",
