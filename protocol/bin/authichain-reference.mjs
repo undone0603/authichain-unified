@@ -213,8 +213,6 @@ function commandIssue(options) {
     throw new Error('evidence_packet_must_be_sealed_acv_vault_file');
   }
   const vaultPassphrase = secretFromEnv(required(options, 'vault-passphrase-env'), 16);
-  const authenticatedPlaintext = openBytes(evidencePacket, vaultPassphrase);
-  authenticatedPlaintext.fill(0);
   const affidavit = readFs(required(options, 'affidavit'));
   const manifest = validateNotarialEvidenceManifest(readJson(required(options, 'manifest')));
   const manifestResult = verifyNotarialEvidenceInstrument(manifest, affidavit);
@@ -235,6 +233,7 @@ function commandIssue(options) {
     expiresDays: options['expires-days'] ? Number(options['expires-days']) : 90,
     evidencePacket,
     secretSalt: salt,
+    vaultPassphrase,
     notarizedManifest: manifest,
     notarizedInstrument: affidavit,
   });
