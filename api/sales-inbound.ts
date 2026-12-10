@@ -175,6 +175,8 @@ async function createCheckout(
       customer_email: email,
       "line_items[0][price]": plan.stripe_price_id,
       "line_items[0][quantity]": "1",
+      "automatic_tax[enabled]": "true",
+      "billing_address_collection": "required",
       // The app webhook (src/app/api/stripe/webhook/route.ts) fulfils from
       // metadata.plan and metadata.stripe_price_id (events carry no line
       // items); the revenue worker's own webhook reads metadata.plan_id.
