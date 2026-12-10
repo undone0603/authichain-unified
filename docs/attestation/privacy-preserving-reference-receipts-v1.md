@@ -27,9 +27,9 @@ The machine-readable contract is `schemas/reference-validation-receipt-v1.schema
 
 The public object discloses only:
 
-- Exactly three validations, with three distinct natural persons confirmed.
+- Exactly three validations, with three distinct natural persons confirmed and their attestations submitted independently.
 - A high-level relationship basis: `client`, `professional`, `observer`, or `mixed`.
-- A fixed list of verifier checks: identity resolved, person distinctness, first-hand knowledge, relationship basis, consent, and supporting material reviewed.
+- A fixed list of verifier checks: identity resolved, person distinctness, separate independent submissions/non-coordination, first-hand knowledge, relationship basis, consent, and supporting material reviewed.
 - The independently trusted verifier ID and signing key ID.
 - A SHA-256 commitment to the private evidence packet, salted with 32 secret random bytes retained by the verifier.
 - Receipt issue and expiry times, plus the explicit `issuer-signed-time-only` time assurance.
