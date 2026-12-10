@@ -231,3 +231,6 @@ Official sources:
 - NALI contact and investigator directory: https://nalionline.org/contact-nali/
 
 Latest Gmail check after sending: no reply from either association yet. These are referral requests only—not verifier acceptances, appointments, or independent evidence. Continue to keep intake closed until a specific individual accepts the complete scope in writing and passes conflict, independence, confidentiality, retention/deletion, and receipt-signing checks.
+
+
+**Routing caveat:** MCPI's public contact page displayed a "preview mode" banner when checked, so the public board listing and email route should be reconfirmed with MCPI before treating the contact as current or any response as an official organizational position.
