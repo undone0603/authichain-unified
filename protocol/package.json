@@ -94,13 +94,16 @@
     "schemas/reference-receipt-status-v1.schema.json",
     "schemas/reference-trusted-keys-v1.schema.json",
     "examples/reference-decision.synthetic.json",
-    "examples/reference-trusted-keys.empty.json"
+    "examples/reference-trusted-keys.empty.json",
+    "notarial-evidence.test.mjs",
+    "reference-validation.test.mjs",
+    "reference-cli.integration.test.mjs"
   ],
   "sideEffects": false,
   "scripts": {
     "conformance": "node conformance/run.mjs --strict -- node verifier.mjs",
     "prepublishOnly": "npm test && npm run test:conformance",
-    "test": "node --test notarial-evidence.test.mjs reference-validation.test.mjs",
+    "test": "node --test notarial-evidence.test.mjs reference-validation.test.mjs reference-cli.integration.test.mjs",
     "test:python": "cd python && PYTHONPATH=src python3 -m unittest discover -s tests && cd .. && PYTHONPATH=python/src node conformance/run.mjs --strict -- python3 -m authichain_verify",
     "test:conformance": "node conformance/run.mjs --strict -- node verifier.mjs"
   }
