@@ -466,6 +466,7 @@ jobs:
             run_attempt: Number(process.env.RUN_ATTEMPT),
             commit: process.env.SHA,
             created_at: new Date().toISOString(),
+            expires_at: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
             files
           }, null, 2) + "\n");
           NODE
