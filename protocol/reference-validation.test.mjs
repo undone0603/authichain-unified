@@ -205,7 +205,8 @@ test('untrusted or non-independent keys fail closed', async () => {
 test('trusted registry rejects a key id that does not fingerprint the supplied public key', async () => {
   const f = await fixture();
   const mismatch = structuredClone(f.registry);
-  mismatch.keys[0].key_id = 'sha256:' + '0'.repeat(64);
+  const differentKey = createVerifierKeyPair(PASSPHRASE);
+  mismatch.keys[0].public_key_pem = differentKey.public_key_pem;
   const result = verifyReferenceReceiptBundle(f.receiptJws, f.statusJws, mismatch);
   assert.equal(result.valid, false);
   assert.match(result.reasons[0], /trusted_key_fingerprint_mismatch/);
