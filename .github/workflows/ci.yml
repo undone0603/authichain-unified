@@ -34,13 +34,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Restore full tree after sparse checkout
-        if: runner.environment == 'self-hosted'
-        run: |
-          git sparse-checkout disable
-          git reset --hard HEAD
-          test -f package.json
-
       # Self-hosted WSL cannot use pnpm/action-setup for 10.28.2. The
       # download ETIMEDOUT and the signature check then refuses to run.
       # GitHub-hosted runners still use the pin.
@@ -104,7 +97,7 @@ jobs:
     name: Independent Reference Kit (offline)
     # Same-repo PRs may use the trusted, existing self-hosted runner.
     # Untrusted fork PRs are always sent to GitHub-hosted infrastructure.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     timeout-minutes: 20
@@ -124,8 +117,7 @@ jobs:
           git reset --hard HEAD
           test -f package.json
 
-      - name: Setup Node on GitHub-hosted fork runner
-        if: runner.environment != 'self-hosted'
+      - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -200,11 +192,6 @@ jobs:
           console.log('npm pack dry-run verified:', report.filename, files.size, 'files');
           NODE
 
-      - name: Clean workspace (self-hosted)
-        if: always() && runner.environment == 'self-hosted'
+      - name: Clean workspace
         run: |
-          set -eu
-          ws="${GITHUB_WORKSPACE:?}"
-          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
-          cd "$ws"
-          find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name dist -o -name build \) -prune -exec rm -rf -- {} +
+          echo "GitHub-hosted runner is ephemeral; no persistent workspace cleanup is required."
