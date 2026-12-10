@@ -51,8 +51,8 @@ Prior work identified two candidate positive Stripe payment trails and one inter
 | Sage Sustainable Electronics | Published general inbox | Earlier outreach exists; no reply in recent mailbox check. | Wait for a response; no duplicate send. |
 | ARCOA | `info@thinkarcoa.com` | Ten-batch independent QA proposal sent 2026-12-10; no reply at last check. | Wait for a human response. |
 | Apto Solutions | `info@aptosolutions.com` | Ten-batch ITAD reporting QA proposal sent 2026-12-10; send status confirmed delivered. | Wait for a human response. |
-| Dynamic Lifecycle Innovations | `info@thinkdynamic.com` | Channel-partner evidence QA proposal initiated 2026-12-10; delivery status pending when checked. | Verify sent/delivery state; no duplicate. |
-| eLoop | `egroup@eloopllc.com` | Ten-batch closeout QA proposal initiated 2026-12-10; delivery status pending when checked. | Verify sent/delivery state; no duplicate. |
+| Dynamic Lifecycle Innovations | `info@thinkdynamic.com` | Channel-partner QA message left undo state; status closed/in-flight at last check, not yet delivery-confirmed. | Wait for delivery confirmation/reply; no duplicate. |
+| eLoop | `egroup@eloopllc.com` | Ten-batch closeout QA message left undo state; status closed/in-flight at last check, not yet delivery-confirmed. | Wait for delivery confirmation/reply; no duplicate. |
 | AnythingIT | `sales@anythingit.com` | Rejected by recipient mail system; group restricts external senders. | Do not retry this address. |
 | MI Tech Supply | Sales inbox | Declined the paid pilot on 2026-12-09; offered only conditional future contact. | Closed for this cycle; do not re-pitch. |
 
