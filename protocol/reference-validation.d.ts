@@ -92,7 +92,8 @@ export declare function validateReferenceReceiptPayload(input: unknown): Referen
 export declare function createEvidenceCommitment(
   encryptedEvidencePacket: Uint8Array,
   notarizedManifest: NotarialEvidenceManifestV1,
-  secretSalt: Uint8Array
+  secretSalt: Uint8Array,
+  vaultPassphrase: string
 ): ReferenceValidationReceiptV1["evidence_commitment"];
 export declare function buildReferenceReceipt(
   decision: unknown,
@@ -103,6 +104,7 @@ export declare function buildReferenceReceipt(
     expiresDays?: number;
     evidencePacket: Uint8Array;
     secretSalt: Uint8Array;
+    vaultPassphrase: string;
     notarizedManifest: NotarialEvidenceManifestV1;
     notarizedInstrument: Uint8Array;
   }
