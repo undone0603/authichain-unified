@@ -77,3 +77,13 @@ The message explicitly states that AuthiChain is the beneficiary-side coordinato
 - Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884217946588682796%7Cmsg-f:1884218183920624831
 
 **Status:** inquiry sent; awaiting response. This is not an appointment, acceptance, endorsement, or verifier qualification. The case remains `NOT_STARTED_NO_VERIFIER_APPOINTED` until a candidate affirmatively accepts and passes the independence/confidentiality screen.
+
+
+## 2026-12-10 — VibeMirror public-artifact custody offer advanced
+
+VibeMirror-coder's Dec 6 public response says HumanMirror is open to evaluating a free, read-only, voluntary mirror of the exact public TRUST artifact. It expressly excludes private records, credentials, wallet transactions, production execution, endorsement, and implied partnership. This is a meaningful artifact-custody lead, **not** an offer to identity-proof humans or validate client references.
+
+On Dec 10, the exact TRUST artifact metadata, seed transport locations, artifact-specific Apache-2.0 scope, and existing EDDY custody-receipt profile were supplied in [the public reply](https://github.com/undone0603/authichain-unified/issues/2263#issuecomment-7597755154). The reply also asks for a referral to a separate human verifier. The receipt/custody gate update is recorded in [F-IAT-001 issue #2732](https://github.com/undone0603/authichain-unified/issues/2732#issuecomment-7597771215).
+
+**Status:** response to the offer sent and read back. No mirror copy, independent retrieval receipt, operator signature, or human-verifier referral is yet evidenced. The independent mirror count remains unchanged. Human identity material is not part of this public-artifact request.
+
