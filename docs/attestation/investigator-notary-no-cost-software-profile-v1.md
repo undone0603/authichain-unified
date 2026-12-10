@@ -34,7 +34,7 @@ A notary should not choose the notarial act for the signer. The investigator sho
 
 ### C. No-charge software evidence kit
 
-AuthiChain's software is a neutral evidence-format and verification tool, not the verifier. It:
+AuthiChain's protocol-layer software is a neutral evidence-format and integrity tool, not the verifier. The independent, no-charge, reusable component is placed in the Apache-2.0 `protocol/` area; the platform integration under `packages/verifier/` remains proprietary. The protocol utility:
 - builds the strict aggregate receipt from a verifier-approved payload;
 - commits to the private evidence packet with a fresh verifier-held 32-byte salt;
 - records an integrity manifest for the exact final notarized investigator affidavit;
@@ -44,6 +44,8 @@ AuthiChain's software is a neutral evidence-format and verification tool, not th
 - supports recipient-bound, minimum-necessary disclosures without publishing identities.
 
 The software must never sign in the investigator's name, manufacture notarial certificates, validate a notary's commission by assertion, claim that a hash proves the notarial act, or create favorable findings from synthetic test fixtures.
+
+The reusable source-branch module is `protocol/notarial-evidence.mjs` (Apache-2.0). It is included in `protocol/package.json` under the `./notarial-evidence` export and tested by `protocol/notarial-evidence.test.mjs`. The corresponding schema is `protocol/schemas/notarial-evidence-manifest-v1.schema.json`. The module is not yet in the currently published npm package; it becomes available to npm consumers only after an approved package release. Before that, a developer can run it locally from the checked-out `protocol/` directory with Node 18+ and no additional dependencies.
 
 ## 2. Evidence sequence
 
@@ -95,14 +97,14 @@ For a remote/online jurat, Michigan requires the use of an approved remote elect
 The free software must be offered on identical public terms to any qualified investigator, notary, candidate, or recipient. Do not give a selected verifier exclusive software, free bespoke development, special hosting, marketing benefits, a referral payment, or other individualized benefit in exchange for accepting or issuing a receipt. A targeted free license, service, or support package can be an in-kind benefit and may compromise perceived independence.
 
 Permitted neutrality model:
-- public, source-available software offered at no charge under the project's confirmed distribution terms;
-- offline/local execution with no AuthiChain upload of private case material;
+- the standalone protocol helper is available to all recipients on the same Apache-2.0 terms from `protocol/LICENSE`;
+- offline/local execution with no AuthiChain account, subscription, hosted service, or upload of private case material;
 - no fee, reward, or favorable-outcome condition;
 - no preferential feature, access, or support for the selected verifier;
 - explicit disclosure of any prior software, business, or personal relationship;
 - software output accepted only after an independent operator validates it.
 
-The root `package.json` currently declares `"license": "MIT"`, but the root `LICENSE` file was not present at the path checked in this branch. Do not market the repository as fully open source or grant reuse rights solely on the basis of that metadata; confirm the copyright holder and add the authoritative license text before public software distribution. The software can be tested locally without paying for hosting or a SaaS plan.
+The platform integration under `packages/verifier/` remains proprietary according to `docs/project/LICENSE.md`; it is not the software being offered to external investigators. The root `package.json` previously declared `MIT`, which conflicted with the repository's two-part license. This feature branch changes the root metadata to `SEE LICENSE IN docs/project/LICENSE.md` so the package metadata points to the governing proprietary/platform and Apache-2.0/protocol terms. Do not imply that platform code is Apache-2.0 or that the protocol helper has already been published to npm.
 
 ## 6. What the product can claim
 
