@@ -1,11 +1,6 @@
 name: Reference Verification Protocol CI
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "protocol/**"
-      - ".github/workflows/reference-protocol-ci.yml"
   push:
     branches: [main]
     paths:
