@@ -11,7 +11,8 @@ const settled = {
   payment_status: "paid",
   mode: "payment",
   subscription: null,
-  amount_total: 19900,
+  amount_total: 21000,
+  amount_subtotal: 19900,
   currency: "usd",
   payment_intent: "pi_test_001",
 };
@@ -42,7 +43,7 @@ describe("decideOrderPaymentAction", () => {
       updates: {
         status: "paid",
         stripePaymentIntentId: "pi_test_001",
-        paidAmountCents: 19900,
+        paidAmountCents: 21000,
       },
     });
   });
@@ -65,7 +66,7 @@ describe("decideOrderPaymentAction", () => {
       updates: {
         status: "paid",
         stripePaymentIntentId: "pi_test_002",
-        paidAmountCents: 19900,
+        paidAmountCents: 21000,
       },
     });
   });
@@ -96,8 +97,8 @@ describe("decideOrderPaymentAction", () => {
   });
 
   it.each([
-    ["discounted Checkout total", { amount_total: 1000 }],
-    ["overpaid Checkout total", { amount_total: 20000 }],
+    ["discounted Checkout subtotal", { amount_subtotal: 1000 }],
+    ["overstated Checkout subtotal", { amount_subtotal: 20000 }],
     ["missing currency", { currency: undefined }],
     ["non-USD currency", { currency: "eur" }],
   ])("flags %s as an amount/currency mismatch", (_name, override) => {
