@@ -34,18 +34,19 @@ A notary should not choose the notarial act for the signer. The investigator sho
 
 ### C. No-charge software evidence kit
 
-AuthiChain's protocol-layer software is a neutral evidence-format and integrity tool, not the verifier. The independent, no-charge, reusable component is placed in the Apache-2.0 `protocol/` area; the platform integration under `packages/verifier/` remains proprietary. The protocol utility:
-- builds the strict aggregate receipt from a verifier-approved payload;
-- commits to the private evidence packet with a fresh verifier-held 32-byte salt;
-- records an integrity manifest for the exact final notarized investigator affidavit;
-- checks that the exact notarized bytes match the manifest;
-- signs the aggregate receipt only with the investigator's own Ed25519 key;
-- verifies the signature against a separately maintained purpose-specific trust input and current lifecycle status; and
-- supports recipient-bound, minimum-necessary disclosures without publishing identities.
+The reusable software supplied to outside investigators is the small offline notarial-integrity component in the Apache-2.0 `protocol/` directory. It is a neutral tool, not the verifier. The outside investigator can use it to:
+- hash the exact final notarized findings affidavit;
+- create a minimal notarial evidence manifest with jurisdiction, jurat act type, date, and SHA-256 digest;
+- validate the manifest shape; and
+- check later copies against the manifest to detect byte changes.
 
-The software must never sign in the investigator's name, manufacture notarial certificates, validate a notary's commission by assertion, claim that a hash proves the notarial act, or create favorable findings from synthetic test fixtures.
+It requires Node 18+ and no paid hosting, SaaS account, or additional package dependency. The source-branch module is `protocol/notarial-evidence.mjs`; its TypeScript declarations are `protocol/notarial-evidence.d.ts`, tests are `protocol/notarial-evidence.test.mjs`, and schema is `protocol/schemas/notarial-evidence-manifest-v1.schema.json`. It is exported as `authichain-verify/notarial-evidence` in the branch's protocol package, but is not yet part of the published npm version 0.1.1. Until a package release is approved and published, the source must be used from a checkout of `protocol/`.
 
-The reusable source-branch module is `protocol/notarial-evidence.mjs` (Apache-2.0). It is included in `protocol/package.json` under the `./notarial-evidence` export and tested by `protocol/notarial-evidence.test.mjs`. The corresponding schema is `protocol/schemas/notarial-evidence-manifest-v1.schema.json`. The module is not yet in the currently published npm package; it becomes available to npm consumers only after an approved package release. Before that, a developer can run it locally from the checked-out `protocol/` directory with Node 18+ and no additional dependencies.
+The utility proves **exact-byte integrity only**. It does not verify the notary's commission, appearance, oath, impartiality, or the truth of the investigator's findings. It does not collect participant data, create notarial certificates, issue the aggregate receipt, or decide whether evidence passes.
+
+Separate proprietary AuthiChain platform integration under `packages/verifier/` handles the aggregate receipt schema, salted evidence commitment, Ed25519 signing/verification, purpose-scoped trust and lifecycle checks, and recipient-bound disclosure contract. That platform integration is not part of the free Apache-2.0 utility and is not supplied to outside investigators under this profile. The independent investigator must keep their private evidence and signing key under their own control; the utility does not sign in the investigator's name.
+
+The software must never manufacture notarial certificates, validate a notary's commission by assertion, claim that a hash proves the notarial act, or create favorable findings from synthetic test fixtures.
 
 ## 2. Evidence sequence
 
