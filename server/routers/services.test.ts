@@ -41,10 +41,13 @@ describe("service catalog", () => {
     expect(SERVICE_LIST.length).toBeGreaterThan(0);
   });
 
-  it("every catalog entry has a price > 0 and a name", () => {
+  it("only lists canonical priced services", () => {
+    expect(SERVICE_LIST.map(s => s.key)).toEqual(["contract_setup"]);
     for (const svc of SERVICE_LIST) {
       expect(svc.price).toBeGreaterThan(0);
       expect(svc.name.length).toBeGreaterThan(0);
+      expect(svc.stripePriceId).toBeTruthy();
+      expect(svc.stripeProductId).toBeTruthy();
     }
   });
 
@@ -86,15 +89,27 @@ describe("servicesRouter — checkout", () => {
     ).rejects.toThrow("serviceKey or serviceType is required");
   });
 
-  it("calls createPaymentCheckout and returns checkoutUrl", async () => {
+  it("rejects retired services with no live canonical Stripe price", async () => {
+    const { createPaymentCheckout } = await import("../stripe-service.js");
+    const { servicesRouter } = await import("../services/router.js");
+    const ctx = { user: { id: 1, email: "a@b.com", name: "Test" } };
+    await expect((servicesRouter as any).checkout._fn({
+      ctx,
+      input: { serviceKey: "authenticity_audit", origin: "https://example.com" },
+    })).rejects.toThrow(/legacy service is unavailable/i);
+    expect(vi.mocked(createPaymentCheckout)).not.toHaveBeenCalled();
+  });
+
+  it("checks out the live Contract Pilot Price ID", async () => {
     const { createPaymentCheckout } = await import("../stripe-service.js");
     const { servicesRouter } = await import("../services/router.js");
     const ctx = { user: { id: 1, email: "a@b.com", name: "Test" } };
     const result = await (servicesRouter as any).checkout._fn({
       ctx,
-      input: { serviceKey: "authenticity_audit", origin: "https://example.com" },
+      input: { serviceKey: "contract_setup", origin: "https://example.com" },
     });
     expect(vi.mocked(createPaymentCheckout)).toHaveBeenCalledOnce();
+    expect(vi.mocked(createPaymentCheckout).mock.calls[0][0].stripePriceId).toBe("price_1ULPgpGqTruSqV8Tk4ng9rb0");
     expect(result.checkoutUrl).toBe("https://checkout.stripe.com/mock");
   });
 });
