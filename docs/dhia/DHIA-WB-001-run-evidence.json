@@ -1,0 +1,27 @@
+{
+  "schema": "authichain.dhia.test-run.v1",
+  "record_id": "DHIA-WB-001",
+  "run_date_utc": "2026-12-10",
+  "unit_test_command": "python -m unittest -v test_wayback_record.py",
+  "working_directory": "scripts/dhia",
+  "tests_run": 16,
+  "failures": 0,
+  "errors": 0,
+  "result": "passed",
+  "cli_command": "python wayback_record.py record.json",
+  "cli_exit_code": 0,
+  "cli_result": {
+    "status": "evidence_packet_valid",
+    "source_excerpts_checked": 5,
+    "scope_matched_outcome_sources": 2,
+    "outcome": "supported_by_publisher_reports",
+    "author_attribution": "publisher_attributed_only",
+    "independent_custody": "not_established",
+    "independent_reproduction": "not_established",
+    "acceptance": "blocked",
+    "current_day_archive": "nearest_capture_only"
+  },
+  "execution_scope": "local offline fixture tests only; no production services, database, wallet, blockchain transaction, deployment, paid verification, or external custody operation",
+  "independent_execution": false,
+  "ci_run": false
+}
