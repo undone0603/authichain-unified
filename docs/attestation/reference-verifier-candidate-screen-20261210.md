@@ -343,3 +343,35 @@ Sources:
 - MCPI board listing: https://mcpihome.com/board
 
 Latest mailbox check immediately after sending: sent message read back successfully; no reply yet.
+
+
+## 2026-12-10 — additional direct Michigan investigator inquiries
+
+Three additional investigator inquiries were sent on 2026-12-10, each limited to a no-cost feasibility/volunteer referral and each excluding participant information:
+
+### Subrosa Investigations
+- Public material describes a full-service private investigative firm licensed in Michigan and other states, and specifically lists interviewing, behavior analysis, due diligence/background checks, litigation support and confidential investigative services.
+- Michigan license shown on its official site: 3701207121.
+- Contact: info@subrosapi.com
+- Gmail message ID: `1a26182023287bb4`
+- Thread: `1a26181e29ce0541`
+- Sent view: https://mail.google.com/mail/?authuser=undonek@gmail.com#all/thread-f:1884220011930584385%7Cmsg-f:1884220020409007028
+- Public sources: https://subrosapi.com/locations/michigan/ ; https://subrosapi.com/services/ ; https://subrosapi.com/contact/
+
+### Ridgeback Investigations
+- Official site lists Michigan license #3701300308, Ohio license #20242100562331, licensed investigators, direct investigator-led casework, and ancillary statements/records. Its public owners page describes an owner as a Certified Forensic Interviewer; this is not an endorsement and does not establish fit for this particular engagement.
+- Contact: referrals@ridgebackpi.com
+- Gmail message ID: `1a2618207f8a4f29`
+- Thread: `1a26181e93202dcc`
+- Sent view: https://mail.google.com/mail/?authuser=undonek@gmail.com#all/thread-f:1884220013697576396%7Cmsg-f:1884220021958922025
+- Public sources: https://www.ridgebackpi.com/contact/ ; https://www.ridgebackpi.com/about/ ; https://www.ridgebackpi.com/about/owners/
+
+### Adams Risk Management Group (ARMG)
+- Public MCPI board listing supplies the business email for Tyler Adams. ARMG's official leadership page describes him as owner/chief investigator, Michigan professional investigator and agency owner; its services include investigations and documentation. No specific witness-interview credential is asserted in this candidate screen.
+- Contact: Adams@armgroupmi.com
+- Gmail message ID: `1a261820fdc7e508`
+- Thread: `1a26181ecf2bff62`
+- Sent view: https://mail.google.com/mail/?authuser=undonek@gmail.com#all/thread-f:1884220014704983906%7Cmsg-f:1884220024076887304
+- Public sources: https://mcpihome.com/board ; https://www.armgroupmi.com/leadership.html
+
+The Gmail send operation returned a sent message ID and SENT label for all three. A follow-up thread readback was rate-limited at the time of this update; no reply or acceptance is assumed from the send confirmation alone. These are leads only. None is appointed absent written acceptance and a completed independence/confidentiality screen.
