@@ -375,3 +375,16 @@ Three additional investigator inquiries were sent on 2026-12-10, each limited to
 - Public sources: https://mcpihome.com/board ; https://www.armgroupmi.com/leadership.html
 
 The Gmail send operation returned a sent message ID and SENT label for all three. A follow-up thread readback was rate-limited at the time of this update; no reply or acceptance is assumed from the send confirmation alone. These are leads only. None is appointed absent written acceptance and a completed independence/confidentiality screen.
+
+
+## 2026-12-10 — post-outreach mailbox reconciliation
+
+A search of Gmail threads after 2026-12-10 reconfirmed the newest direct investigator emails as single-message outbound threads:
+
+- Subrosa Investigations: `info@subrosapi.com`, message `1a26182023287bb4`.
+- Ridgeback Investigations: `referrals@ridgebackpi.com`, message `1a2618207f8a4f29`.
+- Adams Risk Management Group: `Adams@armgroupmi.com` (Gmail displayed lower-case `adams@armgroupmi.com` on search readback), message `1a261820fdc7e508`.
+
+The corresponding Gmail thread IDs are `1a26181e29ce0541`, `1a26181e93202dcc`, and `1a26181ecf2bff62`. Each thread contained only the outbound message at the latest search; no reply or acceptance is present. The original send calls returned SENT labels and message IDs. No paid scope or participant data was shared.
+
+**Current state unchanged:** no candidate acceptance, no verifier appointment, no approved secure intake, no identity or consent submissions, no independent interviews, no evidence review, no signed receipt. Keep `NOT_STARTED_NO_VERIFIER_APPOINTED`.
