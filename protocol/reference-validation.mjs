@@ -347,6 +347,12 @@ export function buildReferenceReceipt(decisionInput, issuerId, keyId, options = 
   const commitment = createEvidenceCommitment(evidencePacket, notarizedManifest, secretSalt);
   const expiresDays = options.expiresDays ?? 90;
   const issuedAtMs = options.now ?? Date.now();
+  if (Date.parse(decision.completed_at) > issuedAtMs + 5 * 60 * 1000) {
+    throw new Error('decision.completed_at_is_in_future');
+  }
+  if (Date.parse(decision.completed_at) < Date.parse(decision.notarization.act_date + 'T00:00:00.000Z')) {
+    throw new Error('decision_completed_before_notarial_act');
+  }
   if (!Number.isInteger(expiresDays) || expiresDays < 1 || expiresDays > 180) {
     throw new Error('receipt.expires_days_out_of_range');
   }
@@ -561,7 +567,8 @@ export function verifyReferenceReceiptBundle(receiptJws, statusJws, trustedRegis
       status.receipt_id !== receipt.receipt_id) {
     return { valid: false, decision: 'indeterminate', reasons: ['status_not_bound_to_receipt'], receipt };
   }
-  if (Date.parse(status.checked_at) > now + 60 * 1000 ||
+  if (Date.parse(status.checked_at) < Date.parse(receipt.issued_at) ||
+      Date.parse(status.checked_at) > now + 60 * 1000 ||
       Date.parse(status.valid_until) <= now ||
       now - Date.parse(status.checked_at) > MAX_STATUS_LIFETIME_MS) {
     return { valid: false, decision: 'indeterminate', reasons: ['status_snapshot_stale_or_expired'], receipt };
