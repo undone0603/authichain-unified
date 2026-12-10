@@ -94,7 +94,7 @@ export const LIVE_PRICE_MAP: Record<
     stripeLink: "https://buy.stripe.com/aFa8wP0EV2l08um8rq1ND3F",
   },
   dpp_readiness: {
-    priceId: "price_1TwmD8GqTruSqV8TpAF8dfyA",
+    priceId: "price_1Ul7M5GqTruSqV8TSVIH089s",
     productId: "prod_UwfYVM0TYpdg4J",
     mode: "payment",
     grant: 50,
