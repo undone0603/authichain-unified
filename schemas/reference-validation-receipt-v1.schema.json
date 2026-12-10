@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authichain.com/schemas/reference-validation-receipt/v1",
+  "title": "AuthiChain Privacy-Preserving Reference Validation Receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "type",
+    "receipt_id",
+    "issuer",
+    "issued_at",
+    "expires_at",
+    "time_assurance",
+    "claim",
+    "evidence_commitment",
+    "confidential_verifier",
+    "limitations"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://authichain.com/schemas/reference-validation-receipt/v1"
+    },
+    "version": { "const": "1.0" },
+    "type": { "const": "AuthiChainReferenceValidationReceipt" },
+    "receipt_id": {
+      "type": "string",
+      "pattern": "^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    },
+    "issuer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "key_id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(https://|did:|urn:)[^\\s]+$"
+        },
+        "key_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "issued_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" },
+    "time_assurance": { "const": "issuer-signed-time-only" },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "required_count",
+        "validated_count",
+        "reference_basis",
+        "distinctness",
+        "checks"
+      ],
+      "properties": {
+        "type": { "const": "three-independent-human-attestations" },
+        "required_count": { "const": 3 },
+        "validated_count": { "const": 3 },
+        "reference_basis": {
+          "enum": ["client", "professional", "observer", "mixed"]
+        },
+        "distinctness": {
+          "const": "three-distinct-natural-persons-confirmed"
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "identity-resolved",
+              "distinct-person-confirmed",
+              "first-hand-knowledge-confirmed",
+              "relationship-basis-confirmed",
+              "consent-confirmed",
+              "supporting-evidence-reviewed"
+            ]
+          }
+        }
+      }
+    },
+    "evidence_commitment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "scheme", "digest", "salt_bytes"],
+      "properties": {
+        "algorithm": { "const": "SHA-256" },
+        "scheme": { "const": "sha256-secret-salt-v1" },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "salt_bytes": { "const": 32 }
+      }
+    },
+    "confidential_verifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verifier_id",
+        "access_mode",
+        "public_disclosure",
+        "disclosure_policy",
+        "identity_release_policy"
+      ],
+      "properties": {
+        "verifier_id": {
+          "type": "string",
+          "pattern": "^(https://|did:|urn:)[^\\s]+$"
+        },
+        "access_mode": { "const": "authenticated-recipient-request" },
+        "public_disclosure": { "const": "aggregate-only" },
+        "disclosure_policy": { "const": "minimum-necessary" },
+        "identity_release_policy": {
+          "const": "per-attestor-consent-or-compelled-process"
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "does-not-prove-underlying-claim-truth",
+          "does-not-certify-performance",
+          "does-not-establish-procurement-eligibility"
+        ]
+      }
+    }
+  }
+}
