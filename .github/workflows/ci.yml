@@ -122,7 +122,7 @@ jobs:
         run: |
           git sparse-checkout disable
           git reset --hard HEAD
-          test -f protocol/package.json
+          test -f package.json
 
       - name: Setup Node on GitHub-hosted fork runner
         if: runner.environment != 'self-hosted'
