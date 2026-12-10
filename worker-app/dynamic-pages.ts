@@ -858,7 +858,7 @@ const LANDING_CONTENT: Record<
     eyebrow: "Product Authentication",
     headline: "Signed QR seals for real products.",
     subhead:
-      "The primary money path is EU DPP Readiness — live Stripe checkout at $299 from the published plan catalogue.",
+      "The primary money path is EU DPP Workspace — live Stripe checkout at $99 from the published plan catalogue.",
     features: [
       {
         icon: "🔐",
@@ -873,7 +873,7 @@ const LANDING_CONTENT: Record<
       {
         icon: "📊",
         title: "EU DPP Readiness",
-        desc: "Live $299 Stripe Payment Link from the published catalogue, or email-gated checkout so Stripe can recover the cart. The checkout opens an AuthiChain workspace with self-serve activation.",
+        desc: "Live $99 Stripe Payment Link from the published catalogue, or email-gated checkout so Stripe can recover the cart. The checkout opens an AuthiChain workspace with self-serve activation.",
       },
       {
         icon: "🌍",
@@ -883,7 +883,7 @@ const LANDING_CONTENT: Record<
       {
         icon: "⚡",
         title: "Published prices",
-        desc: "Starter $29, Creator $99, EU DPP Readiness $299 — from the AuthiChain plan catalogue.",
+        desc: "Starter $29, Creator $99, EU DPP Workspace $99 — from the AuthiChain plan catalogue.",
       },
       {
         icon: "✅",
@@ -893,7 +893,7 @@ const LANDING_CONTENT: Record<
     ],
     stats: [
       { value: "Ed25519", label: "Signed seals" },
-      { value: "$299", label: "EU DPP Readiness" },
+      { value: "$99", label: "EU DPP Workspace" },
       { value: "x402", label: "Agent micropayments" },
     ],
     closingLine: "Start EU DPP Readiness on the live checkout path.",
@@ -1222,7 +1222,7 @@ function onboardPayNowHtml(): string {
     "\n" +
     catalogPaymentLinkHtml({
       planId: "dpp_readiness",
-      label: "EU DPP Workspace — $299",
+      label: "EU DPP Workspace — $99",
     }) +
     "\n" +
     "</p>\n" +
@@ -1257,7 +1257,7 @@ function onboardFormHtml(error?: string, host = ""): string {
   return htmlDocument({
     title: onboardTitle(host),
     description:
-      "Start an AuthiChain, QRON, StrainChain, or GovChain pilot. Company, product, serial — then a v0.1 seal. Or pay Passport $49 or EU DPP Workspace $299.",
+      "Start an AuthiChain, QRON, StrainChain, or GovChain pilot. Company, product, serial — then a v0.1 seal. Or pay Passport $49 or EU DPP Workspace $99.",
     canonicalPath: "/onboard",
     extraHead:
       "<style>" +
@@ -1536,7 +1536,7 @@ function renderOnboardReceived(c: Context): Response {
     "<p>Next: verify a production JWS against live JWKS, then complete EU DPP Readiness when ready to pay.</p>\n" +
     emailCheckoutWithPaymentLinkHtml({
       action: "https://authichain.com/checkout/dpp_readiness",
-      label: "Start DPP checkout — $299",
+      label: "Start DPP checkout — $99",
       formId: "onboard-dpp-checkout",
       inputId: "onboard-dpp-email",
     }) +
@@ -1737,7 +1737,7 @@ function authenticateHtml(): string {
       }) +
       '<p><a href="' +
       "/pricing" +
-      '">See pricing</a> · <a href="https://authichain.com/checkout/dpp_readiness">EU DPP $299</a></p>\n' +
+      '">See pricing</a> · <a href="https://authichain.com/checkout/dpp_readiness">EU DPP $99</a></p>\n' +
       "</main>",
   });
 }
