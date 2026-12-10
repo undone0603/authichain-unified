@@ -202,7 +202,6 @@ export const PLANS: Plan[] = [
     // This one is active on the same $299 one-time price (verified live in
     // Stripe: active=true, line item price_1TwmD8GqTruSqV8TpAF8dfyA), so the
     // workspace can be sold again without creating a new Stripe object.
-    stripe_payment_link: "https://buy.stripe.com/5kQdR9fzP4t85iaePO1ND43",
     stripe_mode: "payment",
     tier: "pro",
     listed: true,
