@@ -1,8 +1,8 @@
 /**
- * Public catalog freeze — 2026-09-28, widened 2026-09-29 to eight SKUs with
- * musa_claim_file ($299/SKU) and musa_audit_bundle ($2,500/engagement).
- * Only these SKUs may appear on /pricing, /onboard, /generate, /checkout.
- * First stranger SKU is QRON Starter $29. Do not list $1 or Seal $99.
+ * Checkout entitlement adapter. Buyer-visible offer IDs and prices are defined
+ * only in src/lib/plans.ts; this file carries Stripe product/price metadata required
+ * by webhook, granting and public checkout paths. Legacy Stripe products are not
+ * added here merely because they remain active in Stripe.
  *
  * Live Stripe acct_1SXIyEGqTruSqV8T. Price IDs must match src/lib/plans.ts.
  *
@@ -99,12 +99,47 @@ export const LIVE_PRICE_MAP: Record<
     mode: "payment",
     grant: 50,
   },
+  battery_intake_report: {
+    priceId: "price_1Ul7MvGqTruSqV8TVraeuii2",
+    productId: "prod_Vmgj4E6GYGkGTG",
+    mode: "payment",
+    grant: 0,
+    stripeLink: "https://buy.stripe.com/cNi3cv3R73p43a2dLK1NE0g",
+  },
+  battery_gap_report: {
+    priceId: "price_1UREvgGqTruSqV8TMMYXVF69",
+    productId: "prod_VS9E9RxtedbaWt",
+    mode: "payment",
+    grant: 0,
+    stripeLink: "https://buy.stripe.com/3cIeVddrH9NsaCubDC1NE0h",
+  },
+  mcp_sandbox: {
+    priceId: "price_1UWyJRGqTruSqV8TPC2Md6Dg",
+    productId: "prod_VY4SiXyuPWfEPm",
+    mode: "payment",
+    grant: 0,
+    stripeLink: "https://buy.stripe.com/28E6oHfzP7Fk25YePO1NE0i",
+  },
+  mcp_standard: {
+    priceId: "price_1Ul7M8GqTruSqV8TnbYfUacQ",
+    productId: "prod_VY4SiXyuPWfEPm",
+    mode: "payment",
+    grant: 0,
+    stripeLink: "https://buy.stripe.com/3cIeVd2N31gWh0S5fe1NE0j",
+  },
   strainchain_passport: {
     priceId: "price_1UHjCZGqTruSqV8T35M6AmoJ",
     productId: "prod_VIJqbTJOoGT1I3",
     mode: "payment",
     grant: 0,
     stripeLink: "https://buy.stripe.com/cNi9ATdrH4t811U4ba1ND3y",
+  },
+  strainchain_farm: {
+    priceId: "price_1ULPgrGqTruSqV8TyD6x6D0X",
+    productId: "prod_VM7wfFZ4DCE3yf",
+    mode: "subscription",
+    grant: 0,
+    stripeLink: "https://buy.stripe.com/dRmeVd1IZ0cS8umcHG1ND3X",
   },
   musa_claim_file: {
     priceId: "price_1UL0vVGqTruSqV8T5WYjrq6i",
