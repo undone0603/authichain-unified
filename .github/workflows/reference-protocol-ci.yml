@@ -108,3 +108,13 @@ jobs:
           }
           console.log('verified npm tarball metadata:', report.filename, 'files:', files.size);
           NODE
+
+
+      - name: Clean workspace (self-hosted)
+        if: always()
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws/protocol"
+          find . -mindepth 1 -type d \( -name node_modules -o -name dist -o -name build \) -prune -exec rm -rf -- {} +
