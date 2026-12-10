@@ -1,0 +1,42 @@
+# Independent reference verifier candidate screen — 2026-12-10
+
+**Outcome:** No verifier appointed. No vendor contacted. No purchase authorized. This screen is research, not an endorsement.
+
+## Required appointment criteria
+
+A candidate must explicitly agree to:
+
+1. Operate independently from AuthiChain, its beneficiary, and the reference subjects, with written conflicts disclosure.
+2. Privately resolve each attestor's identity and confirm three distinct natural persons without disclosing identities to AuthiChain.
+3. Receive each attestation separately and directly, with informed consent and no shared/group submission.
+4. Review the actual relationship basis, first-hand knowledge, scope, and supporting source evidence; distinguish client, collaborator, observer, and personal reference.
+5. Retain only necessary source material in a documented encrypted/confidential system and disclose retention, deletion, breach, and legal-process limits.
+6. Issue a signed aggregate result and maintain a revocation/status mechanism. The verifier's own signing key must be bound to a purpose-specific independent-verifier record.
+7. Provide a recipient-scoped confirmation path without releasing identities unless each affected person specifically consents to the named recipient/purpose or disclosure is legally compelled.
+8. Accept a $0 arrangement unless the owner explicitly authorizes a specific expense.
+
+A service that checks an applicant's employment references, a product that checks identity only, or a person who is not independent of the beneficiary does not satisfy the complete role.
+
+## Publicly documented options reviewed
+
+| Candidate | Publicly stated service | Published price / terms | Assessment |
+|---|---|---|---|
+| Michigan Society of Association Executives (MSAE) Career Center | Confidential professional employment/reference checks by staff; interviews conducted by phone | $99 member / $124 non-member per reference | Not selected. Paid, focused on job/employment references and a performance evaluation; public page does not establish confidential identity handling for this case, project-evidence adjudication, or a signed aggregate receipt. |
+| Argus Verify | Personal/professional reference checks; email-only and phone/email SLAs | $0.35 email-only; $3.65 3-day; $3.85 4-day; $4.10 5-day per check | Not selected. Paid. Public price page does not establish the independent-conflict review, confidential aggregate-only disclosure, or signed receipt/status functions required here. |
+| vID / JDP | Personal and professional reference interviews with a question set and report; page advertises identity-verified process | $25 per check; no subscription | Not selected. Paid. Its page says reference interviews do not prove facts; it is an employment-screening product, not a demonstrated anonymous aggregate receipt issuer. |
+| Persona | Remote ID/selfie checks for notary workflows | Help article describes a 60-day trial with 50 production services after business verification; standard Essential plan is $250/month | Not selected as the verifier. It may supply an identity-proofing component but does not itself review reference statements, resolve project truth, or issue the required independent aggregate attestation. Trial eligibility and terms must be confirmed before any real data is entered. |
+
+## Source references
+
+- MSAE Reference Checking: https://careers.msae.org/jobseekers/resources/store/employment_verification.cfm
+- Argus Verify pricing: https://www.argusverify.com/pricing
+- vID reference checks: https://withvid.com/products/verifications/reference-checks
+- Persona identity verification for notaries: https://help.withpersona.com/articles/76A6G3rIYu50C5Nx56nCL8/
+
+Checked 2026-12-10. These are provider-published descriptions and prices, not independent quality audits. No company has accepted this engagement, agreed to the privacy architecture, or confirmed that it will issue a cryptographically signed aggregate receipt.
+
+## Current decision
+
+**Do not appoint any of the above on the current evidence.** The listed paid services do not meet the $0 constraint and do not publicly establish the whole required scope. Keep the case at `NOT_STARTED_NO_VERIFIER_APPOINTED`.
+
+A suitable next candidate is an unrelated human professional or organization willing to accept the verifier responsibilities voluntarily, disclose conflicts, maintain confidential custody, and sign the result using a verifier-controlled key. The candidate must be approved before any attestor is invited to disclose identity material.
