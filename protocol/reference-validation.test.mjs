@@ -150,6 +150,28 @@ test('receipt carries all required independence, notarization, and evidence chec
   assert.equal(JSON.stringify(f.receipt).includes('Synthetic Person'), false);
 });
 
+test('receipt builder requires an exact notarized instrument and the matching jurat date', async () => {
+  const keys = createVerifierKeyPair(PASSPHRASE);
+  const affidavit = notarizedInstrument();
+  const packet = encryptedPacket();
+  const decision = makeDecision();
+  const goodManifest = manifest();
+  assert.throws(() => buildReferenceReceipt(decision, ISSUER, keys.key_id, {
+    evidencePacket: packet,
+    secretSalt: Buffer.alloc(32, 7),
+    notarizedManifest: goodManifest,
+    notarizedInstrument: Buffer.from('altered affidavit'),
+  }), /notarized_instrument_digest_mismatch/);
+
+  const wrongDate = { ...goodManifest, act_date: '2026-12-09' };
+  assert.throws(() => buildReferenceReceipt(decision, ISSUER, keys.key_id, {
+    evidencePacket: packet,
+    secretSalt: Buffer.alloc(32, 7),
+    notarizedManifest: wrongDate,
+    notarizedInstrument: affidavit,
+  }), /notarial_act_date_does_not_match_decision/);
+});
+
 test('recipient verifies the signed receipt against an externally supplied trusted-key registry and fresh status', async () => {
   const f = await fixture();
   const result = verifyReferenceReceiptBundle(f.receiptJws, f.statusJws, f.registry);
@@ -177,6 +199,15 @@ test('untrusted or non-independent keys fail closed', async () => {
   const notIndependent = structuredClone(f.registry);
   notIndependent.keys[0].independent = false;
   assert.equal(verifyReferenceReceiptBundle(f.receiptJws, f.statusJws, notIndependent).valid, false);
+});
+
+test('trusted registry rejects a key id that does not fingerprint the supplied public key', async () => {
+  const f = await fixture();
+  const mismatch = structuredClone(f.registry);
+  mismatch.keys[0].key_id = 'sha256:' + '0'.repeat(64);
+  const result = verifyReferenceReceiptBundle(f.receiptJws, f.statusJws, mismatch);
+  assert.equal(result.valid, false);
+  assert.match(result.reasons[0], /trusted_key_fingerprint_mismatch/);
 });
 
 test('a signed revoked status invalidates an otherwise valid receipt', async () => {
