@@ -69,14 +69,15 @@ The package also exposes a small, zero-dependency integrity helper for a notariz
 import {
   createNotarialEvidenceManifest,
   verifyNotarialEvidenceInstrument,
-} from 'authichain-verify/notarial-evidence';
+} from './notarial-evidence.mjs';
 import { readFileSync } from 'node:fs';
 
 const instrument = readFileSync('./investigator-findings-affidavit-notarized.pdf');
 const manifest = createNotarialEvidenceManifest(instrument, '2026-12-10');
-const result = verifyNotarialEvidenceInstrument(manifest, instrument);
-console.log(result); // { valid: true }
+console.log(verifyNotarialEvidenceInstrument(manifest, instrument)); // { valid: true }
 ```
+
+The source-branch package export is `authichain-verify/notarial-evidence`, with TypeScript declarations at `notarial-evidence.d.ts`. **This addition is not yet included in the currently published npm version 0.1.1.** Use the checked-out `protocol/` source until a new package release is authorized and published.
 
 The manifest contains only a jurisdiction, jurat act type, act date, and SHA-256 digest of the exact notarial instrument. Keep the original instrument and all notary identity/commission records in the investigator's confidential file. This helper proves exact-byte integrity only: it does **not** verify the notary's commission, appearance, oath, impartiality, or the truth of the investigator's findings. A qualified reviewer must check the actual notarial certificate and official commission record separately.
 
