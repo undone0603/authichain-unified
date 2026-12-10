@@ -43,6 +43,14 @@ export const GRANT_BY_PRICE: Record<string, Grant> = {
     generations: 500,
     refillOnInvoicePaid: false,
   },
+  price_1Ul7M5GqTruSqV8TSVIH089s: {
+    plan: "dpp_readiness",
+    brand: "authichain",
+    generations: 50,
+    refillOnInvoicePaid: false,
+    humanHold: true,
+  },
+  // Historical $299 DPP price remains mapped for receipts already issued.
   price_1TwmD8GqTruSqV8TpAF8dfyA: {
     plan: "dpp_readiness",
     brand: "authichain",
@@ -52,6 +60,14 @@ export const GRANT_BY_PRICE: Record<string, Grant> = {
   },
   price_1UHjCZGqTruSqV8T35M6AmoJ: {
     plan: "strainchain_passport",
+    brand: "strainchain",
+    generations: 0,
+    refillOnInvoicePaid: false,
+    humanHold: true,
+  },
+  // Historical inactive Farm price retained for old invoices.
+  price_1ULPgrGqTruSqV8TyD6x6D0X: {
+    plan: "strainchain_farm",
     brand: "strainchain",
     generations: 0,
     refillOnInvoicePaid: false,
