@@ -320,3 +320,26 @@ Sources:
 ### Latest response check
 
 The immediate Gmail recheck after sending the three individual investigator inquiries found no replies from the MCPI president, NALI, Priority Investigation, Black Light Investigations, or Great Lakes Investigations. These candidates remain contacted only; there is no acceptance or appointment.
+
+
+## 2026-12-10 — Vantage Point Investigations direct inquiry
+
+A further direct inquiry was sent to Brian Peebles of Vantage Point Investigations after confirming its exact state license record through the Michigan LARA license-detail page.
+
+- Official LARA record: Professional Investigator Agency 3701300064; business name Vantage Point Investigations LLC; qualifying officer Brian Peebles; status Active; issue date 2022-08-22; expiry 2028-08-31. This is state-record evidence, not merely the company's own statement.
+- His public professional biography describes investigator work, witness interviewing, and forensic-interviewer certification. MCPI also lists him as vice-president.
+- Public contact: brian@vpinvestigations.com
+- Gmail message ID: `1a2617fe853076bf`
+- Thread: `1a2617fd2d8f089b`
+- Sent: 2026-12-10 19:48:22 UTC
+- Sent message: https://mail.google.com/mail/?authuser=undonek@gmail.com#all/thread-f:1884219870259644571%7Cmsg-f:1884219876024809151
+
+The inquiry requests a genuinely $0 scope or a referral, and states that no identity or reference material is attached. His license, interviewing experience, and association position do **not** establish independence from the beneficiary/references, agreement to confidentiality, willingness to act pro bono, or acceptance of the signed aggregate receipt. Those remain to be screened after a response.
+
+Sources:
+- LARA exact license detail: https://aca-prod.accela.com/MICLEAR/GeneralProperty/LicenseeDetail.aspx?LicenseeNumber=3701300064&LicenseeType=Professional+Investigator+Agency
+- Professional biography: https://www.vpinvestigations.com/about-brian-peebles-private-investigator/
+- Public contact: https://www.vpinvestigations.com/contact-vantage-point-investigations/
+- MCPI board listing: https://mcpihome.com/board
+
+Latest mailbox check immediately after sending: sent message read back successfully; no reply yet.
