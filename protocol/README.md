@@ -69,7 +69,7 @@ It is a **decision-recording and cryptographic packaging tool**, not an automate
 
 ### Install / run from source
 
-Node.js 18 or newer; no runtime dependencies:
+Node.js 18 or newer; no runtime dependencies. The release candidate is `0.2.0`; it is not on npm yet. After the owner-run manual publish, install it with `npm install -g authichain-verify@0.2.0` and run `authichain-reference --help`. Until that release exists, run the CLI from this checked-out source tree:
 
 ```bash
 cd protocol
