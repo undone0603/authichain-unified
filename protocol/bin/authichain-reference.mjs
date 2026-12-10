@@ -39,9 +39,10 @@ Commands:
   manifest --affidavit <file> --act-date YYYY-MM-DD --out <manifest.json>
   vault seal --input <file> --out <file.acv> --passphrase-env <NAME>
   vault open --input <file.acv> --out <file> --passphrase-env <NAME>
-  issue --decision <decision.json> --evidence-packet <file.acv> --affidavit <file>
-        --manifest <manifest.json> --private-key <file> --key-passphrase-env <NAME>
-        --salt-env <NAME> --issuer-id <URL|DID|URN> --receipt-out <receipt.jws> --status-out <status.jws>
+  issue --decision <decision.json> --evidence-packet <file.acv> --vault-passphrase-env <NAME>
+        --affidavit <file> --manifest <manifest.json> --private-key <file>
+        --key-passphrase-env <NAME> --salt-env <NAME> --issuer-id <URL|DID|URN>
+        --receipt-out <receipt.jws> --status-out <status.jws>
   status --receipt <receipt.jws> --state active|revoked|unknown --private-key <file>
          --key-passphrase-env <NAME> --out <status.jws> [--reason-code <code>]
   verify --receipt <receipt.jws> --status <status.jws> --trusted-keys <trusted-keys.json>
@@ -214,6 +215,9 @@ function commandIssue(options) {
   if (!isVaultPacket(evidencePacket)) {
     throw new Error('evidence_packet_must_be_sealed_acv_vault_file');
   }
+  const vaultPassphrase = secretFromEnv(required(options, 'vault-passphrase-env'), 16);
+  const authenticatedPlaintext = openBytes(evidencePacket, vaultPassphrase);
+  authenticatedPlaintext.fill(0);
   const affidavit = readFs(required(options, 'affidavit'));
   const manifest = validateNotarialEvidenceManifest(readJson(required(options, 'manifest')));
   const manifestResult = verifyNotarialEvidenceInstrument(manifest, affidavit);
@@ -224,7 +228,9 @@ function commandIssue(options) {
 
   const saltHex = secretFromEnv(required(options, 'salt-env'), 64);
   if (!/^[a-fA-F0-9]{64}$/.test(saltHex)) throw new Error('evidence_salt_must_be_32_bytes_hex');
-  const commitment = createEvidenceCommitment(evidencePacket, manifest, Buffer.from(saltHex, 'hex'));
+  const salt = Buffer.from(saltHex, 'hex');
+  const commitment = createEvidenceCommitment(evidencePacket, manifest, salt);
+  salt.fill(0);
 
   const privatePem = readFs(required(options, 'private-key'), 'utf8');
   const passphrase = secretFromEnv(required(options, 'key-passphrase-env'), 16);
