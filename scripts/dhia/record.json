@@ -1,0 +1,114 @@
+{
+  "schema": "authichain.dhia.wayback-record.v1",
+  "record_id": "DHIA-WB-001",
+  "observed_on_utc_date": "2026-12-10",
+  "claim": {
+    "subject": "Google",
+    "author_as_published": "Urs Hölzle",
+    "author_role_as_published": "Senior Vice President, Technical Infrastructure",
+    "publication_date": "2016-12-06",
+    "deadline": "2017-12-31",
+    "source_url": "https://www.blog.google/topics/environment/100-percent-renewable-energy/",
+    "metric_scope": "global_annual_renewable_energy_matching",
+    "target_percentage": 100,
+    "statement": "Match annual global electricity consumption with renewable energy purchases in 2017."
+  },
+  "archive_capture": {
+    "original_url": "https://www.blog.google/topics/environment/100-percent-renewable-energy/",
+    "archive_url": "https://web.archive.org/web/20161206185500/https://www.blog.google/topics/environment/100-percent-renewable-energy/",
+    "timestamp": "20161206185500",
+    "status": 200,
+    "content_type": "text/html",
+    "exact_timestamp_match": true,
+    "excerpt": "I’m thrilled to announce that in 2017 Google will reach 100% renewable energy for our global operations — including both our data centers and offices.",
+    "excerpt_sha256": "c110f3e9b615f4203fe1332fdec87ce50bde467e890860b16198585783229ba6"
+  },
+  "outcome_sources": [
+    {
+      "source_id": "S2",
+      "metric_scope": "global_annual_renewable_energy_matching",
+      "published_date": "2021-04-20",
+      "supports_target_period": 2017
+    },
+    {
+      "source_id": "S3",
+      "metric_scope": "global_annual_renewable_energy_matching",
+      "published_date": "2026-06-01",
+      "supports_target_period": 2017,
+      "current_period": 2025
+    }
+  ],
+  "appraisal": {
+    "annual_2017": "publisher_reported_fulfilled",
+    "annual_2025": "publisher_reported_fulfilled_ninth_consecutive_year",
+    "hourly_24_7": "not_established_by_this_commitment_or_these_excerpts",
+    "identity": "publisher_attributed_author_not_cryptographically_verified"
+  },
+  "independence": {
+    "independent_custody_receipt": false,
+    "independent_verifier_receipt": false
+  },
+  "current_wayback_lookup": {
+    "original_url": "https://sustainability.google/reports/google-2026-environmental-report/",
+    "requested_date": "20261210",
+    "requested_date_match": false,
+    "nearest_capture_timestamp": "20261130015710",
+    "nearest_capture_status": 200,
+    "nearest_capture_archive_url": "https://web.archive.org/web/20261130015710/https://sustainability.google/reports/google-2026-environmental-report/",
+    "note": "No exact 2026-12-10 capture returned; nearest available capture was 2026-11-30 01:57:10 UTC."
+  },
+  "sources": [
+    {
+      "id": "S1",
+      "kind": "wayback_capture_text_extraction",
+      "url": "https://www.blog.google/topics/environment/100-percent-renewable-energy/",
+      "publisher": "Google",
+      "published_date": "2016-12-06",
+      "retrieved_date": "2026-12-10",
+      "excerpt": "I’m thrilled to announce that in 2017 Google will reach 100% renewable energy for our global operations — including both our data centers and offices.",
+      "excerpt_sha256": "c110f3e9b615f4203fe1332fdec87ce50bde467e890860b16198585783229ba6",
+      "claim_scope": "global_annual_renewable_energy_matching",
+      "supports": "Original human-attributed commitment; archived article also describes annual matching."
+    },
+    {
+      "id": "S2",
+      "kind": "publisher_outcome_report",
+      "url": "https://cloud.google.com/blog/topics/sustainability/google-achieves-four-consecutive-years-of-100-percent-renewable-energy",
+      "publisher": "Google Cloud Blog",
+      "published_date": "2021-04-20",
+      "retrieved_date": "2026-12-10",
+      "excerpt": "We were the first company of our size to achieve this milestone back in 2017, and we’ve repeated the accomplishment in every year since.",
+      "excerpt_sha256": "76ddd901c8808926e712e4a0a6f9359ab34638a94b11fccbf81b739626c66886",
+      "claim_scope": "global_annual_renewable_energy_matching",
+      "supports": "Google later reported 2017 milestone achieved and repeated annually."
+    },
+    {
+      "id": "S3",
+      "kind": "publisher_environmental_report",
+      "url": "https://sustainability.google/files/1699a2e19277e478b38a659f00cb38398a836e8c/download-1699a2e1.pdf",
+      "publisher": "Google",
+      "published_date": "2026-06",
+      "retrieved_date": "2026-12-10",
+      "excerpt": "In 2025, we again matched 100% of our electricity consumption with renewable energy purchases (on a global and annual basis) for the ninth consecutive year.",
+      "excerpt_sha256": "23a0ec35348489a14a83afb1d4b8ac1ea06905a3c09af62e2f3e56761a683720",
+      "claim_scope": "global_annual_renewable_energy_matching",
+      "supports": "2025 annual matching reported for ninth consecutive year."
+    },
+    {
+      "id": "S4",
+      "kind": "wayback_capture_text_extraction",
+      "url": "https://sustainability.google/reports/google-2026-environmental-report/",
+      "publisher": "Google",
+      "published_date": "2026-06",
+      "retrieved_date": "2026-12-10",
+      "excerpt": "The 2026 Environmental Report covers Google's 2025 fiscal year and selected first-half 2026 achievements.",
+      "excerpt_sha256": "0563fad2aff23a224d3000e6c0fc2e1ce52d0c26a59020dfd2d1feac3bbc3eee",
+      "claim_scope": "report_publication_metadata",
+      "supports": "Wayback copy of current report landing page.",
+      "archive_timestamp": "20261130015710",
+      "archive_url": "https://web.archive.org/web/20261130015710/https://sustainability.google/reports/google-2026-environmental-report/",
+      "requested_date": "20261210",
+      "requested_date_match": false
+    }
+  ]
+}
