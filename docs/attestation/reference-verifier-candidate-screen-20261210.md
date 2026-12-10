@@ -35,6 +35,19 @@ A service that checks an applicant's employment references, a product that check
 
 Checked 2026-12-10. These are provider-published descriptions and prices, not independent quality audits. No company has accepted this engagement, agreed to the privacy architecture, or confirmed that it will issue a cryptographically signed aggregate receipt.
 
+## Previously discussed alliance leads checked
+
+| Lead | Public evidence reviewed | Decision |
+|---|---|---|
+| HumanMirror | Its public Agentel profile describes an independent, machine-facing agent safety/execution-evidence boundary for REST, MCP, A2A, and x402. The same profile shows 0 verified public work and describes its agent capability as still being prepared. | Not a human reference verifier. It may be a future machine-side evidence/preflight collaborator, but there is no public evidence that it performs private human identity proofing, reference interviewing, consent management, or independent human-reference adjudication. Do not appoint for this role. |
+| VibeMirror | The public GitHub repository named VibeMirror describes a view-only iPhone screen-mirroring application for macOS. | Unrelated to reference verification. Do not treat the application or its name as a verifier identity. |
+
+Sources:
+- HumanMirror public Agent Passport: https://agentel.tech/agents/humanmirror
+- VibeMirror repository description: https://github.com/vibelabsdotto/vibemirror
+
+These are capability-scope checks only. No contact or appointment was made.
+
 ## Current decision
 
 **Do not appoint any of the above on the current evidence.** The listed paid services do not meet the $0 constraint and do not publicly establish the whole required scope. Keep the case at `NOT_STARTED_NO_VERIFIER_APPOINTED`.
