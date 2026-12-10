@@ -1,5 +1,5 @@
 /**
- * Shared DPP $299 Checkout Session create.
+ * Shared EU DPP Workspace $99 Checkout Session create.
  *
  * Used by Next `src/app/api/checkout/dpp` and `worker-app` GET /api/checkout/dpp
  * so the edge worker does not fork money logic. Totals/price come from
