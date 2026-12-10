@@ -1,6 +1,6 @@
 # Independent reference verifier candidate screen — 2026-12-10
 
-**Outcome:** No verifier appointed. No vendor contacted. No purchase authorized. This screen is research, not an endorsement.
+**Outcome:** No verifier appointed. No candidate has accepted the required full role. Three no-cost inquiries have now been sent (ArtQR, RealHumans, and Work References Foundation); VibeMirror was contacted separately for public-artifact custody and a verifier referral. No purchase authorized. This screen is research, not an endorsement.
 
 ## Required appointment criteria
 
@@ -87,3 +87,34 @@ On Dec 10, the exact TRUST artifact metadata, seed transport locations, artifact
 
 **Status:** response to the offer sent and read back. No mirror copy, independent retrieval receipt, operator signature, or human-verifier referral is yet evidenced. The independent mirror count remains unchanged. Human identity material is not part of this public-artifact request.
 
+
+
+## 2026-12-10 — additional no-cost verifier inquiries sent
+
+Two further inquiries were sent after checking the official public descriptions. Both asked only whether the organization can support the narrowly defined role or refer an independent operator. Neither message included reference identities, identity documents, private submissions, payment details, or a commitment.
+
+### RealHumans Foundation
+
+- Public description: a free nonprofit proof-of-personhood process. Its public site says it does not retain biometrics or copies of government ID; identity can be checked through a short Guardian video call or a code from an existing RealHuman. The site also describes a profile containing a person's name, email, location, and photo, and says a RealHuman number is assigned.
+- Scope assessment: potentially useful as a **personhood/identity-proofing component**, but the public service description does not establish independent validation of first-hand knowledge, the truth of a professional/client relationship, confidential intake of reference statements, a purpose-bound aggregate attestation, or a revocation/status service. The profile data and the service's privacy/retention terms must be reviewed before any reference is directed there.
+- Official sources: https://www.realhumans.org/ ; https://www.realhumans.org/how-it-works
+- Inquiry recipient: info@realhumans.org
+- Gmail message ID: `1a2616e41f049ad2`
+- Thread: `1a2616d551d1f37d`
+- Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884218599557690237%7Cmsg-f:1884218663129881298
+
+### Work References Foundation
+
+- Public description: maintains a free draft protocol for cryptographically signed employment references, using Ed25519 signatures anchored in issuer-domain DNS records. This enables a recipient to verify that a reference matches an issuer's published key.
+- Scope assessment: useful as an **open signature/portability standard**, but not a human identity-verification service. Its specification explicitly lists anonymity and confidentiality as non-goals; the example reference includes a candidate name and employer-linked content. It does not establish distinct natural-person identity, consent, first-hand knowledge, confidential evidence custody, or an independent aggregate receipt.
+- Official sources: https://www.workreferences.org/ ; https://www.workreferences.org/standard
+- Inquiry recipient: support@workreferences.org
+- Gmail message ID: `1a2616e4677ab333`
+- Thread: `1a2616d5a2fab637`
+- Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884218600919316023%7Cmsg-f:1884218664345580339
+
+### Response check and decision
+
+At the latest inbox check on 2026-12-10, neither new inquiry had a reply. The ArtQR Dec 10 thread likewise contains the sent message only; no acceptance or referral has been received. Silence is not consent.
+
+**Current disposition:** ArtQR, RealHumans, and Work References Foundation are contacted leads, not appointed verifiers. RealHumans may cover a narrow personhood component if its privacy, independence, and process terms are acceptable; Work References may support signature verification but is not a confidential verification operator. None satisfies the full appointment criteria on current evidence. Keep `NOT_STARTED_NO_VERIFIER_APPOINTED`; do not invite the three references to submit identity material or private statements until an independent verifier accepts the complete scope in writing and passes the conflict/confidentiality screen.
