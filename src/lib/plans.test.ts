@@ -98,7 +98,7 @@ describe("plan catalogue integrity", () => {
       "https://authichain.com/checkout/qron_launch_annual"
     );
     expect(PLAN_CREDITS.qron_launch_annual).toBe(1200);
-    expect(planUsd("dpp_readiness")).toBe(299);
+    expect(planUsd("dpp_readiness")).toBe(99);
     expect(planById("dpp_readiness")?.name).toBe("EU DPP Workspace");
   });
 });
@@ -165,7 +165,8 @@ describe("listedPlans", () => {
     expect(qron).not.toContain("qron_launch_annual");
     expect(qron).toContain("starter");
     expect(qron).toContain("creator");
-    expect(qron).toContain("dpp_readiness");
+    expect(qron).not.toContain("dpp_readiness");
+    expect(listedPlans("authichain")).toContainEqual(expect.objectContaining({ id: "dpp_readiness", price: 99 }));
     expect(qron).not.toContain("theater_1");
     expect(qron).not.toContain("theater_3");
     expect(qron).not.toContain("studio");
@@ -173,17 +174,23 @@ describe("listedPlans", () => {
 
   it("exposes planUsd from the catalogue, not a second price table", () => {
     expect(planUsd("strainchain_passport")).toBe(49);
-    expect(planUsd("dpp_readiness")).toBe(299);
+    expect(planUsd("dpp_readiness")).toBe(99);
     expect(planUsd("starter")).toBe(29);
     expect(planUsd("qron_launch")).toBe(19);
   });
 
-  it("keeps the live self-serve money path at $19 / $99 / $299", () => {
+  it("keeps the live public QRON and AuthiChain entry prices canonical", () => {
     const byId = Object.fromEntries(listedPlans("qron").map(p => [p.id, p]));
     expect(byId.qron_launch).toBeUndefined();
     expect(byId.starter?.price).toBe(29);
     expect(byId.creator.price).toBe(99);
-    expect(byId.dpp_readiness.price).toBe(299);
+    expect(byId.dpp_readiness).toBeUndefined();
+    const authichain = Object.fromEntries(listedPlans("authichain").map(p => [p.id,p]));
+    expect(authichain.dpp_readiness.price).toBe(99);
+    expect(authichain.battery_intake_report.price).toBe(495);
+    expect(authichain.battery_gap_report.price).toBe(950);
+    expect(authichain.mcp_sandbox.price).toBe(1500);
+    expect(authichain.mcp_standard.price).toBe(2500);
     expect(planByStripePriceId("price_1UJjzPGqTruSqV8TmhFSc8vh")?.id).toBe(
       "qron_launch"
     );
