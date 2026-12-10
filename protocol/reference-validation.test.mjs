@@ -11,6 +11,7 @@ import {
   signJws,
   verifyReferenceReceiptBundle,
   validateInvestigatorDecision,
+  validateReferenceReceiptPayload,
 } from './reference-validation.mjs';
 import { createNotarialEvidenceManifest } from './notarial-evidence.mjs';
 
@@ -265,18 +266,7 @@ test('a status snapshot predating receipt issuance is rejected', async () => {
 test('impossible calendar dates in UTC timestamps are rejected', async () => {
   const f = await fixture();
   const malformed = { ...f.receipt, issued_at: '2026-02-31T12:00:00Z' };
-  assert.throws(() => buildReferenceReceipt(
-    makeDecision(),
-    ISSUER,
-    f.keys.key_id,
-    {
-      evidencePacket: encryptedPacket(),
-      secretSalt: Buffer.alloc(32, 9),
-      notarizedManifest: manifest(),
-      notarizedInstrument: notarizedInstrument(),
-      now: Date.parse(malformed.issued_at),
-    }
-  ), /decision_completed_at_is_in_future|decision_completed_before_notarial_act/);
+  assert.throws(() => validateReferenceReceiptPayload(malformed), /timestamps_invalid/);
 });
 
 test('evidence commitment requires a secret 32-byte salt', () => {
