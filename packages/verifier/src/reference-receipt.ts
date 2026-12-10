@@ -20,21 +20,14 @@ export const REFERENCE_RECEIPT_LIMITATIONS = [
   "does-not-establish-procurement-eligibility",
 ] as const;
 
-export type ReferenceBasis =
-  | "client"
-  | "professional"
-  | "observer"
-  | "mixed";
+export type ReferenceBasis = "client" | "professional" | "observer" | "mixed";
 
 export interface ReferenceValidationReceiptV1 {
   schema: typeof AUTHICHAIN_REFERENCE_RECEIPT_SCHEMA;
   version: typeof AUTHICHAIN_REFERENCE_RECEIPT_VERSION;
   type: "AuthiChainReferenceValidationReceipt";
   receipt_id: string;
-  issuer: {
-    id: string;
-    key_id: string;
-  };
+  issuer: { id: string; key_id: string };
   issued_at: string;
   expires_at: string;
   time_assurance: "issuer-signed-time-only";
@@ -71,10 +64,7 @@ export interface TrustedReferenceVerifierKey {
   permitted_purposes: string[];
 }
 
-export type ReferenceReceiptCurrentStatus =
-  | "active"
-  | "revoked"
-  | "unknown";
+export type ReferenceReceiptCurrentStatus = "active" | "revoked" | "unknown";
 
 export interface VerifyReferenceReceiptOptions {
   now?: number;
@@ -110,12 +100,10 @@ function exactKeys(
 ): void {
   const allowed = new Set(expected);
   for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) {
-      throw new Error(path + ".unexpected_field:" + key);
-    }
+    if (!allowed.has(key)) throw new Error(path + ".unexpected_field:" + key);
   }
   for (const key of expected) {
-    if (!(key in value)) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) {
       throw new Error(path + ".missing_field:" + key);
     }
   }
@@ -126,18 +114,13 @@ function nonEmptyString(value: unknown): value is string {
 }
 
 function isIdentifier(value: unknown): value is string {
-  return (
-    nonEmptyString(value) &&
-    /^(https:\/\/|did:|urn:)[^\s]+$/.test(value)
-  );
+  return nonEmptyString(value) && /^(https:\/\/|did:|urn:)[^\s]+$/.test(value);
 }
 
 function isIsoUtc(value: unknown): value is string {
   return (
     typeof value === "string" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(
-      value
-    ) &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(value) &&
     !Number.isNaN(Date.parse(value))
   );
 }
@@ -159,9 +142,8 @@ function validateStringArray(
 }
 
 /**
- * Strict allow-list validation. Unknown properties are rejected so a caller
- * cannot accidentally publish names, email addresses, phone numbers, or
- * arbitrary per-attestor metadata in the public receipt.
+ * Strict allow-list validation. Unknown properties are rejected so callers
+ * cannot add names, emails, phone numbers, or per-attestor metadata publicly.
  */
 export function validateReferenceReceiptPayload(
   input: unknown
@@ -206,9 +188,7 @@ export function validateReferenceReceiptPayload(
 
   if (!isRecord(input.issuer)) throw new Error("receipt.issuer_invalid");
   exactKeys(input.issuer, ["id", "key_id"], "receipt.issuer");
-  if (!isIdentifier(input.issuer.id)) {
-    throw new Error("receipt.issuer.id_invalid");
-  }
+  if (!isIdentifier(input.issuer.id)) throw new Error("receipt.issuer.id_invalid");
   if (!nonEmptyString(input.issuer.key_id)) {
     throw new Error("receipt.issuer.key_id_required");
   }
@@ -254,17 +234,10 @@ export function validateReferenceReceiptPayload(
   ) {
     throw new Error("receipt.claim.reference_basis_invalid");
   }
-  if (
-    input.claim.distinctness !==
-    "three-distinct-natural-persons-confirmed"
-  ) {
+  if (input.claim.distinctness !== "three-distinct-natural-persons-confirmed") {
     throw new Error("receipt.claim.distinctness_not_confirmed");
   }
-  validateStringArray(
-    input.claim.checks,
-    REFERENCE_VALIDATION_CHECKS,
-    "receipt.claim.checks"
-  );
+  validateStringArray(input.claim.checks, REFERENCE_VALIDATION_CHECKS, "receipt.claim.checks");
 
   if (!isRecord(input.evidence_commitment)) {
     throw new Error("receipt.evidence_commitment_invalid");
@@ -306,8 +279,7 @@ export function validateReferenceReceiptPayload(
   );
   if (
     input.confidential_verifier.verifier_id !== input.issuer.id ||
-    input.confidential_verifier.access_mode !==
-      "authenticated-recipient-request" ||
+    input.confidential_verifier.access_mode !== "authenticated-recipient-request" ||
     input.confidential_verifier.public_disclosure !== "aggregate-only" ||
     input.confidential_verifier.disclosure_policy !== "minimum-necessary" ||
     input.confidential_verifier.identity_release_policy !==
@@ -316,22 +288,15 @@ export function validateReferenceReceiptPayload(
     throw new Error("receipt.confidential_verifier_policy_invalid");
   }
 
-  validateStringArray(
-    input.limitations,
-    REFERENCE_RECEIPT_LIMITATIONS,
-    "receipt.limitations"
-  );
-
+  validateStringArray(input.limitations, REFERENCE_RECEIPT_LIMITATIONS, "receipt.limitations");
   return input as unknown as ReferenceValidationReceiptV1;
 }
 
 function canonicalJson(value: unknown, seen = new WeakSet<object>()): string {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean"
-  ) {
-    return JSON.stringify(value);
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    const encoded = JSON.stringify(value);
+    if (typeof encoded !== "string") throw new Error("canonical_json.invalid_scalar");
+    return encoded;
   }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new Error("canonical_json.non_finite_number");
@@ -350,9 +315,7 @@ function canonicalJson(value: unknown, seen = new WeakSet<object>()): string {
     const entries = Object.keys(value)
       .sort()
       .map(key => {
-        if (value[key] === undefined) {
-          throw new Error("canonical_json.undefined_value");
-        }
+        if (value[key] === undefined) throw new Error("canonical_json.undefined_value");
         return JSON.stringify(key) + ":" + canonicalJson(value[key], seen);
       });
     seen.delete(value);
@@ -363,8 +326,8 @@ function canonicalJson(value: unknown, seen = new WeakSet<object>()): string {
 
 /**
  * Create a salted commitment for the verifier's private evidence packet.
- * Keep the 32-byte salt and the packet outside the public receipt and outside
- * public ledgers. The digest is a commitment, not proof that the packet is true.
+ * Keep the 32-byte salt and packet confidential. A digest commits to bytes;
+ * it is not proof that the underlying statements are true.
  */
 export async function createReferenceEvidenceCommitment(
   confidentialEvidencePacket: unknown,
@@ -373,9 +336,7 @@ export async function createReferenceEvidenceCommitment(
   if (!(secretSalt instanceof Uint8Array) || secretSalt.byteLength !== 32) {
     throw new Error("evidence_commitment.requires_32_byte_secret_salt");
   }
-  const evidenceBytes = new TextEncoder().encode(
-    canonicalJson(confidentialEvidencePacket)
-  );
+  const evidenceBytes = new TextEncoder().encode(canonicalJson(confidentialEvidencePacket));
   const input = new Uint8Array(secretSalt.byteLength + evidenceBytes.byteLength);
   input.set(secretSalt, 0);
   input.set(evidenceBytes, secretSalt.byteLength);
@@ -387,17 +348,16 @@ export async function createReferenceEvidenceCommitment(
 }
 
 /**
- * The independent verifier signs the receipt with its own Ed25519 key.
- * AuthiChain must not sign on behalf of the verifier.
+ * The independent verifier signs with its own Ed25519 key. AuthiChain must not
+ * invoke this helper on the verifier's behalf or present an AuthiChain key as
+ * an independent verifier key.
  */
 export async function signReferenceReceipt(
   payload: ReferenceValidationReceiptV1,
   verifierPrivateKey: unknown
 ): Promise<string> {
   const receipt = validateReferenceReceiptPayload(payload);
-  return new CompactSign(
-    new TextEncoder().encode(canonicalJson(receipt))
-  )
+  return new CompactSign(new TextEncoder().encode(canonicalJson(receipt)))
     .setProtectedHeader({
       alg: "EdDSA",
       kid: receipt.issuer.key_id,
@@ -407,10 +367,9 @@ export async function signReferenceReceipt(
 }
 
 /**
- * Verify the external verifier's signature and current trust/lifecycle inputs.
- * The caller must obtain current_status from the authoritative status source;
- * missing/unknown status, untrusted keys, and non-independent verifiers fail closed.
- * Keys are supplied by the caller's trusted registry, never by a token-provided URL.
+ * Verify the external verifier's signature and caller-supplied current trust
+ * and lifecycle. The caller must obtain current_status from the authoritative
+ * status source. Token-provided URLs are never used to resolve signing keys.
  */
 export async function verifyReferenceReceipt(
   compactJws: string,
@@ -444,15 +403,13 @@ export async function verifyReferenceReceipt(
     return fail("protected_header_not_allowed");
   }
 
-  const trusted = trustedVerifierKeys.find(key => key.key_id === header.kid);
-  if (!trusted) return fail("verifier_key_not_registered");
+  const matches = trustedVerifierKeys.filter(key => key.key_id === header.kid);
+  if (matches.length === 0) return fail("verifier_key_not_registered");
+  if (matches.length !== 1) return fail("verifier_key_id_ambiguous");
+  const trusted = matches[0];
   if (trusted.status !== "trusted") return fail("verifier_not_currently_trusted");
-  if (trusted.independent !== true) {
-    return fail("independent_verifier_not_confirmed");
-  }
-  if (
-    !trusted.permitted_purposes.includes("human-reference-validation")
-  ) {
+  if (trusted.independent !== true) return fail("independent_verifier_not_confirmed");
+  if (!trusted.permitted_purposes.includes("human-reference-validation")) {
     return fail("verifier_purpose_not_authorized");
   }
 
@@ -484,9 +441,7 @@ export async function verifyReferenceReceipt(
   try {
     receipt = validateReferenceReceiptPayload(parsed);
   } catch (error) {
-    return fail(
-      error instanceof Error ? error.message : "receipt_schema_invalid"
-    );
+    return fail(error instanceof Error ? error.message : "receipt_schema_invalid");
   }
 
   if (
@@ -503,12 +458,8 @@ export async function verifyReferenceReceipt(
   if (issuedAt > now + MAX_FUTURE_CLOCK_SKEW_MS) {
     return fail("receipt_issued_in_future", "indeterminate", "confirmed");
   }
-  if (expiresAt <= now) {
-    return fail("receipt_expired", "expired", "confirmed");
-  }
-  if (lifecycle === "revoked") {
-    return fail("receipt_revoked", "revoked", "confirmed");
-  }
+  if (expiresAt <= now) return fail("receipt_expired", "expired", "confirmed");
+  if (lifecycle === "revoked") return fail("receipt_revoked", "revoked", "confirmed");
   if (lifecycle !== "active") {
     return fail("current_receipt_status_unavailable", "indeterminate", "confirmed");
   }
