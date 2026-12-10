@@ -61,6 +61,27 @@ That reports `verified`: the signature checks and the anchor carries the record'
 - Zero dependencies, Node ≥ 18, ESM only.
 - The package contains only `verifier.mjs`, its types, the CLI, the example records and attestation test fixture, `SPEC.md`, this README, `CHANGELOG.md` and `LICENSE`. The conformance suite stays in the repo: `npm run conformance`.
 
+## Notarized investigator evidence (offline)
+
+The package also exposes a small, zero-dependency integrity helper for a notarized investigator findings affidavit:
+
+```js
+import {
+  createNotarialEvidenceManifest,
+  verifyNotarialEvidenceInstrument,
+} from 'authichain-verify/notarial-evidence';
+import { readFileSync } from 'node:fs';
+
+const instrument = readFileSync('./investigator-findings-affidavit-notarized.pdf');
+const manifest = createNotarialEvidenceManifest(instrument, '2026-12-10');
+const result = verifyNotarialEvidenceInstrument(manifest, instrument);
+console.log(result); // { valid: true }
+```
+
+The manifest contains only a jurisdiction, jurat act type, act date, and SHA-256 digest of the exact notarial instrument. Keep the original instrument and all notary identity/commission records in the investigator's confidential file. This helper proves exact-byte integrity only: it does **not** verify the notary's commission, appearance, oath, impartiality, or the truth of the investigator's findings. A qualified reviewer must check the actual notarial certificate and official commission record separately.
+
+The JSON Schema is `schemas/notarial-evidence-manifest-v1.schema.json`. Use a jurat for the investigator's sworn findings affidavit where legally appropriate; an acknowledgment is not an oath. Check jurisdiction-specific law before using this Michigan profile elsewhere.
+
 ## Licensing
 
 This component is licensed under the **Apache License 2.0**.
