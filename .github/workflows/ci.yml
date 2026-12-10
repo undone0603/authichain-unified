@@ -98,3 +98,113 @@ jobs:
           case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
           cd "$ws"
           find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name build \) -prune -exec rm -rf -- {} +
+
+
+  reference-protocol:
+    name: Independent Reference Kit (offline)
+    # Same-repo PRs may use the trusted, existing self-hosted runner.
+    # Untrusted fork PRs are always sent to GitHub-hosted infrastructure.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: protocol
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f protocol/package.json
+
+      - name: Setup Node on GitHub-hosted fork runner
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Verify Node runtime and syntax
+        run: |
+          node --version
+          node -e "const major=Number(process.versions.node.split('.')[0]); if (major < 18) process.exit(1);"
+          node --check reference-validation.mjs
+          node --check notarial-evidence.mjs
+          node --check bin/authichain-reference.mjs
+
+      - name: Run offline runtime tests
+        run: npm test
+
+      - name: Run existing protocol conformance
+        run: npm run test:conformance
+
+      - name: Validate schemas, synthetic decision, and package contents
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { validateInvestigatorDecision } from './reference-validation.mjs';
+          const jsonFiles = [
+            'schemas/reference-validation-receipt-v1.schema.json',
+            'schemas/investigator-reference-decision-v1.schema.json',
+            'schemas/notarial-evidence-manifest-v1.schema.json',
+            'schemas/reference-receipt-status-v1.schema.json',
+            'schemas/reference-trusted-keys-v1.schema.json',
+            'examples/reference-decision.synthetic.json',
+            'examples/reference-trusted-keys.empty.json',
+            'package.json'
+          ];
+          for (const file of jsonFiles) JSON.parse(readFileSync(file, 'utf8'));
+          validateInvestigatorDecision(JSON.parse(readFileSync('examples/reference-decision.synthetic.json', 'utf8')));
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (pkg.version !== '0.2.0') throw new Error('unexpected release version');
+          if (!pkg.bin['authichain-reference']) throw new Error('reference CLI bin missing');
+          for (const file of [
+            'reference-validation.mjs',
+            'reference-validation.d.ts',
+            'bin/authichain-reference.mjs',
+            'schemas/investigator-reference-decision-v1.schema.json',
+            'schemas/reference-receipt-status-v1.schema.json',
+            'schemas/reference-trusted-keys-v1.schema.json',
+            'workflows/reference-verification-v1.md'
+          ]) if (!pkg.files.includes(file)) throw new Error('package file list missing ' + file);
+          NODE
+
+      - name: Verify package tarball contents without publishing
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/reference-kit-pack.json"
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const report = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/reference-kit-pack.json', 'utf8'))[0];
+          const files = new Set(report.files.map(file => file.path));
+          for (const file of [
+            'bin/authichain-reference.mjs',
+            'reference-validation.mjs',
+            'reference-validation.d.ts',
+            'notarial-evidence.mjs',
+            'schemas/investigator-reference-decision-v1.schema.json',
+            'schemas/reference-validation-receipt-v1.schema.json',
+            'schemas/notarial-evidence-manifest-v1.schema.json',
+            'workflows/reference-verification-v1.md'
+          ]) if (!files.has(file)) throw new Error('npm tarball missing ' + file);
+          for (const file of files) {
+            if (/\.acv$|private-case|verifier-ed25519|\.pem$/i.test(file)) {
+              throw new Error('private evidence material present in package: ' + file);
+            }
+          }
+          console.log('npm pack dry-run verified:', report.filename, files.size, 'files');
+          NODE
+
+      - name: Clean workspace (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws"
+          find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name dist -o -name build \) -prune -exec rm -rf -- {} +
