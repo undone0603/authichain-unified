@@ -64,3 +64,16 @@ These are capability-scope checks only. No contact or appointment was made.
 **Do not appoint any of the above on the current evidence.** The listed paid services do not meet the $0 constraint and do not publicly establish the whole required scope. Keep the case at `NOT_STARTED_NO_VERIFIER_APPOINTED`.
 
 A suitable next candidate is an unrelated human professional or organization willing to accept the verifier responsibilities voluntarily, disclose conflicts, maintain confidential custody, and sign the result using a verifier-controlled key. The candidate must be approved before any attestor is invited to disclose identity material.
+
+
+## 2026-12-10 — follow-up sent to ArtQR
+
+A no-cost, narrowly scoped verifier/referral inquiry was sent to the existing ArtQR contact at `ceo@artqr.co` on 2026-12-10 19:21:28 UTC. It asks whether the recipient or a recommended independent human/organization can privately establish three distinct identities, check first-hand knowledge and accurate relationship basis, obtain separate consent, maintain confidential custody, and issue an independently signed aggregate receipt with lifecycle/revocation handling.
+
+The message explicitly states that AuthiChain is the beneficiary-side coordinator and is not independent; no payment, purchase, ongoing obligation, or identity-data transfer is requested or authorized. No attestor identity or submission was included.
+
+- Gmail message ID: `1a2616748beba4bf`
+- Thread: `1a26163d49d59a2c`
+- Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884217946588682796%7Cmsg-f:1884218183920624831
+
+**Status:** inquiry sent; awaiting response. This is not an appointment, acceptance, endorsement, or verifier qualification. The case remains `NOT_STARTED_NO_VERIFIER_APPOINTED` until a candidate affirmatively accepts and passes the independence/confidentiality screen.
