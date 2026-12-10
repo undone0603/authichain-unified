@@ -66,9 +66,8 @@ const ecosystem = [
 ];
 
 const pricing = [
-  { name: "Single QRON", price: "$5", period: "/code", features: ["One AI-generated QR code", "High-res PNG download", "Unlimited scans", "Basic style presets"] },
-  { name: "Creator Pack", price: "$29", period: "/mo", features: ["25 QRONs per month", "All visual modes", "Custom prompt engine", "Brand color matching", "Priority generation queue", "Gallery listing"], highlighted: true },
-  { name: "Enterprise", price: "$199", period: "/mo", features: ["Unlimited QRONs", "Batch generation API", "White-label output", "Brand template system", "Analytics dashboard", "Dedicated support"] },
+  { name: "Starter Pack", price: "$29", period: "one-time", features: ["100 AI QR generations", "No subscription or renewal", "Scannable designs and downloads"] },
+  { name: "Creator Pack", price: "$99", period: "one-time", features: ["500 AI QR generations", "All available styles and presets", "About 20¢ per generation"], highlighted: true },
 ];
 
 /* ─── Stat Item ─── */
@@ -295,10 +294,10 @@ export default function QronHome() {
             <div className="text-center mb-16">
               <p className="text-xs uppercase tracking-[.2em] text-[hsl(271,81%,56%)] font-semibold mb-3">Pricing</p>
               <h2 className="text-3xl md:text-4xl font-bold mb-4">Create at Any Scale</h2>
-              <p className="text-muted-foreground max-w-2xl mx-auto">From a single QRON to enterprise batch generation. Every code is cryptographically signed.</p>
+              <p className="text-muted-foreground max-w-2xl mx-auto">Start with a one-time generation pack. No recurring plan is implied by either offer.</p>
             </div>
           </Reveal>
-          <div className="grid md:grid-cols-3 gap-5 max-w-5xl mx-auto">
+          <div className="grid md:grid-cols-2 gap-5 max-w-4xl mx-auto">
             {pricing.map((plan, i) => (
               <Reveal key={plan.name} delay={i * 120}>
                 <GlowCard className={`rounded-xl p-6 border h-full flex flex-col tilt-card ${plan.highlighted ? "border-[hsl(271,81%,56%)]/50 bg-[hsl(271,81%,56%)]/5 qron-pulse" : "border-border glass-card"}`}>
