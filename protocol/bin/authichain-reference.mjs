@@ -6,6 +6,7 @@
 import {
   createPrivateKey,
   createPublicKey,
+  randomBytes,
   scryptSync,
   createCipheriv,
   createDecipheriv,
