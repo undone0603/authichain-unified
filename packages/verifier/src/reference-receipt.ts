@@ -8,6 +8,7 @@ export const AUTHICHAIN_REFERENCE_RECEIPT_SCHEMA =
 export const REFERENCE_VALIDATION_CHECKS = [
   "identity-resolved",
   "distinct-person-confirmed",
+  "separate-independent-submissions-confirmed",
   "first-hand-knowledge-confirmed",
   "relationship-basis-confirmed",
   "consent-confirmed",
