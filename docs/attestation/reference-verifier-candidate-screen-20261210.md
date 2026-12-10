@@ -388,3 +388,38 @@ A search of Gmail threads after 2026-12-10 reconfirmed the newest direct investi
 The corresponding Gmail thread IDs are `1a26181e29ce0541`, `1a26181e93202dcc`, and `1a26181ecf2bff62`. Each thread contained only the outbound message at the latest search; no reply or acceptance is present. The original send calls returned SENT labels and message IDs. No paid scope or participant data was shared.
 
 **Current state unchanged:** no candidate acceptance, no verifier appointment, no approved secure intake, no identity or consent submissions, no independent interviews, no evidence review, no signed receipt. Keep `NOT_STARTED_NO_VERIFIER_APPOINTED`.
+
+
+## 2026-12-10 — investigator + notary + no-charge protocol software profile
+
+The verification design has been extended to combine:
+- an independent professional investigator who performs the substantive identity, distinctness, first-hand-knowledge, relationship, source-independence, consent, and evidence review;
+- a separate impartial Michigan notary who administers a jurat for the investigator's final findings affidavit and verifies only the signer's identity and execution/oath formalities; and
+- a no-charge offline integrity utility, offered equally under the Apache-2.0 protocol area, that hashes the exact notarized instrument and lets a recipient detect subsequent byte changes.
+
+The notary is not the investigator and does not verify the underlying human references. Michigan MCL 55.291 prohibits a notary from notarizing their own record/signature and bars acts with a statutory conflict; MCL 55.285 defines the relevant notarial acts and the signer's identity requirement. A jurat records the investigator's sworn statement, not a notary finding that its contents are true.
+
+New reusable protocol component (Apache-2.0):
+- `protocol/notarial-evidence.mjs`
+- `protocol/notarial-evidence.d.ts`
+- `protocol/notarial-evidence.test.mjs` (five tests)
+- `protocol/schemas/notarial-evidence-manifest-v1.schema.json`
+- Package subpath export: `authichain-verify/notarial-evidence` (source-branch only; not in published npm 0.1.1).
+
+Private platform receipt integration:
+- `packages/verifier/src/notarial-evidence.ts`
+- `packages/verifier/src/notarial-evidence.test.ts`
+- The aggregate receipt now requires the check `investigator-findings-affidavit-notarized` as well as separate independent submissions.
+- This integration remains in proprietary platform scope; do not redistribute it as Apache-2.0.
+
+The project license split was rechecked: `protocol/` is Apache-2.0 under `protocol/LICENSE`; the rest of the platform, including `packages/verifier/`, remains proprietary under `docs/project/LICENSE.md`. Root `package.json` metadata was corrected in this branch from MIT to `SEE LICENSE IN docs/project/LICENSE.md` to avoid implying that platform code is MIT. No npm publication or external software offer has been made.
+
+**Independence safeguard:** the Apache-2.0 protocol utility is available to all users on the same public terms, not as a special benefit to a selected investigator/notary. Do not provide exclusive software, free bespoke work, or other in-kind benefits in exchange for an acceptance or favorable receipt; that could compromise independence.
+
+The notary's fee is not automatically $0. Michigan law permits a fee up to $10 per individual transaction/notarial act and allows a separate travel fee by prior agreement; remote notarization must use a state-approved vendor and vendor costs vary. The project therefore requires explicit $0 agreement including no travel/platform cost. If no impartial notary accepts that, this combined notarization profile cannot proceed within the current budget.
+
+Sources:
+- MCL 55.285: https://www.legislature.mi.gov/Laws/MCL?objectName=mcl-55-285
+- MCL 55.291: https://legislature.mi.gov/Laws/MCL?objectName=MCL-55-291
+- Michigan Secretary of State notary guidance: https://www.michigan.gov/sos/notary-services
+- Michigan approved remote/electronic vendors: https://www.michigan.gov/sos/-/media/Project/Websites/sos/Notary/List_of_Vendors.pdf
