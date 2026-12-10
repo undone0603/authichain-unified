@@ -172,6 +172,22 @@ describe("privacy-preserving reference validation receipts", () => {
     );
   });
 
+  it("requires the verifier to assess independent, non-coordinated submissions", async () => {
+    const { payload } = await fixture();
+    const invalid = {
+      ...payload,
+      claim: {
+        ...payload.claim,
+        checks: REFERENCE_VALIDATION_CHECKS.filter(
+          check => check !== "separate-independent-submissions-confirmed"
+        ),
+      },
+    };
+    expect(() => validateReferenceReceiptPayload(invalid)).toThrow(
+      "receipt.claim.checks.must_match_required_values"
+    );
+  });
+
   it("rejects incomplete verifier checks", async () => {
     const { payload } = await fixture();
     const invalid = {
