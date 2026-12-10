@@ -407,6 +407,67 @@ jobs:
           cd "$ws"
           find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +
 
+  evidence-bundle:
+    name: Downloadable verification evidence
+    needs: [quality, test, build, ci]
+    if: always()
+    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Create redacted run receipt
+        env:
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          GATE_RESULT: ${{ needs.ci.result }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          mkdir -p evidence
+          cat > evidence/ci-main-receipt.json <<EOF
+          {
+            "schema": "authichain.ci-main-receipt.v1",
+            "workflow": "CI Main",
+            "run_id": "$RUN_ID",
+            "run_attempt": "$RUN_ATTEMPT",
+            "event": "$EVENT",
+            "ref": "$REF",
+            "commit": "$SHA",
+            "results": {
+              "typecheck_lint": "$QUALITY_RESULT",
+              "test_shards": "$TEST_RESULT",
+              "production_build_job": "$BUILD_RESULT",
+              "main_quality_gate": "$GATE_RESULT"
+            },
+            "scope": "Workflow job outcomes only; consult run logs for step-level execution and skipped-step details.",
+            "secrets_included": false
+          }
+          EOF
+          cat > evidence/README.md <<EOF
+          # CI Main verification receipt
+          
+          - Run: $RUN_ID (attempt $RUN_ATTEMPT)
+          - Commit: $SHA
+          - Ref: $REF
+          - Event: $EVENT
+          
+          This bundle contains redacted workflow metadata, not credentials or raw logs.
+          A successful job status does not mean every step ran. Inspect the linked Actions run for skipped steps, runner limitations, and delegated build gates.
+          EOF
+      - name: Upload verification receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: authichain-ci-main-receipt
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
+
   production-proof:
     name: Production launch proof
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[pipeline-proof]')
