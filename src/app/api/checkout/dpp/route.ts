@@ -1,5 +1,5 @@
 /**
- * Attributed Checkout Session for the EU DPP Readiness Audit ($299).
+ * Attributed Checkout Session for the EU DPP Workspace ($99 entry).
  *
  * GET /api/checkout/dpp?... → 303 to the click-to-confirm page
  * https://authichain.com/checkout/dpp_readiness (its POST creates the
