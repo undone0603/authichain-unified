@@ -85,8 +85,8 @@ export async function activateDppMerchant(opts: {
   });
 
   // Line items name the product actually bought. A Payment Link sale carries
-  // no metadata, so without them a $299 Made in USA claim file is
-  // indistinguishable from a $299 DPP audit by amount alone.
+  // A Made in USA claim file is $299 per SKU while the DPP Workspace is $99;
+  // product identity must still come from Stripe metadata or line-item price, not amount alone.
   const session = await stripe.checkout.sessions.retrieve(sessionId, {
     expand: ["line_items"],
   });
@@ -98,7 +98,7 @@ export async function activateDppMerchant(opts: {
   }
 
   // This endpoint activates one DPP workspace, not subscriptions, $0 demos,
-  // or a different $299 product. Product identity must come from Stripe's
+  // or a different product. Product identity must come from Stripe's
   // actual line-item price, not caller-controlled metadata or amount alone.
   if (
     session.mode !== "payment" ||
