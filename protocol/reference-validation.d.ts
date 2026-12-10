@@ -8,7 +8,7 @@ export declare const REFERENCE_VALIDATION_CHECKS: readonly string[];
 export declare const REFERENCE_RECEIPT_LIMITATIONS: readonly string[];
 export declare const MAX_RECEIPT_LIFETIME_MS: number;
 export declare const MAX_STATUS_LIFETIME_MS: number;
-export declare const VAULT_MAGIC: Buffer;
+export declare const VAULT_MAGIC: Uint8Array;
 
 export type ReferenceBasis = "client" | "professional" | "observer" | "mixed";
 export type ReceiptStatus = "active" | "revoked" | "unknown";
