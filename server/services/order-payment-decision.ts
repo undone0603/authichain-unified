@@ -35,6 +35,7 @@ export type SessionShape = {
   mode?: string | null;
   subscription?: string | { id?: string } | null;
   amount_total?: number | null;
+  amount_subtotal?: number | null;
   currency?: string | null;
 };
 
@@ -104,7 +105,7 @@ export function decideOrderPaymentAction(
   if (
     expectedCents == null ||
     paidCurrency !== expectedCurrency ||
-    session.amount_total !== expectedCents
+    session.amount_subtotal !== expectedCents
   ) {
     return { action: "ignore", reason: SERVICE_ORDER_AMOUNT_MISMATCH_REASON };
   }
@@ -114,7 +115,7 @@ export function decideOrderPaymentAction(
     updates: {
       status: "paid",
       stripePaymentIntentId: paymentIntentId,
-      paidAmountCents: expectedCents,
+      paidAmountCents: session.amount_total,
     },
   };
 }
