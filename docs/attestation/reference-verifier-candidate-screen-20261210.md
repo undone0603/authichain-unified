@@ -143,7 +143,7 @@ At the latest inbox check on 2026-12-10, neither new inquiry had a reply. The Ar
 
 World states that Proof of Human is free to obtain and designed to prove unique humanity, but enrollment for its highest-assurance Proof of Human requires an in-person Orb visit and uses face/eye images. That does not solve reference adjudication and introduces an in-person biometric step, so it is not advanced for this remote, privacy-minimized case. Source: https://world.org/world-id-verify
 
-**Decision:** 5arz is the strongest additional technical lead for proving that a distinct verified person performed an attestation action, but it is not a substitute for a human reviewer of the content. Do not transmit reference narratives, private statements, or identity documents to any of these services. A future inquiry should ask 5arz to clarify subject-hash uniqueness, recipient-scoped presentation, retention, and whether it can refer a separate human verifier.
+**Decision:** 5arz is a potential proof-of-human-action component only; its public documentation explicitly says a standard seal does not prove one-account-per-person, and its illustrated credential sets `sybil_checked:false`. A seal proves a verified person performed an action and when, not that the content is true. Its biometric policy describes an internal ID-number hash used for account-level duplicate detection, but this is not an externally verifiable distinct-person claim in the standard credential. Do not treat three valid seals as proof of three distinct people. Do not transmit reference narratives, private statements, or identity documents to any of these services. The sent inquiry asks whether a separate uniqueness attestation or referral is available.
 
 A narrowly scoped question covering these points was saved as an unsent Gmail draft to info@5arz.com on 2026-12-10. Draft ID: `r-2916473082501490552`. No account, data, credential, payment, or external contact was initiated.
 
@@ -157,3 +157,43 @@ A no-cost feasibility inquiry was sent to `info@5arz.com` on 2026-12-10 at 19:33
 - Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884218806257593580%7Cmsg-f:1884218969309618584
 
 The exact sent message was read back from Gmail. No account, service task, credential, personal data, reference narrative, payment, or purchase was initiated. This is an inquiry, not a technical acceptance or verifier appointment. Until 5arz answers and its privacy/uniqueness claims are independently evaluated, it remains a protocol lead only; the separate human reference-adjudication role remains unfilled.
+
+
+## 2026-12-10 — independent-verification phase recheck and hard blockers
+
+### ArtQR response: declined
+
+ArtQR replied to the Dec 10 inquiry on 2026-12-10 at 19:34:36 UTC. The response explicitly says independent identity and reference validation is outside ArtQR's scope and priorities; ArtQR will not take the role or recommend another party. This closes the ArtQR lead for this engagement.
+
+- Gmail message ID: `1a261735371e45ba`
+- Thread: `1a26163d49d59a2c`
+- Reply verified in Gmail: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884217946588682796%7Cmsg-f:1884219011426567610
+
+### 5arz public specification correction
+
+The public Proof-of-Human explanation distinguishes proof-of-human action from proof-of-personhood/uniqueness. It explicitly says a seal does not establish one account per person and directs relying parties to inspect the `sybil_checked` claim; the sample claim is `false`. It separately says that a seal proves who performed an action and when, not that the content is true. Its biometric policy says 5arz holds a salted one-way hash of the government ID number for internal duplicate-account prevention, retained while the account exists. This internal anti-duplicate function is not the same as a third-party-verifiable claim that three presented credentials correspond to three distinct natural persons.
+
+Sources:
+- https://5arz.com/proof-of-human
+- https://5arz.com/biometric-policy
+
+The 5arz inquiry remains sent, but no reply or capability confirmation has been received. No user account, identity check, seal, or credential has been created or requested.
+
+### RealHumans scope correction
+
+The official process describes a free Guardian video call where the Guardian briefly sees a government ID, does not copy it, and issues a RealHuman number and a proof-of-personhood link. The process is a useful identity/personhood component, but public documentation does not establish verification of client/professional relationships, first-hand knowledge, reference truth, independent conflict review, or signed aggregate receipt with revocation. Its public sign-up profile requests name, email, location, and photo; do not imply anonymity from the platform. The inquiry remains sent; no reply or service acceptance has been received.
+
+Sources:
+- https://www.realhumans.org/
+- https://www.realhumans.org/getting-verified
+
+### Current status — actual verification not started
+
+At the latest inbox recheck on 2026-12-10:
+- ArtQR: declined; no referral.
+- 5arz: inquiry sent; no reply; documented seal limits prevent using the standard credential to prove three distinct people or statement truth.
+- RealHumans: inquiry sent; no reply; identity/personhood only on published evidence.
+- Work References Foundation: inquiry sent; no reply; standard is a signature/portability specification, not a confidential human verifier.
+- VibeMirror/HumanMirror: separate public-artifact custody evaluation only; no explicit custody opt-in or verifier referral.
+
+**Result: NO QUALIFIED INDEPENDENT VERIFIER APPOINTED. ZERO REFERENCE SUBMISSIONS. ZERO IDENTITIES COLLECTED. NO INDEPENDENT VALIDATION RECEIPT.** Case status remains `NOT_STARTED_NO_VERIFIER_APPOINTED`. Do not open intake or send identity-collection instructions until a named, independent human/organization accepts the complete written scope, discloses conflicts, agrees to confidentiality and retention/deletion terms, and confirms a signed aggregate receipt/status process. After that gate, each of the three people must consent separately and submit directly to that verifier, not AuthiChain or the beneficiary coordinator.
