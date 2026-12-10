@@ -90,9 +90,9 @@ export function evaluateBuyingEvent(opp, options = {}) {
   const source = sourceUrl(opp);
   const contact = classifyBuyingContact(opp);
   const statusText = `${normalized(opp?.status)} ${normalized(opp?.notice_status)} ${normalized(opp?.raw?.activeStatus)}`;
-  const cancelled = /\\b(cancelled|canceled|withdrawn|archived)\\b/.test(statusText) ||
-    /\\b(solicitation|notice|request for proposal) (has been )?(cancelled|canceled|withdrawn)\\b/.test(text);
-  const closed = /\\b(closed|expired|award made)\\b/.test(statusText);
+  const cancelled = /\b(cancelled|canceled|withdrawn|archived)\b/.test(statusText) ||
+    /\b(solicitation|notice|request for proposal) (has been )?(cancelled|canceled|withdrawn)\b/.test(text);
+  const closed = /\b(closed|expired|award made)\b/.test(statusText);
   const expired = Boolean(deadline.value && deadline.value.getTime() < now.getTime());
   const hardStops = [];
   if (!source) hardStops.push("missing_primary_source_url");
