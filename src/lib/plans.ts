@@ -24,7 +24,8 @@ export type PlanId =
   | "gov_provenance_pilot"
   | "battery_intake_report"
   | "mcp_sandbox"
-  | "mcp_standard";
+  | "mcp_standard"
+  | "contract_setup";
 
 export interface Plan {
   id: PlanId;
@@ -34,6 +35,7 @@ export interface Plan {
   description: string;
   generations: number;
   stripe_price_id: string | null;
+  stripe_product_id?: string;
   stripe_payment_link?: string;
   stripe_mode: "payment" | "subscription" | null;
   tier: "free" | "pro" | "enterprise";
@@ -411,6 +413,29 @@ export const PLANS: Plan[] = [
     cta: "Order standard integration — $2,500",
   },
   {
+    id: "contract_setup",
+    brand: "authichain",
+    name: "AuthiChain Contract Pilot — Setup",
+    price: 2500,
+    price_suffix: " fixed",
+    description:
+      "Fixed one-time setup for a signed Contract Pilot agreement: agreed compliance reporting configuration, one scoped API integration, onboarding, and verification smoke test. Any recurring plan, data migrations, or expanded integration scope is separately agreed.",
+    generations: 0,
+    stripe_price_id: "price_1ULPgpGqTruSqV8Tk4ng9rb0",
+    stripe_product_id: "prod_VM7wqebrMs88gB",
+    stripe_payment_link: "https://buy.stripe.com/28EdR93R7bVA25Y6ji1ND3N",
+    stripe_mode: "payment",
+    tier: "pro",
+    listed: false,
+    return_path: "/services",
+    features: [
+      "One scoped setup engagement",
+      "Integration and onboarding as agreed in a signed service agreement",
+      "No implied recurring subscription or unlimited support",
+    ],
+    cta: "Start Contract Pilot setup — $2,500",
+  },
+  {
     id: "gov_provenance_pilot",
     name: "Federal provenance pilot (60 days)",
     price: 7500,
@@ -566,6 +591,10 @@ export const PLAN_CREDITS: Record<PlanId, number> = {
   battery_gap_report: 0,
   battery_gap_report_extra: 0,
   gov_provenance_pilot: 0,
+  battery_intake_report: 0,
+  mcp_sandbox: 0,
+  mcp_standard: 0,
+  contract_setup: 0,
 };
 
 export const PLAN_TIER: Record<PlanId, "free" | "pro" | "enterprise"> = {
@@ -587,6 +616,10 @@ export const PLAN_TIER: Record<PlanId, "free" | "pro" | "enterprise"> = {
   battery_gap_report: "pro",
   battery_gap_report_extra: "pro",
   gov_provenance_pilot: "enterprise",
+  battery_intake_report: "pro",
+  mcp_sandbox: "pro",
+  mcp_standard: "pro",
+  contract_setup: "pro",
 };
 
 /**
