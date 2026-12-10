@@ -18,8 +18,8 @@ permissions:
 jobs:
   protocol:
     name: Offline reference kit checks
-    # Public repository: standard GitHub-hosted Linux runners are free.
-    runs-on: ubuntu-24.04
+    # Match the repository's existing trusted-runner policy for release checks.
+    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
     timeout-minutes: 20
     defaults:
       run:
