@@ -43,6 +43,8 @@ export async function createSubscriptionCheckout(
 
   const sessionConfig: Stripe.Checkout.SessionCreateParams = {
     mode: "subscription",
+    automatic_tax: { enabled: true },
+    billing_address_collection: "required",
     allow_promotion_codes: true,
     client_reference_id: params.userId.toString(),
     customer_email: params.stripeCustomerId ? undefined : params.userEmail,
@@ -94,6 +96,8 @@ export interface CreatePaymentCheckoutParams {
   userName: string;
   description: string;
   amount: number; // in cents
+  /** Use an existing canonical Stripe Price instead of creating inline price_data. */
+  stripePriceId?: string;
   origin: string;
   stripeCustomerId?: string;
   metadata?: Record<string, string>;
@@ -113,8 +117,24 @@ export async function createPaymentCheckout(
   // Service-order settlement requires amount_total === stored catalog cents
   // (see decideOrderPaymentAction). Promotion codes would let a buyer pay
   // less than list and land pending with a reconciliation hold.
+  const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] =
+    params.stripePriceId
+      ? [{ price: params.stripePriceId, quantity: 1 }]
+      : [
+          {
+            price_data: {
+              currency: "usd",
+              product_data: { name: params.description },
+              unit_amount: params.amount,
+            },
+            quantity: 1,
+          },
+        ];
+
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
+    automatic_tax: { enabled: true },
+    billing_address_collection: "required",
     allow_promotion_codes: false,
     client_reference_id: params.userId.toString(),
     customer_email: params.stripeCustomerId ? undefined : params.userEmail,
@@ -125,18 +145,7 @@ export async function createPaymentCheckout(
       customer_name: params.userName,
       ...params.metadata,
     },
-    line_items: [
-      {
-        price_data: {
-          currency: "usd",
-          product_data: {
-            name: params.description,
-          },
-          unit_amount: params.amount,
-        },
-        quantity: 1,
-      },
-    ],
+    line_items: lineItems,
     success_url: `${safeOrigin(params.origin)}${returnPath}?session_id={CHECKOUT_SESSION_ID}&success=true`,
     cancel_url: `${safeOrigin(params.origin)}${returnPath}?cancelled=true`,
   });
