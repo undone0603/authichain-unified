@@ -6,15 +6,11 @@
 import {
   createPrivateKey,
   createPublicKey,
-  randomBytes,
   scryptSync,
   createCipheriv,
   createDecipheriv,
-  writeFileSync,
-  readFileSync,
-  statSync,
 } from 'node:crypto';
-import { readFileSync as readFs } from 'node:fs';
+import { readFileSync as readFs, writeFileSync } from 'node:fs';
 import {
   createNotarialEvidenceManifest,
   validateNotarialEvidenceManifest,
