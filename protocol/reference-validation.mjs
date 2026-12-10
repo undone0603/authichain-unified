@@ -9,6 +9,7 @@ import {
   createPublicKey,
   createSign,
   createVerify,
+  generateKeyPairSync,
   randomUUID,
   sign as cryptoSign,
   verify as cryptoVerify,
@@ -568,7 +569,7 @@ export function createVerifierKeyPair(passphrase) {
   if (typeof passphrase !== 'string' || passphrase.length < 16) {
     throw new Error('key_passphrase_requires_16_characters');
   }
-  const { publicKey, privateKey } = awaitlessGenerateEd25519();
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
   const privateKeyPem = privateKey.export({
     type: 'pkcs8',
@@ -583,12 +584,3 @@ export function createVerifierKeyPair(passphrase) {
   };
 }
 
-function awaitlessGenerateEd25519() {
-  // Kept synchronous for a local offline CLI and deterministic error handling.
-  const { generateKeyPairSync } = requireCrypto();
-  return generateKeyPairSync('ed25519');
-}
-
-function requireCrypto() {
-  return { generateKeyPairSync: (awaitlessCrypto ?? {}).generateKeyPairSync };
-}
