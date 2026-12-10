@@ -351,7 +351,7 @@ function pricingPage(origin: PricingOrigin): PricingPage {
       eyebrow: "Pricing",
       heroTitle: "Plans and prices",
       heroLede:
-        "Start with the Starter Pack at $29. The EU DPP Workspace is $299 when you need the battery passport path. Every paid plan below checks out on Stripe.",
+        "Start with the Starter Pack at $29. The EU DPP Workspace is $99 when you need the battery passport path. Every paid plan below checks out on Stripe.",
       navLabel: "Buy Starter",
       secondary: {
         href: "/pricing",
@@ -395,7 +395,7 @@ function pricingPage(origin: PricingOrigin): PricingPage {
     ],
     heroTitle: "QRON prices that already charge.",
     heroLede:
-      "Start with Starter Pack at $29. Generate a Living QR, or buy a pack on the Stripe Payment Link printed on the card. EU DPP Readiness is $299 when you need the passport path.",
+      "Start with Starter Pack at $29. Generate a Living QR, or buy a pack on the Stripe Payment Link printed on the card. EU DPP Workspace is $99 when you need the passport path.",
     secondary: {
       href: "/pricing",
       label: "See pricing",
@@ -416,7 +416,7 @@ function pricingPage(origin: PricingOrigin): PricingPage {
       { href: "https://authichain.com/x402", label: "x402 agent pay" },
       {
         href: "https://authichain.com/checkout/dpp_readiness",
-        label: "EU DPP $299",
+        label: "EU DPP $99",
       },
     ],
     offers,
@@ -622,7 +622,7 @@ ${CHECKOUT_NEED_EMAIL_BANNER_HTML}
 ${estateHero({
   eyebrow: "Published paths only",
   title: "No GovChain self-serve price.",
-  lede: "Request access and we'll talk through what you need. If you also sell into the EU, you can open AuthiChain's $299 EU DPP Workspace today.",
+  lede: "Request access and we'll talk through what you need. If you also sell into the EU, you can open AuthiChain's $99 EU DPP Workspace today.",
   emailCheckout: {
     action: GOVCHAIN_DPP_CHECKOUT,
     label: dppCta,
