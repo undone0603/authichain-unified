@@ -7,7 +7,9 @@ import {
   createHash,
   createPrivateKey,
   createPublicKey,
+  createDecipheriv,
   generateKeyPairSync,
+  scryptSync,
   randomUUID,
   sign as cryptoSign,
   verify as cryptoVerify,
@@ -285,11 +287,46 @@ export function validateReferenceReceiptPayload(input) {
   return input;
 }
 
-export function createEvidenceCommitment(encryptedEvidencePacket, notarizedManifest, secretSalt) {
+function authenticateEvidenceVaultPacket(encryptedEvidencePacket, passphrase) {
   if (!(encryptedEvidencePacket instanceof Uint8Array) || encryptedEvidencePacket.length <= 48 ||
       !Buffer.from(encryptedEvidencePacket).subarray(0, 4).equals(VAULT_MAGIC)) {
-    throw new Error('evidence_packet.must_be_authenticated_acv_vault_bytes');
+    throw new Error('evidence_packet.must_be_acv_vault_bytes');
   }
+  if (typeof passphrase !== 'string' || passphrase.length < 16) {
+    throw new Error('evidence_vault_passphrase_requires_16_characters');
+  }
+  const packet = Buffer.from(encryptedEvidencePacket);
+  const salt = packet.subarray(4, 20);
+  const iv = packet.subarray(20, 32);
+  const tag = packet.subarray(32, 48);
+  const ciphertext = packet.subarray(48);
+  const key = scryptSync(passphrase, salt, 32, {
+    N: 32768,
+    r: 8,
+    p: 1,
+    maxmem: 128 * 1024 * 1024,
+  });
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAAD(VAULT_MAGIC);
+    decipher.setAuthTag(tag);
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    plaintext.fill(0);
+    return true;
+  } catch {
+    throw new Error('evidence_packet_authentication_failed');
+  } finally {
+    key.fill(0);
+  }
+}
+
+export function createEvidenceCommitment(
+  encryptedEvidencePacket,
+  notarizedManifest,
+  secretSalt,
+  vaultPassphrase
+) {
+  authenticateEvidenceVaultPacket(encryptedEvidencePacket, vaultPassphrase);
   if (!(secretSalt instanceof Uint8Array) || secretSalt.length !== 32) {
     throw new Error('evidence_commitment.requires_32_byte_secret_salt');
   }
@@ -344,7 +381,12 @@ export function buildReferenceReceipt(decisionInput, issuerId, keyId, options = 
   if (notarizedManifest.act_date !== decision.notarization.act_date) {
     throw new Error('notarial_act_date_does_not_match_decision');
   }
-  const commitment = createEvidenceCommitment(evidencePacket, notarizedManifest, secretSalt);
+  const commitment = createEvidenceCommitment(
+    evidencePacket,
+    notarizedManifest,
+    secretSalt,
+    options.vaultPassphrase
+  );
   const expiresDays = options.expiresDays ?? 90;
   const issuedAtMs = options.now ?? Date.now();
   if (Date.parse(decision.completed_at) > issuedAtMs + 5 * 60 * 1000) {
