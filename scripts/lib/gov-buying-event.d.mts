@@ -5,9 +5,16 @@ export interface BuyingContact {
   email: string | null;
   sourceUrl: string | null;
 }
+export interface VerifiedPrivateBuyerContact extends BuyingContact {
+  type: "verified_private_company_contact";
+  role: "prime_procurement" | "prime_operations" | "subcontract_manager" | "supplier_manager" | "private_buyer";
+  company: string;
+  email: string;
+  sourceUrl: string;
+}
 export interface BuyingEventEvaluation {
   fit_score: number;
-  recommended_action: 'pursue' | 'monitor' | 'skip';
+  recommended_action: "pursue" | "monitor" | "skip";
   event_class: string;
   contact: BuyingContact;
   points: Record<string, number>;
@@ -21,4 +28,4 @@ export interface BuyingEventEvaluation {
 }
 export function classifyBuyingContact(opportunity: Record<string, any>): BuyingContact;
 export function evaluateBuyingEvent(opportunity: Record<string, any>, options?: { now?: Date | string | number }): BuyingEventEvaluation;
-export function isVerifiedPrivateBuyerContact(contact: BuyingContact): boolean;
+export function isVerifiedPrivateBuyerContact(contact: BuyingContact): contact is VerifiedPrivateBuyerContact;
