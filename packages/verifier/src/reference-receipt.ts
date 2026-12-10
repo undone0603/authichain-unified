@@ -10,7 +10,7 @@ export const REFERENCE_VALIDATION_CHECKS = [
   "distinct-person-confirmed",
   "separate-independent-submissions-confirmed",
   "investigator-findings-affidavit-notarized",
-  "first-hand-knowledge-confirmed,
+  "first-hand-knowledge-confirmed",
   "relationship-basis-confirmed",
   "consent-confirmed",
   "supporting-evidence-reviewed",
