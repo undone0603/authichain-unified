@@ -257,6 +257,7 @@ function commandIssue(options) {
 }
 
 function commandStatus(options) {
+  if (options.state === 'active') throw new Error('reactivation_requires_new_receipt_and_full_review');
   const receiptJws = readFs(required(options, 'receipt'), 'utf8').trim();
   const privatePem = readFs(required(options, 'private-key'), 'utf8');
   const passphrase = secretFromEnv(required(options, 'key-passphrase-env'), 16);
