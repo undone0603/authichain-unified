@@ -21,6 +21,11 @@
     "acceptance": "blocked",
     "current_day_archive": "nearest_capture_only"
   },
+  "tested_artifact_sha256": {
+    "scripts/dhia/record.json": "71c2251dba39501955ab25744cf0019be0ba03e92a4abfc94af9774b095630b0",
+    "scripts/dhia/test_wayback_record.py": "cc502a7af3de00c3765c6f448ad04686b966cd246d88ce618325f968b950543a",
+    "scripts/dhia/wayback_record.py": "364967eb792a556ce1eef2b0c7f0ca85ab82c386ab43e87c408d6096a5245af4"
+  },
   "execution_scope": "local offline fixture tests only; no production services, database, wallet, blockchain transaction, deployment, paid verification, or external custody operation",
   "independent_execution": false,
   "ci_run": false
