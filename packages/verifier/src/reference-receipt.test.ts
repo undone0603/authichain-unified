@@ -140,8 +140,9 @@ describe("privacy-preserving reference validation receipts", () => {
 
   it("detects signature tampering", async () => {
     const { jws, trust } = await fixture();
-    const tampered =
-      jws.slice(0, -1) + (jws.endsWith("A") ? "B" : "A");
+    const parts = jws.split(".");
+    parts[2] = (parts[2][0] === "A" ? "B" : "A") + parts[2].slice(1);
+    const tampered = parts.join(".");
     const result = await verifyReferenceReceipt(tampered, trust, {
       current_status: "active",
     });
@@ -233,9 +234,7 @@ describe("privacy-preserving reference validation receipts", () => {
     expect(first).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect(first).toBe(same);
     expect(first).not.toBe(differentSalt);
-    expect(JSON.stringify(makePayload("test-kid"))).not.toContain(
-      "attestor-1"
-    );
+    expect(JSON.stringify(makePayload("test-kid"))).not.toContain("attestor-1");
   });
 
   it("requires a full 256-bit secret salt", async () => {
