@@ -12,6 +12,7 @@ import {
   verifyReferenceReceiptBundle,
   validateInvestigatorDecision,
 } from './reference-validation.mjs';
+import { createNotarialEvidenceManifest } from './notarial-evidence.mjs';
 
 const ISSUER = 'https://verifier.example.test';
 const PASSPHRASE = 'correct horse battery staple for local verifier';
@@ -62,27 +63,31 @@ function makeDecision() {
   };
 }
 
+function notarizedInstrument() {
+  return Buffer.from('synthetic investigator affidavit with jurat');
+}
+
 function manifest() {
-  return {
-    schema: 'https://authichain.com/schemas/notarial-evidence-manifest/v1',
-    version: '1.0',
-    jurisdiction: 'US-MI',
-    act_type: 'jurat',
-    act_date: '2026-12-10',
-    notarized_instrument_sha256: 'sha256:' + 'a'.repeat(64),
-  };
+  return createNotarialEvidenceManifest(notarizedInstrument(), '2026-12-10');
+}
+
+function encryptedPacket() {
+  return Buffer.concat([Buffer.from('ACV1'), Buffer.alloc(64, 0x5a)]);
 }
 
 async function fixture() {
   const keys = createVerifierKeyPair(PASSPHRASE);
   const salt = Buffer.alloc(32, 7);
-  const commitment = createEvidenceCommitment(
-    Buffer.from('ACV1 encrypted packet fixture'),
-    manifest(),
-    salt
-  );
+  const packet = encryptedPacket();
+  const affidavit = notarizedInstrument();
+  const affidavitManifest = manifest();
   const decision = makeDecision();
-  const receipt = buildReferenceReceipt(decision, ISSUER, keys.key_id, commitment);
+  const receipt = buildReferenceReceipt(decision, ISSUER, keys.key_id, {
+    evidencePacket: packet,
+    secretSalt: salt,
+    notarizedManifest: affidavitManifest,
+    notarizedInstrument: affidavit,
+  });
   const receiptJws = signJws(
     receipt,
     keys.encrypted_private_key_pem,
@@ -207,7 +212,7 @@ test('an expired status snapshot is indeterminate rather than active', async () 
 
 test('evidence commitment requires a secret 32-byte salt', () => {
   assert.throws(
-    () => createEvidenceCommitment(Buffer.from('packet'), manifest(), Buffer.alloc(16)),
+    () => createEvidenceCommitment(encryptedPacket(), manifest(), Buffer.alloc(16)),
     /requires_32_byte_secret_salt/
   );
 });
