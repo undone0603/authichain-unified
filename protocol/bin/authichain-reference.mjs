@@ -23,6 +23,7 @@ import {
   createVerifierKeyPair,
   publicKeyId,
   signJws,
+  validateReferenceReceiptPayload,
   verifyJwsSignature,
   verifyReferenceReceiptBundle,
 } from '../reference-validation.mjs';
@@ -262,7 +263,9 @@ function commandStatus(options) {
   const privatePem = readFs(required(options, 'private-key'), 'utf8');
   const passphrase = secretFromEnv(required(options, 'key-passphrase-env'), 16);
   const key = deriveKey(privatePem, passphrase);
-  const receipt = verifyJwsSignature(receiptJws, key.publicKeyPem, 'AC-REFERENCE-VALIDATION+JWS').payload;
+  const receipt = validateReferenceReceiptPayload(
+    verifyJwsSignature(receiptJws, key.publicKeyPem, 'AC-REFERENCE-VALIDATION+JWS').payload
+  );
   if (receipt.issuer?.key_id !== key.keyId) throw new Error('private_key_does_not_match_receipt_issuer');
   const status = buildStatusPayload(
     receipt,
