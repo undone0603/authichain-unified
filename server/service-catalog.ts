@@ -1,7 +1,9 @@
 /**
- * AuthiChain Service Catalog
- * Defines all purchasable one-time services with Stripe product/price IDs
+ * Legacy service catalog adapter. Current purchasable offers and prices live in
+ * src/lib/plans.ts; unavailable legacy entries are retained for old order history
+ * but must not be displayed or checked out.
  */
+import { planById } from "../src/lib/plans";
 
 export interface ServiceDefinition {
   key: ServiceType;
@@ -17,6 +19,8 @@ export interface ServiceDefinition {
   deliveryTime: string;
   icon: string; // Lucide icon name
   featured?: boolean;
+  /** Only true when backed by an active canonical Stripe price. */
+  available: boolean;
 }
 
 export type ServiceType =
@@ -32,6 +36,7 @@ export type ServiceType =
 export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
   authenticity_audit: {
     key: "authenticity_audit",
+    available: false,
     name: "Authenticity Intelligence Audit",
     tagline: "Your fastest path to trust infrastructure",
     description:
@@ -62,6 +67,7 @@ export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
 
   cinematic_page: {
     key: "cinematic_page",
+    available: false,
     name: "QRON Cinematic Product Page",
     tagline: "Premium verification that feels futuristic",
     description:
@@ -88,6 +94,7 @@ export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
 
   automation_setup: {
     key: "automation_setup",
+    available: false,
     name: "AI Automation Setup",
     tagline: "Automate your business workflows with AI",
     description:
@@ -115,6 +122,7 @@ export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
 
   landing_page: {
     key: "landing_page",
+    available: false,
     name: "Authenticity Landing Page",
     tagline: "Instant digital trust for your products",
     description:
@@ -141,6 +149,7 @@ export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
 
   brand_story_pack: {
     key: "brand_story_pack",
+    available: false,
     name: "Brand Story Intelligence Pack",
     tagline: "Your brand narrative, elevated with trust",
     description:
@@ -169,6 +178,7 @@ export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
 
   government_dossier: {
     key: "government_dossier",
+    available: false,
     name: "Government-Ready Intelligence Dossier",
     tagline: "Enterprise-grade trust infrastructure proposal",
     description:
@@ -197,6 +207,7 @@ export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
 
   sba_disaster_loan: {
     key: "sba_disaster_loan",
+    available: false,
     name: "SBA Disaster Loan Assistant",
     tagline: "Expert AI-powered loan application preparation",
     description:
@@ -225,15 +236,15 @@ export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
 
   contract_setup: {
     key: "contract_setup",
+    available: true,
     name: "AuthiChain Contract Pilot — Setup Fee",
     tagline: "Custom integration + compliance reporting onboarding",
     description:
-      "One-time implementation fee for AuthiChain Contract Pilot customers (signed Service Agreement). Covers METRC/DSCSA compliance reporting setup, custom API integration, dedicated onboarding, and Stripe subscription provisioning at the Professional tier ($499/mo).",
-    price: 250000,
-    displayPrice: "$2,500",
-    // Stripe IDs are populated by scripts/setup-stripe-products.ts.
-    stripeProductId: "",
-    stripePriceId: "",
+      "Fixed one-time setup for a signed Contract Pilot agreement: agreed compliance reporting configuration, one scoped API integration, onboarding, and verification smoke test. Any recurring plan, data migrations, or expanded integration scope is separately agreed.",
+    price: Math.round(planById("contract_setup")!.price * 100),
+    displayPrice: `${planById("contract_setup")!.price.toLocaleString("en-US")}`,
+    stripeProductId: planById("contract_setup")!.stripe_product_id!,
+    stripePriceId: planById("contract_setup")!.stripe_price_id!,
     deliverables: [
       "METRC / DSCSA compliance reporting configuration",
       "Custom API integration & webhook setup",
@@ -251,5 +262,5 @@ export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
   },
 };
 
-export const SERVICE_LIST = Object.values(SERVICE_CATALOG);
+export const SERVICE_LIST = Object.values(SERVICE_CATALOG).filter(service => service.available);
 export const SERVICE_KEYS = Object.keys(SERVICE_CATALOG) as ServiceType[];
