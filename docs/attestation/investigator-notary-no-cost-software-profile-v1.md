@@ -24,7 +24,7 @@ Three separate identity records do not automatically mean three independent sour
 
 ### B. Separate impartial notary (execution / oath witness)
 
-The notary is not the investigator and does not make the reference findings. In the selected Michigan profile, the investigator signs a final findings affidavit and takes an oath or affirmation before a separate, impartial Michigan notary using a **jurat**. The notary determines the signer's identity under the applicable statutory method, observes the required execution, and completes the official notarial certificate.
+The notary is not the investigator and does not make the reference findings. In the selected Michigan profile, the investigator signs a final findings affidavit and takes an oath or affirmation before a separate, impartial Michigan notary using a **jurat**. Prefer a notary from an organization separate from the investigator's firm and AuthiChain; screen the notary's own conflicts and disclose any professional/referral relationship. The notary determines the signer's identity under the applicable statutory method, observes the required execution, and completes the official notarial certificate.
 
 The jurat binds the investigator to the declared findings under oath. It adds attribution and an accountable execution event. It does not prove that the investigator's methods were adequate, that participants were distinct, or that the underlying reference statements are true. The independent verifier remains responsible for those conclusions.
 
