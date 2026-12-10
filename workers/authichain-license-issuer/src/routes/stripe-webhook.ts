@@ -20,7 +20,9 @@ const LIVE_GENERATION_PRICES: Record<string, { planId: string; generations: numb
   "price_1UJjzPGqTruSqV8TmhFSc8vh": { planId: "qron_launch", generations: 100 },
   "price_1USNoSGqTruSqV8ThTIW7Ej8": { planId: "qron_launch_annual", generations: 1200 },
   "price_1UIoEYGqTruSqV8TCXTNipvh": { planId: "creator", generations: 500 },
+  "price_1Ul7M5GqTruSqV8TSVIH089s": { planId: "dpp_readiness", generations: 50 },
   "price_1TwmD8GqTruSqV8TpAF8dfyA": { planId: "dpp_readiness", generations: 50 },
+  "price_1ULPgrGqTruSqV8TyD6x6D0X": { planId: "strainchain_farm", generations: 0 },
   "price_1UHjCZGqTruSqV8T35M6AmoJ": { planId: "strainchain_passport", generations: 0 },
 };
 
