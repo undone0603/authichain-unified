@@ -166,7 +166,7 @@ describe("confidential reference disclosure protocol", () => {
       trust
     );
     expect(result.valid).toBe(false);
-    expect(result.reasons).toContain("challenge.lifetime_must_be_at_most_five_minutes");
+    expect(result.reasons).toContain("challenge_expired");
   });
 
   it("rejects a verifier key not authorized for disclosure", async () => {
