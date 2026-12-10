@@ -81,6 +81,8 @@ jobs:
             'package.json'
           ];
           for (const path of paths) JSON.parse(readFileSync(path, 'utf8'));
+          const { validateInvestigatorDecision } = await import('./reference-validation.mjs');
+          validateInvestigatorDecision(JSON.parse(readFileSync('examples/reference-decision.synthetic.json', 'utf8')));
           const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
           if (pkg.version !== '0.2.0') throw new Error('unexpected package version');
           if (!pkg.bin['authichain-reference']) throw new Error('reference CLI missing from package bin map');
@@ -90,7 +92,8 @@ jobs:
             'bin/authichain-reference.mjs',
             'schemas/investigator-reference-decision-v1.schema.json',
             'schemas/reference-receipt-status-v1.schema.json',
-            'schemas/reference-trusted-keys-v1.schema.json'
+            'schemas/reference-trusted-keys-v1.schema.json',
+            'workflows/reference-verification-v1.md'
           ]) if (!pkg.files.includes(file)) throw new Error('package files missing ' + file);
           console.log('validated', paths.length, 'JSON files and runtime package metadata');
           NODE
