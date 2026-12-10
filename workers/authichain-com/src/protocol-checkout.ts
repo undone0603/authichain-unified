@@ -1,5 +1,5 @@
 /**
- * Edge checkout for the $299 DPP audit.
+ * Edge checkout for the $99 EU DPP Workspace entry.
  * GET /protocol/checkout/dpp — 303 to the click-to-confirm page
  * https://authichain.com/checkout/dpp_readiness (a GET never opens a Stripe
  * session). DPP-SMOKE-E2E creates a $0 session only when the
@@ -22,7 +22,7 @@ import {
 } from "../../../src/lib/dpp-loop";
 import { gatedConfirmUrl } from "../../../src/lib/checkout-gate";
 
-export const DPP_PRICE_ID = "price_1TwmD8GqTruSqV8TpAF8dfyA";
+export const DPP_PRICE_ID = "price_1Ul7M5GqTruSqV8TSVIH089s";
 export const APP_ORIGIN = "https://authichain.govchain.us";
 
 export type CheckoutEnv = {
@@ -104,6 +104,10 @@ export async function tryHandleProtocolCheckout(
 
   const body = new URLSearchParams();
   body.set("mode", "payment");
+  if (!smoke) {
+    body.set("automatic_tax[enabled]", "true");
+    body.set("billing_address_collection", "required");
+  }
   if (smoke) {
     body.set("line_items[0][price_data][currency]", "usd");
     body.set(
