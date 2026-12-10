@@ -98,8 +98,14 @@ export declare function buildReferenceReceipt(
   decision: unknown,
   issuerId: string,
   keyId: string,
-  commitment: ReferenceValidationReceiptV1["evidence_commitment"],
-  options?: { now?: number; expiresDays?: number }
+  options: {
+    now?: number;
+    expiresDays?: number;
+    evidencePacket: Uint8Array;
+    secretSalt: Uint8Array;
+    notarizedManifest: NotarialEvidenceManifestV1;
+    notarizedInstrument: Uint8Array;
+  }
 ): ReferenceValidationReceiptV1;
 export declare function signJws(
   payload: unknown,
