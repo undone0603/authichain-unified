@@ -146,3 +146,14 @@ World states that Proof of Human is free to obtain and designed to prove unique 
 **Decision:** 5arz is the strongest additional technical lead for proving that a distinct verified person performed an attestation action, but it is not a substitute for a human reviewer of the content. Do not transmit reference narratives, private statements, or identity documents to any of these services. A future inquiry should ask 5arz to clarify subject-hash uniqueness, recipient-scoped presentation, retention, and whether it can refer a separate human verifier.
 
 A narrowly scoped question covering these points was saved as an unsent Gmail draft to info@5arz.com on 2026-12-10. Draft ID: `r-2916473082501490552`. No account, data, credential, payment, or external contact was initiated.
+
+
+## 2026-12-10 — 5arz feasibility inquiry sent
+
+A no-cost feasibility inquiry was sent to `info@5arz.com` on 2026-12-10 at 19:33:57 UTC. The message asks whether Proof-of-Human-Fulfillment can safely establish distinct verified subjects and a generic attestation action bound only to a salted evidence commitment, without disclosing reference narratives or identity documents; it asks about subject-hash stability, recipient visibility, retention/deletion, free-plan feasibility, and referral to a separate independent human reference adjudicator.
+
+- Gmail message ID: `1a26172b68c0a198`
+- Thread: `1a26170572182cec`
+- Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884218806257593580%7Cmsg-f:1884218969309618584
+
+The exact sent message was read back from Gmail. No account, service task, credential, personal data, reference narrative, payment, or purchase was initiated. This is an inquiry, not a technical acceptance or verifier appointment. Until 5arz answers and its privacy/uniqueness claims are independently evaluated, it remains a protocol lead only; the separate human reference-adjudication role remains unfilled.
