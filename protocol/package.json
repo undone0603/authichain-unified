@@ -97,7 +97,8 @@
     "examples/reference-trusted-keys.empty.json",
     "notarial-evidence.test.mjs",
     "reference-validation.test.mjs",
-    "reference-cli.integration.test.mjs"
+    "reference-cli.integration.test.mjs",
+    "workflows/reference-verification-v1.md"
   ],
   "sideEffects": false,
   "scripts": {
