@@ -109,7 +109,6 @@ jobs:
           console.log('verified npm tarball metadata:', report.filename, 'files:', files.size);
           NODE
 
-
       - name: Clean workspace (self-hosted)
         if: always()
         run: |
