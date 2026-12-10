@@ -827,8 +827,8 @@ export function findStalledLoops(
     .sort((a, b) => b.hoursStalled - a.hoursStalled);
 }
 
-/** Live Stripe price for EU DPP Readiness Audit ($299). */
-export const DPP_PRICE_ID = "price_1TwmD8GqTruSqV8TpAF8dfyA";
+/** Canonical live Stripe price for the $99 EU DPP Workspace entry. */
+export const DPP_PRICE_ID = "price_1Ul7M5GqTruSqV8TSVIH089s";
 
 /** Query/promo code that creates a $0 Checkout session (no live charge). */
 export const DPP_SMOKE_PROMO = "DPP-SMOKE-E2E";
