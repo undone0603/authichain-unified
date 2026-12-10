@@ -97,7 +97,7 @@ jobs:
     name: Independent Reference Kit (offline)
     # Same-repo PRs may use the trusted, existing self-hosted runner.
     # Untrusted fork PRs are always sent to GitHub-hosted infrastructure.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') }}
     permissions:
       contents: read
     timeout-minutes: 20
@@ -118,6 +118,7 @@ jobs:
           test -f package.json
 
       - name: Setup Node
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -192,6 +193,11 @@ jobs:
           console.log('npm pack dry-run verified:', report.filename, files.size, 'files');
           NODE
 
-      - name: Clean workspace
+      - name: Clean workspace (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
         run: |
-          echo "GitHub-hosted runner is ephemeral; no persistent workspace cleanup is required."
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws/protocol"
+          find . -mindepth 1 -type d \\( -name node_modules -o -name dist -o -name build \\) -prune -exec rm -rf -- {} +
