@@ -129,6 +129,7 @@ export async function createDppCheckoutSession(opts: {
   try {
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
+      automatic_tax: { enabled: true },
       ...hostedCheckoutRecoveryParams("payment"),
       line_items: smoke
         ? [
