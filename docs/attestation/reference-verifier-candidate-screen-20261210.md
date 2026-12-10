@@ -234,3 +234,58 @@ Latest Gmail check after sending: no reply from either association yet. These ar
 
 
 **Routing caveat:** MCPI's public contact page displayed a "preview mode" banner when checked, so the public board listing and email route should be reconfirmed with MCPI before treating the contact as current or any response as an official organizational position.
+
+## 2026-12-10 — direct Michigan investigator outreach
+
+Three individual investigators were contacted through public professional/business listings after no association referral had arrived. Each message requests only a $0 voluntary scope review or pro bono referral, makes AuthiChain's beneficiary-side conflict explicit, and states that no personal data or reference submissions are attached.
+
+### Black Light Investigations
+
+- Official site describes a Michigan state-licensed, insured, bonded investigative agency, business-investigation work, mobile-notary service, and service to Roscommon County and surrounding areas.
+- Public contact: info@blacklightinvestigation.com
+- Gmail message ID: `1a2617cc7aa42def`
+- Thread: `1a2617c9d54b3010`
+- Sent: 2026-12-10 19:44:56 UTC
+- Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884219649735471120%7Cmsg-f:1884219661099478511
+- Important scope note: a mobile notary could establish appearance/identity and administer an oath, but notarization alone does not establish statement truth or independently assess the relationship/evidence. No notary service or paid investigation has been requested.
+
+### Priority Investigation LLC
+
+- NALI directory lists its status as active and describes specialties including corporate investigations, witness interviews, and document examination. Its official contact page identifies a Michigan Professional Investigation Agency License number and offers a free initial consultation; that consultation is not represented as free investigative work.
+- Public contact: cd@spymichigan.com
+- Gmail message ID: `1a2617ccab553695`
+- Thread: `1a2617ca3143e136`
+- Sent: 2026-12-10 19:44:58 UTC
+- Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884219651278496054%7Cmsg-f:1884219661916386965
+
+### Great Lakes Investigations, Inc.
+
+- NALI directory lists Thomas M. Williams as a Certified Legal Investigator in Traverse City, status Active, with corporate-investigation and related investigative specialties. The directory does not list witness interviews as one of the displayed specialties for this individual; do not overstate that capability.
+- Public directory contact: tmwilliams4444@aol.com
+- Gmail message ID: `1a2617cd3c493964`
+- Thread: `1a2617cacca97e47`
+- Sent: 2026-12-10 19:44:59 UTC
+- Sent message: https://mail.google.com/mail/?authuser=undone.k@gmail.com#all/thread-f:1884219653885623879%7Cmsg-f:1884219664348297572
+
+### Candidate-response check
+
+At the immediate post-send check, all three Gmail threads contained only the outbound inquiry. No acceptance, decline, or referral had been received. This is expected to remain pending until the recipient responds; no message has been treated as a commitment.
+
+## 2026-12-10 — acceptance/intake gate packaged
+
+Added `docs/attestation/reference-verifier-acceptance-and-intake-gate-v1.md` as a candidate-ready acceptance template. It puts independence/conflict disclosure, $0 scope, identity distinctness, separate consent, first-hand interview, relationship classification, supporting-evidence review, confidentiality/retention, independent key ownership, aggregate-only disclosure, and current status/revocation obligations in one document. It expressly blocks all reference invitations until candidate acceptance is signed.
+
+The template also documents the split role of a Michigan notary: identity/signature/oath support only, not substantive verification of the truth of the statement or the relationship evidence.
+
+## Remaining blockers — exact state
+
+1. **Verifier appointment:** no candidate has signed the complete acceptance. This is the primary external blocker.
+2. **Candidate independence and credentials:** not screened for any accepting individual because none has accepted.
+3. **Confidential intake channel and terms:** no verifier-controlled channel, encryption/access evidence, retention/deletion terms, or incident contact has been approved.
+4. **Participant consent:** no separate consent records exist. The three participants have not been invited to submit identity material because the stop gate remains closed.
+5. **Identity distinctness and statements:** zero submissions; no identity resolution, cross-person comparison, interviews, relationship adjudication, or evidence review has occurred.
+6. **Receipt key trust:** no verifier-controlled signing key, independently authenticated public-key locator, or purpose-specific trust record has been accepted.
+7. **Receipt lifecycle/status:** no live verifier endpoint or signed manual status-confirmation arrangement is configured. The disclosure helper is source-only and does not implement authenticated recipient access or atomic nonce consumption.
+8. **Independent acceptance:** no signed receipt or evidence commitment from an outside verifier exists.
+
+Current case status remains `NOT_STARTED_NO_VERIFIER_APPOINTED`. No identity, statement, or consent data may be placed in AuthiChain, this repository, Gmail, ChatGPT, or a public ledger. No new infrastructure or paid service is required to assess the candidate acceptance; an existing verifier-controlled secure channel and an offline signed receipt are possible only if the verifier itself proposes and documents an adequate method.
