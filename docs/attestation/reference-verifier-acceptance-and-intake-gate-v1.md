@@ -31,6 +31,7 @@ The candidate must mark each item ACCEPT / DECLINE / NOT APPLICABLE and explain 
 | No-cost engagement | The full initial scope, secure intake, interviews, evidence review, receipt signing, and one status confirmation are provided at $0. No later invoice, expense, subscription, donation, referral commission, or obligation. |
 | Three distinct people | The verifier can independently resolve each person's identity and confirm the three are distinct natural persons without disclosing identity to AuthiChain. State method and how duplicate/cross-case checks are limited. |
 | Informed consent | Obtain individual, separate and recorded consent for identity resolution, confidential review, evidence retention, aggregate receipt, and any later disclosure. Participation is voluntary and a truthful negative or qualified response is acceptable. |
+| Attestor independence | Obtain submissions and interviews separately; ask about contact, shared drafting, common coaching, coercion, shared incentives, organizational dependencies, and common evidence sources. Do not equate three distinct identities with three independent sources. Record dependencies and reduce or qualify the claim when independence is not established. |
 | First-hand knowledge | Interview each person separately and establish what they personally observed, when, in what role, and the limits of their knowledge. Distinguish first-hand observations from hearsay, belief, or copied statements. |
 | Relationship basis | Confirm the exact basis (actual client, professional collaborator, independent observer, or other); do not recast a collaborator/observer as a client. Use mixed when the three differ. |
 | Supporting evidence | Review only evidence the participant is authorized to provide and the verifier is authorized to inspect; record source, date, custodian, authorization, chain/custody limits, and adverse or missing evidence. |
@@ -60,6 +61,7 @@ For each participant, the verifier privately collects only what is needed to:
 2. Compare the three identities inside the verifier's controlled environment and confirm they are distinct.
 3. Obtain separate consent, including what can be retained, what may be deleted, the aggregate-only output, and the legal/security exceptions.
 4. Conduct a separate interview and obtain the person's own account.
+5. Ask about contact or coordination with the other attestors, common drafting/coaching, coercion, shared incentives, organizational dependencies, and common source material. Record whether each account is independent evidence or materially dependent on another source.
 5. Review authorized source evidence for the stated relationship, time period, first-hand knowledge, and limitations.
 
 Do not accept a positive response as a condition of participation. Do not coach wording. Do not tell one person what another said. Do not infer consent from silence or from the coordinator's statement.
