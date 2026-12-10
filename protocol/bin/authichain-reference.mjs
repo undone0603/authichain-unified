@@ -20,7 +20,6 @@ import {
   VAULT_MAGIC,
   buildReferenceReceipt,
   buildStatusPayload,
-  createEvidenceCommitment,
   createVerifierKeyPair,
   publicKeyId,
   signJws,
@@ -225,16 +224,19 @@ function commandIssue(options) {
   const saltHex = secretFromEnv(required(options, 'salt-env'), 64);
   if (!/^[a-fA-F0-9]{64}$/.test(saltHex)) throw new Error('evidence_salt_must_be_32_bytes_hex');
   const salt = Buffer.from(saltHex, 'hex');
-  const commitment = createEvidenceCommitment(evidencePacket, manifest, salt);
-  salt.fill(0);
 
   const privatePem = readFs(required(options, 'private-key'), 'utf8');
   const passphrase = secretFromEnv(required(options, 'key-passphrase-env'), 16);
   const key = deriveKey(privatePem, passphrase);
   const issuerId = required(options, 'issuer-id');
-  const receipt = buildReferenceReceipt(decision, issuerId, key.keyId, commitment, {
+  const receipt = buildReferenceReceipt(decision, issuerId, key.keyId, {
     expiresDays: options['expires-days'] ? Number(options['expires-days']) : 90,
+    evidencePacket,
+    secretSalt: salt,
+    notarizedManifest: manifest,
+    notarizedInstrument: affidavit,
   });
+  salt.fill(0);
   const receiptJws = signJws(receipt, privatePem, passphrase, key.keyId);
   const statusPayload = buildStatusPayload(receipt, 'active', Date.now(), 'initial-issue');
   const statusJws = signJws(statusPayload, privatePem, passphrase, key.keyId, 'AC-REFERENCE-STATUS+JWS');
