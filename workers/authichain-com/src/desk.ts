@@ -46,7 +46,7 @@ const ESTATE: { surface: string; state: DeskState; detail: string }[] = [
     surface: "EU DPP checkout",
     state: "live",
     detail:
-      "GET https://authichain.com/checkout/dpp_readiness is a confirm page and does not call Stripe. POST with a work email starts the $299 session.",
+      "GET https://authichain.com/checkout/dpp_readiness is a confirm page and does not call Stripe. POST with a work email starts the $99 session.",
   },
   {
     surface: "Passport $49",
@@ -78,7 +78,7 @@ const ESTATE: { surface: string; state: DeskState; detail: string }[] = [
     surface: "Public catalogue",
     state: "live",
     detail:
-      "Passport $49, DPP $299, Starter $29, Creator $99. Free cap is 5 generations. Theater $499 and $1,499 are not listed (#1234).",
+      "Passport $49, DPP $99, Starter $29, Creator $99. Free cap is 5 generations. Theater $499 and $1,499 are not listed (#1234).",
   },
   {
     surface: "gov-mint",
@@ -417,7 +417,7 @@ function sealCta(seal: DeskSeal): string {
   if (seal.plan === "dpp_readiness") {
     return catalogPaymentLinkHtml({
       planId: "dpp_readiness",
-      label: "Pay $299 DPP Readiness",
+      label: "Pay $99 DPP Workspace",
       className: "btn",
     });
   }
@@ -575,7 +575,7 @@ function home(): string {
      <div class="row">${dppForm}
        <p style="align-self:end">${catalogPaymentLinkHtml({
          planId: "dpp_readiness",
-         label: "Pay $299 on Stripe",
+         label: "Pay $99 on Stripe",
          className: "btn ghost",
        })}</p>
        <p style="align-self:end"><a class="btn ghost" href="/desk/verify">Verify ${SEED}</a></p>
@@ -649,7 +649,7 @@ function pricing(): string {
      <div class="grid g2" style="margin-top:1.5rem">
        <div class="card"><p class="kicker">Passport</p><p class="price">$49</p><p class="muted">One cultivar. StrainChain, not an AuthiChain desk fee. Farm is not a public offer.</p>${passport}
          <p style="margin-top:.75rem"><a href="/telegram">Telegram Mini App</a></p></div>
-       <div class="card"><p class="kicker">EU DPP Readiness</p><p class="price">$299</p><p class="muted">One-time. Opens an AuthiChain workspace with self-serve activation.</p>${dpp}</div>
+       <div class="card"><p class="kicker">EU DPP Readiness</p><p class="price">$99</p><p class="muted">One-time. Opens an AuthiChain workspace with self-serve activation.</p>${dpp}</div>
      </div>
      <p class="muted" style="margin-top:1.5rem">QRON Starter $29 / Creator $99 live on <a href="https://qron.space/generate">qron.space/generate</a>. GovChain is onboard only. Theater is not listed. Farm is not a public offer.</p>`
   );
@@ -691,7 +691,7 @@ function token(): string {
     "/desk/token",
     `<h1>Payment rails</h1>
      <div class="grid" style="margin-top:1rem">
-       <div class="card"><p class="kicker">Stripe · humans</p><p>Passport $49 · DPP $299 · QRON packs. Stripe acct, not these wallets.</p></div>
+       <div class="card"><p class="kicker">Stripe · humans</p><p>Passport $49 · DPP $99 · QRON packs. Stripe acct, not these wallets.</p></div>
        <div class="card"><p class="kicker">x402 · agents</p><p>$0.05 Circle USDC on Base 8453. Health ready. Do not rebind PayTo.</p>
          <p class="mono">${PAYTO}</p><p class="mono">USDC ${USDC}</p><a href="/x402">authichain.com/x402</a></div>
      </div>
@@ -718,7 +718,7 @@ function hubs(): string {
      <h1>Seed hubs live on each apex.</h1>
      <p class="muted">W3C Render Method, Confidence Method, and Data Model 2.1 are research pages. This protocol does not implement them yet.</p>
      <div class="grid g2" style="margin-top:1.5rem">${cards}</div>
-     <p class="muted" style="margin-top:1.5rem">Checkout stays DPP $299 / Passport $49 / QRON packs / GovChain onboard.</p>`
+     <p class="muted" style="margin-top:1.5rem">Checkout stays DPP $99 / Passport $49 / QRON packs / GovChain onboard.</p>`
   );
 }
 
