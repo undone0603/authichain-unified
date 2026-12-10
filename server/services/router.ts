@@ -61,6 +61,9 @@ export const servicesRouter = router({
       const key = input.serviceKey ?? input.serviceType;
       if (!key) throw new Error("serviceKey or serviceType is required");
       const service = SERVICE_CATALOG[key];
+      if (!service?.available || !service.stripePriceId || !service.stripeProductId) {
+        throw new Error("This legacy service is unavailable. Choose a current offer from the canonical pricing catalogue.");
+      }
 
       const { url, sessionId } = await createPaymentCheckout({
         userId: ctx.user.id,
@@ -68,6 +71,7 @@ export const servicesRouter = router({
         userName: ctx.user.name || "",
         description: service.name,
         amount: service.price,
+        stripePriceId: service.stripePriceId,
         origin: input.origin ?? "https://authichain.com",
         metadata: {
           service_key: service.key,
