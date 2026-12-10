@@ -8,12 +8,17 @@ const fail = (message) => { console.error(`FAIL: ${message}`); process.exitCode 
 const root = path.resolve(process.argv[2] ?? ".");
 const publicKeyPath = process.argv.find((v, i, a) => a[i - 1] === "--public-key");
 const signaturePath = process.argv.find((v, i, a) => a[i - 1] === "--signature");
+const expectedRunId = process.argv.find((v, i, a) => a[i - 1] === "--expected-run-id");
+const expectedCommit = process.argv.find((v, i, a) => a[i - 1] === "--expected-commit");
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 try {
   const manifestBytes = await readFile(path.join(root, "manifest.json"));
   const manifest = JSON.parse(manifestBytes.toString("utf8"));
   if (manifest.schema !== "authichain.evidence-manifest.v1") throw new Error("unsupported manifest schema");
   if (!manifest.run_id || !/^[a-f0-9]{40}$/.test(manifest.commit ?? "")) throw new Error("missing run identity or invalid commit SHA");
+  if (expectedRunId && manifest.run_id !== expectedRunId) throw new Error("receipt run ID does not match the expected challenge (replay or wrong-run receipt)");
+  if (expectedCommit && manifest.commit !== expectedCommit) throw new Error("receipt commit does not match the expected commit");
+  if (manifest.expires_at && Date.parse(manifest.expires_at) <= Date.now()) throw new Error("evidence manifest has expired");
   if (!Array.isArray(manifest.files) || manifest.files.length === 0) throw new Error("manifest has no files");
   const seen = new Set();
   for (const entry of manifest.files) {
