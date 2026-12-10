@@ -1,6 +1,6 @@
 # AuthiChain operating state
 
-**Snapshot:** 2026-12-10 · **main baseline:** `69ef34ec74500e0c6e8adc6cceedf5fb2c9cd34c`
+**Snapshot:** 2026-12-10 · **main baseline:** `69ef34ec74500e0c6e8adc6cceedf5fb2c9cd34c` · **today's cash target:** USD 4,500–4,700 externally received
 
 ## Operating invariants
 - AgentZ acquires/executes evidence; AuthiChain appraises it. Neither self-certifies. AVA cannot self-grant authority.
@@ -30,6 +30,34 @@
 ## Revenue reconciliation status
 Prior work identified two candidate positive Stripe payment trails and one internal $10 smoke transaction to exclude. A fresh Stripe analytics read on 2026-12-10 was rate-limited, so this snapshot does not join the candidates to SKU/order, charge/payment intent, positive balance transaction, payout, delivery, or buyer acceptance. Preserve the two candidates; exclude the internal $10 smoke; claim neither as recognized revenue until the joins are proven. Missing fresh data is not proof of zero historical receipts.
 
+## Same-day objective — December 10, 2026
+
+**Target:** USD 4,500–4,700 in externally paid funds received today. This is an objective, not a forecast or confirmed receivable. Count only real buyer money; a signed scope without a payment is not a receipt, and a Stripe capture is not the same as same-day bank availability.
+
+- No open or draft Stripe invoices were returned in the current live read. No existing invoice collection target was identified.
+- The connected Stripe balance read returned no available or pending USD balance at the time checked. Do not count historical payouts as today's funds.
+- One historical successful charge mapped to a separate construction repair, not an AuthiChain product; it is outside this target. The internal $10 smoke charge remains excluded from external revenue.
+- Direct freelance marketplaces and research/AI task platforms have delayed acceptance or payout schedules; do not treat them as reliable same-day cash paths.
+- The plausible same-day path is a new, buyer-approved, signed and paid scope. Examples of gross sales combinations are three $1,500 ten-batch pilots = $4,500, or one $2,500 MCP/A2A engagement plus two $950 evidence-gap reports and one $299 DPP workspace = $4,699. These are arithmetic only, not buyer commitments. Each offer must match the buyer's stated need and exact deliverable.
+- Standard Stripe payout timing may prevent funds from reaching the bank today even when a customer pays today. Confirm payout availability with the actual account; never promise same-day bank arrival without it.
+
+### Same-day outreach status at 2026-12-10
+
+| Prospect | Route | Status at last check | Next action |
+|---|---|---|---|
+| I.T. Refresh | Published recycling inbox | Earlier outreach exists; no new human reply in the recent mailbox check. | Do not duplicate today; check again before the Dec 11 scheduled follow-up. |
+| WT World Trading | Published inquiry inbox / SAP Business Network RFI | Earlier ten-case QA email sent; public RFI is informational, not a PO. | Use the formal RFI route only if eligibility and procurement registration are established. No duplicate email. |
+| ITAD USA | Published sales inbox | Earlier outreach exists; no reply in recent mailbox check. | Wait for a response; no duplicate send. |
+| Sage Sustainable Electronics | Published general inbox | Earlier outreach exists; no reply in recent mailbox check. | Wait for a response; no duplicate send. |
+| ARCOA | `info@thinkarcoa.com` | Ten-batch independent QA proposal sent 2026-12-10; no reply at last check. | Wait for a human response. |
+| Apto Solutions | `info@aptosolutions.com` | Ten-batch ITAD reporting QA proposal sent 2026-12-10; send status confirmed delivered. | Wait for a human response. |
+| Dynamic Lifecycle Innovations | `info@thinkdynamic.com` | Channel-partner evidence QA proposal initiated 2026-12-10; delivery status pending when checked. | Verify sent/delivery state; no duplicate. |
+| eLoop | `egroup@eloopllc.com` | Ten-batch closeout QA proposal initiated 2026-12-10; delivery status pending when checked. | Verify sent/delivery state; no duplicate. |
+| AnythingIT | `sales@anythingit.com` | Rejected by recipient mail system; group restricts external senders. | Do not retry this address. |
+| MI Tech Supply | Sales inbox | Declined the paid pilot on 2026-12-09; offered only conditional future contact. | Closed for this cycle; do not re-pitch. |
+
+No buyer budget approval, signed subcontract, or same-day payment has been evidenced by this snapshot.
+
 ## Commercial priorities
 1. **ITAD/device-return evidence QA:** obtain a signed, paid ten-batch subcontract with exact file/row/case limits, buyer-provided authorized records, named acceptance owner, and source-linked exception report. Do not substitute a general RFI.
 2. **Battery Passport evidence readiness:** sell applicable-data mapping and evidence-gap remediation, not a legal certification or blanket day-one requirement. Relevant passports apply from 2027-02-18 for EV, LMT, and industrial batteries >2 kWh; the Commission describes phased fields. A responsible operator may delegate passport work in writing but retains ultimate responsibility.
@@ -53,8 +81,8 @@ Prior work identified two candidate positive Stripe payment trails and one inter
 - Draft sales/reconciliation files are scope references, not executed contracts or commercial wins.
 
 ## Next actions
-1. On Dec 11, search for real human replies before any follow-up; suppress any recipient who replied.
-2. Obtain signed paid ITAD scope with a budget owner and acceptance criteria.
-3. Complete Stripe candidate-to-order-to-settlement-to-fulfillment reconciliation, excluding the internal $10 smoke.
-4. Sell one atomic evidence sample before building more product or infra.
+1. Re-check Apto/ARCOA/Dynamic/eLoop send status and check for human replies; never duplicate a sent or bounced message.
+2. If a buyer replies, confirm authority, exact ten-batch scope, limits, acceptance owner, payment method and delivery criteria; then issue the appropriate existing payment link only after scope confirmation.
+3. Work toward three $1,500 paid QA pilots or another buyer-validated combination totaling $4,500–$4,700; never claim the arithmetic is pipeline.
+4. Do not use generic task marketplaces as a same-day cash assumption. Use only as a longer-cycle lead channel unless a buyer has accepted and funds are withdrawable today.
 5. Preserve each material result in a dated checkpoint.
