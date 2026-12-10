@@ -48,6 +48,17 @@ Sources:
 
 These are capability-scope checks only. No contact or appointment was made.
 
+## Existing outreach and correspondence evidence checked on 2026-12-10
+
+| Organization / lead | What the existing record establishes | Decision for human-reference verifier |
+|---|---|---|
+| Glasklar Teknik | Replied on Dec 7 that it is not interested in providing the previously requested revocation-administration service. It suggested building the log and using Sigsum witnesses. | Not appointed. The response declines a different service scope; it is not acceptance of human identity or reference verification. |
+| Mullvad witnessing | A preliminary inquiry about future Sigsum log witnessing was sent Dec 6. The mailbox contains no affirmative reply; only an automated reminder. | Not appointed. Log witness cosigning is not human identity proofing or reference adjudication. |
+| Sigsum maintainers | A request for a current room administrator and narrow moderator approval was sent Dec 6. The mailbox contains no substantive reply. | Not appointed. Moderation or transparency-log support would not establish a human-reference verification service. |
+| ArtQR | On Nov 11, an external reviewer reported independently checking AuthiChain's v0.1 package checksum, Ed25519 signature, and tampered-JWS negative fixture. The reviewer called it a cryptographic proof of concept but identified gaps in issuer authority, evidence continuity, lifecycle validation, and physical authentication; ArtQR said it had no current reason for integration or joint development. | This establishes prior technical conformance-review capability only. It does not establish identity-proofing capability, willingness to hold confidential human evidence, or appointment. A new no-cost referral/role inquiry was saved as an unsent email draft on Dec 10. |
+
+**Important:** No previously contacted lead has accepted the human-reference verifier role. Do not infer acceptance from past technical review, log-witnessing discussions, issue participation, or silence.
+
 ## Current decision
 
 **Do not appoint any of the above on the current evidence.** The listed paid services do not meet the $0 constraint and do not publicly establish the whole required scope. Keep the case at `NOT_STARTED_NO_VERIFIER_APPOINTED`.
