@@ -187,7 +187,7 @@ const FONTS_LINK = ESTATE_FONTS_LINK;
 // structured-data blocks (Organization, WebSite, FAQPage).
 const SEO = {
   description:
-    'AuthiChain: QRON Starter Pack $29 on Stripe, Living QR generation, and x402 pay-per-call for agents. EU DPP Readiness is $299 when you need the battery passport path.',
+    'AuthiChain: QRON Starter Pack $29 on Stripe, Living QR generation, and x402 pay-per-call for agents. EU DPP Workspace is $99 when you need the battery passport path.',
   keywords:
     'authentic agentic economy, agentic economy, product authentication, digital product passport, EU DPP, x402, MCP, blockchain verification, Living QR, QRON, GovChain, StrainChain, Starter Pack',
   ogTitle: 'AuthiChain — The authentic agentic economy',
@@ -195,17 +195,17 @@ const SEO = {
     'Start with QRON Starter at $29. Signed seals, MCP tools, x402 at $0.05 USDC. EU DPP Readiness is $299 on live Stripe checkout when you need it.',
   twitterTitle: 'AuthiChain — The authentic agentic economy',
   twitterDescription:
-    'Starter Pack $29. Issue → Bind → Verify. x402 for agents. EU DPP Readiness $299 when you need the passport path.',
+    'Starter Pack $29. Issue → Bind → Verify. x402 for agents. EU DPP Workspace $99 when you need the passport path.',
   ogImage: 'https://authichain.com/og-image.png',
   themeColor: '#4F46E5',
   faqs: [
     {
       q: 'How much does AuthiChain cost?',
-      a: `The first checkout is QRON Starter at $29 at ${planPaymentLink("starter") ?? ""}. StrainChain Passport is $49 at ${planPaymentLink("strainchain_passport") ?? ""}. EU DPP Readiness stays $299 at ${planPaymentLink("dpp_readiness") ?? ""} (or enter a work email so Stripe can recover that cart). Creator is $99 at ${planPaymentLink("creator") ?? ""}. See /pricing.`,
+      a: `The first checkout is QRON Starter at $29 at ${planPaymentLink("starter") ?? ""}. StrainChain Passport is $49 at ${planPaymentLink("strainchain_passport") ?? ""}. EU DPP Workspace is $99 at ${planPaymentLink("dpp_readiness") ?? ""} (or enter a work email so Stripe can recover that cart). Creator is $99 at ${planPaymentLink("creator") ?? ""}. See /pricing.`,
     },
     {
       q: 'What is EU DPP Readiness?',
-      a: 'A one-time $299 checkout for a DPP readiness workspace. Activation requires confirmed payment and entitlement grant; it does not itself issue, register, or guarantee a compliant Digital Product Passport.',
+      a: 'A one-time $99 entry checkout for an EU DPP workspace. Activation requires confirmed payment and entitlement grant; it does not itself issue, register, or guarantee a compliant Digital Product Passport.',
     },
     {
       q: 'What else is live in the estate?',
@@ -2403,7 +2403,7 @@ function techStack() {
     "What AuthiChain already does",
     "Claims limited to capabilities that are live on this estate.",
     [
-      { title: "EU DPP Readiness", body: "Live one-time $299 Stripe Payment Link for a DPP readiness workspace, or enter a work email for recoverable checkout. Activation is conditional on confirmed payment and a durable entitlement grant; checkout alone does not issue or register a passport." },
+      { title: "EU DPP Readiness", body: "Live one-time $99 Stripe Payment Link for an EU DPP workspace, or enter a work email for recoverable checkout. Activation is conditional on confirmed payment and a durable entitlement grant; checkout alone does not issue or register a passport." },
       { title: "Agent pay (x402)", body: "Secondary money path. Funded agents verify a product for $0.05 USDC on Base. Public docs at /x402." },
     ],
     "technology",
@@ -2437,18 +2437,18 @@ function originMoneySurfaces() {
       </article>
       <article class="estate-card card">
         <h3>Made in America</h3>
-        <p>Our goal: signed, per-unit origin records behind Made in USA labels. Read the brief, or open the $299 EU DPP Workspace.</p>
+        <p>Our goal: signed, per-unit origin records behind Made in USA labels. Read the brief, or open the $99 EU DPP Workspace.</p>
         <div class="estate-actions" style="margin-top:1rem">
           <a class="btn btn-primary" href="/made-in-america">Made in USA brief</a>
           ${checkoutEmailFormHtml({
             action: "https://authichain.com/checkout/dpp_readiness",
-            label: "Open EU DPP Workspace — $299",
+            label: "Open EU DPP Workspace — $99",
             inputId: "origin-musa-email",
             formId: "origin-musa-checkout",
           })}
           ${catalogPaymentLinkHtml({
             planId: "dpp_readiness",
-            label: "Pay $299 on Stripe",
+            label: "Pay $99 on Stripe",
           })}
         </div>
       </article>
@@ -2480,7 +2480,7 @@ function marketReality() {
   <div class="wrap">
     <p class="section-tag">Regulatory context</p>
     <h2>EU Digital Product Passport</h2>
-    <p class="section-sub">Under EU ESPR, Digital Product Passport requirements apply only when the relevant product-specific rules take effect; they do not automatically apply to every good sold in Europe. The $299 checkout is for a readiness workspace, not an issued or registered passport. Activation requires confirmed payment and durable entitlement.</p>
+    <p class="section-sub">Under EU ESPR, Digital Product Passport requirements apply only when the relevant product-specific rules take effect; they do not automatically apply to every good sold in Europe. The $99 checkout is for a readiness workspace, not an issued or registered passport. Activation requires confirmed payment and durable entitlement.</p>
     <div class="estate-actions">
       ${checkoutEmailFormHtml({
         action: "https://authichain.com/checkout/dpp_readiness",
@@ -2560,7 +2560,7 @@ const HTML = `<!DOCTYPE html>
 </head>
 <body>
   ${estateSkipLink()}
-  <div class="banner">The first checkout is the $29 Starter Pack. <a href="${escHtml(planPaymentLink("starter") ?? "#hero")}">Buy Starter — $29</a>. EU DPP Workspace stays $299 further down.</div>
+  <div class="banner">The first checkout is the $29 Starter Pack. <a href="${escHtml(planPaymentLink("starter") ?? "#hero")}">Buy Starter — $29</a>. EU DPP Workspace is $99 further down.</div>
   ${estateNav(
     "authichain",
     [
@@ -2578,7 +2578,7 @@ const HTML = `<!DOCTYPE html>
   ${estateHero({
     eyebrow: "The authentic agentic economy",
     title: "Signed QR seals for real products.",
-    lede: "Start with the Starter Pack at $29. EU DPP Workspace is $299 when you need the battery passport path. Add a work email so Stripe can recover the cart.",
+    lede: "Start with the Starter Pack at $29. EU DPP Workspace is $99 when you need the battery passport path. Add a work email so Stripe can recover the cart.",
     lead: {
       href: planPaymentLink("starter") ?? "#hero",
       label: "Buy a QRON Starter Pack — $29",
@@ -2642,7 +2642,7 @@ const HTML = `<!DOCTYPE html>
     "Agents can pay. They still need to know if the product is real. <a href=\"/authentic-agentic-economy\">Read the brief</a> — seals, MCP tools, and x402 at $0.05 USDC on Base.",
     [
       { title: "Identity", body: "Every product gets a seal. Public certificate lookup for people and agents is in development." },
-      { title: "Settlement", body: "Humans start with Starter $29 on Stripe. EU DPP Readiness is $299 when needed. Funded agents pay $0.05 USDC per verification on the live x402 rail." },
+      { title: "Settlement", body: "Humans start with Starter $29 on Stripe. EU DPP Workspace is $99 when needed. Funded agents pay $0.05 USDC per verification on the live x402 rail." },
     ],
     "agentic",
   )}
@@ -3023,7 +3023,7 @@ const dppHtml = (now: Date) => `<!DOCTYPE html>
         <a class="btn btn-outline" href="/battery-passport/sample-audit">See a fictional walkthrough</a>
       </div>
       <p style="max-width:520px;margin:16px auto 0;font-size:0.92rem;line-height:1.5;opacity:0.75">
-        One-time $299 workspace. Activation follows confirmed payment and entitlement grant. This is not an issued or registered passport.
+        One-time $99 workspace. Activation follows confirmed payment and entitlement grant. This is not an issued or registered passport.
         EV, LMT, and industrial batteries over 2 kWh have passport requirements from 18 Feb 2027: the <a href="/battery-passport">e-bike / LMT example</a> illustrates readiness gaps.
       </p>
     </div>
@@ -3156,7 +3156,7 @@ const dppHtml = (now: Date) => `<!DOCTYPE html>
         <div class="feature-item">
           <div class="feature-icon">📊</div>
           <div class="feature-title">Regulatory exports (planned)</div>
-          <div class="feature-desc">Interoperable data exports are planned. The $299 workspace does not include automated regulatory filing, a compliance opinion, or guaranteed compatibility with other legal frameworks.</div>
+          <div class="feature-desc">Interoperable data exports are planned. The $99 workspace does not include automated regulatory filing, a compliance opinion, or guaranteed compatibility with other legal frameworks.</div>
         </div>
         <div class="feature-item">
           <div class="feature-icon">⛓️</div>
@@ -3195,7 +3195,7 @@ const dppHtml = (now: Date) => `<!DOCTYPE html>
   <section class="section cta-section" style="background: linear-gradient(135deg, var(--bg2) 0%, var(--bg3) 100%); text-align:center">
     <div class="container" style="max-width:700px">
       <h2 class="section-title">Map your DPP readiness</h2>
-      <p class="section-sub">The $299 one-time checkout is for a self-serve workspace, not an audit, issued passport, legal opinion, or EU registry filing. Activation requires a confirmed payment and a durable entitlement grant.</p>
+      <p class="section-sub">The $99 one-time checkout is for a self-serve workspace, not an audit, issued passport, legal opinion, or EU registry filing. Activation requires a confirmed payment and a durable entitlement grant.</p>
       <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-top:32px">
         ${catalogPaymentLinkHtml({
           planId: "dpp_readiness",
@@ -3323,7 +3323,7 @@ ${emailCheckoutWithPaymentLinkHtml({
   formId: "p-timeout-passport",
   inputId: "p-timeout-passport-email",
 })}
-${catalogPaymentLinkHtml({ planId: "dpp_readiness", label: "EU DPP Readiness — $299" })}
+${catalogPaymentLinkHtml({ planId: "dpp_readiness", label: "EU DPP Workspace — $99" })}
 <div class="links"><a class="btn ghost" href="/">Home</a><a class="btn ghost" href="/dpp">EU DPP</a></div>
 </main></body></html>`;
   return new Response(html, {
