@@ -90,6 +90,20 @@
     "This is a blank workflow template, not evidence that any human was contacted or verified.",
     "Do not add names, email addresses, phone numbers, identity-document data, identity hashes, or unredacted statements to this file.",
     "A pending value is not a pass. Three invitations are not three attestations.",
-    "Only the independent verifier may confirm identity and distinctness or issue the final receipt."
-  ]
+    "Only the independent verifier may confirm identity and distinctness or issue the final receipt.",
+    "A notary attests to the investigator signer's identity/execution/oath only; the notary does not validate participant identity, relationship, evidence sufficiency, or underlying truth.",
+    "The notarial instrument, notary identity and commission-check record remain in the independent verifier's confidential custody; only an aggregate salted commitment may reach AuthiChain."
+  ],
+  "notarial_execution": {
+    "status": "not_started",
+    "jurisdiction": "US-MI",
+    "act_type": "jurat",
+    "separate_from_investigator": true,
+    "notary_conflict_review": "not_started",
+    "commission_status_check": "not_started",
+    "no_fee_confirmation": "not_received",
+    "exact_instrument_digest": null,
+    "manifest": "not_created",
+    "private_instrument_custodian": "unassigned"
+  }
 }
