@@ -343,6 +343,7 @@ export function renderCheckoutChooserPage(
     ...listedPlans("qron"),
     ...listedPlans("strainchain"),
     ...listedPlans("musa"),
+    ...listedPlans("authichain"),
   ].filter(p => {
     if (RETIRED_GATED_PLAN_IDS.includes(p.id)) return false;
     return publicIds.has(p.id) && Boolean(p.stripe_price_id && p.stripe_mode);
@@ -424,6 +425,8 @@ export function buildGatedSessionBody(opts: {
 
   const body = new URLSearchParams();
   body.set("mode", mode);
+  body.set("automatic_tax[enabled]", "true");
+  body.set("billing_address_collection", "required");
   body.set("line_items[0][price]", plan.stripe_price_id as string);
   body.set("line_items[0][quantity]", "1");
   if (plan.adjustable_quantity) {
