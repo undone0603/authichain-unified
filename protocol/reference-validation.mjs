@@ -79,7 +79,7 @@ function validIdentifier(value) {
 
 function validIsoUtc(value) {
   if (typeof value !== 'string' ||
-      !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$/.test(value) ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(value) ||
       Number.isNaN(Date.parse(value))) return false;
   return validDate(value.slice(0, 10));
 }
