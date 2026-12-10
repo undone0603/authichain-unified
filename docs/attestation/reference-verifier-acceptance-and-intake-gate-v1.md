@@ -28,7 +28,7 @@ The candidate must mark each item ACCEPT / DECLINE / NOT APPLICABLE and explain 
 | Acceptance item | Required confirmation |
 |---|---|
 | Independence | No ownership, employment, family/household, close personal, material financial, or project-control relationship with AuthiChain, the beneficiary, or any reference subject; disclose all possible conflicts and recusal triggers. |
-| No-cost engagement | The full initial scope, secure intake, interviews, evidence review, receipt signing, and one status confirmation are provided at $0. No later invoice, expense, subscription, donation, referral commission, or obligation. |
+| No-cost engagement | The full initial scope, secure intake, interviews, evidence review, separate notary's jurat, receipt signing, and one status confirmation are provided at $0. No later invoice, expense, subscription, donation, referral commission, travel charge, remote-platform fee, or obligation. |
 | Three distinct people | The verifier can independently resolve each person's identity and confirm the three are distinct natural persons without disclosing identity to AuthiChain. State method and how duplicate/cross-case checks are limited. |
 | Informed consent | Obtain individual, separate and recorded consent for identity resolution, confidential review, evidence retention, aggregate receipt, and any later disclosure. Participation is voluntary and a truthful negative or qualified response is acceptable. |
 | Attestor independence | Obtain submissions and interviews separately; ask about contact, shared drafting, common coaching, coercion, shared incentives, organizational dependencies, and common evidence sources. Do not equate three distinct identities with three independent sources. Record dependencies and reduce or qualify the claim when independence is not established. |
@@ -37,7 +37,7 @@ The candidate must mark each item ACCEPT / DECLINE / NOT APPLICABLE and explain 
 | Supporting evidence | Review only evidence the participant is authorized to provide and the verifier is authorized to inspect; record source, date, custodian, authorization, chain/custody limits, and adverse or missing evidence. |
 | Confidential custody | Use a private, authenticated channel controlled by the verifier; describe encryption, access controls, staff/subprocessors, incident handling, legal-process limits, retention and deletion schedule. |
 | Aggregate-only disclosure | AuthiChain receives only the signed aggregate result, verifier metadata, limitations, and salted evidence commitment. No names, addresses, emails, phone numbers, ID copies/numbers, per-person pseudonyms, or private statements. |
-| Investigator's sworn findings | Sign a final findings affidavit and take the oath/affirmation before a separate impartial notary. The candidate must supply the exact notarized instrument for private appraisal; the notarial act confirms the execution/oath, not the truth of the investigation. |
+| Investigator's sworn findings | Sign a final findings affidavit and take the oath/affirmation using a jurat before a separate impartial commissioned notary. The candidate must supply the exact notarized instrument for private appraisal; the notarial act confirms identity/execution/oath formalities, not the truth or sufficiency of the investigation. The notary must be separate from the investigator. |
 | Signed receipt | Issue the strict v1 aggregate receipt using a signing key controlled by the verifier, not AuthiChain. Declare method, checks, limitations, expiry, and signed-time assurance accurately. |
 | Key authentication | Publish or authenticate the public key and key ID through a candidate-controlled channel. Verify the key's control and purpose before it is trusted; do not accept a key supplied only by AuthiChain. |
 | Current status / revocation | State how a recipient can obtain a dated, signed active/revoked/unknown status confirmation and how the verifier handles withdrawal, error correction, compromise, and key revocation. If there is no live endpoint, document a secure manual confirmation method and do not claim automated availability. |
@@ -87,7 +87,7 @@ The verifier should minimize identity-document retention. Do not promise that id
 
 The public receipt must match the strict v1 JSON Schema exactly and must not contain identity material or per-person identifiers. The receipt must claim exactly three validated attestations only if every required check succeeds for all three participants. If any person declines, cannot be distinguished, lacks first-hand knowledge, has an unresolved conflict, or has insufficient supporting evidence, do not issue a favorable three-of-three receipt. Report the limitation or stop.
 
-The verifier signs with its own Ed25519 key and key ID. The verifier's legal/public identity and public key must be independently bound through a candidate-controlled channel; the AuthiChain operator cannot assert that a key is independent. The investigator's findings affidavit must be sworn before a separate impartial notary. The notary cannot notarize their own record or signature; the notary's act is evidence of appearance, identity and oath/signature formalities, not a merits finding. The verifier's current-status statement must be available to the recipient through a secure manual or automated channel. The receipt's time assurance remains issuer-signed-time-only unless an independent timestamp is actually obtained.
+The verifier signs with its own Ed25519 key and key ID. The verifier's legal/public identity and public key must be independently bound through a candidate-controlled channel; the AuthiChain operator cannot assert that a key is independent. The investigator's findings affidavit must be sworn before a separate impartial notary using a jurat. The final instrument's exact-byte digest and act metadata are recorded through `schemas/notarial-evidence-manifest-v1.schema.json` and `packages/verifier/src/notarial-evidence.ts`; commission and certificate validity still require manual/official verification. The notary cannot notarize their own record or signature; the notary's act is evidence of appearance, identity and oath/signature formalities, not a merits finding. The verifier's current-status statement must be available to the recipient through a secure manual or automated channel. The receipt's time assurance remains issuer-signed-time-only unless an independent timestamp is actually obtained.
 
 The receipt says only that a defined verification procedure was performed. It does not prove the truth of every underlying claim, customer satisfaction, delivery, payment, product quality, contract performance, or procurement eligibility.
 
@@ -103,13 +103,17 @@ As of 2026-12-10, no candidate has accepted this full role. ArtQR declined. The 
 
 **No reference submissions, identity documents, consent records, independent attestations, or independent validation receipts exist in this case.** Do not change that status until actual external evidence exists.
 
-## 8. Michigan notarial component — optional and insufficient alone
+## 8. Michigan notarial component — required for this profile, insufficient alone
 
-Michigan law permits a notary to take acknowledgments, administer oaths, and witness/attest signatures; the notary must establish the signer's identity under the statutory method. The Michigan Secretary of State explains that notarization verifies appearance, identity and signature/oath but does not prove the document true, legal, valid, or enforceable. A notary could therefore support a separate identity/oath component if voluntarily provided at $0, but cannot replace the independent investigator's substantive review of first-hand knowledge, relationships, and supporting evidence.
+For the combined investigator/notary profile, the investigator's final findings affidavit must be sworn using a jurat before a separate, impartial notary. Michigan law permits a notary to take acknowledgments, administer oaths, and witness/attest signatures; a jurat requires the notary to establish the signer's identity and require the signer to sign in the notary's presence. Michigan law prohibits a notary from notarizing their own record or signature and bars notarial acts in transactions with a disqualifying conflict. A notarial act does not establish the truth or sufficiency of the investigator's findings.
+
+The notary must expressly agree to $0 with no travel or platform charges before the act. Michigan's statutory maximum of $10 per notarial act is a cap, not a guarantee of free service. If the act would cost anything, do not proceed under the user's current $0 constraint. For a remote jurat, use only a Michigan-approved remote-notarization platform; approval does not imply that platform use is free.
 
 Official references:
 - Michigan Law on Notarial Acts, MCL 55.285: https://www.legislature.mi.gov/Laws/MCL?objectName=mcl-55-285
+- Michigan Law on Notarial Acts, MCL 55.291: https://legislature.mi.gov/Laws/MCL?objectName=MCL-55-291
 - Michigan Secretary of State notary services: https://www.michigan.gov/sos/notary-services
+- Michigan approved remote/electronic notary vendors: https://www.michigan.gov/sos/-/media/Project/Websites/sos/Notary/List_of_Vendors.pdf
 
 ---
 
