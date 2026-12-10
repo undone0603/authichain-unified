@@ -1,0 +1,60 @@
+{
+  "_warning": "SYNTHETIC TEST FIXTURE ONLY. This is not a real case, evidence, consent, identity check, notarial act, or verifier decision.",
+  "schema": "https://authichain.com/schemas/investigator-reference-decision/v1",
+  "version": "1.0",
+  "case_ref": "urn:uuid:123e4567-e89b-42d3-a456-426614174000",
+  "completed_at": "2026-12-10T20:00:00Z",
+  "attestations": [
+    {
+      "identity_resolved": true,
+      "distinct_person_confirmed": true,
+      "separate_independent_submission_confirmed": true,
+      "first_hand_knowledge_confirmed": true,
+      "relationship_basis_confirmed": true,
+      "consent_confirmed": true,
+      "supporting_evidence_reviewed": true,
+      "relationship_basis": "client"
+    },
+    {
+      "identity_resolved": true,
+      "distinct_person_confirmed": true,
+      "separate_independent_submission_confirmed": true,
+      "first_hand_knowledge_confirmed": true,
+      "relationship_basis_confirmed": true,
+      "consent_confirmed": true,
+      "supporting_evidence_reviewed": true,
+      "relationship_basis": "professional"
+    },
+    {
+      "identity_resolved": true,
+      "distinct_person_confirmed": true,
+      "separate_independent_submission_confirmed": true,
+      "first_hand_knowledge_confirmed": true,
+      "relationship_basis_confirmed": true,
+      "consent_confirmed": true,
+      "supporting_evidence_reviewed": true,
+      "relationship_basis": "observer"
+    }
+  ],
+  "source_independence": {
+    "separate_interviews_completed": true,
+    "cross_attestor_contact_assessed": true,
+    "shared_drafting_and_coaching_assessed": true,
+    "coercion_and_pressure_assessed": true,
+    "common_incentives_and_dependencies_assessed": true,
+    "common_evidence_sources_assessed": true,
+    "no_material_dependency_found": true
+  },
+  "verifier_independence": {
+    "independent_of_beneficiary": true,
+    "independent_of_authichain_operator": true,
+    "conflict_review": "clear"
+  },
+  "notarization": {
+    "investigator_and_notary_are_distinct": true,
+    "notary_identity_and_commission_verified": true,
+    "notary_conflict_review_clear": true,
+    "jurat_complete": true,
+    "act_date": "2026-12-10"
+  }
+}
