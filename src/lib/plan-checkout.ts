@@ -112,6 +112,7 @@ export async function createPlanCheckoutSession(opts: {
     const stripe = new Stripe(stripeSecretKey);
     const session = await stripe.checkout.sessions.create({
       mode: plan.stripe_mode,
+      automatic_tax: { enabled: true },
       ...hostedCheckoutRecoveryParams(plan.stripe_mode),
       line_items: [{ price: plan.stripe_price_id, quantity: 1 }],
       success_url: `${origin}${
