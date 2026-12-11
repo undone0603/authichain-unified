@@ -62,8 +62,29 @@ case "$task" in
     # Atomic checkout grants MUST pass against two separate PostgreSQL clients.
     # Avoid Vitest's conditional describe.skip when local server binaries are absent.
     # This container uses an unprivileged user and an ephemeral 127.0.0.1 cluster.
-    sudo apt-get update -qq
-    sudo env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends postgresql
+    # Job 14957 died at exit 124 with no output after the pnpm install line:
+    # `apt-get update -qq` stalled on the package mirror and quietly consumed the
+    # whole 1800s budget, which left authichain-quality-gate and main-quality-gate
+    # not_run and blocked every merge on the repo. Bound the acquire phase so a
+    # dead mirror fails in minutes with a named cause instead of eating the gate.
+    export APT_ACQUIRE_OPTS="-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=3"
+    echo "APT_PROOF_START $(date -u +%H:%M:%SZ)"
+    if ! timeout 420 sudo apt-get update -qq $APT_ACQUIRE_OPTS; then
+      echo "FAIL: apt-get update did not finish within 420s (package mirror unreachable)" >&2
+      exit 1
+    fi
+    echo "APT_PROOF_UPDATE_OK $(date -u +%H:%M:%SZ)"
+    # This suite starts its own cluster; skip Debian's redundant system cluster.
+    if ! timeout 600 bash -c '
+      set -euo pipefail
+      sudo env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends postgresql-common $APT_ACQUIRE_OPTS
+      printf "create_main_cluster = false\n" | sudo tee /etc/postgresql-common/createcluster.conf >/dev/null
+      sudo env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends postgresql-16 $APT_ACQUIRE_OPTS
+    '; then
+      echo "FAIL: PostgreSQL server package install did not finish within 600s" >&2
+      exit 1
+    fi
+    echo "APT_PROOF_INSTALL_OK $(date -u +%H:%M:%SZ)"
     if [ "$(id -u)" -eq 0 ]; then
       echo "FAIL: initdb cannot run as root; use the unprivileged CircleCI Docker user" >&2
       exit 1
