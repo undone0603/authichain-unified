@@ -71,7 +71,7 @@ RUN set -eux; \
     mkdir -p /out; \
     tar -xJf "/tmp/${archive}" --strip-components=1 -C /out; \
     test "$(/out/bin/node --version)" = "v${NODE_VERSION}"; \
-    /out/bin/node --permission --eval 'process.stdout.write("permission-model-ok\\n")' | grep -qx "permission-model-ok"; \
+    /out/bin/node --permission --eval 'process.stdout.write("permission-model-ok")' | grep -qx "permission-model-ok"; \
     rm -f "/tmp/${archive}"
 
 FROM python:3.12-slim
