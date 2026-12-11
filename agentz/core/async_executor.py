@@ -91,13 +91,15 @@ class AsyncCapabilityExecutor:
         self._workers: list[asyncio.Task] = []
         self._tools: dict[str, dict[str, Any]] = {}
         self._validators: dict[str, Any] = {}
+        self._discovered = False
+        self._discover_lock = asyncio.Lock()
         self._inflight_keys: set[str] = set()
         self._done_keys: set[str] = set()
         self.stats = ExecutorStats()
 
     # ---- lifecycle ------------------------------------------------------------------
     async def start(self) -> None:
-        await self._discover()
+        # Discovery is lazy: a local-only plan must not contact hosted MCP.
         self._workers = [asyncio.create_task(self._worker()) for _ in range(self.concurrency)]
 
     async def close(self) -> None:
@@ -115,26 +117,39 @@ class AsyncCapabilityExecutor:
 
     # ---- gates ----------------------------------------------------------------------
     async def _discover(self) -> None:
-        import jsonschema
+        if self._discovered:
+            return
+        async with self._discover_lock:
+            if self._discovered:
+                return
+            import jsonschema
 
-        body = await self._rpc("tools/list", {})
-        self._tools = {t["name"]: t for t in body.get("tools") or [] if "name" in t}
-        for name, tool in self._tools.items():
-            schema = tool.get("inputSchema") or {"type": "object"}
-            cls = jsonschema.validators.validator_for(schema)
-            self._validators[name] = cls(schema)
+            body = await self._rpc("tools/list", {})
+            self._tools = {t["name"]: t for t in body.get("tools") or [] if "name" in t}
+            self._validators = {}
+            for name, tool in self._tools.items():
+                schema = tool.get("inputSchema") or {"type": "object"}
+                cls = jsonschema.validators.validator_for(schema)
+                self._validators[name] = cls(schema)
+            self._discovered = True
 
-    def _authorize(self, call: ToolCall) -> str:
+    async def _authorize(self, call: ToolCall) -> str | None:
         cap = self.registry.capabilities.get(call.capability_id)
         if cap is None:
             raise CapabilityError("unknown_capability", call.capability_id)
-        if cap["entrypoint"].get("adapter") != "mcp":
+        adapter = (cap.get("entrypoint") or {}).get("adapter")
+        if adapter == "local_signature":
+            from agentz.integrations.authichain_mcp import LocalSignatureClient
+            LocalSignatureClient(self.registry).validate(call.capability_id, call.arguments)
+            return None
+        if adapter != "mcp":
             raise CapabilityError("wrong_adapter", call.capability_id)
         if not cap["agentz_executable"] or cap["status"] != "AVAILABLE":
             raise CapabilityError("not_executable", cap.get("blocker") or cap["status"])
         decision = decide(cap["policy_capability"])
         if not decision.allowed:
             raise CapabilityError("policy_refused", decision.reason)
+        await self._discover()
         tool_name = cap["entrypoint"]["tool"]
         tool = self._tools.get(tool_name)
         if tool is None:
@@ -196,11 +211,34 @@ class AsyncCapabilityExecutor:
         res = CallResult(trace_id=str(uuid.uuid4()), capability_id=call.capability_id, ok=False,
                          queue_ms=(started - job.enqueued) * 1000)
         try:
-            tool_name = self._authorize(call)
+            tool_name = await self._authorize(call)
         except CapabilityError as exc:
             self.stats.refused += 1
             res.error = exc.code
             return res
+
+        if tool_name is None:
+            from agentz.integrations.authichain_mcp import LocalSignatureClient
+            try:
+                out = await LocalSignatureClient(self.registry).acall(
+                    call.capability_id, call.arguments
+                )
+            except CapabilityError as exc:
+                res.error = exc.code
+                self.stats.failed += 1
+            else:
+                res.ok = bool(out.get("ok"))
+                res.result = out.get("result")
+                if not res.ok:
+                    res.error = "local_verifier_error"
+                if res.ok:
+                    self.stats.succeeded += 1
+                else:
+                    self.stats.failed += 1
+            res.attempts = 1
+            res.exec_ms = (time.monotonic() - started) * 1000
+            return res
+
         for attempt in range(1, self.max_attempts + 1):
             res.attempts = attempt
             try:
