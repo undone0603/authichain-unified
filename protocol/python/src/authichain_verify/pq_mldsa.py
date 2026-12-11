@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional, Union
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 try:
     from cryptography.hazmat.primitives.asymmetric import mldsa as _mldsa
 except ImportError:  # cryptography < 47; fail closed
@@ -83,12 +83,16 @@ def verify_ml_dsa_signature(
         raise ValueError(f"{cryptosuite} signature must be {signature_len} bytes")
     if len(context) > 255:
         raise ValueError("ML-DSA context must not exceed 255 bytes")
-    key = key_class.from_public_bytes(public_key)
     try:
+        key = key_class.from_public_bytes(public_key)
         key.verify(signature, message, context=context)
         return True
     except InvalidSignature:
         return False
+    except UnsupportedAlgorithm as exc:
+        raise UnsupportedMLDSAAlgorithm(
+            f"cryptography backend does not support {cryptosuite}"
+        ) from exc
 
 
 def _parse_instant(value: Any) -> Optional[datetime]:
