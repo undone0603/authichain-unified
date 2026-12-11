@@ -57,7 +57,11 @@ The proof must use `type: "AuthiChainMLDSAProof2026"`, the exact `cryptosuite`, 
 
 A `valid-unanchored` result means only that the supplied key verified the record signature and its validity window passed. It does **not** establish issuer enrollment, an on-chain anchor, live revocation, independent acceptance, or physical-product truth. No production verifier, service, AgentZ authority, or runtime path consumes this result.
 
-The prototype requires `cryptography>=48,<49`; older providers fail closed. Independent known-answer cases are pinned from C2SP/Wycheproof in `tests/vectors/wycheproof_mldsa_verify_subset.json`. This subset is interoperability/regression evidence, not FIPS validation or certification.
+The prototype requires `cryptography>=48,<49` and the Python package uses `rfc8785>=0.1.4,<0.2` for RFC 8785 canonicalization. Python integer values are normalized to the same IEEE-754 binary64 model used by JavaScript `JSON.parse`; identifiers, counters, and monetary values that must remain exact should be encoded as strings in signed JSON. Non-finite numbers and invalid Unicode (including lone surrogates) are rejected.
+
+The ML-DSA timestamp profile requires `proof.created`, `validFrom`, and optional `validUntil` to be RFC 3339 date-times with an explicit `Z` or numeric offset and up to six fractional-second digits. `validFrom` and `validUntil` are inclusive. `proof.created` may precede `validFrom` to allow pre-signing, but MUST NOT be more than five minutes ahead of the verifier's `now`. The five-minute allowance is clock-skew tolerance, not trusted timestamp evidence; `proof.created` is only an issuer-signed claim. No maximum proof age is imposed by this profile.
+
+To run the independent second-provider checks, install the optional extra with `pip install -e ".[interop]"`. The pinned `pqcrypto==1.0.0` provider verifies the C2SP/Wycheproof known-answer subset and cross-checks signatures in both directions against `cryptography`. The shared RFC 8785 vectors are exercised by both Python and Node via `tests/test_jcs_interop.py`. These checks are interoperability/regression evidence, not FIPS validation or certification.
 
 ## Tests
 
