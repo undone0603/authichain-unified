@@ -1,18 +1,10 @@
-"""Concurrent, deterministic executor for approved AgentZ MCP capabilities.
+"""Concurrent executor for approved AgentZ capabilities.
 
-Claude plans; this executes. A validated plan of capability calls runs on a
-fixed pool of asyncio workers over one pooled HTTP client, with no model
-inference per call. Every call passes the same gates as
-`agentz.integrations.authichain_mcp.HostedMCPClient.call`:
-
-1. registry entry exists, is AVAILABLE, agentz_executable, read-only;
-2. `capability_policy.decide` allows its policy capability;
-3. the live tool is annotated readOnlyHint=true, destructiveHint=false;
-4. arguments validate against the live input schema (validators compiled once).
-
-Throughput comes from concurrency and connection reuse, never from skipping a
-gate. A duplicate idempotency key is rejected, not merged, so every counted
-success is one independent execution.
+Claude plans; this executes. Hosted MCP calls pass registry, policy, live
+read-only annotation and input-schema gates. The fixed local signature adapter
+uses the same registry/policy boundary but invokes only the bounded
+check_scan_signature function in its Node permission-model sandbox; it does
+not discover or contact hosted MCP. A duplicate idempotency key is rejected.
 """
 from __future__ import annotations
 
