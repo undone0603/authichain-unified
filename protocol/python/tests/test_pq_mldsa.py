@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Experimental AuthiChain ML-DSA verifier tests and independent KAT subset."""
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from authichain_verify.pq_mldsa import (
+    AUTHICHAIN_MLDSA_CONTEXT,
+    AUTHICHAIN_MLDSA_PROOF_TYPE,
+    SUPPORTED_ML_DSA_ALGORITHMS,
+    UnsupportedMLDSAAlgorithm,
+    _mldsa,
+    verify_ml_dsa_signature,
+    verify_mldsa_record,
+)
+
+VECTORS = Path(__file__).parent / "vectors" / "wycheproof_mldsa_verify_subset.json"
+NOW = "2026-06-01T00:00:00Z"
+
+
+class UnsupportedAlgorithmTests(unittest.TestCase):
+    def test_legacy_and_unknown_algorithms_are_rejected_before_any_fallback(self):
+        for algorithm in ("EdDSA", "ES256", "ML-DSA-1024", "ml-dsa-44", "", None):
+            with self.subTest(algorithm=algorithm):
+                with self.assertRaises(UnsupportedMLDSAAlgorithm):
+                    verify_ml_dsa_signature(algorithm, b"", b"", b"")
+
+    def test_only_three_fips_204_sets_are_advertised(self):
+        self.assertEqual(SUPPORTED_ML_DSA_ALGORITHMS, ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"))
+
+    def test_record_with_legacy_eddsa_label_is_rejected(self):
+        record = {
+            "@context": [],
+            "type": ["VerifiableCredential", "ProvenanceRecord"],
+            "issuer": "did:example:issuer",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "credentialSubject": {"id": "urn:example:item"},
+            "proof": {
+                "type": AUTHICHAIN_MLDSA_PROOF_TYPE,
+                "cryptosuite": "EdDSA",
+                "created": "2026-01-01T00:00:00Z",
+                "verificationMethod": "urn:authichain:key:issuer",
+                "proofPurpose": "assertionMethod",
+                "context": AUTHICHAIN_MLDSA_CONTEXT,
+                "proofValue": "z1",
+            },
+        }
+        result = verify_mldsa_record(record, {}, now=NOW)
+        self.assertEqual(result["verdict"], "invalid")
+        self.assertIn("unsupported_algorithm:'EdDSA'", result["reasons"])
+        self.assertIs(result["checks"]["algorithmSupported"], False)
+
+
+@unittest.skipUnless(_mldsa is not None, "requires cryptography>=48 with ML-DSA support")
+class WycheproofKnownAnswerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.vectors = json.loads(VECTORS.read_text(encoding="utf-8"))
+
+    def test_pinned_independent_vectors(self):
+        self.assertEqual(self.vectors["source"], "C2SP/Wycheproof")
+        self.assertEqual(len(self.vectors["vectors"]), 15)
+        for vector in self.vectors["vectors"]:
+            with self.subTest(algorithm=vector["algorithm"], tcId=vector["tcId"]):
+                pk = bytes.fromhex(vector["publicKeyHex"])
+                sig = bytes.fromhex(vector["signatureHex"])
+                msg = bytes.fromhex(vector["messageHex"])
+                ctx = bytes.fromhex(vector["contextHex"])
+                if "InvalidContext" in vector["flags"] or "IncorrectSignatureLength" in vector["flags"]:
+                    with self.assertRaises(ValueError):
+                        verify_ml_dsa_signature(vector["algorithm"], pk, sig, msg, context=ctx)
+                else:
+                    actual = verify_ml_dsa_signature(vector["algorithm"], pk, sig, msg, context=ctx)
+                    self.assertEqual(actual, vector["expected"] == "valid", vector["comment"])
+
+    def test_overlong_context_is_rejected(self):
+        vector = next(v for v in self.vectors["vectors"] if "InvalidContext" in v["flags"])
+        with self.assertRaisesRegex(ValueError, "255 bytes"):
+            verify_ml_dsa_signature(
+                vector["algorithm"], bytes.fromhex(vector["publicKeyHex"]),
+                bytes.fromhex(vector["signatureHex"]), bytes.fromhex(vector["messageHex"]),
+                context=bytes.fromhex(vector["contextHex"]),
+            )
+
+
+@unittest.skipUnless(_mldsa is not None, "requires cryptography>=48 with ML-DSA support")
+class AuthiChainRecordTests(unittest.TestCase):
+    def _signed_record(self, algorithm):
+        classes = {
+            "ML-DSA-44": _mldsa.MLDSA44PrivateKey,
+            "ML-DSA-65": _mldsa.MLDSA65PrivateKey,
+            "ML-DSA-87": _mldsa.MLDSA87PrivateKey,
+        }
+        from cryptography.hazmat.primitives import serialization
+        from authichain_verify.verifier import base58_encode, signing_bytes
+
+        private = classes[algorithm].generate()
+        public = private.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        issuer = "did:example:authichain-issuer"
+        key_id = "urn:authichain:key:prototype-issuer:" + algorithm.lower()
+        record = {
+            "@context": ["https://www.w3.org/ns/credentials/v2", "https://authichain.com/protocol/v1"],
+            "type": ["VerifiableCredential", "ProvenanceRecord"],
+            "issuer": issuer,
+            "validFrom": "2026-01-01T00:00:00Z",
+            "credentialSubject": {"id": "urn:authichain:asset:prototype-001"},
+            "proof": {
+                "type": AUTHICHAIN_MLDSA_PROOF_TYPE,
+                "cryptosuite": algorithm,
+                "created": "2026-01-01T00:00:00Z",
+                "verificationMethod": key_id,
+                "proofPurpose": "assertionMethod",
+                "context": AUTHICHAIN_MLDSA_CONTEXT,
+            },
+        }
+        signature = private.sign(signing_bytes(record), context=AUTHICHAIN_MLDSA_CONTEXT.encode("ascii"))
+        record["proof"]["proofValue"] = "z" + base58_encode(signature)
+        trusted = {key_id: {"issuer": issuer, "cryptosuite": algorithm, "publicKeyHex": public.hex()}}
+        return record, trusted
+
+    def test_all_parameter_sets_verify(self):
+        for algorithm in SUPPORTED_ML_DSA_ALGORITHMS:
+            with self.subTest(algorithm=algorithm):
+                record, trusted = self._signed_record(algorithm)
+                result = verify_mldsa_record(record, trusted, now=NOW)
+                self.assertEqual(result["verdict"], "valid-unanchored")
+                self.assertIs(result["checks"]["signature"], True)
+
+    def test_tampered_record_is_rejected(self):
+        record, trusted = self._signed_record("ML-DSA-44")
+        record["credentialSubject"]["id"] = "urn:authichain:asset:tampered"
+        result = verify_mldsa_record(record, trusted, now=NOW)
+        self.assertEqual(result["verdict"], "invalid")
+        self.assertIn("signature_invalid", result["reasons"])
+
+    def test_trusted_key_is_bound_to_issuer_and_suite(self):
+        record, trusted = self._signed_record("ML-DSA-44")
+        trusted[record["proof"]["verificationMethod"]]["issuer"] = "did:example:other"
+        result = verify_mldsa_record(record, trusted, now=NOW)
+        self.assertIn("trusted_key_issuer_mismatch", result["reasons"])
+
+    def test_extra_proof_fields_are_rejected(self):
+        record, trusted = self._signed_record("ML-DSA-44")
+        record["proof"]["alg"] = "EdDSA"
+        result = verify_mldsa_record(record, trusted, now=NOW)
+        self.assertIn("proof_schema_invalid", result["reasons"])
+
+
+if __name__ == "__main__":
+    unittest.main()
