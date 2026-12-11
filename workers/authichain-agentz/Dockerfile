@@ -51,6 +51,29 @@ with open("/out/agent-browser", "wb") as fh:
 os.chmod("/out/agent-browser", 0o755)
 EOF
 
+# Pinned Node runtime for the offline protocol verifier. Only the Node
+# executable is copied into the final image; no npm packages are installed.
+FROM python:3.12-slim AS node_runtime
+ARG TARGETARCH
+ARG NODE_VERSION=24.24.0
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    case "$TARGETARCH" in \
+      arm64) node_arch="arm64"; node_sha="1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31" ;; \
+      amd64) node_arch="x64"; node_sha="e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17" ;; \
+      *) echo "unsupported Node target architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    archive="node-v${NODE_VERSION}-linux-${node_arch}.tar.xz"; \
+    curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/${archive}" -o "/tmp/${archive}"; \
+    printf '%s  %s\n' "$node_sha" "/tmp/${archive}" | sha256sum -c -; \
+    mkdir -p /out; \
+    tar -xJf "/tmp/${archive}" --strip-components=1 -C /out; \
+    test "$(/out/bin/node --version)" = "v${NODE_VERSION}"; \
+    /out/bin/node --permission --eval 'process.stdout.write("permission-model-ok\\n")' | grep -qx "permission-model-ok"; \
+    rm -f "/tmp/${archive}"
+
 FROM python:3.12-slim
 
 # Default image user. Host switch often runs as the laptop uid instead;
@@ -60,7 +83,8 @@ ARG AGENTZ_UID=10001
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
-    PATH=/opt/venv/bin:$PATH \
+    PATH=/opt/node/bin:/opt/venv/bin:$PATH \
+    AGENTZ_NODE_BIN=/opt/node/bin/node \
     PORT=8000 \
     PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     IN_DOCKER=1 \
@@ -72,12 +96,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     AGENTZ_BROWSER_BIN=/opt/agentz-browser/agentz-browser
 
 COPY --from=wheels /opt/venv /opt/venv
+COPY --from=node_runtime /out/bin/node /opt/node/bin/node
 
 # OS libraries + Playwright's Chromium for this driver version. install-deps
 # and the browser download run as root; the runtime user is unprivileged.
 # PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD is unset during this RUN so Chromium is
 # fetched once at build time from Playwright's public CDN (no paid account).
-RUN python -m playwright install-deps chromium \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libstdc++6 libatomic1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m playwright install-deps chromium \
     && python -m playwright install chromium \
     && rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache \
     && find /opt/ms-playwright -mindepth 1 -maxdepth 1 -type d \( -iname '*firefox*' -o -iname '*webkit*' \) -exec rm -rf {} +
@@ -93,6 +121,8 @@ RUN useradd --create-home --uid ${AGENTZ_UID} --shell /usr/sbin/nologin agentz \
 WORKDIR /app
 COPY --chown=agentz:agentz requirements-agentz.txt .
 COPY --chown=agentz:agentz agentz ./agentz
+# The local signature adapter imports this exact reference verifier.
+COPY --chown=root:root protocol/verifier.mjs ./protocol/verifier.mjs
 # Published bot identities: agentz/core/identity.py reads this (GET /identity).
 # Root-owned and read-only (0444, dirs 0755) so the runtime user cannot edit the roster it serves.
 COPY --chown=root:root workers/authichain-com/src/bot-identities.ts ./workers/authichain-com/src/bot-identities.ts
@@ -100,9 +130,16 @@ COPY --chown=root:root workers/authichain-com/src/bot-identities.ts ./workers/au
 COPY --from=agent_browser /out/agent-browser /opt/agentz-browser/agent-browser
 COPY agentz/runtime/agentz-browser /opt/agentz-browser/agentz-browser
 RUN chmod 755 /opt/agentz-browser /opt/agentz-browser/agent-browser /opt/agentz-browser/agentz-browser \
+    && chown root:root /app/protocol /app/protocol/verifier.mjs \
+    && chmod 755 /app/protocol \
+    && chmod 444 /app/protocol/verifier.mjs \
     && chown root:root /app/workers /app/workers/authichain-com /app/workers/authichain-com/src \
     && chmod 755 /app/workers /app/workers/authichain-com /app/workers/authichain-com/src \
-    && chmod 444 /app/workers/authichain-com/src/bot-identities.ts
+    && chmod 444 /app/workers/authichain-com/src/bot-identities.ts \
+    && printf '%s' '{"record":null,"anchor":null}' \
+        | /opt/node/bin/node --permission --allow-fs-read=/app/protocol/verifier.mjs \
+            /app/agentz/core/verify_record.mjs \
+        | grep -q '"verdict":"invalid"'
 
 # Runtime-written dirs: group 0 + g=u so any uid in group 0 can write
 # (`docker run --user <host-uid> --group-add 0`). Not world-writable.
