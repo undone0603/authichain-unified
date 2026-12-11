@@ -30,15 +30,66 @@ const REQUIRED_TOP = ['@context', 'type', 'issuer', 'validFrom', 'proof'];
  * verifiers must derive byte-identical input from the same record, or a valid
  * signature will read as invalid depending on who serialised the JSON.
  */
-export function canonicalize(value) {
+function assertJcsString(value, path) {
+  for (let i = 0; i < value.length; i += 1) {
+    const unit = value.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        throw new TypeError(`invalid Unicode surrogate at ${path}`);
+      }
+      i += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      throw new TypeError(`invalid Unicode surrogate at ${path}`);
+    }
+  }
+}
+
+function assertJcsValue(value, path = '$', ancestors = new Set()) {
+  if (value === null || typeof value === 'boolean') return;
+  if (typeof value === 'string') {
+    assertJcsString(value, path);
+    return;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError(`non-finite JSON number at ${path}`);
+    return;
+  }
+  if (typeof value !== 'object') {
+    throw new TypeError(`unsupported JSON value at ${path}: ${typeof value}`);
+  }
+  if (ancestors.has(value)) throw new TypeError(`cyclic JSON value at ${path}`);
+  if (!Array.isArray(value)) {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(`non-JSON object at ${path}`);
+    }
+  }
+  ancestors.add(value);
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertJcsValue(item, `${path}[${index}]`, ancestors));
+  } else {
+    for (const key of Object.keys(value)) {
+      assertJcsString(key, `${path} property name`);
+      assertJcsValue(value[key], `${path}.${key}`, ancestors);
+    }
+  }
+  ancestors.delete(value);
+}
+
+function canonicalizeUnchecked(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
+  if (Array.isArray(value)) return `[${value.map(canonicalizeUnchecked).join(',')}]`;
   const keys = Object.keys(value).sort();
-  const parts = keys
-    .filter((k) => value[k] !== undefined)
-    .map((k) => `${JSON.stringify(k)}:${canonicalize(value[k])}`);
+  const parts = keys.map((k) => `${JSON.stringify(k)}:${canonicalizeUnchecked(value[k])}`);
   return `{${parts.join(',')}}`;
 }
+
+export function canonicalize(value) {
+  assertJcsValue(value);
+  return canonicalizeUnchecked(value);
+}
+
 
 /** The signed payload: the record minus proof.proofValue (SPEC §3.2). */
 export function signingBytes(record) {

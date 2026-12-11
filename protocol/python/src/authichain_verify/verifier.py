@@ -4,8 +4,8 @@
 
 Implements the AuthiChain Verification Specification v0.1.0 and the offline
 check of v0.1 attestation seals (compact JWS) against a JWKS. Runs offline;
-nothing here contacts an AuthiChain server. Its only dependency is
-``cryptography`` (for Ed25519).
+nothing here contacts an AuthiChain server. Dependencies are ``cryptography``
+(for Ed25519) and ``rfc8785`` (for JSON Canonicalization Scheme serialization).
 
 The JavaScript verifier is the reference. This port must pass the same
 conformance fixtures (protocol/conformance, ``--strict``) and the same unit
@@ -17,13 +17,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import math
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Union
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+import rfc8785
 
 __all__ = [
     "ATTESTATION_TYP",
@@ -63,33 +64,38 @@ def _utf16_key(s: str) -> bytes:
     return s.encode("utf-16-be", "surrogatepass")
 
 
-def _number(n: Union[int, float]) -> str:
-    if isinstance(n, int):
-        return str(n)
-    if math.isnan(n) or math.isinf(n):
-        return "null"  # what JSON.stringify emits
-    if n.is_integer() and abs(n) < 1e21:
-        return str(int(n))
-    return repr(n)
+def _ecmascript_json_value(value: Json) -> Json:
+    """Map Python JSON values to the ECMAScript IEEE-754 JSON data model."""
+    if value is None or isinstance(value, (str, bool, float)):
+        return value
+    if isinstance(value, int):
+        try:
+            # JavaScript JSON.parse represents every JSON number as binary64.
+            # Convert Python's arbitrary-precision integers the same way.
+            return float(value)
+        except OverflowError as exc:
+            raise ValueError("JSON integer is outside the IEEE-754 range") from exc
+    if isinstance(value, (list, tuple)):
+        return [_ecmascript_json_value(item) for item in value]
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise ValueError("RFC 8785 object keys must be strings")
+        return {key: _ecmascript_json_value(item) for key, item in value.items()}
+    raise ValueError(f"not a JSON value: {type(value).__name__}")
 
 
 def canonicalize(value: Json) -> str:
-    """Deterministic JSON: object keys sorted, no insignificant whitespace."""
-    if value is None or isinstance(value, bool):
-        return json.dumps(value)
-    if isinstance(value, (int, float)):
-        return _number(value)
-    if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
-    if isinstance(value, (list, tuple)):
-        return "[" + ",".join(canonicalize(v) for v in value) + "]"
-    if isinstance(value, dict):
-        parts = [
-            json.dumps(k, ensure_ascii=False) + ":" + canonicalize(value[k])
-            for k in sorted(value.keys(), key=_utf16_key)
-        ]
-        return "{" + ",".join(parts) + "}"
-    raise TypeError(f"not JSON-serialisable: {type(value).__name__}")
+    """Return RFC 8785 JCS canonical JSON using ECMAScript number semantics.
+
+    Python integers are first rounded to IEEE-754 binary64, just as JavaScript
+    JSON.parse does. Exact large integer identifiers or amounts should be
+    represented as strings in signed records, not JSON numbers.
+    """
+    try:
+        normalized = _ecmascript_json_value(value)
+        return rfc8785.dumps(normalized).decode("utf-8")
+    except (rfc8785.CanonicalizationError, UnicodeError, OverflowError, TypeError) as exc:
+        raise ValueError(f"not valid RFC 8785 JSON data: {exc}") from exc
 
 
 def signing_bytes(record: Dict[str, Any]) -> bytes:
