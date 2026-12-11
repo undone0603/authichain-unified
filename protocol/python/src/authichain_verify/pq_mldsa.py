@@ -95,18 +95,20 @@ def verify_ml_dsa_signature(
         ) from exc
 
 
+_RFC3339_INSTANT_RE = re.compile(
+    r"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+)
+
+
 def _parse_instant(value: Any) -> Optional[datetime]:
-    if not isinstance(value, str):
+    """Parse the profile's RFC 3339 instant with an explicit UTC offset."""
+    if not isinstance(value, str) or not _RFC3339_INSTANT_RE.fullmatch(value):
         return None
-    candidate = value.strip()
-    if candidate.endswith(("Z", "z")):
-        candidate = candidate[:-1] + "+00:00"
+    candidate = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
         parsed = datetime.fromisoformat(candidate)
     except ValueError:
         return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc)
 
 
@@ -171,12 +173,15 @@ def verify_mldsa_record(
     if not isinstance(record.get("issuer"), str) or not record["issuer"]:
         return _invalid(["issuer_invalid"], checks)
 
-    if _parse_instant(proof.get("created")) is None:
+    created = _parse_instant(proof.get("created"))
+    if created is None:
         return _invalid(["proof_created_malformed"], checks)
     valid_from = _parse_instant(record.get("validFrom"))
     if valid_from is None:
         return _invalid(["validFrom_malformed"], checks)
     current = _current_instant(now)
+    if created > current:
+        return _invalid(["proof_created_in_future"], checks)
     if valid_from > current:
         return _invalid(["not_yet_valid"], checks)
     if "validUntil" in record:
