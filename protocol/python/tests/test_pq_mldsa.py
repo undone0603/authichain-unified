@@ -45,7 +45,7 @@ class UnsupportedAlgorithmTests(unittest.TestCase):
             "proof": {
                 "type": AUTHICHAIN_MLDSA_PROOF_TYPE,
                 "cryptosuite": "EdDSA",
-                "created": "2026-01-01T00:00:00Z",
+                "created": created,
                 "verificationMethod": "urn:authichain:key:issuer",
                 "proofPurpose": "assertionMethod",
                 "context": AUTHICHAIN_MLDSA_CONTEXT,
@@ -92,7 +92,7 @@ class WycheproofKnownAnswerTests(unittest.TestCase):
 
 @unittest.skipUnless(_mldsa is not None, "requires cryptography>=48 with ML-DSA support")
 class AuthiChainRecordTests(unittest.TestCase):
-    def _signed_record(self, algorithm):
+    def _signed_record(self, algorithm, created="2026-01-01T00:00:00Z"):
         classes = {
             "ML-DSA-44": _mldsa.MLDSA44PrivateKey,
             "ML-DSA-65": _mldsa.MLDSA65PrivateKey,
@@ -147,6 +147,34 @@ class AuthiChainRecordTests(unittest.TestCase):
         trusted[record["proof"]["verificationMethod"]]["issuer"] = "did:example:other"
         result = verify_mldsa_record(record, trusted, now=NOW)
         self.assertIn("trusted_key_issuer_mismatch", result["reasons"])
+
+    def test_future_proof_created_is_rejected(self):
+        record, trusted = self._signed_record(
+            "ML-DSA-44", created="2099-01-01T00:00:00Z"
+        )
+        result = verify_mldsa_record(record, trusted, now=NOW)
+        self.assertIn("proof_created_in_future", result["reasons"])
+
+    def test_proof_created_allows_only_five_minutes_future_skew(self):
+        accepted, trusted = self._signed_record(
+            "ML-DSA-44", created="2026-06-01T00:04:59Z"
+        )
+        self.assertEqual(
+            verify_mldsa_record(accepted, trusted, now=NOW)["verdict"],
+            "valid-unanchored",
+        )
+        rejected, trusted = self._signed_record(
+            "ML-DSA-44", created="2026-06-01T00:05:01Z"
+        )
+        result = verify_mldsa_record(rejected, trusted, now=NOW)
+        self.assertIn("proof_created_in_future", result["reasons"])
+
+    def test_signed_timestamps_require_explicit_rfc3339_offset(self):
+        record, trusted = self._signed_record(
+            "ML-DSA-44", created="2026-01-01T00:00:00"
+        )
+        result = verify_mldsa_record(record, trusted, now=NOW)
+        self.assertIn("proof_created_malformed", result["reasons"])
 
     def test_extra_proof_fields_are_rejected(self):
         record, trusted = self._signed_record("ML-DSA-44")
