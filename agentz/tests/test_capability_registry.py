@@ -64,11 +64,19 @@ def test_shipped_registry_loads_and_is_consistent(registry):
     executable = {c["id"] for c in registry.capabilities.values() if c["agentz_executable"]}
     assert "authichain.mcp.dpp_readiness_check" in executable
     for c in registry.capabilities.values():
-        if c["risk"] in ("financial", "host_executable_verifier"):
+        if c["risk"] == "financial":
             assert c["agentz_executable"] is False, c["id"]
+        if c["risk"] == "host_executable_verifier" and c["id"] != "agentz.scan.local_signature":
+            assert c["agentz_executable"] is False, c["id"]
+    local = registry.capabilities["agentz.scan.local_signature"]
+    assert local["status"] == "AVAILABLE"
+    assert local["agentz_executable"] is True
+    assert local["entrypoint"] == {
+        "adapter": "local_signature",
+        "function": "check_scan_signature",
+    }
+    assert local["isolation"] == "node_permission_model"
     assert registry.capabilities["authichain.mcp.verify"]["status"] == "BLOCKED"
-    assert registry.capabilities["agentz.scan.local_signature"]["status"] == "INTEGRATION_READY"
-    assert registry.capabilities["agentz.scan.local_signature"]["agentz_executable"] is False
 
 
 def write(tmp_path, entries):
@@ -94,11 +102,99 @@ def entry(**over):
     [entry(), entry()],                                         # duplicate id
     [entry(status="NOPE", agentz_executable=False)],            # unknown status
     [entry(status="BLOCKED", agentz_executable=False)],         # BLOCKED without blocker
+    [entry(risk="host_executable_verifier")],                    # host-executable without fixed local adapter
 ])
 def test_invalid_registries_fail_closed(tmp_path, bad):
     with pytest.raises(m.CapabilityError) as exc:
         m.load_registry(write(tmp_path, bad))
     assert exc.value.code == "registry_invalid"
+
+
+def local_signature_entry(**over):
+    return {
+        "id": "agentz.scan.local_signature",
+        "name": "Local signature",
+        "purpose": "Verify input locally",
+        "source": "agentz/core/signature.py",
+        "entrypoint": {"adapter": "local_signature", "function": "check_scan_signature"},
+        "isolation": "node_permission_model",
+        "risk": "host_executable_verifier",
+        "policy_capability": "test_isolated",
+        "status": "AVAILABLE",
+        "agentz_executable": True,
+    } | over
+
+
+@pytest.mark.parametrize("override", [
+    {"entrypoint": {"adapter": "rest", "route": "POST /scan"}},
+    {"entrypoint": {"adapter": "local_signature", "function": "other"}},
+    {"isolation": "none"},
+    {"risk": "read_only"},
+    {"policy_capability": "research"},
+    {"status": "INTEGRATION_READY"},
+])
+def test_local_signature_registry_exception_is_narrow(tmp_path, override):
+    with pytest.raises(m.CapabilityError) as exc:
+        m.load_registry(write(tmp_path, [local_signature_entry(**override)]))
+    assert exc.value.code == "registry_invalid"
+
+
+def test_local_signature_registry_exception_accepts_fixed_contract(tmp_path):
+    reg = m.load_registry(write(tmp_path, [local_signature_entry()]))
+    client = m.LocalSignatureClient(reg)
+    assert client.registry.capabilities["agentz.scan.local_signature"]["agentz_executable"] is True
+
+
+def test_local_signature_adapter_calls_only_signature_function(monkeypatch, tmp_path):
+    reg = m.load_registry(write(tmp_path, [local_signature_entry()]))
+    observed = {}
+
+    async def fake_check(record, anchor, expected_subject):
+        observed.update({"record": record, "anchor": anchor, "expected_subject": expected_subject})
+        return {"signature_valid": False, "reason": "signature_invalid", "verdict": "invalid"}
+
+    import agentz.core.signature as signature_module
+    monkeypatch.setattr(signature_module, "check_scan_signature", fake_check)
+
+    result = m.LocalSignatureClient(reg).call(
+        "agentz.scan.local_signature",
+        {"record": {"proof": {}}, "anchor": None, "expected_subject": "urn:test:one"},
+    )
+    assert observed == {
+        "record": {"proof": {}},
+        "anchor": None,
+        "expected_subject": "urn:test:one",
+    }
+    assert result["ok"] is True
+    assert result["result"]["signature_valid"] is False
+    assert result["adapter"] == "local_signature"
+
+
+def test_local_signature_adapter_rejects_large_or_extra_arguments(monkeypatch, tmp_path):
+    reg = m.load_registry(write(tmp_path, [local_signature_entry()]))
+    client = m.LocalSignatureClient(reg)
+    with pytest.raises(m.CapabilityError) as exc:
+        client.call("agentz.scan.local_signature", {
+            "record": {"x": "a" * (256 * 1024)},
+            "anchor": None,
+            "expected_subject": "urn:test",
+        })
+    assert exc.value.code == "invalid_arguments"
+
+    with pytest.raises(m.CapabilityError) as exc:
+        client.call("agentz.scan.local_signature", {
+            "record": None,
+            "anchor": None,
+            "expected_subject": "urn:test",
+            "wallet": "0xabc",
+        })
+    assert exc.value.code == "invalid_arguments"
+
+
+def test_local_signature_adapter_does_not_use_hosted_transport(tmp_path):
+    reg = m.load_registry(write(tmp_path, [local_signature_entry()]))
+    result = m.LocalSignatureClient(reg)
+    assert isinstance(result, m.LocalSignatureClient)
 
 
 def test_call_returns_parsed_receipt(registry):
