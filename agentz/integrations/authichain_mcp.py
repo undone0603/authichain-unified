@@ -285,12 +285,13 @@ class LocalSignatureClient:
 
     def call(self, capability_id: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         try:
-            return asyncio.run(self.acall(capability_id, arguments))
+            asyncio.get_running_loop()
         except RuntimeError:
-            raise CapabilityError(
-                "local_execution_unavailable",
-                "use acall() when already inside an async execution context",
-            ) from None
+            return asyncio.run(self.acall(capability_id, arguments))
+        raise CapabilityError(
+            "local_execution_unavailable",
+            "use acall() when already inside an async execution context",
+        )
 
 
 AGENT_CARD_URL = "https://authichain.com/.well-known/agent-card.json"
