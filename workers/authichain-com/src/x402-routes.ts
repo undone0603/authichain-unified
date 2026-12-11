@@ -49,6 +49,7 @@ import {
   type X402VerifyBinding,
 } from "../../../src/lib/x402";
 import { signalFanoutInstructions } from "./signal-link";
+import { receiptOpenApiPaths } from "./x402-receipt";
 import {
   A2A_RPC_PATH,
   a2aMethodList,
@@ -329,7 +330,9 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
 
 async function openApiResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402OpenApiDocument(healthEnv(env)));
+  const doc = await x402OpenApiDocument(healthEnv(env));
+  // CD-23: POST /api/x402/receipt ($0.01) lives in x402-receipt.ts.
+  return json(200, { ...doc, paths: { ...doc.paths, ...receiptOpenApiPaths() } });
 }
 
 function parseJsonObject(text: string): Record<string, unknown> {
