@@ -22,7 +22,7 @@ _NODE = os.environ.get("AGENTZ_NODE_BIN") or shutil.which("node")
 _NODE_PERMISSION_RUNTIME_READY = bool(_NODE and sig._node_permission_runtime_supported(_NODE))
 pytestmark = pytest.mark.skipif(
     not _NODE_PERMISSION_RUNTIME_READY,
-    reason="requires pinned Node 24.24.0+ permission-model runtime",
+    reason="requires pinned Node 26.15.0+ network-isolated permission-model runtime",
 )
 
 REPO = Path(__file__).resolve().parents[2]
