@@ -534,10 +534,19 @@ export async function readChainFacts(input: {
   lookbackBlocks: number;
 }): Promise<ChainFacts> {
   const rpc = rpcClient(input.rpcUrl, input.fetchImpl);
-  const [receipt, headHex] = await Promise.all([
+  const [receipt, headHex, chainIdHex] = await Promise.all([
     rpc<RpcReceipt | null>("eth_getTransactionReceipt", [input.tx]),
     rpc<string>("eth_blockNumber", []),
+    rpc<string>("eth_chainId", []),
   ]);
+  // Never sign a Base (eip155:8453) receipt from another chain's RPC.
+  if (
+    typeof chainIdHex !== "string" ||
+    !/^0x[0-9a-fA-F]+$/.test(chainIdHex) ||
+    BigInt(chainIdHex) !== 8453n
+  ) {
+    throw new ChainReadError("eth_chainId: not_base");
+  }
   const headBlock = hexToNumber(headHex);
   if (!receipt) return { found: false, headBlock };
 
@@ -1198,8 +1207,32 @@ export function receiptOpenApiPaths(): Record<string, unknown> {
 async function readBoundedText(request: Request): Promise<string | null> {
   const claimed = request.headers.get("content-length");
   if (claimed && Number(claimed) > MAX_BODY_BYTES) return null;
-  const text = await request.text();
-  return new TextEncoder().encode(text).length > MAX_BODY_BYTES ? null : text;
+  // Read incrementally so a streamed or unlabeled body is never fully buffered.
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 function hydrateSettleEnv(env: ReceiptEnv | undefined): void {

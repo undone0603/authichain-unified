@@ -122,7 +122,7 @@ function paymentHeader(p: Record<string, unknown> = {}) {
           from: BUYER,
           value: "10000",
           nonce: `0x${nonceSeq.toString(16).padStart(64, "0")}`,
-          validBefore: String(Math.floor(Date.now() / 1000) + 300),
+          validBefore: String(Math.floor(NOW.getTime() / 1000) + 300),
         },
       },
       ...p,
@@ -139,6 +139,7 @@ type ChainOpts = {
   selector?: string;
   fundingLogs?: number;
   failMethod?: string;
+  chainId?: string;
 };
 
 function chainFetch(payTo: string, o: ChainOpts = {}) {
@@ -157,6 +158,9 @@ function chainFetch(payTo: string, o: ChainOpts = {}) {
       switch (req.method) {
         case "eth_blockNumber":
           result = "0x3f0d0f0"; // 66,113,776
+          break;
+        case "eth_chainId":
+          result = o.chainId ?? "0x2105"; // 8453 (Base)
           break;
         case "eth_getTransactionReceipt": {
           if (o.receipt === "none") {
@@ -921,7 +925,7 @@ describe("money path safety", () => {
         payer: BUYER,
         amount: "5000",
         network: "eip155:8453",
-        validBefore: String(Math.floor(Date.now() / 1000) + 300),
+        validBefore: String(Math.floor(NOW.getTime() / 1000) + 300),
       })
     ).toString("base64");
     const res = (await tryHandleX402Receipt(
@@ -989,7 +993,7 @@ describe("money path safety", () => {
     expect(receiptLookbackBlocks("0")).toBe(0);
     expect(
       Math.ceil((RECEIPT_MAX_LOOKBACK_BLOCKS + 1) / RECEIPT_LOGS_CHUNK_BLOCKS) +
-        5
+        6
     ).toBeLessThan(50);
     expect(receiptRpcUrl(undefined)).toBe("https://base-rpc.publicnode.com/");
     expect(receiptRpcUrl("http://insecure.example")).toBeNull();
@@ -1072,5 +1076,42 @@ describe("approved wording", () => {
       expect(BANNED.test(await res.text())).toBe(false);
     }
     expect(receiptOutputExample()).toBeTruthy();
+  });
+});
+
+describe("gate fixes (Research #2849)", () => {
+  it("RPC on a non-Base chain: 503 before settlement, no receipt, marker released", async () => {
+    const { res, settle, store } = await paidCall({ chainId: "0x1" });
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("chain_read_unavailable");
+    expect(settle).not.toHaveBeenCalled();
+    expect(store.m.size).toBe(0);
+  });
+  it("streamed body over 8 KB without Content-Length is 413 before any read or settle", async () => {
+    const { env } = await configuredEnv();
+    const settle = okSettle();
+    const chunk = new TextEncoder().encode("x".repeat(4096));
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (sent++ < 64) c.enqueue(chunk);
+        else c.close();
+      },
+    });
+    const req = new Request(`https://authichain.com${RECEIPT_PATH}`, {
+      method: "POST",
+      headers: { "X-PAYMENT": paymentHeader() },
+      body: stream,
+      // @ts-expect-error undici needs duplex for streamed bodies
+      duplex: "half",
+    });
+    const res = (await tryHandleX402Receipt(req, env, {
+      now: NOW,
+      settle,
+      replayStore: kvStub(),
+    }))!;
+    expect(res.status).toBe(413);
+    expect(sent).toBeLessThan(64);
+    expect(settle).not.toHaveBeenCalled();
   });
 });
