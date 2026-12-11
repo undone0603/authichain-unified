@@ -130,7 +130,7 @@ capabilities:
     source: agentz/core/signature.py
     entrypoint: {adapter: local_signature, function: check_scan_signature}
     isolation: node_permission_model
-    auth: AGENTZ_TRUSTED_ISSUERS plus pinned Node 24.24.0 or newer
+    auth: AGENTZ_TRUSTED_ISSUERS plus pinned Node 26.15.0 or newer (Permission Model denies network by default)
     risk: host_executable_verifier
     policy_capability: test_isolated
     status: AVAILABLE
