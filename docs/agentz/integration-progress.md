@@ -13,14 +13,14 @@ secrets or sensitive outputs belong here.
 
 ## Capability registry
 
-`agentz/capabilities/registry.yaml` lists 21 capabilities. List them with
+`agentz/capabilities/registry.yaml` lists 22 capabilities. List them with
 `python -m agentz.cli capabilities list`.
 
 | Status | Count | Notes |
 | --- | --- | --- |
 | AVAILABLE | 11 | 7 free hosted MCP tools, the A2A agent card, the on-chain x402 revenue counter, the verify_request workflow, and the settlement proof |
-| INTEGRATION_READY | 2 | Control plane, taskmarket pick |
-| BLOCKED | 5 | Paid x402 verify, paid A2A evidence skill, local /scan verifier (owner pause), x402 settlement, Stripe billing. **Update 2026-12-11:** the local /scan verifier is no longer blocked by the owner pause; it is now INTEGRATION_READY and still not executable (see below). |
+| INTEGRATION_READY | 4 | Control plane, taskmarket pick, reqbin REST MCP, local /scan verifier (owner pause lifted 2026-12-11; still not executable) |
+| BLOCKED | 4 | Paid x402 verify, paid A2A evidence skill, x402 settlement, Stripe billing |
 | PROPOSED | 3 | StrainChain, GovChain, GS1 resolver. Not yet inspected deeply. |
 
 ## Completed slices
