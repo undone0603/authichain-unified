@@ -16,6 +16,15 @@ from agentz.core.modes import ExecutionContext, Mode
 from agentz.workflows.handlers import authichain_worker_outreach as handler
 
 
+import pytest
+
+@pytest.fixture(autouse=True)
+def synthetic_test_authority(monkeypatch):
+    # Test-only seam; dedicated boundary tests assert the default deny.
+    monkeypatch.setattr("agentz.core.execution_boundary.require_isolated_capability_broker", lambda *a, **k: None)
+    monkeypatch.setattr("agentz.core.delegation.execution_authority_denial", lambda *a, **k: None)
+
+
 def make_ctx() -> ExecutionContext:
     return ExecutionContext(mode=Mode.AUTO, workflow_id="test-worker-outreach", verbose=False)
 
