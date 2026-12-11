@@ -41,13 +41,14 @@ app.add_middleware(
 )
 
 # Runtime HOLD: the current Python service has no isolated capability broker.
-# Deny every non-read-only HTTP method before authentication dependencies,
-# request parsing, imports, or route handlers can perform work.
+# This hard-coded release gate defaults ON. Do not make it environment-, request-,
+# or API-configurable: production must deny writes before auth, parsing, or handlers.
+AGENTZ_RUNTIME_HOLD = True
 SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 @app.middleware("http")
 async def deny_mutating_http_requests(request: Request, call_next):
-    if request.method.upper() not in SAFE_HTTP_METHODS:
+    if AGENTZ_RUNTIME_HOLD and request.method.upper() not in SAFE_HTTP_METHODS:
         return JSONResponse(
             status_code=503,
             content={
