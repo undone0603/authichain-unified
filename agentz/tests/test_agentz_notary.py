@@ -148,7 +148,9 @@ def test_input_and_calendar_failures(key):
 # ------------------------------------------------------------------ API
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    # Exercise endpoint authentication in-process; production remains held.
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", False)
     return TestClient(api.app)
 
 
