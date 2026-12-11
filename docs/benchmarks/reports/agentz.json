@@ -1,0 +1,28 @@
+{
+  "lane": "AgentZ",
+  "status": "HARNESS_ADDED_NOT_RUN",
+  "source_commit": "507bf8615754a6bbc849cfd7ae340224e28a53a3",
+  "source": "agentz.api.main:app",
+  "harness": "agentz/bench/read_only_service_bench.py",
+  "endpoints": [
+    "GET /health",
+    "GET /identity"
+  ],
+  "network": "in-process ASGITransport; no listening socket",
+  "attempted": null,
+  "completed": null,
+  "errors": null,
+  "latency_ms": {
+    "p50": null,
+    "p95": null,
+    "p99": null
+  },
+  "peak_rss_kib": null,
+  "throughput_calls_per_minute": null,
+  "limitations": [
+    "not deployed-container throughput",
+    "read-only endpoints only",
+    "no workflow/action execution",
+    "not run in this session; Local Runner remains paused"
+  ]
+}

@@ -61,6 +61,7 @@ import { sealBaseline } from "../../../src/lib/seal-baseline";
 import {
   readSeal,
   guardedForward,
+  supabaseReplayStore,
   scopedReplayStore,
   resolvePaidSealVerify,
   type ReplayStore,
@@ -86,7 +87,7 @@ export type X402Env = X402EnvVars &
     X402_FREE_IP_SALT?: string;
     /** [vars] in wrangler.toml; edge router derives the same via paidVerifyPath. */
     X402_PAID_VERIFY_PATH?: string;
-    /** KV namespace for the x402 replay guard (CFA-343). */
+    /** Test seam only; production Cloudflare KV lacks atomic lifecycle methods. */
     X402_REPLAY_KV?: ReplayStore;
   };
 
@@ -103,6 +104,20 @@ const JSON_HEADERS = {
   "CDN-Cache-Control": "no-store",
   "Content-Type": "application/json; charset=utf-8",
 };
+
+/** Paid verification uses the durable Supabase Postgres replay ledger.
+ * KV-only bindings are deliberately not accepted for settlement protection. */
+function paidReplayStore(
+  env: X402Env | undefined,
+  opts: X402Options | undefined
+): ReplayStore | null {
+  if (opts && "replayStore" in opts) return opts.replayStore ?? null;
+  const injected = env?.X402_REPLAY_KV;
+  if (injected?.claim && injected.release && injected.settle) {
+    return scopedReplayStore(injected, "authichain-com");
+  }
+  return supabaseReplayStore(sealLookupCredentials(env), opts?.fetchImpl ?? fetch);
+}
 
 function json(
   status: number,
@@ -506,9 +521,7 @@ async function agentVerify(
     description: X402_RESOURCE_DESCRIPTION,
     env,
     fetchImpl: opts?.fetchImpl,
-    replayStore:
-      opts?.replayStore ??
-      scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
+    replayStore: paidReplayStore(env, opts),
   });
   if (decision.action === "answer") {
     return json(decision.status, decision.body, decision.headers);
@@ -517,9 +530,7 @@ async function agentVerify(
     const sealReq = parseSealRequest(coerceSealBody(parseJsonObject(bodyText)));
     return guardedForward({
       proofHeader,
-      replayStore:
-        opts?.replayStore ??
-        scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
+      replayStore: paidReplayStore(env, opts),
       sealId: sealReq.ok ? sealReq.sealId : null,
       forward: () =>
         forwardPaidVerify(verifyApp, request, proofHeader, bodyText),

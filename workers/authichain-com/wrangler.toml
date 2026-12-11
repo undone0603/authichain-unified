@@ -241,12 +241,9 @@ name = "READINESS_SIGN_RATE_LIMITER"
 namespace_id = "8491"
 simple = { limit = 10, period = 60 }
 
-# x402 replay guard (CFA-343/351). Namespace created 2026-10-16 (PM-approved);
-# delete it if #1900 does not ship.
-[[kv_namespaces]]
-binding = "X402_REPLAY_KV"
-id = "ab391dc529884161bd84707d7627a9f0"
-
+# Paid x402 replay protection is backed by Supabase Postgres RPCs.
+# SUPABASE_SERVICE_ROLE_KEY must be provisioned as a Worker secret before
+# paid settlement is enabled. Without it, paid verification fails closed.
 # Optional email opt-in from the free checks (email_optins, migrations/0001 + 0002 country/unsub).
 # Existing AuthiChain-owned D1, $0. Rollback: delete this block.
 [[d1_databases]]
