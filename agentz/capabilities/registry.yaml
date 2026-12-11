@@ -129,9 +129,9 @@ capabilities:
     auth: AGENTZ_TRUSTED_ISSUERS plus node on PATH
     risk: host_executable_verifier
     policy_capability: test_isolated
-    status: BLOCKED
+    status: INTEGRATION_READY
     agentz_executable: false
-    blocker: Owner pause on new host-executable verifier/signer features until the port 8000 runtime is reconciled with its protected build artifact. Use authichain.mcp.verify_record instead.
+    missing: Not yet wired as a registry-invocable adapter. Host-executable capabilities stay non-executable here. The owner pause on new host-executable verifier/signer features was lifted by Zachary Kietzman on 2026-12-11 (5:03 AM ET, "OWNER PAUSE — LIFT"); the port 8000 runtime hold was lifted at the same time ("RUNTIME HOLD — LIFT"). Previously BLOCKED by that pause. Use authichain.mcp.verify_record for hosted verification.
   - id: agentz.control_plane.state
     name: Deployment control plane state
     purpose: Normalized GitHub/Vercel/Cloudflare deployment state and a conservative release gate.
