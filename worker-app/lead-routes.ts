@@ -488,6 +488,8 @@ type CapturedLead = {
 
 /** Lead source from /is-this-real; must not trigger outbound webhooks. */
 export const NO_OUTBOUND_SOURCE = "is-this-real";
+/** Battery gap-map consent authorizes one fixed follow-up only; never enrich or fan out to CRM/webhooks. */
+export const BATTERY_GAP_OPTIN_SOURCE = "battery-passport-gap-map";
 
 async function runLeadAutomation(c: LeadContext, lead: CapturedLead) {
   try {
@@ -566,6 +568,16 @@ async function runLeadAutomation(c: LeadContext, lead: CapturedLead) {
   }
 }
 
+function hasBatteryGapConsentSummary(message: unknown): boolean {
+  if (typeof message !== "string" || !message.startsWith("battery-passport-gap:v1:")) return false;
+  try {
+    const parsed = JSON.parse(message.slice("battery-passport-gap:v1:".length)) as Record<string, unknown>;
+    return parsed.consentVersion === "BP-GAP-FOLLOWUP-v2";
+  } catch {
+    return false;
+  }
+}
+
 function clip(value: unknown, max: number): string | undefined {
   const v = str(value);
   return v === undefined
@@ -607,6 +619,13 @@ async function handleLeadCapture(c: LeadContext) {
     source,
     c.req.header("origin")
   );
+  if (source === BATTERY_GAP_OPTIN_SOURCE && (
+    str(body.consent) !== "yes" ||
+    str(body.consent_version) !== "BP-GAP-FOLLOWUP-v2" ||
+    !hasBatteryGapConsentSummary(body.message)
+  )) {
+    return c.json({ error: "Explicit one-email consent required" }, 400);
+  }
   if (estateFooter && str(body.consent) !== "yes") {
     return c.json({ error: "Consent required" }, 400);
   }
@@ -646,7 +665,7 @@ async function handleLeadCapture(c: LeadContext) {
     let { error } = await admin
       .from("lead_captures")
       .insert({ ...base, ...formFields });
-    if (error && isMissingColumnError(error)) {
+    if (error && isMissingColumnError(error) && source !== BATTERY_GAP_OPTIN_SOURCE) {
       // Migration 20261002125000 not applied yet: keep the lead, drop the extras.
       console.warn(
         "[lead-capture] form-field columns missing; stored base row"
@@ -670,7 +689,9 @@ async function handleLeadCapture(c: LeadContext) {
 
   // Estate footer captures are 1-to-1 follow-up only. Privacy names HubSpot
   // for paid orders, so Apollo/Make/n8n/HubSpot must not run here.
-  if (!estateFooter) await background(c, runLeadAutomation(c, lead));
+  if (!estateFooter && source !== BATTERY_GAP_OPTIN_SOURCE) {
+    await background(c, runLeadAutomation(c, lead));
+  }
   return c.json({ ok: true });
 }
 
