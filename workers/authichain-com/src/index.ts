@@ -24,6 +24,7 @@ import {
   deliverDppCheckoutStarted,
 } from "./checkout-growth";
 import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
+import { tryHandleX402Receipt } from "./x402-receipt";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
 import { tryHandleMcp } from "./mcp-routes";
@@ -3287,6 +3288,16 @@ interface Env {
   RESEND_API_KEY?: string;
   /** Optional secret name only. Unset or empty: 503 before any write (fail closed). */
   IP_HASH_SALT?: string;
+  /** CD-23 receipt Ed25519 private key (secret). Unset: /api/x402/receipt is 503. Never commit. */
+  RECEIPT_SIGNING_KEY?: string;
+  /** CD-23 receipt kid (RFC 7638 thumbprint of the key). Zac picks it. */
+  RECEIPT_SIGNING_KID?: string;
+  /** CD-23 public JWKS URL that lists RECEIPT_SIGNING_KID. */
+  RECEIPT_JWKS_URL?: string;
+  /** CD-23 optional https Base JSON-RPC (default base-rpc.publicnode.com). */
+  RECEIPT_RPC_URL?: string;
+  /** CD-23 optional funding lookback in blocks (default 1,000,000, max 2,000,000). */
+  RECEIPT_LOOKBACK_BLOCKS?: string;
 }
 
 const APP_WORKER_TIMEOUT_MS_DEFAULT = 4000;
@@ -3754,6 +3765,10 @@ receipt reference. Do not send card details.</p>
     // otherwise proxies to APP_WORKER, whose route table does not own this path.
     const certificateRegistry = await tryHandleCertificateRegistry(request, env);
     if (certificateRegistry) return certificateRegistry;
+    // CD-23: paid receipt (POST /api/x402/receipt). 503 before any quote
+    // until RECEIPT_SIGNING_KEY + RECEIPT_SIGNING_KID + RECEIPT_JWKS_URL are set.
+    const x402Receipt = await tryHandleX402Receipt(request, env);
+    if (x402Receipt) return x402Receipt;
     const x402 = await tryHandleX402(request, env, env.VERIFY_APP);
     if (x402) return x402;
     // /mcp/free: free-only sibling for the marketplace plugin (Advisor ruling B).
