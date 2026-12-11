@@ -36,7 +36,7 @@ PROTOCOL_VERIFIER = (REPO_ROOT / "protocol" / "verifier.mjs").resolve()
 TIMEOUT_SECONDS = 5.0
 MAX_INPUT_BYTES = 256 * 1024
 MAX_OUTPUT_BYTES = 64 * 1024
-MIN_NODE_VERSION = (24, 24, 0)
+MIN_NODE_VERSION = (26, 15, 0)
 
 
 def trusted_issuers() -> set[str]:
