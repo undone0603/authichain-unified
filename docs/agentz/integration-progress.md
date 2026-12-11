@@ -211,10 +211,12 @@ secrets or sensitive outputs belong here.
   (`feat/agentz-local-signature-adapter-20261211`) wires the one-function
   `agentz.scan.local_signature` adapter with `agentz_executable: true`.
 - That exception is limited to `check_scan_signature(record, anchor,
-  expected_subject)`: Node 24.24.0+ permission model, exact reference verifier
-  read access, bounded JSON input/output, fixed timeout and heap limit. It does
-  not invoke `POST /scan`, Supabase, QRON rewards, signing, payments or network
-  MCP. The protected image workflow now includes the verifier module.
+  expected_subject)`: pinned Node 26.15.0 LTS Permission Model, default-deny
+  network access, exact reference-verifier read access, bounded JSON
+  input/output, fixed timeout and heap limit. It does not invoke `POST /scan`,
+  Supabase, QRON rewards, signing, payments or hosted MCP. The protected image
+  workflow now includes the verifier module. Node 26.15.0 is the 2026-12-09
+  security release; verify the published archive SHA-256 in the Docker build.
 - This is source-branch readiness only. The current Port 8000 image has not
   been rebuilt or deployed from this branch; runtime verification remains a
   separate operator/reviewer acceptance step.
