@@ -85,6 +85,8 @@ class AsyncCapabilityExecutor:
         self._validators: dict[str, Any] = {}
         self._discovered = False
         self._discover_lock = asyncio.Lock()
+        # Bound local Node child processes separately from hosted HTTP concurrency.
+        self._local_signature_semaphore = asyncio.Semaphore(2)
         self._inflight_keys: set[str] = set()
         self._done_keys: set[str] = set()
         self.stats = ExecutorStats()
@@ -212,9 +214,10 @@ class AsyncCapabilityExecutor:
         if tool_name is None:
             from agentz.integrations.authichain_mcp import LocalSignatureClient
             try:
-                out = await LocalSignatureClient(self.registry).acall(
-                    call.capability_id, call.arguments
-                )
+                async with self._local_signature_semaphore:
+                    out = await LocalSignatureClient(self.registry).acall(
+                        call.capability_id, call.arguments
+                    )
             except CapabilityError as exc:
                 res.error = exc.code
                 self.stats.failed += 1
