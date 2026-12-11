@@ -64,15 +64,36 @@ def _utf16_key(s: str) -> bytes:
     return s.encode("utf-16-be", "surrogatepass")
 
 
-def canonicalize(value: Json) -> str:
-    """Return RFC 8785 JCS canonical JSON, rejecting values outside its domain.
+def _ecmascript_json_value(value: Json) -> Json:
+    """Map Python JSON values to the ECMAScript IEEE-754 JSON data model."""
+    if value is None or isinstance(value, (str, bool, float)):
+        return value
+    if isinstance(value, int):
+        try:
+            # JavaScript JSON.parse represents every JSON number as binary64.
+            # Convert Python's arbitrary-precision integers the same way.
+            return float(value)
+        except OverflowError as exc:
+            raise ValueError("JSON integer is outside the IEEE-754 range") from exc
+    if isinstance(value, (list, tuple)):
+        return [_ecmascript_json_value(item) for item in value]
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise ValueError("RFC 8785 object keys must be strings")
+        return {key: _ecmascript_json_value(item) for key, item in value.items()}
+    raise ValueError(f"not a JSON value: {type(value).__name__}")
 
-    The rfc8785 implementation uses ECMAScript-compatible IEEE-754 number
-    serialization and rejects unsafe integers, non-finite numbers, and
-    malformed Unicode instead of silently producing different signing bytes.
+
+def canonicalize(value: Json) -> str:
+    """Return RFC 8785 JCS canonical JSON using ECMAScript number semantics.
+
+    Python integers are first rounded to IEEE-754 binary64, just as JavaScript
+    JSON.parse does. Exact large integer identifiers or amounts should be
+    represented as strings in signed records, not JSON numbers.
     """
     try:
-        return rfc8785.dumps(value).decode("utf-8")
+        normalized = _ecmascript_json_value(value)
+        return rfc8785.dumps(normalized).decode("utf-8")
     except rfc8785.CanonicalizationError as exc:
         raise ValueError(f"not valid RFC 8785 JSON data: {exc}") from exc
 
