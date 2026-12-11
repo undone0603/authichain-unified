@@ -8,9 +8,12 @@
 #   PROPOSED           no verified working implementation
 #
 # Only entries with `agentz_executable: true` can be invoked by
-# agentz/integrations/authichain_mcp.py, and only when the live server's MCP
-# annotations also say readOnlyHint=true and destructiveHint=false. Everything
-# financial, signing, privileged or host-executable stays non-executable here.
+# agentz/integrations/authichain_mcp.py. Hosted MCP calls require live
+# readOnlyHint=true and destructiveHint=false. The single local_signature
+# exception is restricted to check_scan_signature under the Node permission
+# model, with bounded record/anchor input; /scan and all other host executables
+# remain non-executable. Financial, signing and privileged capabilities remain
+# governed and non-executable here.
 # A source file, route or passing mock is not evidence of a working capability.
 schema_version: 1
 registry_version: 1
@@ -122,16 +125,18 @@ capabilities:
 
   # ---- Discovered, not connected through this registry yet.
   - id: agentz.scan.local_signature
-    name: Local signed-record verification on /scan
-    purpose: Verify a scan's signed record on the AgentZ host via protocol/verifier.mjs.
+    name: Local signed-record signature check
+    purpose: Check an input record's signature, issuer trust and subject binding locally without calling the stateful /scan route.
     source: agentz/core/signature.py
-    entrypoint: {adapter: rest, route: POST /scan}
-    auth: AGENTZ_TRUSTED_ISSUERS plus node on PATH
+    entrypoint: {adapter: local_signature, function: check_scan_signature}
+    isolation: node_permission_model
+    auth: AGENTZ_TRUSTED_ISSUERS plus pinned Node 24.24.0 or newer
     risk: host_executable_verifier
     policy_capability: test_isolated
-    status: INTEGRATION_READY
-    agentz_executable: false
-    missing: Not yet wired as a registry-invocable adapter. Host-executable capabilities stay non-executable here. The owner pause on new host-executable verifier/signer features was lifted by Zachary Kietzman on 2026-12-11 (5:03 AM ET, "OWNER PAUSE — LIFT"); the port 8000 runtime hold was lifted at the same time ("RUNTIME HOLD — LIFT"). Previously BLOCKED by that pause. Use authichain.mcp.verify_record for hosted verification.
+    status: AVAILABLE
+    agentz_executable: true
+    evidence: LocalSignatureClient invokes only check_scan_signature(record, anchor, expected_subject); its Node child is permission-restricted, bounded to 256 KiB input/64 KiB output/5 seconds/64 MiB heap and reads only protocol/verifier.mjs. The adapter does not call POST /scan, Supabase, signing, payment or QRON rewards. Included in the next protected host image build; current running image has not been rebuilt or deployed.
+    owner_authorization: Owner lifted the local host-verifier pause on 2026-12-11 at 5:03 AM ET. This registry flag is source-level invocation eligibility only; it is not a production deployment or runtime acceptance.
   - id: agentz.control_plane.state
     name: Deployment control plane state
     purpose: Normalized GitHub/Vercel/Cloudflare deployment state and a conservative release gate.
