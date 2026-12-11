@@ -191,10 +191,33 @@ def test_local_signature_adapter_rejects_large_or_extra_arguments(monkeypatch, t
     assert exc.value.code == "invalid_arguments"
 
 
-def test_local_signature_adapter_does_not_use_hosted_transport(tmp_path):
+def test_cli_local_signature_dispatch_bypasses_hosted_mcp(monkeypatch, tmp_path, capsys):
     reg = m.load_registry(write(tmp_path, [local_signature_entry()]))
-    result = m.LocalSignatureClient(reg)
-    assert isinstance(result, m.LocalSignatureClient)
+    monkeypatch.setattr(m, "load_registry", lambda: reg)
+
+    async def fake_check(record, anchor, expected_subject):
+        return {"signature_valid": None, "reason": "no_trusted_issuers", "verdict": None}
+
+    import agentz.core.signature as signature_module
+    monkeypatch.setattr(signature_module, "check_scan_signature", fake_check)
+
+    def forbidden_hosted_client(*_args, **_kwargs):
+        raise AssertionError("local adapter must not instantiate a hosted MCP client")
+
+    monkeypatch.setattr(m, "HostedMCPClient", forbidden_hosted_client)
+    args = {
+        "record": {"proof": {}},
+        "anchor": None,
+        "expected_subject": "urn:test:one",
+    }
+    assert m.cli_capabilities(
+        "call",
+        capability_id="agentz.scan.local_signature",
+        args_json=json.dumps(args),
+    ) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["adapter"] == "local_signature"
+    assert out["result"]["signature_valid"] is None
 
 
 def test_call_returns_parsed_receipt(registry):
