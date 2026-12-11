@@ -40,7 +40,7 @@ class UnsupportedAlgorithmTests(unittest.TestCase):
             "@context": [],
             "type": ["VerifiableCredential", "ProvenanceRecord"],
             "issuer": "did:example:issuer",
-            "validFrom": "2026-01-01T00:00:00Z",
+            "validFrom": valid_from,
             "credentialSubject": {"id": "urn:example:item"},
             "proof": {
                 "type": AUTHICHAIN_MLDSA_PROOF_TYPE,
@@ -92,7 +92,7 @@ class WycheproofKnownAnswerTests(unittest.TestCase):
 
 @unittest.skipUnless(_mldsa is not None, "requires cryptography>=48 with ML-DSA support")
 class AuthiChainRecordTests(unittest.TestCase):
-    def _signed_record(self, algorithm, created="2026-01-01T00:00:00Z"):
+    def _signed_record(self, algorithm, created="2026-01-01T00:00:00Z", valid_from="2026-01-01T00:00:00Z", valid_until=None):
         classes = {
             "ML-DSA-44": _mldsa.MLDSA44PrivateKey,
             "ML-DSA-65": _mldsa.MLDSA65PrivateKey,
@@ -122,6 +122,8 @@ class AuthiChainRecordTests(unittest.TestCase):
                 "context": AUTHICHAIN_MLDSA_CONTEXT,
             },
         }
+        if valid_until is not None:
+            record["validUntil"] = valid_until
         signature = private.sign(signing_bytes(record), context=AUTHICHAIN_MLDSA_CONTEXT.encode("ascii"))
         record["proof"]["proofValue"] = "z" + base58_encode(signature)
         trusted = {key_id: {"issuer": issuer, "cryptosuite": algorithm, "publicKeyHex": public.hex()}}
@@ -175,6 +177,53 @@ class AuthiChainRecordTests(unittest.TestCase):
         )
         result = verify_mldsa_record(record, trusted, now=NOW)
         self.assertIn("proof_created_malformed", result["reasons"])
+
+    def test_validity_fields_require_explicit_rfc3339_offsets(self):
+        bad_from, trusted = self._signed_record(
+            "ML-DSA-44", valid_from="2026-01-01T00:00:00"
+        )
+        self.assertIn(
+            "validFrom_malformed",
+            verify_mldsa_record(bad_from, trusted, now=NOW)["reasons"],
+        )
+        bad_until, trusted = self._signed_record(
+            "ML-DSA-44", valid_until="2026-06-01T00:00:00"
+        )
+        self.assertIn(
+            "validUntil_malformed",
+            verify_mldsa_record(bad_until, trusted, now=NOW)["reasons"],
+        )
+
+    def test_validity_window_end_is_inclusive(self):
+        at_end, trusted = self._signed_record(
+            "ML-DSA-44",
+            valid_from="2026-06-01T00:00:00Z",
+            valid_until="2026-06-01T00:00:00Z",
+        )
+        self.assertEqual(
+            verify_mldsa_record(at_end, trusted, now=NOW)["verdict"],
+            "valid-unanchored",
+        )
+        expired, trusted = self._signed_record(
+            "ML-DSA-44",
+            valid_from="2026-01-01T00:00:00Z",
+            valid_until="2026-05-31T23:59:59.999999Z",
+        )
+        self.assertIn(
+            "expired",
+            verify_mldsa_record(expired, trusted, now=NOW)["reasons"],
+        )
+
+    def test_presigning_before_valid_from_is_permitted(self):
+        record, trusted = self._signed_record(
+            "ML-DSA-44",
+            created="2026-01-01T00:00:00Z",
+            valid_from="2026-06-01T00:00:00Z",
+        )
+        self.assertEqual(
+            verify_mldsa_record(record, trusted, now=NOW)["verdict"],
+            "valid-unanchored",
+        )
 
     def test_extra_proof_fields_are_rejected(self):
         record, trusted = self._signed_record("ML-DSA-44")
