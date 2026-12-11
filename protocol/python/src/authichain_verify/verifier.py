@@ -4,8 +4,8 @@
 
 Implements the AuthiChain Verification Specification v0.1.0 and the offline
 check of v0.1 attestation seals (compact JWS) against a JWKS. Runs offline;
-nothing here contacts an AuthiChain server. Its only dependency is
-``cryptography`` (for Ed25519).
+nothing here contacts an AuthiChain server. Dependencies are ``cryptography``
+(for Ed25519) and ``rfc8785`` (for JSON Canonicalization Scheme serialization).
 
 The JavaScript verifier is the reference. This port must pass the same
 conformance fixtures (protocol/conformance, ``--strict``) and the same unit
