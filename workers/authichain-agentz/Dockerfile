@@ -55,14 +55,14 @@ EOF
 # executable is copied into the final image; no npm packages are installed.
 FROM python:3.12-slim AS node_runtime
 ARG TARGETARCH
-ARG NODE_VERSION=24.24.0
+ARG NODE_VERSION=26.15.0
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
     case "$TARGETARCH" in \
-      arm64) node_arch="arm64"; node_sha="1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31" ;; \
-      amd64) node_arch="x64"; node_sha="e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17" ;; \
+      arm64) node_arch="arm64"; node_sha="9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af" ;; \
+      amd64) node_arch="x64"; node_sha="8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6" ;; \
       *) echo "unsupported Node target architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
     archive="node-v${NODE_VERSION}-linux-${node_arch}.tar.xz"; \
@@ -71,7 +71,7 @@ RUN set -eux; \
     mkdir -p /out; \
     tar -xJf "/tmp/${archive}" --strip-components=1 -C /out; \
     test "$(/out/bin/node --version)" = "v${NODE_VERSION}"; \
-    /out/bin/node --permission --eval 'process.stdout.write("permission-model-ok")' | grep -qx "permission-model-ok"; \
+    /out/bin/node --permission --eval 'if (process.permission.has("net")) process.exit(1); process.stdout.write("permission-model-net-denied")' | grep -qx "permission-model-net-denied"; \
     rm -f "/tmp/${archive}"
 
 FROM python:3.12-slim
@@ -152,11 +152,13 @@ RUN mkdir -p /app/agentz/logs \
 
 USER agentz
 # Build-time regression under the real default runtime UID, never root.
-RUN printf '%s' '{"record":null,"anchor":null}' \
-    | /opt/node/bin/node --permission \
-        --allow-fs-read=/app/agentz/core/verify_record.mjs,/app/protocol/verifier.mjs \
-        /app/agentz/core/verify_record.mjs \
-    | grep -q '"verdict":"invalid"' \
+RUN /opt/node/bin/node --permission \
+        --eval 'if (process.permission.has("net")) process.exit(1)' \
+    && printf '%s' '{"record":null,"anchor":null}' \
+        | /opt/node/bin/node --permission \
+            --allow-fs-read=/app/protocol/verifier.mjs \
+            /app/agentz/core/verify_record.mjs \
+        | grep -q '"verdict":"invalid"' \
     && python - <<'EOF'
 import errno, os
 from pathlib import Path
