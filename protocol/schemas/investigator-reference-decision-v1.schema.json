@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authichain.com/schemas/investigator-reference-decision/v1",
+  "title": "Investigator Reference Decision v1 (Non-Identifying)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema","version","case_ref","completed_at","attestations","source_independence","verifier_independence","notarization"],
+  "properties": {
+    "schema": {"const":"https://authichain.com/schemas/investigator-reference-decision/v1"},
+    "version": {"const":"1.0"},
+    "case_ref": {"type":"string","pattern":"^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"},
+    "completed_at": {"type":"string","format":"date-time"},
+    "attestations": {
+      "type":"array","minItems":3,"maxItems":3,
+      "items": {
+        "type":"object","additionalProperties":false,
+        "required":["identity_resolved","distinct_person_confirmed","separate_independent_submission_confirmed","first_hand_knowledge_confirmed","relationship_basis_confirmed","consent_confirmed","supporting_evidence_reviewed","relationship_basis"],
+        "properties": {
+          "identity_resolved":{"const":true},
+          "distinct_person_confirmed":{"const":true},
+          "separate_independent_submission_confirmed":{"const":true},
+          "first_hand_knowledge_confirmed":{"const":true},
+          "relationship_basis_confirmed":{"const":true},
+          "consent_confirmed":{"const":true},
+          "supporting_evidence_reviewed":{"const":true},
+          "relationship_basis":{"enum":["client","professional","observer"]}
+        }
+      }
+    },
+    "source_independence": {
+      "type":"object","additionalProperties":false,
+      "required":["separate_interviews_completed","cross_attestor_contact_assessed","shared_drafting_and_coaching_assessed","coercion_and_pressure_assessed","common_incentives_and_dependencies_assessed","common_evidence_sources_assessed","no_material_dependency_found"],
+      "properties": {
+        "separate_interviews_completed":{"const":true},
+        "cross_attestor_contact_assessed":{"const":true},
+        "shared_drafting_and_coaching_assessed":{"const":true},
+        "coercion_and_pressure_assessed":{"const":true},
+        "common_incentives_and_dependencies_assessed":{"const":true},
+        "common_evidence_sources_assessed":{"const":true},
+        "no_material_dependency_found":{"const":true}
+      }
+    },
+    "verifier_independence": {
+      "type":"object","additionalProperties":false,
+      "required":["independent_of_beneficiary","independent_of_authichain_operator","conflict_review"],
+      "properties": {
+        "independent_of_beneficiary":{"const":true},
+        "independent_of_authichain_operator":{"const":true},
+        "conflict_review":{"const":"clear"}
+      }
+    },
+    "notarization": {
+      "type":"object","additionalProperties":false,
+      "required":["investigator_and_notary_are_distinct","notary_identity_and_commission_verified","notary_conflict_review_clear","jurat_complete","act_date"],
+      "properties": {
+        "investigator_and_notary_are_distinct":{"const":true},
+        "notary_identity_and_commission_verified":{"const":true},
+        "notary_conflict_review_clear":{"const":true},
+        "jurat_complete":{"const":true},
+        "act_date":{"type":"string","format":"date","pattern":"^\\d{4}-\\d{2}-\\d{2}$"}
+      }
+    }
+  }
+}

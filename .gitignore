@@ -119,6 +119,14 @@ test-output.txt
 # Patch artifacts
 PATCH_EOF
 
+**/*.acv
+**/private-case/
+**/confidential-case-dossier.*
+**/investigator-decision.private.json
+**/reference-receipt*.jws
+**/reference-status*.jws
+.authichain-reference/
+
 # Sensitive data files
 gov_pursue_list.csv
 

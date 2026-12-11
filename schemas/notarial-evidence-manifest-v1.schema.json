@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authichain.com/schemas/notarial-evidence-manifest/v1",
+  "title": "AuthiChain Notarized Investigator Findings Manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "jurisdiction",
+    "act_type",
+    "act_date",
+    "notarized_instrument_sha256"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://authichain.com/schemas/notarial-evidence-manifest/v1"
+    },
+    "version": { "const": "1.0" },
+    "jurisdiction": { "const": "US-MI" },
+    "act_type": { "const": "jurat" },
+    "act_date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "notarized_instrument_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    }
+  }
+}

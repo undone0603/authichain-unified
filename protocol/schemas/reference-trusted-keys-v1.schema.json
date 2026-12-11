@@ -1,0 +1,27 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://authichain.com/schemas/reference-trusted-keys/v1",
+  "title":"Caller-Curated Reference Verifier Trust Registry v1",
+  "description":"Recipient-controlled trust input. A key's independent=true value must only be entered after an out-of-band independence and key-control review by an unrelated authority.",
+  "type":"object","additionalProperties":false,
+  "required":["schema","version","keys"],
+  "properties":{
+    "schema":{"const":"https://authichain.com/schemas/reference-trusted-keys/v1"},
+    "version":{"const":"1.0"},
+    "keys":{
+      "type":"array",
+      "items":{
+        "type":"object","additionalProperties":false,
+        "required":["issuer_id","key_id","public_key_pem","status","independent","permitted_purposes"],
+        "properties":{
+          "issuer_id":{"type":"string","pattern":"^(https://|did:|urn:)[^\\s]+$"},
+          "key_id":{"type":"string","pattern":"^sha256:[a-f0-9]{64}$"},
+          "public_key_pem":{"type":"string","pattern":"^-----BEGIN PUBLIC KEY-----"},
+          "status":{"enum":["trusted","suspended","retired","untrusted"]},
+          "independent":{"type":"boolean"},
+          "permitted_purposes":{"type":"array","uniqueItems":true,"items":{"enum":["human-reference-validation"]}}
+        }
+      }
+    }
+  }
+}

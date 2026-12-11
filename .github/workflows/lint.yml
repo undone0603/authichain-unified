@@ -203,6 +203,9 @@ jobs:
           node --experimental-strip-types --test
           scripts/autonomy/*.test.mjs
           scripts/ci/*.test.mjs
+          protocol/reference-cli.integration.test.mjs
+          protocol/reference-validation.test.mjs
+          protocol/notarial-evidence.test.mjs
           scripts/agent-adoption/*.test.mjs
           agentz/reqbin-rest-mcp/test/reqbin-rest.test.mjs
           scripts/alliances/a2a-card-evidence-audit.test.mjs
