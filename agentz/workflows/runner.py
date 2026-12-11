@@ -1,35 +1,21 @@
-"""
-agentz.workflows.runner
------------------------
-CLI runner for AgentZ workflow handlers. Invoked by GitHub Actions via:
-    python -m agentz.workflows.runner --handler <name> [--mode dry-run|confirm|auto]
+"""Deprecated AgentZ handler CLI — dispatch permanently disabled.
 
-Policy (#2289). This entry point fails closed:
-
-- The default mode is ``dry-run``. ``auto`` happens only when a caller asks for it,
-  with ``--mode auto`` or ``AGENTZ_MODE=auto``.
-- The handler is looked up in ``agentz/workflows/registry.yaml``. A handler with no
-  registry entry may only run in dry-run.
-- The risk firewall is applied with the registry entry's real ``risk_class``,
-  ``financial_limit_usd`` and ``requires_human_approval``, not placeholder values.
-  ``confirm_before_run`` also promotes AUTO to CONFIRM, as in ``agentz.core.runner``.
-- CONFIRM needs a person at a terminal. Without a TTY the run is refused rather than
-  left to hang or crash on ``input()``.
-
-Exit codes: 0 handler completed, 1 handler or argument error, 2 refused by policy.
+This entry point predates the shared runner admission boundary and imports
+handlers directly. It is retained only for command-line compatibility.
+Every mode is refused before registry lookup or handler import. Future
+execution must use the shared protected runner and its isolated capability
+broker; this legacy module must never be re-enabled as a dispatch path.
 """
 from __future__ import annotations
 
 import argparse
-import importlib
-import json
 import os
 import re
 import sys
 from pathlib import Path
 from typing import Optional
 
-from agentz.core.modes import ExecutionContext, Mode, parse_mode
+from agentz.core.modes import Mode
 
 POLICY_REFUSED = 2
 _HANDLER_NAME = re.compile(r"^[a-z0-9_]+$")
@@ -75,118 +61,38 @@ def _refuse(message: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m agentz.workflows.runner",
-        description="AgentZ Workflow Runner: executes a named handler module.",
+        description="Deprecated AgentZ handler runner (dispatch disabled).",
     )
     parser.add_argument(
         "--handler",
         required=True,
-        help="Handler name (module inside agentz.workflows.handlers).",
+        help="Legacy handler name; accepted for compatibility but never executed.",
     )
     parser.add_argument(
         "--mode",
         default=os.getenv("AGENTZ_MODE") or "dry-run",
         choices=["dry-run", "confirm", "auto"],
-        help="Execution mode. Defaults to dry-run; auto must be requested explicitly.",
+        help="Retained for compatibility; every mode is denied.",
     )
     parser.add_argument(
         "--params",
         type=str,
-        help="JSON string of parameters to pass to the handler.",
+        help="Retained for compatibility; parameters are never read or used.",
     )
-    parser.add_argument(
-        "--verbose",
-        action="store_true",
-        default=True,
-    )
+    parser.add_argument("--verbose", action="store_true", default=True)
     args = parser.parse_args(argv)
 
-    if not _HANDLER_NAME.match(args.handler):
+    if not _HANDLER_NAME.fullmatch(args.handler):
         print(f"[runner] ERROR: invalid handler name {args.handler!r}", file=sys.stderr)
         return 1
 
-    mode = parse_mode(args.mode)
-
-    params = {}
-    if args.params:
-        try:
-            params = json.loads(args.params)
-        except json.JSONDecodeError as e:
-            print(f"ERROR: Invalid JSON in --params: {e}", file=sys.stderr)
-            return 1
-
-    # --- Risk Firewall: real registry constraints, fail closed ---
-    from agentz.core.risk_firewall import assess_workflow
-
-    wf = resolve_registry_entry(args.handler)
-    if wf is None:
-        if mode != Mode.DRY_RUN:
-            return _refuse(
-                f"handler '{args.handler}' has no entry in agentz/workflows/registry.yaml; "
-                f"only dry-run is allowed for unregistered handlers (requested {mode.value})"
-            )
-        workflow_id = args.handler
-        print(f"[firewall] handler '{args.handler}' is unregistered; dry-run only")
-    else:
-        workflow_id = wf.id
-        risk_assessment = assess_workflow(
-            wf_id=wf.id,
-            risk_class=str(wf.risk_class),
-            financial_limit_usd=float(wf.financial_limit_usd or 0),
-            requires_human_approval=bool(wf.requires_human_approval),
-            current_mode=mode.value,
-            audit_log_path=AUDIT_LOG_PATH,
-            protocol_veto_active=os.getenv("AGENTZ_PROTOCOL_VETO", "").lower() in ("1", "true"),
-        )
-        if not risk_assessment.approved:
-            return _refuse(risk_assessment.reason)
-        if mode == Mode.AUTO and (
-            risk_assessment.escalated_mode == "confirm" or wf.confirm_before_run
-        ):
-            print(
-                f"[firewall] escalating {wf.id} to CONFIRM "
-                f"(risk={wf.risk_class}, confirm_before_run={wf.confirm_before_run})"
-            )
-            mode = Mode.CONFIRM
-
-    if mode == Mode.CONFIRM and not sys.stdin.isatty():
-        return _refuse(
-            f"'{workflow_id}' needs CONFIRM, and there is no terminal to confirm on. "
-            "Run it interactively, or use --mode dry-run."
-        )
-
-    ctx = ExecutionContext(mode=mode, workflow_id=workflow_id, verbose=args.verbose, parameters=params)
-
-    module_path = f"agentz.workflows.handlers.{args.handler}"
-    try:
-        handler_module = importlib.import_module(module_path)
-    except ModuleNotFoundError:
-        print(
-            f"[runner] ERROR: handler module '{module_path}' not found.\n"
-            f"  Available handlers live in agentz/workflows/handlers/*.py",
-            file=sys.stderr,
-        )
-        return 1
-
-    handler_fn = getattr(handler_module, "run", None)
-    if handler_fn is None:
-        print(
-            f"[runner] ERROR: '{module_path}' must define a run(ctx) function.",
-            file=sys.stderr,
-        )
-        return 1
-
-    print(f"[runner] Starting handler '{args.handler}' in mode='{mode.value}'")
-    try:
-        result = handler_fn(ctx)
-        print(f"[runner] Handler '{args.handler}' completed.")
-        if result:
-            print(f"[runner] Result: {result}")
-        return 0
-    except Exception as exc:  # noqa: BLE001
-        print(f"[runner] Handler '{args.handler}' failed: {exc}", file=sys.stderr)
-        import traceback
-        traceback.print_exc()
-        return 1
+    requested_mode = Mode(args.mode)
+    # Intentionally unconditional. Do not load the registry, apply a risk-mode
+    # exception, import a handler, or treat dry-run as a security boundary.
+    return _refuse(
+        f"legacy direct handler dispatch is disabled in mode '{requested_mode.value}'; "
+        "the isolated capability broker is not installed"
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover

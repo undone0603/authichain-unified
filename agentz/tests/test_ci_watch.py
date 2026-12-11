@@ -11,6 +11,15 @@ from agentz.workflows.handlers import ci_watch
 from agentz.workflows.handlers.ci_watch import GATE, RUNNER_UNITS, evaluate, run
 from agentz.workflows.handlers.gha_port import repo_root
 
+
+import pytest
+
+@pytest.fixture(autouse=True)
+def synthetic_test_authority(monkeypatch):
+    # Test-only seam; dedicated boundary tests assert the default deny.
+    monkeypatch.setattr("agentz.core.execution_boundary.require_isolated_capability_broker", lambda *a, **k: None)
+    monkeypatch.setattr("agentz.core.delegation.execution_authority_denial", lambda *a, **k: None)
+
 NOW = datetime(2026, 11, 19, 22, 0, tzinfo=timezone.utc)
 SHA = "9734e4131" + "0" * 31
 ALL_UP = {u: "active" for u in RUNNER_UNITS}

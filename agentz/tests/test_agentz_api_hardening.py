@@ -45,7 +45,10 @@ def _isolate(monkeypatch):
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    # Route/auth contract tests use the in-process test harness, not production.
+    # The production entrypoint remains held; a dedicated test below proves it.
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", False)
     return TestClient(api.app)
 
 
@@ -93,6 +96,18 @@ def test_cors_preflight_allows_apex_origin(client):
     )
     assert response.headers.get("access-control-allow-origin") == origin
     assert "*" not in (response.headers.get("access-control-allow-origin") or "")
+
+
+def test_runtime_hold_blocks_non_safe_methods_before_auth_or_handlers():
+    # The production app starts held. Only this test controls the release gate.
+    assert api.AGENTZ_RUNTIME_HOLD is True
+    client = TestClient(api.app)
+    assert client.get("/health").status_code == 200
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        response = client.request(method, "/scan")
+        assert response.status_code == 503
+        assert response.json()["error"] == "agentz_execution_held"
+        assert response.headers["cache-control"] == "no-store"
 
 
 def test_governor_mode_contract_is_fail_closed():

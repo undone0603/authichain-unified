@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Dict, Any, Optional
 from agentz.core.docusign import create_envelope_from_markdown
-from agentz.workflows.handlers.qron_stripe import create_stripe_payment_link
+from agentz.core.stripe import create_stripe_payment_link
 
 logger = logging.getLogger("agentz.closer")
 
@@ -60,14 +60,14 @@ async def send_closing_package(
     """
     Sends the DocuSign agreement and Stripe payment link for one deal.
 
-    `agreement_path` is required and must be passed explicitly. This used to
-    guess the agreement by globbing filenames against the deal name and fall
-    back to a generic `default_partnership.md` when nothing matched -- so a
-    deal could be sent another company's agreement, or a placeholder one.
-
-    Skips entirely (creating no payment link and no envelope) when the
-    agreement declares no recipient.
+    This entry point is disabled until the isolated capability broker exists.
+    `agreement_path` must still be explicit; no agreement or recipient
+    guessing is permitted once the capability is implemented.
     """
+    from agentz.core.execution_boundary import require_isolated_capability_broker
+
+    # Guard before agreement reads, Stripe API calls, or DocuSign dispatch.
+    require_isolated_capability_broker("send_closing_package")
     deal_name = deal_data.get("name", "Strategic Lead")
     deal_id = deal_data.get("id", "0")
 
