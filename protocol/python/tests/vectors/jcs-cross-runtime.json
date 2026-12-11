@@ -1,5 +1,5 @@
 {
-  "source": "RFC 8785 Appendix B number serialization rules and UTF-16 property ordering",
+  "source": "RFC 8785 Appendix B number serialization and UTF-16 property ordering",
   "vectors": [
     {
       "id": "decimal-exponent-boundaries",
@@ -36,13 +36,13 @@
     {
       "id": "json-string-escaping",
       "input": {
-        "s": "quote\\\" backslash\\\\ control\\u0001 newline\\n tab\\t"
+        "s": "quote\" backslash\\ control\u0001 newline\n tab\t"
       },
       "expected": "{\"s\":\"quote\\\" backslash\\\\ control\\u0001 newline\\n tab\\t\"}"
     },
     {
       "id": "lone-surrogate-rejected",
-      "input": "\\ud800",
+      "input": "\ud800",
       "error": true
     }
   ]
