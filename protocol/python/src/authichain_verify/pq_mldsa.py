@@ -7,7 +7,7 @@ a caller-supplied local trust entry; no anchoring, enrollment, or live revocatio
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Mapping, Optional, Union
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -19,6 +19,8 @@ except ImportError:  # cryptography < 47; fail closed
 from .verifier import base58_decode, base58_encode, signing_bytes
 
 AUTHICHAIN_MLDSA_CONTEXT = "authichain-record-v1"
+# Signed issuer clocks may be ahead of the verifier by up to five minutes.
+MAX_FUTURE_PROOF_SKEW = timedelta(minutes=5)
 AUTHICHAIN_MLDSA_PROOF_TYPE = "AuthiChainMLDSAProof2026"
 SUPPORTED_ML_DSA_ALGORITHMS = ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87")
 
@@ -180,7 +182,7 @@ def verify_mldsa_record(
     if valid_from is None:
         return _invalid(["validFrom_malformed"], checks)
     current = _current_instant(now)
-    if created > current:
+    if created > current + MAX_FUTURE_PROOF_SKEW:
         return _invalid(["proof_created_in_future"], checks)
     if valid_from > current:
         return _invalid(["not_yet_valid"], checks)
