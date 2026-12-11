@@ -94,7 +94,7 @@ def canonicalize(value: Json) -> str:
     try:
         normalized = _ecmascript_json_value(value)
         return rfc8785.dumps(normalized).decode("utf-8")
-    except rfc8785.CanonicalizationError as exc:
+    except (rfc8785.CanonicalizationError, UnicodeError, OverflowError, TypeError) as exc:
         raise ValueError(f"not valid RFC 8785 JSON data: {exc}") from exc
 
 
