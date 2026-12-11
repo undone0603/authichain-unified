@@ -119,16 +119,13 @@ test("Worker dry-run uses supported step workdirs and lockfile cache path", () =
     assert.ok(workflow.includes(expected), name);
   }
   assert.ok(workflow.includes("cache-dependency-path: " + checkout + "/pnpm-lock.yaml"));
-  // Hosted ubuntu-24.04 is billing-locked. This compile job opts into ops via
-  // AUTHICHAIN_CI_SELF_HOSTED and falls back to ubuntu-24.04. It does not use
-  // a hard-coded self-hosted list. The isolation-attested apply gate lives on
-  // autonomy-reconcile, not this dry-run.
+  // PR code always uses hosted Ubuntu. Non-PR builds may use the ops runner
+  // only when both the self-hosted opt-in and isolation attestation are true.
   assert.ok(
     workflow.includes(
-      "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && " +
-        "vars.AUTHICHAIN_CI_SELF_HOSTED == 'true' && fromJSON(" + // pragma: allowlist secret
-        `format('["self-hosted","Linux","ARM64","{0}"]', github.event_name == 'pull_request' && 'authichain-ci' || 'authichain-ops')` + // pragma: allowlist secret
-        ") || 'ubuntu-24.04' }} # pragma: allowlist secret"
+      "github.event_name != 'pull_request' && vars.AUTHICHAIN_CI_SELF_HOSTED == 'true' && " +
+        "vars.AUTHICHAIN_OPS_ISOLATION_ATTESTED == 'true' && " +
+        "fromJSON('[" + `"self-hosted","Linux","ARM64","authichain-ops"` + "]') || 'ubuntu-24.04' }} # pragma: allowlist secret"
     )
   );
   assert.equal(/^\s*runs-on:\s*\[self-hosted/m.test(workflow), false);
