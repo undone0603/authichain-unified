@@ -24,11 +24,12 @@ import {
   X402_RESOURCE_DESCRIPTION,
   x402AgentCard,
   x402HealthReport,
+  x402PaidVerifyStatus,
   x402PriceUsd,
-  x402ScanFanout,
   X402_PUBLISHED_PAY_TO,
   type X402EnvVars,
   type X402HealthEnv,
+  type X402PaidVerifyStatus,
   type X402VerifyBinding,
 } from "../../src/lib/x402.ts";
 import {
@@ -95,7 +96,9 @@ export function isSisterX402Path(pathname: string): boolean {
 
 function isAgentCardPath(pathname: string): boolean {
   const p = normalizePath(pathname);
-  return p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json";
+  return (
+    p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json"
+  );
 }
 
 /**
@@ -133,11 +136,11 @@ function isHealthPath(pathname: string): boolean {
 
 function isCatalogPath(pathname: string): boolean {
   const p = normalizePath(pathname);
-  return p === "/api/x402/catalog" || p === "/.well-known/x402.json";
-}
-
-function isFanoutPath(pathname: string): boolean {
-  return normalizePath(pathname) === "/.well-known/x402";
+  return (
+    p === "/api/x402/catalog" ||
+    p === "/.well-known/x402.json" ||
+    p === "/.well-known/x402"
+  );
 }
 
 function isPaidPath(pathname: string): boolean {
@@ -169,6 +172,20 @@ function hydrateX402(env?: SisterX402Env) {
   }
 }
 
+/**
+ * Sister paid-verify status. Bound means this worker forwards to
+ * authichain.com's registry; sister-origin settlement is not claimed.
+ */
+export function sisterPaidVerifyStatus(bound: boolean): X402PaidVerifyStatus {
+  const status = x402PaidVerifyStatus(bound);
+  if (!status.bound) return status;
+  return {
+    ...status,
+    detail:
+      "When bound, paid verification is forwarded to authichain.com's registry.",
+  };
+}
+
 function healthEnv(env?: SisterX402Env, bound = false): X402HealthEnv {
   return {
     // Bound only when a VERIFY_APP binding is present to forward paid calls.
@@ -190,9 +207,20 @@ function paidResourceUrl(request: Request): string {
   return `${url.protocol}//${url.host}${normalizePath(url.pathname)}`;
 }
 
-async function healthResponse(env?: SisterX402Env, bound = false): Promise<Response> {
+async function healthResponse(
+  env?: SisterX402Env,
+  bound = false
+): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402HealthReport(healthEnv(env, bound)));
+  const report = await x402HealthReport(healthEnv(env, bound));
+  // Sisters do not serve /api/v1/agent-verify (that path 404s here).
+  // Health must not advertise it; paid verify is POST /api/x402.
+  return json(200, {
+    ...report,
+    endpoint: "/api/x402",
+    aliases: report.aliases.filter(path => path !== "/api/v1/agent-verify"),
+    paidVerify: sisterPaidVerifyStatus(bound),
+  });
 }
 
 async function catalogResponse(
@@ -205,31 +233,6 @@ async function catalogResponse(
   return json(200, await sisterX402Catalog(brand, healthEnv(env, bound)));
 }
 
-const CANONICAL_AGENT_VERIFY = "https://authichain.com/api/v1/agent-verify";
-
-function fanoutResponse(request: Request): Response {
-  const url = new URL(request.url);
-  const origin = `${url.protocol}//${url.host}`;
-  const local = x402ScanFanout(origin);
-  // This worker does not serve /api/v1/agent-verify (sisters 404 that path).
-  // The seal registry is bound on authichain.com. List that absolute URL
-  // first, then this origin's /api/x402 so a scanner still sees the host
-  // it probed. Drop an origin-relative agent-verify entry so a shared
-  // fan-out helper cannot advertise the 404.
-  const resources = [CANONICAL_AGENT_VERIFY];
-  for (const resource of local.resources) {
-    if (resource === CANONICAL_AGENT_VERIFY) continue;
-    let pathname = "";
-    try {
-      pathname = new URL(resource).pathname;
-    } catch {
-      continue;
-    }
-    if (pathname === "/api/v1/agent-verify") continue;
-    resources.push(resource);
-  }
-  return json(200, { version: 1 as const, resources });
-}
 
 function parseJsonObject(text: string): Record<string, unknown> {
   if (!text.trim()) return {};
@@ -310,7 +313,9 @@ async function agentVerify(
  * EIP-3009 authorization binds amount, payTo, asset and nonce, not the URL, so
  * a payment signed against a sister 402 settles there unchanged.
  */
-export function canonicalVerifyBinding(binding: X402VerifyBinding): X402VerifyBinding {
+export function canonicalVerifyBinding(
+  binding: X402VerifyBinding
+): X402VerifyBinding {
   return {
     fetch(request: Request): Promise<Response> {
       const url = new URL(request.url);
@@ -345,10 +350,6 @@ export async function tryHandleSisterX402(
 
   if (request.method === "GET" && isCatalogPath(url.pathname)) {
     return catalogResponse(request, env, !!canonical);
-  }
-
-  if (request.method === "GET" && isFanoutPath(url.pathname)) {
-    return fanoutResponse(request);
   }
 
   if (request.method === "GET" && isAgentCardPath(url.pathname)) {
