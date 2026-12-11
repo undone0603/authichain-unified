@@ -23,12 +23,20 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
+import subprocess
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-VERIFIER = Path(__file__).with_name("verify_record.mjs")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+VERIFIER = Path(__file__).with_name("verify_record.mjs").resolve()
+PROTOCOL_VERIFIER = (REPO_ROOT / "protocol" / "verifier.mjs").resolve()
 TIMEOUT_SECONDS = 5.0
+MAX_INPUT_BYTES = 256 * 1024
+MAX_OUTPUT_BYTES = 64 * 1024
+MIN_NODE_VERSION = (24, 24, 0)
 
 
 def trusted_issuers() -> set[str]:
@@ -40,30 +48,96 @@ def _result(valid: Optional[bool], reason: str, verdict: Optional[str] = None) -
     return {"signature_valid": valid, "reason": reason, "verdict": verdict}
 
 
+def _verifier_environment(node: str) -> Dict[str, str]:
+    # Do not inherit issuer secrets, tokens, proxy settings, NODE_OPTIONS or
+    # caller-controlled environment from the API process.
+    return {
+        "PATH": str(Path(node).resolve().parent),
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+    }
+
+
+@lru_cache(maxsize=8)
+def _node_permission_runtime_supported(node: str) -> bool:
+    """Require the patched Node LTS runtime that provides the stable permission model."""
+    try:
+        result = subprocess.run(
+            [node, "--version"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            env=_verifier_environment(node),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", result.stdout.strip())
+    if not match:
+        return False
+    return tuple(int(part) for part in match.groups()) >= MIN_NODE_VERSION
+
+
 async def run_verifier(record: Dict[str, Any], anchor: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """verifyRecord() output, or None when the verifier could not run."""
+    """Run the fixed reference verifier in a permission-restricted Node process."""
     node = os.environ.get("AGENTZ_NODE_BIN") or shutil.which("node")
-    if not node or not VERIFIER.is_file():
+    if (
+        not node
+        or not _node_permission_runtime_supported(node)
+        or not VERIFIER.is_file()
+        or not PROTOCOL_VERIFIER.is_file()
+    ):
         return None
+
+    try:
+        payload = json.dumps(
+            {"record": record, "anchor": anchor},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError):
+        return None
+    if len(payload) > MAX_INPUT_BYTES:
+        return None
+
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
-            node, str(VERIFIER),
+            node,
+            "--permission",
+            f"--allow-fs-read={PROTOCOL_VERIFIER}",
+            "--max-old-space-size=64",
+            "--max-semi-space-size=4",
+            str(VERIFIER),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            cwd=str(REPO_ROOT),
+            env=_verifier_environment(node),
+            close_fds=True,
         )
         out, _ = await asyncio.wait_for(
-            proc.communicate(json.dumps({"record": record, "anchor": anchor}).encode()),
+            proc.communicate(payload),
             timeout=TIMEOUT_SECONDS,
         )
-    except (OSError, asyncio.TimeoutError):
+    except asyncio.TimeoutError:
+        if proc is not None and proc.returncode is None:
+            proc.kill()
+            await proc.wait()
         return None
-    if proc.returncode != 0:
+    except (OSError, asyncio.SubprocessError):
+        return None
+    if proc.returncode != 0 or len(out) > MAX_OUTPUT_BYTES:
         return None
     try:
-        return json.loads(out)
-    except ValueError:
+        result = json.loads(out.decode("utf-8"))
+    except (UnicodeError, ValueError):
         return None
+    if not isinstance(result, dict) or result.get("verdict") not in {
+        "verified", "valid-unanchored", "invalid"
+    }:
+        return None
+    return result
 
 
 async def check_scan_signature(
