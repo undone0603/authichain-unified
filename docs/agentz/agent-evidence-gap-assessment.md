@@ -60,7 +60,8 @@ python -m agentz.cli capabilities assess-action path/to/action.json
 It is read-only. It reads Base through a public RPC and checks signed records
 through the hosted `verify_record` tool. It signs nothing, pays nothing and
 runs no verifier on the AgentZ host, so the owner pause on host-executable
-verifiers is respected.
+verifiers is respected. (That owner pause was lifted by the owner on
+2026-12-11; this review still uses the hosted `verify_record` tool.)
 
 ## Sample results, run live on 2026-11-22
 
