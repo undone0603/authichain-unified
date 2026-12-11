@@ -27,6 +27,11 @@ class UnsupportedAlgorithmTests(unittest.TestCase):
                 with self.assertRaises(UnsupportedMLDSAAlgorithm):
                     verify_ml_dsa_signature(algorithm, b"", b"", b"")
 
+    def test_recognized_suite_with_missing_provider_fails_closed(self):
+        if _mldsa is None:
+            with self.assertRaises(UnsupportedMLDSAAlgorithm):
+                verify_ml_dsa_signature("ML-DSA-44", b"", b"", b"")
+
     def test_only_three_fips_204_sets_are_advertised(self):
         self.assertEqual(SUPPORTED_ML_DSA_ALGORITHMS, ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"))
 
