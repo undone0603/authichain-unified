@@ -214,11 +214,21 @@ class LocalSignatureClient:
     """Invoke only the isolated local record-signature check; never POST /scan."""
 
     MAX_ARGUMENT_BYTES = 256 * 1024
+    ARGUMENT_SCHEMA = {
+        "type": "object",
+        "required": ["record", "expected_subject"],
+        "additionalProperties": False,
+        "properties": {
+            "record": {"type": ["object", "null"]},
+            "anchor": {"type": ["object", "null"]},
+            "expected_subject": {"type": ["string", "null"], "maxLength": 2048},
+        },
+    }
 
     def __init__(self, registry: Registry):
         self.registry = registry
 
-    def call(self, capability_id: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+    def validate(self, capability_id: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         arguments = arguments or {}
         cap = self.registry.capabilities.get(capability_id)
         if cap is None:
@@ -239,38 +249,25 @@ class LocalSignatureClient:
         decision = decide(cap["policy_capability"], isolated=True)
         if not decision.allowed:
             raise CapabilityError("policy_refused", decision.reason)
-
-        schema = {
-            "type": "object",
-            "required": ["record", "expected_subject"],
-            "additionalProperties": False,
-            "properties": {
-                "record": {"type": ["object", "null"]},
-                "anchor": {"type": ["object", "null"]},
-                "expected_subject": {"type": ["string", "null"], "maxLength": 2048},
-            },
-        }
-        _validate(schema, arguments)
+        _validate(self.ARGUMENT_SCHEMA, arguments)
         try:
             encoded = json.dumps(arguments, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         except (TypeError, ValueError, UnicodeError):
             raise CapabilityError("invalid_arguments", "arguments must be UTF-8 JSON-compatible") from None
         if len(encoded) > self.MAX_ARGUMENT_BYTES:
             raise CapabilityError("invalid_arguments", "local verifier arguments exceed 256 KiB")
+        return arguments
 
+    async def acall(self, capability_id: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        arguments = self.validate(capability_id, arguments)
         started = time.monotonic()
         try:
             from agentz.core.signature import check_scan_signature
-            result = asyncio.run(check_scan_signature(
+            result = await check_scan_signature(
                 arguments["record"],
                 arguments.get("anchor"),
                 arguments["expected_subject"],
-            ))
-        except RuntimeError:
-            raise CapabilityError(
-                "local_execution_unavailable",
-                "local verifier requires a standalone async execution context",
-            ) from None
+            )
         except Exception as exc:
             raise CapabilityError(
                 "local_execution_failed",
@@ -285,6 +282,15 @@ class LocalSignatureClient:
             "registry_revision": self.registry.revision,
             "elapsed_ms": round((time.monotonic() - started) * 1000),
         }
+
+    def call(self, capability_id: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            return asyncio.run(self.acall(capability_id, arguments))
+        except RuntimeError:
+            raise CapabilityError(
+                "local_execution_unavailable",
+                "use acall() when already inside an async execution context",
+            ) from None
 
 
 AGENT_CARD_URL = "https://authichain.com/.well-known/agent-card.json"
