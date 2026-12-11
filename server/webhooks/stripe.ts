@@ -44,6 +44,8 @@ import {
   markRetryableFulfillment,
 } from "../../src/lib/retryable-fulfillment";
 import { accrueAffiliateCommission } from "../../src/lib/affiliate-accrual";
+import { isX402PackCandidate } from "../../src/lib/x402-agent-pack";
+import { fulfillX402AgentPackIfPaid, revokeX402AgentPackOnReversal } from "../../src/lib/x402-agent-pack-fulfill";
 import { notifyGapReportPaid } from "../../src/lib/billing/gap-report-paid";
 import {
   claimStripeEvent,
@@ -195,6 +197,8 @@ async function fulfillCatalogCreditsIfPaid(
   if (isDemoCheckoutSession(session)) return false;
   if (session.amount_total == null || session.amount_total < 0) return false;
   const linePriceId = checkoutLinePriceId(session);
+  // Verification packs are NOT QR image-generation packs.
+  if (isX402PackCandidate(session.metadata, linePriceId)) return false;
   const { isDppOffer } = await import("../../src/lib/dpp-loop");
   if (isDppOffer(session.metadata || {}, linePriceId)) return false;
   // Certificate fee checkouts (server/certificates/fee-gate.ts) are redeemed
@@ -803,6 +807,13 @@ export async function handleStripeWebhook(
   );
   const alreadyProcessed = drizzleSeen || claim === "duplicate";
   if (alreadyProcessed && !isReplayableCheckoutEvent(event.type)) {
+    // A failed refund/dispute attempt may have claimed its event ID before
+    // its grant update succeeded. Its idempotent reversal MUST replay on retry.
+    try {
+      await revokeX402AgentPackOnReversal(event, supabase, process.env.X402_PACK_PRICE_ID, stripe);
+    } catch (reversalErr) {
+      throw markRetryableFulfillment(reversalErr);
+    }
     console.log(`[stripe-webhook] Duplicate event ignored: ${event.id}`);
     await logDelivery("duplicate", { httpStatus: 200 });
     return { received: true, type: event.type, duplicate: true };
@@ -820,45 +831,27 @@ export async function handleStripeWebhook(
       if (dppRefusal) {
         return await holdIneligibleDppSettlement(logDelivery, event.type, true);
       }
-      // The event-id claim is not an entitlement lock. A prior delivery may
-      // have failed after claiming the event, or Drizzle may already have seen
-      // it. Re-run the session-id-idempotent catalog grant just like DPP.
-      const catalogFulfilled = await fulfillCatalogCreditsIfPaid(session);
-      if (catalogFulfilled === "reconciliation_required") {
-        const hold = await logDelivery("reconciliation_required", {
-          httpStatus: 200,
-          error: "paid_catalog_missing_buyer_identity",
-        });
-        if (!hold.ok || hold.detail === "base_columns_only") {
-          throw markRetryableFulfillment(
-            new Error("Could not persist paid catalog reconciliation hold")
-          );
-        }
-        return {
-          received: true,
-          type: event.type,
-          duplicate: true,
-          handled: false,
-          reconciliationRequired: true,
-        };
+      const packCandidate = isX402PackCandidate(session.metadata, checkoutLinePriceId(session));
+      let packReplayed = false;
+      if (packCandidate) {
+        const packResult = await fulfillX402AgentPackIfPaid(session, getStripeClient(), supabase);
+        if (packResult === "reconciliation_required") throw new Error("x402_pack_reconciliation_required");
+        packReplayed = packResult === "granted";
       }
-      // A previously claimed service-order event may have failed before the
-      // atomic order/ledger transaction committed. Recheck the exact session:
-      // its pending->paid CAS makes replay safe and suppresses duplicates.
+      const catalogFulfilled = packCandidate ? false : await fulfillCatalogCreditsIfPaid(session);
+      if (catalogFulfilled === "reconciliation_required") {
+        const hold = await logDelivery("reconciliation_required", {httpStatus:200,error:"paid_catalog_missing_buyer_identity"});
+        if (!hold.ok || hold.detail === "base_columns_only") {
+          throw markRetryableFulfillment(new Error("Could not persist paid catalog reconciliation hold"));
+        }
+        return {received:true,type:event.type,duplicate:true,handled:false,reconciliationRequired:true};
+      }
       let serviceReplayed = false;
       if (session.metadata?.type === "one_time_service") {
-        const result = await serviceOrderHandler(
-          serviceOrderSessionFromCheckout(session)
-        );
+        const result = await serviceOrderHandler(serviceOrderSessionFromCheckout(session));
         serviceReplayed = result.handled;
         if (await holdUnmatchedPaidServiceOrder(result, session)) {
-          return {
-            received: true,
-            type: event.type,
-            duplicate: true,
-            handled: false,
-            reconciliationRequired: true,
-          };
+          return {received:true,type:event.type,duplicate:true,handled:false,reconciliationRequired:true};
         }
       }
       const { isDppOffer } = await import("../../src/lib/dpp-loop");
@@ -879,6 +872,7 @@ export async function handleStripeWebhook(
       // catalog session. Successful replays can advance the receipt to success.
       if (
         catalogFulfilled === true ||
+        packReplayed ||
         dppReplay ||
         serviceReplayed ||
         claim !== "duplicate"
@@ -889,11 +883,11 @@ export async function handleStripeWebhook(
         received: true,
         type: event.type,
         duplicate: true,
-        handled: catalogFulfilled === true || dppReplay || serviceReplayed,
+        handled: catalogFulfilled === true || packReplayed || dppReplay || serviceReplayed,
       };
-    } catch (dppErr) {
-      const retryable = markRetryableFulfillment(dppErr);
-      console.error("[stripe-webhook] DPP fulfill failed", dppErr);
+    } catch (fulfillmentErr) {
+      const retryable = markRetryableFulfillment(fulfillmentErr);
+      console.error("[stripe-webhook] checkout fulfill failed", fulfillmentErr);
       await logDelivery("error", { httpStatus: 500, error: retryable.message });
       throw retryable;
     }
@@ -1254,7 +1248,18 @@ export async function handleStripeWebhook(
               false
             );
           }
-          const catalogFulfilled = await fulfillCatalogCreditsIfPaid(session);
+          const packFulfillment = isX402PackCandidate(
+            session.metadata,
+            checkoutLinePriceId(session)
+          )
+            ? await fulfillX402AgentPackIfPaid(session, getStripeClient(), supabase)
+            : "not_pack";
+          if (packFulfillment === "reconciliation_required") {
+            throw new Error("x402_pack_reconciliation_required");
+          }
+          const catalogFulfilled = packFulfillment === "not_pack"
+            ? await fulfillCatalogCreditsIfPaid(session)
+            : false;
           if (catalogFulfilled === "reconciliation_required") {
             // Deterministic missing identity: durable operator hold, not an
             // unbounded Stripe retry. If the hold cannot be persisted, fail
@@ -1449,6 +1454,15 @@ export async function handleStripeWebhook(
         break;
       }
 
+      case "charge.refunded":
+      case "charge.dispute.created": {
+        try {
+          await revokeX402AgentPackOnReversal(event, supabase, process.env.X402_PACK_PRICE_ID, stripe);
+        } catch (reversalErr) {
+          throw markRetryableFulfillment(reversalErr);
+        }
+        break;
+      }
       default:
         console.log(`[stripe-webhook] Unhandled event type: ${event.type}`);
         handled = false;

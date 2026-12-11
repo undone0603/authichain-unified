@@ -18,11 +18,18 @@ const AUTHICHAIN_CANDIDATE_CHECKS = [
   'ci/circleci: authichain-quality-gate',
 ];
 const SHA = /^[a-f0-9]{40}$/;
-// Accept the current CircleCI app job URL and the older repository-scoped job URL.
-const CIRCLE_JOB = /^(?:https:\/\/circleci\.com\/gh\/undone0603\/authichain-unified\/[0-9]+\/?|https:\/\/app\.circleci\.com\/workflow\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/job\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/;
+// Current CircleCI commit statuses link to workflow/job UUIDs.
+// Require exact host, exact URL shape and one shared workflow across the
+// seven statuses. Never accept a lookalike origin or a mixed run.
+const CIRCLE_UUID = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
+const LEGACY_CIRCLE_JOB = /^https:\/\/circleci\.com\/gh\/undone0603\/authichain-unified\/([0-9]+)\/?$/;
+const CIRCLE_JOB = new RegExp(
+  '^https://app\\.circleci\\.com/workflow/(' + CIRCLE_UUID +
+  ')/job/(' + CIRCLE_UUID + ')/?$', 'i'
+);
 function guard(ok, message) { if (!ok) throw new Error('release policy: ' + message); }
 
-export function assertReleasePolicy({repo, expectedSha, dispatchSha, branch, ruleset, environment, statuses, shaMatchPath, candidate = false}) {
+export function assertReleasePolicy({repo, expectedSha, dispatchSha, branch, ruleset, environment, statuses, shaMatchPath, candidate = false, environmentName = ENV}) {
   const matchPath = shaMatchPath || 'exact-head';
   const required = candidate ? AUTHICHAIN_CANDIDATE_CHECKS : REQUIRED;
   guard(!candidate || matchPath === 'exact-head', 'candidate requires current protected main');
@@ -58,7 +65,7 @@ export function assertReleasePolicy({repo, expectedSha, dispatchSha, branch, rul
         Array.isArray(rule.reviewers) && rule.reviewers.length > 0;
   const allowedEnvRules = otherEnvRules.length === 0 ||
         (otherEnvRules.length === 1 && ownerReview(otherEnvRules[0]));
-  guard(environment?.name === ENV && environment?.deployment_branch_policy?.protected_branches === true &&
+  guard(environment?.name === environmentName && environment?.deployment_branch_policy?.protected_branches === true &&
         environment?.deployment_branch_policy?.custom_branch_policies === false &&
         envRules !== null && allowedEnvRules,
         'environment must be protected-branches-only with at most one owner review gate and no wait timer or unknown rule');
@@ -70,12 +77,22 @@ export function assertReleasePolicy({repo, expectedSha, dispatchSha, branch, rul
   for (const entry of statuses.statuses) {
     if (typeof entry.context === 'string' && !recent.has(entry.context)) recent.set(entry.context, entry);
   }
+  let workflowId = null;
   for (const name of required) {
     const status = recent.get(name);
-    guard(status?.state === 'success' && CIRCLE_JOB.test(status?.target_url || ''),
+    const url = typeof status?.target_url === 'string' ? status.target_url : '';
+    const match = url.match(CIRCLE_JOB);
+    const legacy = url.match(LEGACY_CIRCLE_JOB);
+    guard(status?.state === 'success' && (match || legacy),
           'unverified exact-commit CircleCI status: ' + name);
+    // The old CircleCI status URL had no shared workflow ID. Accept it only
+    // when every required status uses that legacy format; never mix formats.
+    const currentWorkflow = match ? match[1].toLowerCase() : 'legacy';
+    if (workflowId === null) workflowId = currentWorkflow;
+    guard(workflowId === currentWorkflow,
+          'mixed CircleCI workflows for exact-commit required-context gate');
   }
-  return {sha: expectedSha, checks: required.length, environment: ENV};
+  return {sha: expectedSha, checks: required.length, environment: environmentName};
 }
 
 async function getJson(path, token, fetchImpl = fetch) {
@@ -89,18 +106,19 @@ async function getJson(path, token, fetchImpl = fetch) {
 
 export async function verifyLive(env = process.env, fetchImpl = fetch, {candidate = false} = {}) {
   const {GH_TOKEN, REPOSITORY, TARGET_SHA, DISPATCH_SHA} = env;
+  const environmentName = env.RELEASE_ENVIRONMENT || ENV;
   guard(GH_TOKEN?.length > 0, 'missing read-only GitHub token');
   guard(REPOSITORY === REPO && SHA.test(TARGET_SHA || '') && SHA.test(DISPATCH_SHA || ''),
         'invalid dispatch identity');
   const [branch, ruleset, environment, statuses] = await Promise.all([
     getJson('/branches/main', GH_TOKEN, fetchImpl),
     getJson('/rulesets/' + RULESET, GH_TOKEN, fetchImpl),
-    getJson('/environments/' + ENV, GH_TOKEN, fetchImpl),
+    getJson('/environments/' + encodeURIComponent(environmentName), GH_TOKEN, fetchImpl),
     getJson('/commits/' + TARGET_SHA + '/status?per_page=100', GH_TOKEN, fetchImpl),
   ]);
   return assertReleasePolicy({repo: REPOSITORY, expectedSha: TARGET_SHA,
     dispatchSha: DISPATCH_SHA, branch, ruleset, environment, statuses,
-    candidate, shaMatchPath: env.SHA_MATCH_PATH});
+    candidate, shaMatchPath: env.SHA_MATCH_PATH, environmentName});
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

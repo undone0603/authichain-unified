@@ -48,6 +48,10 @@ case "$task" in
     # Full payment-to-product fulfillment evidence chain; no credentials or network calls.
     node --test scripts/autonomy/fulfillment-private-report.test.mjs scripts/autonomy/full-chain-reconciliation.test.mjs
     # Independent negative-case tests for the human-free production release policy.
+    # Fail early if the offline exact-head or disposable PostgreSQL
+    # acceptance runners are syntactically invalid; does not run Docker here.
+    bash -n scripts/ci/x402-native-release-acceptance.sh
+    bash -n scripts/ci/x402-disposable-postgres.sh
     node --test scripts/ci/autonomous-release-gate.test.mjs
     # Bounded synthetic peer negative fixture: no network, keys, or payments.
     node --test scripts/alliances/peer-subject-binding-fixture.test.mjs
@@ -56,7 +60,18 @@ case "$task" in
     ;;
   typecheck-ratchet) node scripts/typecheck-ratchet.mjs ;;
   test-workers)
+    # Explicitly exercise new root-level x402 Stripe prepaid paths. Turbo's
+    # worker package filter alone does not prove these root modules executed.
+    # Keep this first to fail fast on incorrect grants or cross-rail behavior.
+    node --test scripts/ci/x402-ledger-contract.test.mjs
+    pnpm exec vitest run \
+      src/lib/x402-agent-pack.test.ts \
+      src/lib/x402-agent-pack-fulfill.test.ts \
+      src/lib/x402-agent-pack-verify.test.ts \
+      src/lib/checkout-gate.test.ts
     pnpm test --filter='./workers/*' --continue=dependencies-successful
+    # Preserve main's separate AgentZ edge/scheduler integration gate.
+    node --test agentz/cloudflare-mcp/worker-runtime.test.mjs agentz/cloudflare-mcp/automation-integration.test.mjs
     ;;
   test-other)
     # Atomic checkout grants MUST pass against two separate PostgreSQL clients.
