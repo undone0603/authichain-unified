@@ -131,6 +131,11 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
             "A successful HTTP response is not NASA endorsement or independent mission acceptance.",
         ],
     }
+    manifest["collection_complete"] = (
+        len(records) == len(TARGETS)
+        and not errors
+        and all(r["http_status"] == 200 and r["ephemeris_start_marker_present"] and r["ephemeris_end_marker_present"] for r in records)
+    )
     manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _write(bundle / "manifest.json", manifest_bytes)
 
@@ -139,13 +144,6 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
     _write(bundle / "SHA256SUMS", ("\n".join(checksum_lines) + "\n").encode("ascii"))
 
     manifest["bundle_path"] = str(bundle)
-    manifest["collection_complete"] = (
-        len(records) == len(TARGETS)
-        and not errors
-        and all(r["http_status"] == 200 and r["ephemeris_start_marker_present"] and r["ephemeris_end_marker_present"] for r in records)
-    )
-    # Completion is summarized in the CLI output; the immutable on-disk manifest
-    # remains the source record and is not rewritten after checksums are produced.
     return manifest
 
 
