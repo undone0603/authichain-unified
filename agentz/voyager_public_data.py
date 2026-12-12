@@ -151,24 +151,24 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
     source_copy = Path(__file__).read_bytes()
     _write(bundle / "voyager_public_data.py", source_copy)
     readme = (
-        "# Voyager Public Data Evidence Bundle\\n\\n"
-        f"Run: {run_id}\\n"
-        f"Query interval: {start} through {stop} (stop exclusive), daily steps.\\n"
-        "Source: NASA/JPL Horizons public API. This is public ephemeris data, not spacecraft telemetry.\\n\\n"
-        "## Contents\\n"
-        "- manifest.json: query, provenance, retrieval and limitation metadata.\\n"
-        "- voyager1.horizons.txt / voyager2.horizons.txt: exact raw API response bytes when retrieval succeeded.\\n"
-        "- SHA256SUMS: hashes for all bundle artifacts except this checksum file itself.\\n"
-        "- README.md: this guide.\\n"
-        "- voyager_public_data.py: exact collector/verification source used for this run.\\n"
-        "- review-receipt.template.json: blank template for an independent reviewer; copy it elsewhere before filling it in.\\n\\n"
-        "## Verify\\n"
-        "Run `python voyager_public_data.py verify .` from this directory using Python 3.11+.\\n"
-        "Verification checks byte integrity against the supplied manifest and SHA256SUMS.\\n"
-        "It does not prove scientific correctness, NASA acceptance, spacecraft contact, or telemetry access.\\n\\n"
+        "# Voyager Public Data Evidence Bundle\n\n"
+        f"Run: {run_id}\n"
+        f"Query interval: {start} through {stop} (stop exclusive), daily steps.\n"
+        "Source: NASA/JPL Horizons public API. This is public ephemeris data, not spacecraft telemetry.\n\n"
+        "## Contents\n"
+        "- manifest.json: query, provenance, retrieval and limitation metadata.\n"
+        "- voyager1.horizons.txt / voyager2.horizons.txt: exact raw API response bytes when retrieval succeeded.\n"
+        "- SHA256SUMS: hashes for all bundle artifacts except this checksum file itself.\n"
+        "- README.md: this guide.\n"
+        "- voyager_public_data.py: exact collector/verification source used for this run.\n"
+        "- review-receipt.template.json: blank template for an independent reviewer; copy it elsewhere before filling it in.\n\n"
+        "## Verify\n"
+        "Run `python voyager_public_data.py verify .` from this directory using Python 3.11+.\n"
+        "Verification checks byte integrity against the supplied manifest and SHA256SUMS.\n"
+        "It does not prove scientific correctness, NASA acceptance, spacecraft contact, or telemetry access.\n\n"
         "Historical reference: VOYAGER-OBS-001 relay job "
         "d680051d-3bd0-41e2-a169-6591e28fc081 completed successfully on 2026-11-28 local time. "
-        "The relay export redacts its original response hashes; this bundle is a fresh, separately hashed retrieval.\\n"
+        "The relay export redacts its original response hashes; this bundle is a fresh, separately hashed retrieval.\n"
     ).encode("utf-8")
     _write(bundle / "README.md", readme)
     review_template = {
@@ -190,7 +190,7 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
         "signature_or_receipt_reference": None,
         "note": "Template only. Copy it outside this immutable bundle before completion; it is not independent acceptance.",
     }
-    _write(bundle / "review-receipt.template.json", (json.dumps(review_template, indent=2, sort_keys=True) + "\\n").encode("utf-8"))
+    _write(bundle / "review-receipt.template.json", (json.dumps(review_template, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
     checksum_names = sorted([r["artifact"] for r in records] + ["manifest.json", "README.md", "voyager_public_data.py", "review-receipt.template.json"])
     checksum_lines = [f"{sha256_bytes((bundle / name).read_bytes())}  {name}" for name in checksum_names]
