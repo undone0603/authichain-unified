@@ -125,6 +125,8 @@ def test_core_execute_blocks_on_exhausted_budget(
 ):
     if isolate_legacy_gate:
         monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
+        from agentz.core import owner_delegation
+        monkeypatch.setattr(owner_delegation, "authorize_live_action", lambda *args, **kwargs: None)
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
     monkeypatch.setattr(core_runner, "_trigger_notifications", lambda *a: None)
     log = tmp_path / "core.jsonl"
@@ -208,6 +210,8 @@ def test_core_execute_unknown_risk_blocks_before_context_fetcher(
 ):
     if isolate_legacy_gate:
         monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
+        from agentz.core import owner_delegation
+        monkeypatch.setattr(owner_delegation, "authorize_live_action", lambda *args, **kwargs: None)
     calls = []
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
     monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: False))

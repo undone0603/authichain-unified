@@ -14,12 +14,14 @@ export type AgentZSecretBindings = {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  AGENTZ_SOURCE_SHA?: string;
 };
 
 export function containerEnvFromBindings(
   bindings: AgentZSecretBindings
 ): Record<string, string> {
   const out: Record<string, string> = {};
+  if (bindings.AGENTZ_SOURCE_SHA) out.AGENTZ_SOURCE_SHA = bindings.AGENTZ_SOURCE_SHA;
   if (bindings.AGENT_SECRET) {
     out.AGENT_SECRET = bindings.AGENT_SECRET;
   }

@@ -34,6 +34,11 @@ test("SUPABASE_SERVICE_ROLE_KEY wins over the alias", () => {
   assert.equal(env.SUPABASE_SERVICE_ROLE_KEY, "canonical");
 });
 
+test("forwards the runtime source SHA binding", () => {
+  const env = containerEnvFromBindings({ AGENTZ_SOURCE_SHA: "a".repeat(40) });
+  assert.equal(env.AGENTZ_SOURCE_SHA, "a".repeat(40));
+});
+
 test("omits unset secrets so placeholders are not invented", () => {
   const env = containerEnvFromBindings({});
   assert.deepEqual(env, {});
@@ -43,6 +48,9 @@ test("API Dockerfile uses requirements-agentz.txt and uvicorn :8000", () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const dockerfile = readFileSync(join(here, "..", "Dockerfile"), "utf8");
   assert.match(dockerfile, /COPY requirements-agentz\.txt/);
+  assert.match(dockerfile, /ARG AGENTZ_BUILD_SOURCE_SHA/);
+  assert.match(dockerfile, /COPY --chown=root:root agentz \.\/agentz/);
+  assert.match(dockerfile, /chmod 0444/);
   assert.match(dockerfile, /playwright install-deps chromium/);
   assert.match(dockerfile, /playwright install chromium/);
   assert.match(dockerfile, /^USER agentz/m);

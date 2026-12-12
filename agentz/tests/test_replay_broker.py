@@ -1,0 +1,67 @@
+import base64, hashlib, time, threading
+import httpx, pytest
+from fastapi.testclient import TestClient
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from agentz.replay_broker.app import create_app
+from agentz.replay_broker.protocol import canonical
+from agentz.core.owner_delegation import DelegationDenied, _claim_via_broker
+SHA="a"*40; TOKEN="runtime-token-"+"r"*40; ADMIN="admin-token-"+"a"*40
+@pytest.fixture
+def signed():
+    key=Ed25519PrivateKey.generate(); pub=key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw); now=int(time.time())
+    def envelope(p): return {"payload":p,"signature":base64.b64encode(key.sign(canonical(p))).decode()}
+    d={"delegation_id":"delegation-0001","workflow_id":"api:api_scan","source_sha":SHA,"request_id":"request-00000001","issued_at":now-1,"expires_at":now+300}
+    r={"revoked_delegation_ids":[],"updated_at":now,"sequence":1}
+    body={"workflow_id":d["workflow_id"],"source_sha":SHA,"request_id":d["request_id"],"delegation":envelope(d),"revocations":envelope(r)}
+    return {"public":base64.b64encode(pub).decode(),"body":body,"envelope":envelope}
+class MemoryDB:
+    def __init__(self,snapshot): self.claims=set(); self.revoked=set(); self.sequence=1; self.snapshot=snapshot; self.lock=threading.RLock()
+    def consume(self,c):
+        with self.lock:
+            if (c['revocation_sequence'],c['revocation_sha256'])!=(self.sequence,self.snapshot): raise RuntimeError('stale')
+            if c['delegation_id'] in self.revoked or c['delegation_id'] in self.claims: raise RuntimeError('replay')
+            self.claims.add(c['delegation_id'])
+    def publish(self,*,expected_sequence,sequence,snapshot_sha256,revoked_ids):
+        with self.lock:
+            if expected_sequence!=self.sequence or sequence!=self.sequence+1: raise RuntimeError('sequence conflict')
+            self.revoked.update(revoked_ids); self.sequence=sequence; self.snapshot=snapshot_sha256
+@pytest.fixture
+def broker(signed):
+    snap=signed['body']['revocations']['payload']; db=MemoryDB(hashlib.sha256(canonical(snap)).hexdigest())
+    return TestClient(create_app(database=db,runtime_token=TOKEN,admin_token=ADMIN,owner_public_key=signed['public'])),db
+
+def test_valid_signed_claim(signed,broker):
+    c,db=broker; r=c.post('/v1/claims',json=signed['body'],headers={'Authorization':'Bearer '+TOKEN})
+    assert r.status_code==200 and 'delegation-0001' in db.claims
+
+def test_duplicate_and_bad_signature_rejected(signed,broker):
+    c,_=broker; h={'Authorization':'Bearer '+TOKEN}
+    assert c.post('/v1/claims',json=signed['body'],headers=h).status_code==200
+    assert c.post('/v1/claims',json=signed['body'],headers=h).status_code==503
+    bad=dict(signed['body']); bad['delegation']=dict(bad['delegation'],signature=base64.b64encode(b'x'*64).decode())
+    assert c.post('/v1/claims',json=bad,headers=h).status_code==403
+
+def test_broker_db_outage_and_missing_runtime_auth(signed):
+    class Down:
+        def consume(self,c): raise OSError('database offline')
+    c=TestClient(create_app(database=Down(),runtime_token=TOKEN,owner_public_key=signed['public']))
+    assert c.post('/v1/claims',json=signed['body'],headers={'Authorization':'Bearer '+TOKEN}).status_code==503
+    assert c.post('/v1/claims',json=signed['body']).status_code==401
+
+def test_admin_revocation_is_monotonic_and_separate(signed,broker):
+    c,db=broker; snap={'revoked_delegation_ids':['delegation-0001'],'updated_at':int(time.time()),'sequence':2}
+    body={'expected_sequence':1,'snapshot':signed['envelope'](snap)}
+    r=c.post('/v1/revocations',json=body,headers={'Authorization':'Bearer '+ADMIN})
+    assert r.status_code==200 and db.sequence==2 and 'delegation-0001' in db.revoked
+    stale=c.post('/v1/revocations',json=body,headers={'Authorization':'Bearer '+ADMIN})
+    assert stale.status_code==503
+
+def test_ambiguous_timeout_is_single_attempt_no_fallback(signed,monkeypatch,tmp_path):
+    calls=[]
+    def lost(*a,**kw): calls.append(1); raise httpx.ReadTimeout('response lost after commit')
+    monkeypatch.setattr(httpx,'post',lost)
+    env={'AGENTZ_REPLAY_BROKER_URL':'https://broker.example','AGENTZ_REPLAY_BROKER_TOKEN':TOKEN}
+    with pytest.raises(DelegationDenied,match='indeterminate'):
+        _claim_via_broker(env,'api:api_scan',SHA,signed['body']['delegation'],signed['body']['revocations'],'request-00000001')
+    assert calls==[1] and not list(tmp_path.iterdir())

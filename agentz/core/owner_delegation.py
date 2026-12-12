@@ -1,0 +1,101 @@
+"""Owner-signed, one-shot workflow delegation; no key generation or grant."""
+from __future__ import annotations
+import base64, json, os, re, time
+from pathlib import Path
+from typing import Any, Mapping
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from agentz.core.release_identity import verify_source_binding
+_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{8,160}$")
+class DelegationDenied(PermissionError):
+    """A live action did not have a valid owner delegation."""
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = {}
+    for key, value in pairs:
+        if key in result: raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+def _load_json(path_value: str, label: str) -> dict[str, Any]:
+    if not path_value: raise DelegationDenied(f"{label} path is not configured")
+    path = Path(path_value)
+    if path.is_symlink() or not path.is_file(): raise DelegationDenied(f"{label} file missing or unsafe")
+    try: value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        raise DelegationDenied(f"{label} file malformed or unreadable") from exc
+    if not isinstance(value, dict) or set(value) != {"payload", "signature"} or not isinstance(value["payload"], dict) or not isinstance(value["signature"], str):
+        raise DelegationDenied(f"{label} envelope malformed")
+    return value
+def _verify(envelope: dict[str, Any], key: Ed25519PublicKey, label: str) -> dict[str, Any]:
+    try:
+        signature = base64.b64decode(envelope["signature"], validate=True)
+        body = json.dumps(envelope["payload"], sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        key.verify(signature, body)
+    except (ValueError, TypeError, InvalidSignature) as exc:
+        raise DelegationDenied(f"{label} owner signature invalid") from exc
+    return envelope["payload"]
+def _public_key(env: Mapping[str, str]) -> Ed25519PublicKey:
+    try:
+        raw = base64.b64decode(env.get("AGENTZ_OWNER_PUBLIC_KEY", ""), validate=True)
+        if len(raw) != 32: raise ValueError("wrong key length")
+        return Ed25519PublicKey.from_public_bytes(raw)
+    except (ValueError, TypeError) as exc:
+        raise DelegationDenied("pinned owner public key missing or malformed") from exc
+def _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocation_envelope, request_id):
+    """Consume a one-shot grant remotely; no retry and no local fallback."""
+    import httpx
+    from urllib.parse import urlparse
+    base=env.get("AGENTZ_REPLAY_BROKER_URL", "").rstrip("/")
+    token=env.get("AGENTZ_REPLAY_BROKER_TOKEN", "")
+    parsed=urlparse(base)
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise DelegationDenied("replay broker URL must be an HTTPS origin")
+    if len(token) < 32:
+        raise DelegationDenied("replay broker runtime credential missing or malformed")
+    body={"workflow_id":workflow_id,"source_sha":source_sha,"request_id":request_id,"delegation":delegation_envelope,"revocations":revocation_envelope}
+    try:
+        response=httpx.post(base+"/v1/claims",json=body,headers={"Authorization":"Bearer "+token},timeout=httpx.Timeout(3.0,connect=1.0),follow_redirects=False)
+    except (httpx.TimeoutException,httpx.TransportError) as exc:
+        raise DelegationDenied("replay broker unavailable or claim outcome indeterminate") from exc
+    if response.status_code != 200:
+        raise DelegationDenied(f"replay broker denied claim (HTTP {response.status_code})")
+    try: result=response.json()
+    except ValueError as exc: raise DelegationDenied("replay broker receipt malformed") from exc
+    if result != {"claimed":True}: raise DelegationDenied("replay broker receipt malformed")
+
+
+def authorize_live_action(workflow_id: str, parameters: Mapping[str, Any] | None, *, environ: Mapping[str, str] | None = None, now: int | None = None) -> None:
+    """Validate source, signed delegation, signed revocation state and one-shot use."""
+    env = os.environ if environ is None else environ
+    try:
+        source_sha = verify_source_binding(env)
+    except RuntimeError as exc:
+        raise DelegationDenied(f"source binding failed: {exc}") from exc
+    key = _public_key(env)
+    delegation_envelope = _load_json(env.get("AGENTZ_DELEGATION_FILE", ""), "delegation")
+    revocation_envelope = _load_json(env.get("AGENTZ_REVOCATION_FILE", ""), "revocation list")
+    delegation = _verify(delegation_envelope, key, "delegation")
+    revocations = _verify(revocation_envelope, key, "revocation list")
+    required = {"delegation_id", "workflow_id", "source_sha", "request_id", "issued_at", "expires_at"}
+    if set(delegation) != required: raise DelegationDenied("delegation payload schema invalid")
+    delegation_id, request_id = delegation.get("delegation_id"), (parameters or {}).get("request_id")
+    if not isinstance(delegation_id, str) or not _ID_RE.fullmatch(delegation_id): raise DelegationDenied("delegation identifier malformed")
+    if not isinstance(request_id, str) or not _ID_RE.fullmatch(request_id): raise DelegationDenied("request_id missing or malformed")
+    if delegation.get("workflow_id") != workflow_id: raise DelegationDenied("delegation workflow scope mismatch")
+    if delegation.get("source_sha") != source_sha: raise DelegationDenied("delegation source scope mismatch")
+    if delegation.get("request_id") != request_id: raise DelegationDenied("delegation request scope mismatch")
+    current = int(time.time()) if now is None else int(now)
+    issued, expires = delegation.get("issued_at"), delegation.get("expires_at")
+    if type(issued) is not int or type(expires) is not int: raise DelegationDenied("delegation timestamps malformed")
+    if issued > current + 30 or expires <= current or expires <= issued or expires - issued > 3600:
+        raise DelegationDenied("delegation expired, not-yet-valid, or exceeds one-hour maximum")
+    revoked = revocations.get("revoked_delegation_ids")
+    updated, sequence = revocations.get("updated_at"), revocations.get("sequence")
+    expected_sequence = env.get("AGENTZ_REVOCATION_SEQUENCE", "")
+    if (set(revocations) != {"revoked_delegation_ids", "updated_at", "sequence"}
+            or not isinstance(revoked, list) or any(not isinstance(x, str) for x in revoked)
+            or type(updated) is not int or updated > current + 30
+            or type(sequence) is not int or not expected_sequence.isdigit()
+            or sequence != int(expected_sequence)):
+        raise DelegationDenied("signed revocation list schema/version invalid")
+    if delegation_id in revoked: raise DelegationDenied("delegation has been revoked")
+    _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocation_envelope, request_id)

@@ -108,6 +108,8 @@ def test_registry_runner_reports_disabled_execution_as_failed(monkeypatch, tmp_p
     from agentz.core import runner
 
     monkeypatch.setattr(runner, "check_all", lambda required: ([], []))
+    from agentz.core import owner_delegation
+    monkeypatch.setattr(owner_delegation, "authorize_live_action", lambda *args, **kwargs: None)
     monkeypatch.setattr(runner, "_trigger_notifications", lambda *args: None)
     workflow = runner.Workflow(
         id="gha_honest_launch_gate", title="test", priority="medium",

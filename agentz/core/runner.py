@@ -141,6 +141,19 @@ def execute(
     if blocked is not None:
         return blocked
 
+    # Signed owner authorization is checked before context fetchers or handlers.
+    if mode != Mode.DRY_RUN:
+        from agentz.core.owner_delegation import DelegationDenied, authorize_live_action
+        try:
+            authorize_live_action(wf.id, parameters or {})
+        except DelegationDenied as exc:
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started,
+                notes=f"owner delegation gate: {exc}",
+            )
+
     # 1. Rate limit check
     if wf.max_runs_per_day is not None and audit_log_path.exists():
         recent_count = _count_recent_runs(wf.id, audit_log_path)
