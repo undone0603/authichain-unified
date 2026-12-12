@@ -258,7 +258,7 @@ def cmd_tinyfish(args: argparse.Namespace) -> int:
 
 
 def cmd_capabilities(args: argparse.Namespace) -> int:
-    """List registry capabilities, discover the hosted MCP server, or call a read-only tool."""
+    """List, discover or invoke an approved hosted/local capability without bypassing its gates."""
     from agentz.integrations.authichain_mcp import cli_capabilities
 
     if args.capabilities_action == "prove-settlement":

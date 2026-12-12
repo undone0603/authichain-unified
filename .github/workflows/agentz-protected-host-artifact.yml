@@ -58,7 +58,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           context="$(mktemp -d)"
           image="agentz-host:$GITHUB_SHA"
-          git archive "$GITHUB_SHA" agentz requirements-agentz.txt workers/authichain-agentz/Dockerfile \
+          git archive "$GITHUB_SHA" agentz protocol/verifier.mjs requirements-agentz.txt workers/authichain-agentz/Dockerfile \
             workers/authichain-com/src/bot-identities.ts |
             tar -x -C "$context"
           docker build --platform linux/arm64 --label "org.opencontainers.image.revision=$GITHUB_SHA" \

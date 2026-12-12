@@ -1,19 +1,13 @@
-"""AgentZ adapter for AuthiChain's free hosted MCP server.
+"""Registry-gated adapters for AuthiChain capabilities.
 
-Reads agentz/capabilities/registry.yaml, discovers the live tool list at the
-hosted endpoint, reports drift between the two, and invokes a tool only when
-every gate agrees:
-
-1. the registry entry exists, is AVAILABLE and has agentz_executable: true;
-2. agentz.core.capability_policy allows its policy capability autonomously;
-3. the live server lists the tool with readOnlyHint=true and destructiveHint=false;
-4. the arguments validate against the live inputSchema.
-
-Nothing here signs, pays, writes, or runs a verifier on the AgentZ host. Paid,
-financial and host-executable capabilities stay non-executable in the registry.
+Hosted MCP tools require live read-only annotations and schema validation.
+The one local exception is the bounded, permission-sandboxed signature verifier:
+it accepts only record/anchor/expected_subject and never calls /scan, Supabase,
+or the QRON reward path. Other host-executable capabilities remain disabled.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -74,14 +68,38 @@ def load_registry(path: Path = REGISTRY_PATH) -> Registry:
         if entry["status"] not in STATUSES:
             raise CapabilityError("registry_invalid", f"{cid}: bad status {entry['status']}")
         if entry["agentz_executable"]:
-            if entry["status"] != "AVAILABLE" or entry["risk"] != "read_only":
+            adapter = entry["entrypoint"].get("adapter")
+            if entry["status"] != "AVAILABLE":
                 raise CapabilityError(
                     "registry_invalid",
-                    f"{cid}: only AVAILABLE read_only entries may be agentz_executable")
-            if not decide(entry["policy_capability"]).allowed:
-                raise CapabilityError(
-                    "registry_invalid",
-                    f"{cid}: policy capability {entry['policy_capability']} is governed")
+                    f"{cid}: executable entries must be AVAILABLE")
+            if adapter == "local_signature":
+                # Explicit, one-function exception. Never generalize this to
+                # REST routes (notably POST /scan) or other host executables.
+                safe_local_signature = (
+                    cid == "agentz.scan.local_signature"
+                    and entry["entrypoint"].get("function") == "check_scan_signature"
+                    and entry.get("isolation") == "node_permission_model"
+                    and entry["risk"] == "host_executable_verifier"
+                    and entry["policy_capability"] == "test_isolated"
+                )
+                if not safe_local_signature:
+                    raise CapabilityError(
+                        "registry_invalid",
+                        f"{cid}: local_signature requires the fixed isolated verifier contract")
+                if not decide(entry["policy_capability"], isolated=True).allowed:
+                    raise CapabilityError(
+                        "registry_invalid",
+                        f"{cid}: isolated policy capability is not allowed")
+            else:
+                if entry["risk"] != "read_only":
+                    raise CapabilityError(
+                        "registry_invalid",
+                        f"{cid}: only read_only entries or the fixed local_signature adapter may execute")
+                if not decide(entry["policy_capability"]).allowed:
+                    raise CapabilityError(
+                        "registry_invalid",
+                        f"{cid}: policy capability {entry['policy_capability']} is governed")
         if entry["status"] == "BLOCKED" and not entry.get("blocker"):
             raise CapabilityError("registry_invalid", f"{cid}: BLOCKED needs a blocker")
         caps[cid] = entry
@@ -192,6 +210,90 @@ class HostedMCPClient:
         }
 
 
+class LocalSignatureClient:
+    """Invoke only the isolated local record-signature check; never POST /scan."""
+
+    MAX_ARGUMENT_BYTES = 256 * 1024
+    ARGUMENT_SCHEMA = {
+        "type": "object",
+        "required": ["record", "expected_subject"],
+        "additionalProperties": False,
+        "properties": {
+            "record": {"type": ["object", "null"]},
+            "anchor": {"type": ["object", "null"]},
+            "expected_subject": {"type": ["string", "null"], "maxLength": 2048},
+        },
+    }
+
+    def __init__(self, registry: Registry):
+        self.registry = registry
+
+    def validate(self, capability_id: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        arguments = arguments or {}
+        cap = self.registry.capabilities.get(capability_id)
+        if cap is None:
+            raise CapabilityError("unknown_capability", capability_id)
+        entrypoint = cap.get("entrypoint") or {}
+        if entrypoint.get("adapter") != "local_signature":
+            raise CapabilityError("wrong_adapter", f"{capability_id} is not a local signature capability")
+        if not cap.get("agentz_executable") or cap.get("status") != "AVAILABLE":
+            raise CapabilityError("not_executable", cap.get("blocker") or f"status {cap.get('status')}")
+        if (
+            capability_id != "agentz.scan.local_signature"
+            or entrypoint.get("function") != "check_scan_signature"
+            or cap.get("isolation") != "node_permission_model"
+            or cap.get("risk") != "host_executable_verifier"
+            or cap.get("policy_capability") != "test_isolated"
+        ):
+            raise CapabilityError("registry_invalid", "local verifier contract does not match the fixed adapter")
+        decision = decide(cap["policy_capability"], isolated=True)
+        if not decision.allowed:
+            raise CapabilityError("policy_refused", decision.reason)
+        _validate(self.ARGUMENT_SCHEMA, arguments)
+        try:
+            encoded = json.dumps(arguments, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        except (TypeError, ValueError, UnicodeError):
+            raise CapabilityError("invalid_arguments", "arguments must be UTF-8 JSON-compatible") from None
+        if len(encoded) > self.MAX_ARGUMENT_BYTES:
+            raise CapabilityError("invalid_arguments", "local verifier arguments exceed 256 KiB")
+        return arguments
+
+    async def acall(self, capability_id: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        arguments = self.validate(capability_id, arguments)
+        started = time.monotonic()
+        try:
+            from agentz.core.signature import check_scan_signature
+            result = await check_scan_signature(
+                arguments["record"],
+                arguments.get("anchor"),
+                arguments["expected_subject"],
+            )
+        except Exception as exc:
+            raise CapabilityError(
+                "local_execution_failed",
+                f"local verifier failed ({type(exc).__name__})",
+            ) from None
+        return {
+            "capability_id": capability_id,
+            "adapter": "local_signature",
+            "function": "check_scan_signature",
+            "ok": True,
+            "result": result,
+            "registry_revision": self.registry.revision,
+            "elapsed_ms": round((time.monotonic() - started) * 1000),
+        }
+
+    def call(self, capability_id: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.acall(capability_id, arguments))
+        raise CapabilityError(
+            "local_execution_unavailable",
+            "use acall() when already inside an async execution context",
+        )
+
+
 AGENT_CARD_URL = "https://authichain.com/.well-known/agent-card.json"
 AGENT_CARD_REQUIRED = ("name", "url", "version", "skills")
 
@@ -277,8 +379,8 @@ def cli_capabilities(action: str, *, capability_id: str | None = None,
             print(json.dumps(summarize_agent_card(fetch_agent_card(), registry.endpoint),
                              indent=2))
             return 0
-        client = HostedMCPClient(registry)
         if action == "discover":
+            client = HostedMCPClient(registry)
             print(json.dumps({"live_tools": sorted(client.discover()),
                               "drift": client.drift()}, indent=2))
             return 0
@@ -286,7 +388,13 @@ def cli_capabilities(action: str, *, capability_id: str | None = None,
             arguments = json.loads(args_json) if args_json else {}
             if not isinstance(arguments, dict):
                 raise CapabilityError("invalid_arguments", "--args must be a JSON object")
-            print(json.dumps(client.call(capability_id or "", arguments), indent=2))
+            target = registry.capabilities.get(capability_id or "")
+            adapter = (target or {}).get("entrypoint", {}).get("adapter")
+            if adapter == "local_signature":
+                result = LocalSignatureClient(registry).call(capability_id or "", arguments)
+            else:
+                result = HostedMCPClient(registry).call(capability_id or "", arguments)
+            print(json.dumps(result, indent=2))
             return 0
         raise CapabilityError("unknown_action", action)
     except CapabilityError as exc:
