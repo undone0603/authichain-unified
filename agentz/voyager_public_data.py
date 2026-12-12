@@ -134,7 +134,7 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
             "historical_response_bytes": {"voyager1": 8294, "voyager2": 8480},
             "historical_raw_response_hashes_available_in_relay_export": False,
         },
-        "supporting_files": ["README.md", "voyager_public_data.py"],
+        "supporting_files": ["README.md", "voyager_public_data.py", "review-receipt.template.json"],
         "limitations": [
             "Horizons ephemerides are public trajectory calculations, not spacecraft telemetry.",
             "Successful API retrieval does not establish contact with or control of a spacecraft.",
@@ -160,7 +160,8 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
         "- voyager1.horizons.txt / voyager2.horizons.txt: exact raw API response bytes when retrieval succeeded.\\n"
         "- SHA256SUMS: hashes for all bundle artifacts except this checksum file itself.\\n"
         "- README.md: this guide.\\n"
-        "- voyager_public_data.py: exact collector/verification source used for this run.\\n\\n"
+        "- voyager_public_data.py: exact collector/verification source used for this run.\\n"
+        "- review-receipt.template.json: blank template for an independent reviewer; copy it elsewhere before filling it in.\\n\\n"
         "## Verify\\n"
         "Run `python voyager_public_data.py verify .` from this directory using Python 3.11+.\\n"
         "Verification checks byte integrity against the supplied manifest and SHA256SUMS.\\n"
@@ -170,8 +171,28 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
         "The relay export redacts its original response hashes; this bundle is a fresh, separately hashed retrieval.\\n"
     ).encode("utf-8")
     _write(bundle / "README.md", readme)
+    review_template = {
+        "schema": "authichain.space-evidence-review.v1",
+        "status": "uncompleted_template",
+        "bundle_run_id": run_id,
+        "manifest_sha256": sha256_bytes(manifest_bytes),
+        "reviewer": None,
+        "reviewer_organization": None,
+        "reviewed_utc": None,
+        "checks": {
+            "sha256sums_valid": None,
+            "raw_artifacts_match_manifest": None,
+            "collector_source_hash_matches_manifest": None,
+            "request_parameters_reviewed": None,
+            "source_interpretation_reviewed": None,
+        },
+        "findings": [],
+        "signature_or_receipt_reference": None,
+        "note": "Template only. Copy it outside this immutable bundle before completion; it is not independent acceptance.",
+    }
+    _write(bundle / "review-receipt.template.json", (json.dumps(review_template, indent=2, sort_keys=True) + "\\n").encode("utf-8"))
 
-    checksum_names = sorted([r["artifact"] for r in records] + ["manifest.json", "README.md", "voyager_public_data.py"])
+    checksum_names = sorted([r["artifact"] for r in records] + ["manifest.json", "README.md", "voyager_public_data.py", "review-receipt.template.json"])
     checksum_lines = [f"{sha256_bytes((bundle / name).read_bytes())}  {name}" for name in checksum_names]
     _write(bundle / "SHA256SUMS", ("\n".join(checksum_lines) + "\n").encode("ascii"))
 
