@@ -13,6 +13,7 @@ Provide an independent, human-reviewed evidence-quality check across up to ten I
 Included:
 - Up to **10 batch IDs** or agreed closed return lots.
 - Up to **30 source files total** and **500 pages total** across all batches.
+- Up to **100 serialized asset rows total** across all batches. One row is one asset identity (serial, asset tag, or the buyer's equivalent identifier when no serial exists). File and page limits do not raise this row cap.
 - Buyer-authorized CSV/XLSX/PDF and common document exports; file types and any password protection must be agreed before signature.
 - Historical, closed, or redacted records only for the initial pilot unless the parties sign a separate live-operational scope.
 
@@ -42,7 +43,7 @@ For each in-scope batch, the reviewer will:
 
 The buyer receives:
 - **Batch summary:** a concise review of all ten-or-fewer batch IDs, including record coverage and material unresolved issues.
-- **Exception register (CSV/XLSX):** one row per reviewed asset or material batch-level exception, with status, exception type, supporting source reference (file/page/row), and requested evidence or correction.
+- **Exception register (CSV/XLSX):** one row per reviewed asset inside the 100-row cap, or one material batch-level exception, with status, exception type, supporting source reference (file/page/row), and requested evidence or correction.
 - **Traceability crosswalk:** mapping of source asset/batch identifiers to the records that support or fail to support the linkage.
 - **Review checklist:** reusable intake / closeout checks to reduce recurrence.
 - **SHA-256 manifest:** digests of the delivered report artifacts; buyer source files are not made public.
@@ -75,6 +76,7 @@ Not included:
 - Forensic recovery, malware analysis, penetration testing, or legal chain-of-custody attestation.
 - Production integrations, custom software development, API deployment, or ongoing portal access.
 - New data sources, additional batches, files, or pages above the fixed boundary.
+- Serialized asset rows above 100, and per-asset review of identities outside that cap.
 
 ## 7. Data handling and start conditions
 
