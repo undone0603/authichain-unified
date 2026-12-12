@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   PRODUCTION_ISSUER_KID,
@@ -33,7 +34,13 @@ describe("protocol JWKS on the landing worker", () => {
     expect(res!.status).toBe(200);
     expect(res!.headers.get("cache-control")).toMatch(/no-store/);
     const body = (await res!.json()) as {
-      keys: Array<{ kid: string; kty: string; crv: string; x: string; d?: string }>;
+      keys: Array<{
+        kid: string;
+        kty: string;
+        crv: string;
+        x: string;
+        d?: string;
+      }>;
     };
     const kids = body.keys.map(k => k.kid);
     expect(kids).toEqual([
@@ -87,7 +94,7 @@ describe("protocol JWKS on the landing worker", () => {
 
   it("wrangler.toml RECEIPT_SIGNING_KID is the RFC 7638 thumbprint of the published key and the JWKS URL points here", () => {
     const toml = readFileSync(
-      new URL("../wrangler.toml", import.meta.url),
+      join(import.meta.dirname, "..", "wrangler.toml"),
       "utf8"
     );
     const kid = /^RECEIPT_SIGNING_KID = "([^"]+)"$/m.exec(toml)?.[1];
