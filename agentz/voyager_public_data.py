@@ -109,6 +109,7 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
     manifest: dict[str, Any] = {
         "schema": "authichain.space-evidence.v1",
         "tool": {"id": TOOL_ID, "version": TOOL_VERSION},
+        "collector_source_sha256": sha256_bytes(Path(__file__).read_bytes()),
         "run_id": run_id,
         "generated_utc": _utc_now(),
         "collection": {
@@ -133,7 +134,7 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
             "historical_response_bytes": {"voyager1": 8294, "voyager2": 8480},
             "historical_raw_response_hashes_available_in_relay_export": False,
         },
-        "supporting_files": ["README.md"],
+        "supporting_files": ["README.md", "voyager_public_data.py"],
         "limitations": [
             "Horizons ephemerides are public trajectory calculations, not spacecraft telemetry.",
             "Successful API retrieval does not establish contact with or control of a spacecraft.",
@@ -147,6 +148,8 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
     )
     manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _write(bundle / "manifest.json", manifest_bytes)
+    source_copy = Path(__file__).read_bytes()
+    _write(bundle / "voyager_public_data.py", source_copy)
     readme = (
         "# Voyager Public Data Evidence Bundle\\n\\n"
         f"Run: {run_id}\\n"
@@ -156,9 +159,10 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
         "- manifest.json: query, provenance, retrieval and limitation metadata.\\n"
         "- voyager1.horizons.txt / voyager2.horizons.txt: exact raw API response bytes when retrieval succeeded.\\n"
         "- SHA256SUMS: hashes for all bundle artifacts except this checksum file itself.\\n"
-        "- README.md: this guide.\\n\\n"
+        "- README.md: this guide.\\n"
+        "- voyager_public_data.py: exact collector/verification source used for this run.\\n\\n"
         "## Verify\\n"
-        "Run `python -m agentz.voyager_public_data verify <this-directory>` with the collector module.\\n"
+        "Run `python voyager_public_data.py verify .` from this directory using Python 3.11+.\\n"
         "Verification checks byte integrity against the supplied manifest and SHA256SUMS.\\n"
         "It does not prove scientific correctness, NASA acceptance, spacecraft contact, or telemetry access.\\n\\n"
         "Historical reference: VOYAGER-OBS-001 relay job "
@@ -167,7 +171,7 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
     ).encode("utf-8")
     _write(bundle / "README.md", readme)
 
-    checksum_names = sorted([r["artifact"] for r in records] + ["manifest.json", "README.md"])
+    checksum_names = sorted([r["artifact"] for r in records] + ["manifest.json", "README.md", "voyager_public_data.py"])
     checksum_lines = [f"{sha256_bytes((bundle / name).read_bytes())}  {name}" for name in checksum_names]
     _write(bundle / "SHA256SUMS", ("\n".join(checksum_lines) + "\n").encode("ascii"))
 
