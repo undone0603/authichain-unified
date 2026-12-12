@@ -222,6 +222,12 @@ X402_PAID_VERIFY_PATH = "seal_lookup"
 # Stay false until Research smoke-checks the merged SHA.
 READINESS_SIGNING_ENABLED = "false"
 FEATURE_ENABLED = "false"
+# CD-23 $0.01 receipt signing. kid = RFC 7638 thumbprint of the public key
+# listed on https://authichain.com/.well-known/jwks.json. The private key is
+# the RECEIPT_SIGNING_KEY secret, never committed; without it the route stays
+# 503 receipt_signing_not_configured. Rollback: delete these two lines.
+RECEIPT_SIGNING_KID = "1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI"
+RECEIPT_JWKS_URL = "https://authichain.com/.well-known/jwks.json"
 
 [browser]
 binding = "MYBROWSER"
