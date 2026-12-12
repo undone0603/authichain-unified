@@ -65,7 +65,7 @@ def _write(path: Path, data: bytes) -> None:
 
 
 def _safe_artifact_name(name: str) -> bool:
-    return bool(name) and Path(name).name == name and name not in {".", ".."}
+    return bool(name) and "/" not in name and "\\" not in name and name not in {".", ".."}
 
 
 def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 30.0) -> dict[str, Any]:
@@ -125,6 +125,15 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
         },
         "results": records,
         "errors": errors,
+        "historical_reference": {
+            "record_id": "VOYAGER-OBS-001",
+            "relay_job_id": "d680051d-3bd0-41e2-a169-6591e28fc081",
+            "historical_execution_utc": "2026-11-29T04:06:57Z",
+            "historical_exit_code": 0,
+            "historical_response_bytes": {"voyager1": 8294, "voyager2": 8480},
+            "historical_raw_response_hashes_available_in_relay_export": False,
+        },
+        "supporting_files": ["README.md"],
         "limitations": [
             "Horizons ephemerides are public trajectory calculations, not spacecraft telemetry.",
             "Successful API retrieval does not establish contact with or control of a spacecraft.",
@@ -138,8 +147,27 @@ def collect(output_root: Path, start_date: str, days: int = 1, timeout: float = 
     )
     manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _write(bundle / "manifest.json", manifest_bytes)
+    readme = (
+        "# Voyager Public Data Evidence Bundle\\n\\n"
+        f"Run: {run_id}\\n"
+        f"Query interval: {start} through {stop} (stop exclusive), daily steps.\\n"
+        "Source: NASA/JPL Horizons public API. This is public ephemeris data, not spacecraft telemetry.\\n\\n"
+        "## Contents\\n"
+        "- manifest.json: query, provenance, retrieval and limitation metadata.\\n"
+        "- voyager1.horizons.txt / voyager2.horizons.txt: exact raw API response bytes when retrieval succeeded.\\n"
+        "- SHA256SUMS: hashes for all bundle artifacts except this checksum file itself.\\n"
+        "- README.md: this guide.\\n\\n"
+        "## Verify\\n"
+        "Run `python -m agentz.voyager_public_data verify <this-directory>` with the collector module.\\n"
+        "Verification checks byte integrity against the supplied manifest and SHA256SUMS.\\n"
+        "It does not prove scientific correctness, NASA acceptance, spacecraft contact, or telemetry access.\\n\\n"
+        "Historical reference: VOYAGER-OBS-001 relay job "
+        "d680051d-3bd0-41e2-a169-6591e28fc081 completed successfully on 2026-11-28 local time. "
+        "The relay export redacts its original response hashes; this bundle is a fresh, separately hashed retrieval.\\n"
+    ).encode("utf-8")
+    _write(bundle / "README.md", readme)
 
-    checksum_names = sorted([r["artifact"] for r in records] + ["manifest.json"])
+    checksum_names = sorted([r["artifact"] for r in records] + ["manifest.json", "README.md"])
     checksum_lines = [f"{sha256_bytes((bundle / name).read_bytes())}  {name}" for name in checksum_names]
     _write(bundle / "SHA256SUMS", ("\n".join(checksum_lines) + "\n").encode("ascii"))
 
@@ -160,7 +188,7 @@ def verify(bundle: Path) -> dict[str, Any]:
         if len(parts) != 2 or not _safe_artifact_name(parts[1]):
             raise ValueError("invalid SHA256SUMS entry")
         expected, name = parts
-        if name in listed or len(expected) != 64:
+        if name in listed or len(expected) != 64 or any(ch not in "0123456789abcdefABCDEF" for ch in expected):
             raise ValueError("duplicate or invalid checksum entry")
         listed[name] = expected
 
@@ -170,8 +198,8 @@ def verify(bundle: Path) -> dict[str, Any]:
 
     for name, expected in listed.items():
         path = bundle / name
-        if not path.is_file():
-            raise ValueError(f"missing artifact: {name}")
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"missing or unsafe artifact: {name}")
         actual = sha256_bytes(path.read_bytes())
         if actual != expected:
             raise ValueError(f"SHA-256 mismatch: {name}")
@@ -184,10 +212,22 @@ def verify(bundle: Path) -> dict[str, Any]:
         raise ValueError("manifest results must be a list")
 
     declared: set[str] = {"manifest.json"}
+    supporting_files = manifest.get("supporting_files", [])
+    if not isinstance(supporting_files, list):
+        raise ValueError("manifest supporting_files must be a list")
+    for name in supporting_files:
+        if not _safe_artifact_name(name) or name not in listed or name in declared:
+            raise ValueError("manifest references an unsafe, duplicate or unhashed supporting file")
+        declared.add(name)
+    seen_targets: set[str] = set()
     for item in results:
+        target = item.get("target")
+        if target not in TARGETS or target in seen_targets:
+            raise ValueError("manifest has an unknown or duplicate target")
+        seen_targets.add(target)
         name = item.get("artifact")
-        if not _safe_artifact_name(name) or name not in listed:
-            raise ValueError("manifest references an unsafe or unhashed artifact")
+        if not _safe_artifact_name(name) or name not in listed or name in declared:
+            raise ValueError("manifest references an unsafe, duplicate or unhashed artifact")
         raw = (bundle / name).read_bytes()
         if len(raw) != item.get("bytes") or sha256_bytes(raw) != item.get("sha256"):
             raise ValueError(f"manifest artifact metadata mismatch: {name}")
