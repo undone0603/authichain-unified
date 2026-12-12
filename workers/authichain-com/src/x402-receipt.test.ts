@@ -30,6 +30,7 @@ import {
   tryHandleX402Receipt,
   type ReceiptEnv,
 } from "./x402-receipt";
+import { RECEIPT_PUBLIC_KID, RECEIPT_PUBLIC_X } from "./protocol-jwks-route";
 import { tryHandleX402 } from "./x402-routes";
 import { BASE_USDC_ASSET } from "../../../src/lib/x402";
 import { stableStringify } from "../../../src/lib/x402-tiers";
@@ -44,7 +45,7 @@ const OTHER = "0x00000000000000000000000000000000000000bb";
 const RELAYER = "0x97acce2700000000000000000000000000000001";
 const TX = `0x${"ab".repeat(32)}`;
 const NOW = new Date("2026-12-11T10:00:00.000Z");
-const JWKS = "https://authichain.com/api/v1/.well-known/jwks.json";
+const JWKS = "https://authichain.com/.well-known/jwks.json";
 
 function kvStub() {
   const m = new Map<string, string>();
@@ -448,7 +449,7 @@ describe("fail closed when the signing key config is unset", () => {
       "kid mismatch",
       e => ({
         ...e,
-        RECEIPT_SIGNING_KID: "A_qAn4zCj2UkGFsk1TwPRBDKdXZFPZVZ2lJT98eBCP0",
+        RECEIPT_SIGNING_KID: RECEIPT_PUBLIC_KID,
       }),
       "signing_kid_mismatch",
     ],
@@ -492,10 +493,8 @@ describe("fail closed when the signing key config is unset", () => {
     });
   }
 
-  it("accepts the A_qAn4 kid only when the key's thumbprint matches (public x from live JWKS record)", async () => {
-    expect(
-      await rfc7638Thumbprint("YyfxEQBS-lmJkZ4BrZcs0XUWeDSuy5XsVsrA38Hjml8")
-    ).toBe("A_qAn4zCj2UkGFsk1TwPRBDKdXZFPZVZ2lJT98eBCP0");
+  it("the published receipt kid is the RFC 7638 thumbprint of the published public x", async () => {
+    expect(await rfc7638Thumbprint(RECEIPT_PUBLIC_X)).toBe(RECEIPT_PUBLIC_KID);
   });
 
   it("accepts a private OKP JWK as well as PKCS#8", async () => {

@@ -22,13 +22,15 @@
  * all three are set:
  *   RECEIPT_SIGNING_KEY  (secret) Ed25519 private key: OKP JWK JSON, PKCS#8
  *                        PEM, base64(PEM) or base64 PKCS#8 DER.
- *   RECEIPT_SIGNING_KID  (var) the kid Zac picks. Must equal the RFC 7638
- *                        thumbprint of RECEIPT_SIGNING_KEY's public half.
+ *   RECEIPT_SIGNING_KID  (var) must equal the RFC 7638 thumbprint of
+ *                        RECEIPT_SIGNING_KEY's public half.
  *   RECEIPT_JWKS_URL     (var) public JWKS that lists that kid.
  * Unset or inconsistent: every request (quote included) answers 503
  * receipt_signing_not_configured and no payment is requested or taken.
- * Research recommends the verify key A_qAn4… served at
- * /api/v1/.well-known/jwks.json; merge is held until Zac picks the key.
+ * The receipt key is a fresh Ed25519 key (Zac go t1148s3908, Dec 13 2026).
+ * Its public JWK is listed in protocol-jwks-route.ts and served at
+ * https://authichain.com/.well-known/jwks.json; wrangler.toml sets the kid
+ * and the JWKS URL, and RECEIPT_SIGNING_KEY is bound only after the gate.
  *
  * Optional:
  *   RECEIPT_RPC_URL          https JSON-RPC for Base (default publicnode).

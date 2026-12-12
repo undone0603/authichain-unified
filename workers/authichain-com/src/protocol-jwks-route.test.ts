@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,6 +9,8 @@ import {
 import {
   PROTOCOL_ISSUER,
   PROTOCOL_JWKS_KEYS,
+  RECEIPT_PUBLIC_KID,
+  RECEIPT_PUBLIC_X,
   tryHandleProtocolJwks,
 } from "./protocol-jwks-route";
 
@@ -24,7 +27,7 @@ function thumbprint(jwk: { crv: string; kty: string; x: string }) {
 }
 
 describe("protocol JWKS on the landing worker", () => {
-  it("publishes current jWTo5QsZ and retired T3AL7c4w, omits lue84wJN", async () => {
+  it("publishes current jWTo5QsZ, retired T3AL7c4w and the CD-23 receipt key, omits lue84wJN", async () => {
     const res = call("/protocol/jwks.json");
     expect(res).not.toBeNull();
     expect(res!.status).toBe(200);
@@ -33,7 +36,11 @@ describe("protocol JWKS on the landing worker", () => {
       keys: Array<{ kid: string; kty: string; crv: string; x: string; d?: string }>;
     };
     const kids = body.keys.map(k => k.kid);
-    expect(kids).toEqual([PRODUCTION_ISSUER_KID, RETIRED_OCT31_ISSUER_KID]);
+    expect(kids).toEqual([
+      PRODUCTION_ISSUER_KID,
+      RETIRED_OCT31_ISSUER_KID,
+      RECEIPT_PUBLIC_KID,
+    ]);
     expect(kids).not.toContain(RETIRED_ISSUER_KID);
     for (const key of body.keys) {
       expect(key.kty).toBe("OKP");
@@ -48,6 +55,51 @@ describe("protocol JWKS on the landing worker", () => {
     const protocol = call("/protocol/jwks.json");
     expect(await wellKnown!.json()).toEqual(await protocol!.json());
     expect(wellKnown!.headers.get("cache-control")).toMatch(/max-age=300/);
+  });
+
+  it("/.well-known/jwks.json lists the new receipt key with the exact kid and x, keeping the 2 existing keys", async () => {
+    const res = call("/.well-known/jwks.json");
+    const body = (await res!.json()) as {
+      keys: Array<{
+        kid: string;
+        x: string;
+        alg: string;
+        use: string;
+        d?: string;
+      }>;
+    };
+    expect(body.keys).toHaveLength(3);
+    expect(body.keys[0]?.kid).toBe(PRODUCTION_ISSUER_KID);
+    expect(body.keys[1]?.kid).toBe(RETIRED_OCT31_ISSUER_KID);
+    const receipt = body.keys.find(k => k.kid === RECEIPT_PUBLIC_KID);
+    expect(receipt).toMatchObject({
+      kty: "OKP",
+      crv: "Ed25519",
+      x: RECEIPT_PUBLIC_X,
+      kid: "1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI",
+      alg: "EdDSA",
+      use: "sig",
+    });
+    expect(receipt!.x).toBe("sPAYuvnPZ94k7XZfvXG4IOG8NvH8DC9Gxz37CG8X7vg");
+    expect(receipt!.d).toBeUndefined();
+    expect(JSON.stringify(body)).not.toMatch(/"d":/);
+  });
+
+  it("wrangler.toml RECEIPT_SIGNING_KID is the RFC 7638 thumbprint of the published key and the JWKS URL points here", () => {
+    const toml = readFileSync(
+      new URL("../wrangler.toml", import.meta.url),
+      "utf8"
+    );
+    const kid = /^RECEIPT_SIGNING_KID = "([^"]+)"$/m.exec(toml)?.[1];
+    const url = /^RECEIPT_JWKS_URL = "([^"]+)"$/m.exec(toml)?.[1];
+    expect(kid).toBe(RECEIPT_PUBLIC_KID);
+    expect(kid).toBe(
+      thumbprint({ kty: "OKP", crv: "Ed25519", x: RECEIPT_PUBLIC_X })
+    );
+    expect(url).toBe("https://authichain.com/.well-known/jwks.json");
+    expect(toml).toMatch(/^FEATURE_ENABLED = "false"$/m);
+    expect(toml).toMatch(/^READINESS_SIGNING_ENABLED = "false"$/m);
+    expect(toml).not.toMatch(/RECEIPT_SIGNING_KEY\s*=/);
   });
 
   it("issuer.json is the current kid with signing true", async () => {
