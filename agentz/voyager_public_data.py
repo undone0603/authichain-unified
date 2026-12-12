@@ -223,6 +223,10 @@ def verify(bundle: Path) -> dict[str, Any]:
         if not _safe_artifact_name(name) or name not in listed or name in declared:
             raise ValueError("manifest references an unsafe, duplicate or unhashed supporting file")
         declared.add(name)
+    if "voyager_public_data.py" in supporting_files:
+        source_hash = sha256_bytes((bundle / "voyager_public_data.py").read_bytes())
+        if source_hash != manifest.get("collector_source_sha256"):
+            raise ValueError("collector source hash does not match manifest")
     seen_targets: set[str] = set()
     for item in results:
         target = item.get("target")
