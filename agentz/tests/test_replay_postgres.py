@@ -65,10 +65,7 @@ def call_claim(values):
         with c.cursor() as cur: cur.execute('SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s,%s)',values)
 
 def call_transition(action_id,expected_state,next_state,reason="integration test transition"):
-    with psycopg.connect(RUNTIME_DSN) as c:
-        with c.cursor() as cur:
-            cur.execute('SELECT agentz_authz.transition_action(%s,%s,%s,%s)',(action_id,expected_state,next_state,reason))
-            assert cur.fetchone()==(True,)
+    ReplayDatabase(RUNTIME_DSN).transition(action_id,expected_state,next_state,reason)
 
 def test_postgres_concurrent_duplicate_claim_exactly_one_wins():
     sha=setup_db(); reset_db(sha); values=claim('delegation-concurrent-001','request-concurrent-001',1,sha)
