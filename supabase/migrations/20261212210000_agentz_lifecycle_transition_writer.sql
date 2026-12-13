@@ -40,7 +40,8 @@ CREATE OR REPLACE FUNCTION agentz_authz.transition_action(
   p_action_id text,
   p_expected_state text,
   p_next_state text,
-  p_reason text
+  p_reason text,
+  p_transition_capability_sha256 text
 )
 RETURNS boolean
 LANGUAGE plpgsql
@@ -67,13 +68,24 @@ BEGIN
   IF p_action_id IS NULL OR p_action_id !~ '^agentz:[0-9a-f]{64}$'
      OR p_expected_state IS NULL OR p_next_state IS NULL
      OR p_reason IS NULL OR length(btrim(p_reason)) < 1
-     OR length(p_reason) > 512 THEN
+     OR length(p_reason) > 512
+     OR p_transition_capability_sha256 IS NULL
+     OR p_transition_capability_sha256 !~ '^[0-9a-f]{64}$' THEN
     RAISE EXCEPTION 'lifecycle transition fields invalid'
       USING ERRCODE = '22023';
   END IF;
 
   -- Match authorization/revocation lock ordering: revocation publication
   -- cannot overtake an in-flight lifecycle transition.
+  IF NOT EXISTS (
+    SELECT 1 FROM agentz_authz.claims
+     WHERE action_id = p_action_id
+       AND transition_capability_sha256 = p_transition_capability_sha256
+  ) THEN
+    RAISE EXCEPTION 'action-scoped transition capability invalid'
+      USING ERRCODE = '42501';
+  END IF;
+
   PERFORM 1 FROM agentz_authz.control_state
    WHERE singleton = true
    FOR SHARE;
@@ -162,19 +174,20 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION agentz_authz.transition_action(text,text,text,text)
+DROP FUNCTION IF EXISTS agentz_authz.transition_action(text,text,text,text);
+ALTER FUNCTION agentz_authz.transition_action(text,text,text,text,text)
   OWNER TO authichain_replay_owner;
-REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text)
+REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text,text)
   FROM PUBLIC, service_role, authichain_replay_admin;
 DO $anon_revoke$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text) FROM anon';
+    EXECUTE 'REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text,text) FROM anon';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text) FROM authenticated';
+    EXECUTE 'REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text,text) FROM authenticated';
   END IF;
 END;
 $anon_revoke$;
-GRANT EXECUTE ON FUNCTION agentz_authz.transition_action(text,text,text,text)
+GRANT EXECUTE ON FUNCTION agentz_authz.transition_action(text,text,text,text,text)
   TO authichain_replay_runtime;

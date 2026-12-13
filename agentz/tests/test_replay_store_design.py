@@ -63,13 +63,18 @@ def test_service_role_cannot_bypass_agentz_authorization_or_forge_success():
 
 def test_protocol_binds_deterministic_action_id_to_signed_request():
     key=Ed25519PrivateKey.generate(); now=int(time.time())
+    request_sha=hashlib.sha256(canonical({"request_id":"request-atomic-001"})).hexdigest()
+    capability="action-capability-"+("c"*40)
     delegation={"delegation_id":"delegation-atomic-001","workflow_id":"api:api_scan","source_sha":"a"*40,
-                "request_id":"request-atomic-001","issued_at":now-1,"expires_at":now+300}
+                "request_id":"request-atomic-001","request_sha256":request_sha,"issued_at":now-1,"expires_at":now+300}
     revocations={"revoked_delegation_ids":[],"updated_at":now,"sequence":1}
     def envelope(payload):
         return {"payload":payload,"signature":base64.b64encode(key.sign(canonical(payload))).decode()}
     body={"workflow_id":delegation["workflow_id"],"source_sha":delegation["source_sha"],
-          "request_id":delegation["request_id"],"delegation":envelope(delegation),"revocations":envelope(revocations)}
+          "request_id":delegation["request_id"],"request_sha256":request_sha,
+          "transition_capability":capability,
+          "transition_capability_sha256":hashlib.sha256(capability.encode()).hexdigest(),
+          "delegation":envelope(delegation),"revocations":envelope(revocations)}
     claim=validate_claim(body,key.public_key())
     expected="agentz:"+hashlib.sha256((delegation["workflow_id"]+"\0"+delegation["request_id"]).encode()).hexdigest()
     assert claim["action_id"]==expected
@@ -86,10 +91,14 @@ def test_runtime_and_admin_database_credentials_are_separate():
 
 def test_zero_sequence_signed_snapshot_is_valid_for_initial_empty_state():
     key=Ed25519PrivateKey.generate(); now=int(time.time())
-    delegation={"delegation_id":"delegation-seqzero-001","workflow_id":"api:api_scan","source_sha":"a"*40,"request_id":"request-seqzero-001","issued_at":now-1,"expires_at":now+300}
+    request_sha=hashlib.sha256(canonical({"request_id":"request-seqzero-001"})).hexdigest()
+    capability="action-capability-"+("z"*40)
+    delegation={"delegation_id":"delegation-seqzero-001","workflow_id":"api:api_scan","source_sha":"a"*40,"request_id":"request-seqzero-001","request_sha256":request_sha,"issued_at":now-1,"expires_at":now+300}
     revocations={"revoked_delegation_ids":[],"updated_at":now,"sequence":0}
     def envelope(payload): return {"payload":payload,"signature":base64.b64encode(key.sign(canonical(payload))).decode()}
-    body={"workflow_id":delegation["workflow_id"],"source_sha":delegation["source_sha"],"request_id":delegation["request_id"],"delegation":envelope(delegation),"revocations":envelope(revocations)}
+    body={"workflow_id":delegation["workflow_id"],"source_sha":delegation["source_sha"],"request_id":delegation["request_id"],"request_sha256":request_sha,
+          "transition_capability":capability,"transition_capability_sha256":hashlib.sha256(capability.encode()).hexdigest(),
+          "delegation":envelope(delegation),"revocations":envelope(revocations)}
     assert validate_claim(body,key.public_key())["revocation_sequence"]==0
     revocations["revoked_delegation_ids"]=["delegation-seqzero-001"]
     body["revocations"]=envelope(revocations)

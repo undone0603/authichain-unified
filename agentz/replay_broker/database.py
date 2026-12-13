@@ -15,13 +15,18 @@ class ReplayDatabase:
         expires=datetime.fromtimestamp(claim["expires_at"],timezone.utc)
         with self._connect(self.runtime_dsn) as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,%s,%s,%s,%s)",(claim["delegation_id"],claim["request_id"],claim["action_scope"],claim["source_sha"],claim["delegation_sha256"],expires,claim["revocation_sequence"],claim["revocation_sha256"],claim["action_id"]))
-    def transition(self, action_id:str, expected_state:str, next_state:str, reason:str) -> None:
+                cur.execute("SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",(
+                    claim["delegation_id"],claim["request_id"],claim["action_scope"],claim["source_sha"],
+                    claim["delegation_sha256"],expires,claim["revocation_sequence"],claim["revocation_sha256"],
+                    claim["action_id"],claim["request_sha256"],claim["transition_capability_sha256"]))
+    def transition(self, action_id:str, expected_state:str, next_state:str, reason:str, capability:str) -> None:
         try:
             with self._connect(self.runtime_dsn) as conn:
                 with conn.cursor() as cur:
-                    cur.execute("SELECT agentz_authz.transition_action(%s,%s,%s,%s)",
-                                (action_id,expected_state,next_state,reason))
+                    import hashlib
+                    capability_sha256=hashlib.sha256(capability.encode("ascii")).hexdigest()
+                    cur.execute("SELECT agentz_authz.transition_action(%s,%s,%s,%s,%s)",
+                                (action_id,expected_state,next_state,reason,capability_sha256))
                     row=cur.fetchone()
                     if not row or row[0] is not True:
                         raise RuntimeError("lifecycle transition result missing")

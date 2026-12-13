@@ -74,6 +74,8 @@ CREATE TABLE IF NOT EXISTS agentz_authz.claims (
  delegation_id text PRIMARY KEY, request_id text NOT NULL, action_scope text NOT NULL,
  source_sha text NOT NULL CHECK(source_sha ~ '^[0-9a-f]{40}$'),
  delegation_sha256 text NOT NULL CHECK(delegation_sha256 ~ '^[0-9a-f]{64}$'),
+ request_sha256 text NOT NULL CHECK(request_sha256 ~ '^[0-9a-f]{64}$'),
+ transition_capability_sha256 text NOT NULL CHECK(transition_capability_sha256 ~ '^[0-9a-f]{64}$'),
  expires_at timestamptz NOT NULL, action_id text NOT NULL,
  claimed_txid bigint NOT NULL, claimed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(action_scope,request_id), CONSTRAINT agentz_claims_action_unique UNIQUE(action_id),
@@ -83,13 +85,18 @@ CREATE TABLE IF NOT EXISTS agentz_authz.claims (
 );
 ALTER TABLE agentz_authz.claims ADD COLUMN IF NOT EXISTS action_id text;
 ALTER TABLE agentz_authz.claims ADD COLUMN IF NOT EXISTS claimed_txid bigint;
+ALTER TABLE agentz_authz.claims ADD COLUMN IF NOT EXISTS request_sha256 text;
+ALTER TABLE agentz_authz.claims ADD COLUMN IF NOT EXISTS transition_capability_sha256 text;
 DO $$ BEGIN
- IF EXISTS(SELECT 1 FROM agentz_authz.claims WHERE action_id IS NULL OR claimed_txid IS NULL) THEN
+ IF EXISTS(SELECT 1 FROM agentz_authz.claims WHERE action_id IS NULL OR claimed_txid IS NULL OR request_sha256 IS NULL
+  OR transition_capability_sha256 IS NULL) THEN
   RAISE EXCEPTION 'legacy replay claims require explicit reconciliation before atomic migration';
  END IF;
 END $$;
 ALTER TABLE agentz_authz.claims ALTER COLUMN action_id SET NOT NULL;
 ALTER TABLE agentz_authz.claims ALTER COLUMN claimed_txid SET NOT NULL;
+ALTER TABLE agentz_authz.claims ALTER COLUMN request_sha256 SET NOT NULL;
+ALTER TABLE agentz_authz.claims ALTER COLUMN transition_capability_sha256 SET NOT NULL;
 DO $$ BEGIN
  ALTER TABLE agentz_authz.claims DROP CONSTRAINT IF EXISTS agentz_claims_action_fk;
  ALTER TABLE agentz_authz.claims ADD CONSTRAINT agentz_claims_action_fk
@@ -101,7 +108,8 @@ END $$;
 CREATE OR REPLACE FUNCTION agentz_authz.authorize_action_once(
  p_delegation_id text,p_request_id text,p_action_scope text,p_source_sha text,
  p_delegation_sha256 text,p_expires_at timestamptz,
- p_expected_revocation_sequence bigint,p_expected_revocation_sha256 text,p_action_id text
+ p_expected_revocation_sequence bigint,p_expected_revocation_sha256 text,p_action_id text,
+ p_request_sha256 text,p_transition_capability_sha256 text
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,agentz_authz AS $$
 DECLARE current_sequence bigint; current_snapshot text; changed integer; now_at timestamptz;
@@ -116,11 +124,14 @@ BEGIN
  END IF;
  IF p_delegation_id IS NULL OR p_request_id IS NULL OR p_action_scope IS NULL
   OR p_source_sha IS NULL OR p_delegation_sha256 IS NULL OR p_expires_at IS NULL OR p_action_id IS NULL
+  OR p_request_sha256 IS NULL OR p_transition_capability_sha256 IS NULL
   OR p_delegation_id !~ '^[A-Za-z0-9._:-]{8,160}$'
   OR p_request_id !~ '^[A-Za-z0-9._:-]{8,160}$'
   OR p_action_scope !~ '^[A-Za-z0-9._:/-]{8,192}$'
   OR p_source_sha !~ '^[0-9a-f]{40}$' OR p_delegation_sha256 !~ '^[0-9a-f]{64}$'
   OR p_action_id !~ '^agentz:[0-9a-f]{64}$'
+  OR p_request_sha256 !~ '^[0-9a-f]{64}$'
+  OR p_transition_capability_sha256 !~ '^[0-9a-f]{64}$'
   OR p_expires_at<=now_at OR p_expires_at>now_at+interval '1 hour' THEN
   RAISE EXCEPTION 'invalid delegation claim fields' USING ERRCODE='22023';
  END IF;
@@ -128,9 +139,9 @@ BEGIN
   RAISE EXCEPTION 'delegation revoked' USING ERRCODE='42501';
  END IF;
  INSERT INTO agentz_authz.claims(delegation_id,request_id,action_scope,source_sha,
-  delegation_sha256,expires_at,action_id,claimed_txid)
+  delegation_sha256,request_sha256,transition_capability_sha256,expires_at,action_id,claimed_txid)
  VALUES(p_delegation_id,p_request_id,p_action_scope,p_source_sha,
-  p_delegation_sha256,p_expires_at,p_action_id,txid_current());
+  p_delegation_sha256,p_request_sha256,p_transition_capability_sha256,p_expires_at,p_action_id,txid_current());
  INSERT INTO public.founder_exit_actions(
   action_id,idempotency_key,action_type,agent_id,agent_identity_version,
   delegation_chain,created_at,updated_at,state,authorization_decision,policy_version,
@@ -143,7 +154,7 @@ BEGIN
   jsonb_build_array(p_delegation_id,'sha256:'||p_delegation_sha256),
   now_at,now_at,'queued','awaiting_approval','agentz-owner-delegation-v1',
   jsonb_build_array('owner-delegation-sha256:'||p_delegation_sha256,
-                    'revocation-snapshot-sha256:'||p_expected_revocation_sha256),
+                    'request-sha256:'||p_request_sha256,'revocation-snapshot-sha256:'||p_expected_revocation_sha256),
   '[]'::jsonb,0,'owner-signed one-shot delegation must be consumed before execution',
   'unknown',p_request_id,false,false,false,false,false,
   jsonb_build_array(jsonb_build_object('at',now_at,'from',NULL,'to','queued',
@@ -288,7 +299,7 @@ ALTER SCHEMA agentz_authz OWNER TO authichain_replay_owner;
 ALTER TABLE agentz_authz.control_state OWNER TO authichain_replay_owner;
 ALTER TABLE agentz_authz.revoked_delegations OWNER TO authichain_replay_owner;
 ALTER TABLE agentz_authz.claims OWNER TO authichain_replay_owner;
-ALTER FUNCTION agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text) OWNER TO authichain_replay_owner;
+ALTER FUNCTION agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text,text,text) OWNER TO authichain_replay_owner;
 ALTER FUNCTION agentz_authz.publish_revocations(bigint,bigint,text,text[]) OWNER TO authichain_replay_owner;
 GRANT USAGE,CREATE ON SCHEMA public TO authichain_replay_owner;
 ALTER FUNCTION public.founder_exit_actions_guard() OWNER TO authichain_replay_owner;
@@ -317,6 +328,7 @@ DO $$ BEGIN
   EXECUTE 'REVOKE ALL ON FUNCTION public.founder_exit_actions_guard() FROM authenticated';
  END IF;
 END $$;
-GRANT EXECUTE ON FUNCTION agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text) TO authichain_replay_runtime;
+DROP FUNCTION IF EXISTS agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text);
+GRANT EXECUTE ON FUNCTION agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text,text,text) TO authichain_replay_runtime;
 GRANT EXECUTE ON FUNCTION agentz_authz.publish_revocations(bigint,bigint,text,text[]) TO authichain_replay_admin;
 DROP FUNCTION IF EXISTS agentz_authz.consume_delegation_once(text,text,text,text,text,timestamptz,bigint,text);

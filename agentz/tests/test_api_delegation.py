@@ -20,8 +20,12 @@ def test_every_direct_side_effect_route_has_operation_specific_gate():
         node = funcs[name]
         decorators = "\n".join(ast.get_source_segment(source, d) or "" for d in node.decorator_list)
         if name == "api_create_product":
-            calls = [n for n in ast.walk(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "run_in_threadpool"]
-            assert any(len(call.args) > 2 and isinstance(call.args[0], ast.Name) and call.args[0].id == "authorize_api_request" and isinstance(call.args[2], ast.Constant) and call.args[2].value == "api_create_product" for call in calls)
+            calls = [n for n in ast.walk(node) if isinstance(n, ast.Await) and isinstance(n.value, ast.Call)
+                     and isinstance(n.value.func, ast.Name) and n.value.func.id == "authorize_api_request"]
+            assert any(len(call.value.args) == 2
+                       and isinstance(call.value.args[0], ast.Name) and call.value.args[0].id == "request"
+                       and isinstance(call.value.args[1], ast.Constant) and call.value.args[1].value == "api_create_product"
+                       for call in calls)
         else:
             assert "require_api_delegation(" in decorators, name
             assert f'"{name}"' in decorators, name
@@ -51,3 +55,23 @@ def test_api_helper_binds_stable_operation_and_request_header():
     assert '"x-agentz-request-id"' in source
     assert 'f"api:{operation}"' in source
     assert "authorize_live_action" in source and "HTTPException(403" in source
+
+
+def test_api_request_commitment_binds_method_path_query_and_raw_body():
+    api_source = _source(ROOT / "agentz/api/delegation.py")
+    helper_source = _source(ROOT / "agentz/core/request_commitment.py")
+    assert "request_commitment_sha256" in api_source
+    for fragment in ('"method": method.upper()', '"path": path',
+                     '"query": query', '"body_sha256": hashlib.sha256(body).hexdigest()'):
+        assert fragment in helper_source
+
+
+def test_api_lifecycle_middleware_never_self_certifies_success():
+    funcs = _functions(ROOT / "agentz/api/main.py")
+    node = funcs["finalize_agentz_action_lifecycle"]
+    source = ast.unparse(node)
+    assert "awaiting_external_result" in source
+    assert "reconciliation_required" in source
+    assert "independent verification remains pending" in source
+    assert "succeeded" not in source
+    assert "do not retry with a new request ID" in source
