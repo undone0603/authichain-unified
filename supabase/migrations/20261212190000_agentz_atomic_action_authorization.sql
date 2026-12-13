@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS agentz_authz.claims (
  expires_at timestamptz NOT NULL, action_id text NOT NULL,
  claimed_txid bigint NOT NULL, claimed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(action_scope,request_id), CONSTRAINT agentz_claims_action_unique UNIQUE(action_id),
+ CONSTRAINT agentz_claims_transition_capability_unique UNIQUE(transition_capability_sha256),
  CHECK(request_id ~ '^[A-Za-z0-9._:-]{8,160}$'),
  CHECK(length(action_scope) BETWEEN 8 AND 192),
  CHECK(action_id ~ '^agentz:[0-9a-f]{64}$')
