@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Optional
 
 from agentz.core.modes import ExecutionContext, Mode, parse_mode
+from agentz.core.containment import live_dispatch_denial
 
 POLICY_REFUSED = 2
 _HANDLER_NAME = re.compile(r"^[a-z0-9_]+$")
@@ -153,6 +154,13 @@ def main(argv: list[str] | None = None) -> int:
             f"'{workflow_id}' needs CONFIRM, and there is no terminal to confirm on. "
             "Run it interactively, or use --mode dry-run."
         )
+
+    # Match the core runner's deny-only runtime containment gate before
+    # consuming delegation or importing a live handler.
+    if mode != Mode.DRY_RUN and wf is not None:
+        containment_reason = live_dispatch_denial(wf, mode.value, params)
+        if containment_reason is not None:
+            return _refuse(f"runtime containment gate: {containment_reason}")
 
     # The legacy CLI dispatches handlers directly, so it must enforce the
     # same owner-delegation and durable lifecycle boundary as core.runner.

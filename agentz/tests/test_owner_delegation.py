@@ -144,6 +144,7 @@ def test_legacy_cli_runner_blocks_before_handler_import_without_delegation(monke
     )
     calls=[]
     monkeypatch.setattr(legacy,"resolve_registry_entry",lambda handler:workflow)
+    monkeypatch.setattr(legacy,"live_dispatch_denial",lambda *args:None)
     monkeypatch.setattr("agentz.core.risk_firewall.assess_workflow",
         lambda **kwargs: SimpleNamespace(approved=True,escalated_mode=None,reason=""))
     monkeypatch.setattr(legacy.importlib,"import_module",lambda *a,**k:calls.append("handler import"))
@@ -152,6 +153,26 @@ def test_legacy_cli_runner_blocks_before_handler_import_without_delegation(monke
     monkeypatch.delenv("AGENTZ_BUILD_IDENTITY_FILE",raising=False)
     monkeypatch.delenv("AGENTZ_OWNER_PUBLIC_KEY",raising=False)
     result=legacy.main(["--handler","power_user_ops","--mode","auto","--params",'{"request_id":"request-00000001","notify_openclaw":true}'])
+    assert result==legacy.POLICY_REFUSED
+    assert calls==[]
+
+
+
+def test_legacy_cli_runner_obeys_containment_before_owner_claim_or_import(monkeypatch):
+    from types import SimpleNamespace
+    from agentz.workflows import runner as legacy
+    workflow=SimpleNamespace(
+        id=WORKFLOW,handler="handlers.power_user_ops",risk_class="low",
+        financial_limit_usd=0,requires_human_approval=False,confirm_before_run=False,
+    )
+    calls=[]
+    monkeypatch.setattr(legacy,"resolve_registry_entry",lambda handler:workflow)
+    monkeypatch.setattr(legacy,"live_dispatch_denial",lambda *args:"containment halt")
+    monkeypatch.setattr("agentz.core.risk_firewall.assess_workflow",
+        lambda **kwargs: SimpleNamespace(approved=True,escalated_mode=None,reason=""))
+    monkeypatch.setattr(legacy.importlib,"import_module",lambda *a,**k:calls.append("handler import"))
+    monkeypatch.setattr(legacy.sys,"stdin",SimpleNamespace(isatty=lambda:True))
+    result=legacy.main(["--handler","power_user_ops","--mode","auto"])
     assert result==legacy.POLICY_REFUSED
     assert calls==[]
 
