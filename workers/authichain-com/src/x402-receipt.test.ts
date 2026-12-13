@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { describe, expect, it, vi } from "vitest";
@@ -11,6 +12,8 @@ import {
 import {
   AUTHORIZATION_USED_TOPIC,
   RECEIPT_AMOUNT_ATOMIC,
+  RECEIPT_DEFAULT_RPC_URL,
+  RECEIPT_DEFAULT_LOGS_RPC_URL,
   RECEIPT_DEFAULT_LOOKBACK_BLOCKS,
   RECEIPT_LOGS_CHUNK_BLOCKS,
   RECEIPT_MAX_LOOKBACK_BLOCKS,
@@ -26,6 +29,7 @@ import {
   receiptOutputSchema,
   receiptRequestMessage,
   receiptRpcUrl,
+  receiptLogsRpcUrl,
   rfc7638Thumbprint,
   tryHandleX402Receipt,
   type ReceiptEnv,
@@ -750,7 +754,7 @@ describe("verdicts", () => {
       transfers_found: 0,
       lookback_blocks: RECEIPT_DEFAULT_LOOKBACK_BLOCKS,
     });
-    expect(p.source.rpc).toBe("base-rpc.publicnode.com");
+    expect(p.source.rpc).toBe("mainnet.base.org");
     expect(body.receipt).toMatchObject({
       typ: RECEIPT_TYP,
       alg: "EdDSA",
@@ -782,7 +786,7 @@ describe("verdicts", () => {
       )
     );
     expect(String((chain.spy.mock.calls[0] as unknown[])[0])).toBe(
-      "https://base-rpc.publicnode.com/"
+      "https://mainnet.base.org/"
     );
   });
 
@@ -994,8 +998,175 @@ describe("money path safety", () => {
       Math.ceil((RECEIPT_MAX_LOOKBACK_BLOCKS + 1) / RECEIPT_LOGS_CHUNK_BLOCKS) +
         6
     ).toBeLessThan(50);
-    expect(receiptRpcUrl(undefined)).toBe("https://base-rpc.publicnode.com/");
+    expect(receiptRpcUrl(undefined)).toBe("https://mainnet.base.org/");
     expect(receiptRpcUrl("http://insecure.example")).toBeNull();
+  });
+});
+
+describe("CD-35 receipt RPC default", () => {
+  it("defaults the receipt RPC to https://mainnet.base.org, not publicnode", () => {
+    expect(RECEIPT_DEFAULT_RPC_URL).toBe("https://mainnet.base.org");
+    expect(receiptRpcUrl(undefined)).toBe("https://mainnet.base.org/");
+    expect(receiptRpcUrl("")).toBe("https://mainnet.base.org/");
+    expect(RECEIPT_DEFAULT_RPC_URL).not.toContain("publicnode");
+  });
+
+  it("wrangler.toml pins RECEIPT_RPC_URL to https://mainnet.base.org and keeps signing flags false", () => {
+    // join(import.meta.dirname, ...) works under both worker vitest and root jsdom vitest.
+    const toml = readFileSync(
+      join(import.meta.dirname, "..", "wrangler.toml"),
+      "utf8"
+    );
+    expect(toml).toMatch(/^RECEIPT_RPC_URL = "https:\/\/mainnet\.base\.org"$/m);
+    expect(toml).toMatch(
+      /^RECEIPT_LOGS_RPC_URL = "https:\/\/base-rpc\.publicnode\.com"$/m
+    );
+    expect(toml).toMatch(/^FEATURE_ENABLED = "false"$/m);
+    expect(toml).toMatch(/^READINESS_SIGNING_ENABLED = "false"$/m);
+  });
+});
+
+const PRIMARY_RPC = "https://mainnet.base.org/";
+const LOGS_RPC = "https://base-rpc.publicnode.com/";
+
+function rpcCallsByUrl(chain: ReturnType<typeof chainFetch>) {
+  return (chain.spy.mock.calls as unknown[][]).map((c, i) => ({
+    url: String(c[0]),
+    method: chain.calls[i].method,
+  }));
+}
+
+describe("CD-35 split RPC: eth_getLogs lookback on RECEIPT_LOGS_RPC_URL", () => {
+  it("unknown tx hits only the primary RECEIPT_RPC_URL, never the logs RPC", async () => {
+    const { res, chain } = await paidCall({ receipt: "none" });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).receipt.payload.verdict).toBe(
+      "not found"
+    );
+    const seen = rpcCallsByUrl(chain);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(c => c.url === PRIMARY_RPC)).toBe(true);
+    expect(seen.some(c => c.url === LOGS_RPC)).toBe(false);
+    expect(seen.some(c => c.method === "eth_getLogs")).toBe(false);
+  });
+
+  it("found tx sends eth_getLogs to RECEIPT_LOGS_RPC_URL and every other read to RECEIPT_RPC_URL", async () => {
+    const { res, chain } = await paidCall();
+    expect(res.status).toBe(200);
+    const seen = rpcCallsByUrl(chain);
+    const logs = seen.filter(c => c.method === "eth_getLogs");
+    expect(logs).toHaveLength(
+      Math.ceil(
+        (RECEIPT_DEFAULT_LOOKBACK_BLOCKS + 1) / RECEIPT_LOGS_CHUNK_BLOCKS
+      )
+    );
+    expect(logs.every(c => c.url === LOGS_RPC)).toBe(true);
+    const others = seen.filter(c => c.method !== "eth_getLogs");
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every(c => c.url === PRIMARY_RPC)).toBe(true);
+    for (const m of [
+      "eth_getTransactionReceipt",
+      "eth_getTransactionByHash",
+      "eth_getBlockByNumber",
+      "eth_blockNumber",
+      "eth_chainId",
+    ]) {
+      expect(others.some(c => c.method === m)).toBe(true);
+    }
+    expect(((await res.json()) as any).receipt.payload.source.rpc).toBe(
+      "mainnet.base.org"
+    );
+  });
+
+  it("logs-RPC HTTP 429 still fails closed: 503 chain_read_unavailable, replay marker released", async () => {
+    const { env } = await configuredEnv();
+    const me = owner();
+    const chain = chainFetch(me.address);
+    const limited = vi.fn(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        const req = JSON.parse(String(init?.body)) as { method: string };
+        if (String(url) === LOGS_RPC && req.method === "eth_getLogs")
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              error: { code: -32011, message: "request limit reached" },
+            }),
+            { status: 429 }
+          );
+        return (chain.impl as unknown as typeof fetch)(url, init);
+      }
+    );
+    const settle = okSettle();
+    const store = kvStub();
+    const res = (await tryHandleX402Receipt(
+      post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+      env,
+      {
+        fetchImpl: limited as unknown as typeof fetch,
+        now: NOW,
+        settle,
+        replayStore: store,
+      }
+    ))!;
+    expect(res.status).toBe(503);
+    expect((await res.json()) as any).toMatchObject({
+      error: "chain_read_unavailable",
+      settled: false,
+    });
+    expect(
+      limited.mock.calls.some(
+        c =>
+          String(c[0]) === LOGS_RPC &&
+          (JSON.parse(String((c[1] as RequestInit).body)) as { method: string })
+            .method === "eth_getLogs"
+      )
+    ).toBe(true);
+    expect(settle).not.toHaveBeenCalled();
+    expect(store.m.size).toBe(0);
+  });
+
+  it("non-https RECEIPT_LOGS_RPC_URL is rejected like RECEIPT_RPC_URL: 503, no chain read", async () => {
+    expect(RECEIPT_DEFAULT_LOGS_RPC_URL).toBe(
+      "https://base-rpc.publicnode.com"
+    );
+    expect(receiptLogsRpcUrl(undefined)).toBe(LOGS_RPC);
+    expect(receiptLogsRpcUrl("")).toBe(LOGS_RPC);
+    expect(receiptLogsRpcUrl("https://logs.example/rpc")).toBe(
+      "https://logs.example/rpc"
+    );
+    expect(receiptLogsRpcUrl("http://insecure.example")).toBeNull();
+    expect(receiptLogsRpcUrl("not a url")).toBeNull();
+
+    const { env } = await configuredEnv({
+      RECEIPT_LOGS_RPC_URL: "http://insecure.example",
+    });
+    const me = owner();
+    const chain = chainFetch(me.address);
+    const settle = okSettle();
+    const res = (await tryHandleX402Receipt(
+      post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+      env,
+      { fetchImpl: chain.impl, now: NOW, settle, replayStore: kvStub() }
+    ))!;
+    expect(res.status).toBe(503);
+    expect((await res.json()) as any).toMatchObject({
+      error: "chain_read_unavailable",
+      settled: false,
+    });
+    expect(chain.spy).not.toHaveBeenCalled();
+    expect(settle).not.toHaveBeenCalled();
+  });
+
+  it("wrangler.toml pins RECEIPT_RPC_URL to mainnet.base.org and RECEIPT_LOGS_RPC_URL to publicnode", () => {
+    const toml = readFileSync(
+      join(import.meta.dirname, "..", "wrangler.toml"),
+      "utf8"
+    );
+    expect(toml).toMatch(/^RECEIPT_RPC_URL = "https:\/\/mainnet\.base\.org"$/m);
+    expect(toml).toMatch(
+      /^RECEIPT_LOGS_RPC_URL = "https:\/\/base-rpc\.publicnode\.com"$/m
+    );
   });
 });
 

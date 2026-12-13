@@ -228,6 +228,13 @@ FEATURE_ENABLED = "false"
 # 503 receipt_signing_not_configured. Rollback: delete these two lines.
 RECEIPT_SIGNING_KID = "1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI"
 RECEIPT_JWKS_URL = "https://authichain.com/.well-known/jwks.json"
+# CD-35: publicnode returns HTTP 403 for unknown tx hashes, which made the
+# receipt route answer 503 chain_read_unavailable. mainnet.base.org returns null.
+# Rollback: delete this line (code default is also mainnet.base.org).
+RECEIPT_RPC_URL = "https://mainnet.base.org"
+# CD-35 split RPC: mainnet.base.org returns 429 on eth_getLogs; publicnode serves it.
+# Only the funding-lookback eth_getLogs calls use this URL.
+RECEIPT_LOGS_RPC_URL = "https://base-rpc.publicnode.com"
 
 [browser]
 binding = "MYBROWSER"

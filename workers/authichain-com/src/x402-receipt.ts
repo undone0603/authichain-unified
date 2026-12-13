@@ -14,7 +14,7 @@
  * Research, Dec 4 2026) and Zac's Dec 4 go. Verdict labels are exactly
  * "settled", "not found", "mismatch" and "observed onchain pattern".
  *
- * Reads public Base chain data only (default RPC base-rpc.publicnode.com, no
+ * Reads public Base chain data only (default RPC mainnet.base.org, no
  * paid RPC, $0 spend). Every chain read happens BEFORE settlement, so a
  * failed read never charges the buyer.
  *
@@ -33,7 +33,9 @@
  * and the JWKS URL, and RECEIPT_SIGNING_KEY is bound only after the gate.
  *
  * Optional:
- *   RECEIPT_RPC_URL          https JSON-RPC for Base (default publicnode).
+ *   RECEIPT_RPC_URL          https JSON-RPC for Base (default mainnet.base.org).
+ *   RECEIPT_LOGS_RPC_URL     https JSON-RPC used only for the eth_getLogs
+ *                            funding lookback (default base-rpc.publicnode.com).
  *   RECEIPT_LOOKBACK_BLOCKS  payTo -> payer funding lookback, default
  *                            1,000,000 blocks (~55.6 h at 0.2 s/block), max
  *                            2,000,000 so one request stays under the free
@@ -76,7 +78,9 @@ export const RECEIPT_NETWORK = "eip155:8453";
 export const RECEIPT_TYP = "authichain-receipt+jws";
 export const RECEIPT_VERSION = "receipt/0.1";
 export const RECEIPT_METHOD_VERSION = "x402-receipt-method/0.1";
-export const RECEIPT_DEFAULT_RPC_URL = "https://base-rpc.publicnode.com";
+export const RECEIPT_DEFAULT_RPC_URL = "https://mainnet.base.org";
+// CD-35 split RPC: mainnet.base.org returns 429 on eth_getLogs, publicnode serves it.
+export const RECEIPT_DEFAULT_LOGS_RPC_URL = "https://base-rpc.publicnode.com";
 export const RECEIPT_DEFAULT_LOOKBACK_BLOCKS = 1_000_000;
 export const RECEIPT_MAX_LOOKBACK_BLOCKS = 2_000_000;
 export const RECEIPT_LOGS_CHUNK_BLOCKS = 50_000;
@@ -126,6 +130,7 @@ export type ReceiptEnv = {
   RECEIPT_SIGNING_KID?: string;
   RECEIPT_JWKS_URL?: string;
   RECEIPT_RPC_URL?: string;
+  RECEIPT_LOGS_RPC_URL?: string;
   RECEIPT_LOOKBACK_BLOCKS?: string;
   X402_PAY_TO?: string;
   X402_FACILITATOR_URL?: string;
@@ -178,6 +183,17 @@ export function receiptLookbackBlocks(raw?: string): number {
 
 export function receiptRpcUrl(raw?: string): string | null {
   const value = (raw || "").trim() || RECEIPT_DEFAULT_RPC_URL;
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Same https-only validation as receiptRpcUrl; default publicnode for eth_getLogs. */
+export function receiptLogsRpcUrl(raw?: string): string | null {
+  const value = (raw || "").trim() || RECEIPT_DEFAULT_LOGS_RPC_URL;
   try {
     const u = new URL(value);
     return u.protocol === "https:" ? u.toString() : null;
@@ -530,6 +546,8 @@ export type ChainFacts =
  */
 export async function readChainFacts(input: {
   rpcUrl: string;
+  /** RPC used ONLY for the eth_getLogs funding lookback (default: rpcUrl). */
+  logsRpcUrl?: string;
   fetchImpl: typeof fetch;
   tx: string;
   payTo: string;
@@ -614,9 +632,12 @@ export async function readChainFacts(input: {
         Math.min(block, start + RECEIPT_LOGS_CHUNK_BLOCKS - 1),
       ]);
     }
+    const logsRpc = input.logsRpcUrl
+      ? rpcClient(input.logsRpcUrl, input.fetchImpl)
+      : rpc;
     const counts = await Promise.all(
       ranges.map(([a, b]) =>
-        rpc<RpcLog[]>("eth_getLogs", [
+        logsRpc<RpcLog[]>("eth_getLogs", [
           {
             address: BASE_USDC_ASSET,
             fromBlock: `0x${a.toString(16)}`,
@@ -1343,7 +1364,8 @@ export async function tryHandleX402Receipt(
   }
 
   const rpcUrl = receiptRpcUrl(env.RECEIPT_RPC_URL);
-  if (!rpcUrl)
+  const logsRpcUrl = receiptLogsRpcUrl(env.RECEIPT_LOGS_RPC_URL);
+  if (!rpcUrl || !logsRpcUrl)
     return json(503, { error: "chain_read_unavailable", settled: false });
 
   const store =
@@ -1359,6 +1381,7 @@ export async function tryHandleX402Receipt(
   try {
     facts = await readChainFacts({
       rpcUrl,
+      logsRpcUrl,
       fetchImpl,
       tx: parsed.request.tx,
       payTo: parsed.request.payTo,
