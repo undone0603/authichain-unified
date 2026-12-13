@@ -105,6 +105,11 @@ def test_postgres_runtime_role_cannot_read_or_publish():
         with pytest.raises(psycopg.Error): c.execute("SELECT agentz_authz.publish_revocations(1,2,%s,%s)",(digest(snapshot(2)),[]))
     with psycopg.connect(ADMIN_DSN) as c:
         with pytest.raises(psycopg.Error): c.execute('SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s,%s)',claim('delegation-role-001','request-role-0001',1,sha))
+        with pytest.raises(psycopg.Error):
+            c.execute("SELECT agentz_authz.transition_action(%s,%s,%s,%s)",('agentz:'+'0'*64,'authorized','running','admin must not transition'))
+    with psycopg.connect(DSN) as c:
+        with pytest.raises(psycopg.Error):
+            c.execute("SELECT agentz_authz.transition_action(%s,%s,%s,%s)",('agentz:'+'0'*64,'authorized','running','migration session must not transition'))
 
 def test_postgres_database_outage_fails_closed():
     from agentz.replay_broker.app import create_app
