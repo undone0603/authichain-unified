@@ -57,6 +57,17 @@ def test_api_helper_binds_stable_operation_and_request_header():
     assert "authorize_live_action" in source and "HTTPException(403" in source
 
 
+def test_api_preserves_claim_context_before_initial_transition():
+    source=_source(ROOT/"agentz/api/delegation.py")
+    capture=source.index("request.state.agentz_action_authorization = authorization")
+    transition=source.index("transition_live_action(")
+    assert capture < transition
+    assert "agentz_action_start_indeterminate = True" in source
+    middleware=_source(ROOT/"agentz/api/main.py")
+    assert "agentz_action_start_indeterminate" in middleware
+    assert '"action_id": authorization.action_id' in middleware
+
+
 def test_api_request_commitment_binds_method_path_query_and_raw_body():
     api_source = _source(ROOT / "agentz/api/delegation.py")
     helper_source = _source(ROOT / "agentz/core/request_commitment.py")
