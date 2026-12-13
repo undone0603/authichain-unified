@@ -270,6 +270,37 @@ def test_legacy_cli_import_failure_never_records_running_transition(monkeypatch)
     assert calls==["claim","import","transition"]
 
 
+def test_core_runner_preserves_action_id_when_initial_transition_is_indeterminate(monkeypatch,tmp_path):
+    from types import SimpleNamespace
+    from agentz.core import runner, owner_delegation
+    from agentz.core.modes import Mode
+
+    authorization=ActionAuthorization("agentz:"+"f"*64,"t"*48)
+    calls=[]
+    monkeypatch.setattr(runner,"live_dispatch_denial",lambda *args:None)
+    monkeypatch.setattr(runner,"check_all",lambda required:([],[]))
+    monkeypatch.setattr(runner.sys,"stdin",SimpleNamespace(isatty=lambda:True))
+    monkeypatch.setattr(
+        "agentz.core.risk_firewall.assess_workflow",
+        lambda **kwargs:SimpleNamespace(approved=True,escalated_mode=None,reason=""),
+    )
+    monkeypatch.setattr(owner_delegation,"authorize_live_action",lambda *args,**kwargs:authorization)
+    def ambiguous(auth,expected,next_state,reason):
+        calls.append((auth,expected,next_state))
+        raise DelegationDenied("response lost after transition may have committed")
+    monkeypatch.setattr(owner_delegation,"transition_live_action",ambiguous)
+    workflow=runner.Workflow(
+        id=WORKFLOW,title="test",priority="low",blocks_revenue=False,
+        handler="must_not_run",type="python",estimated_minutes=1,
+        risk_class="low",
+    )
+    result=runner.execute(workflow,Mode.AUTO,audit_log_path=tmp_path/"runs.jsonl")
+    assert result.status=="failed"
+    assert authorization.action_id in result.notes
+    assert "do not retry" in result.notes
+    assert calls==[(authorization,"authorized","running")]
+
+
 def test_stale_signed_revocation_snapshot_rejected(signed_env):
     signed_env["env"]["AGENTZ_REVOCATION_SEQUENCE"] = "2"
     with pytest.raises(DelegationDenied, match="version"):
