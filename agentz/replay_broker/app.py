@@ -26,7 +26,9 @@ def create_app(*, database=None, runtime_token=None, admin_token=None, owner_pub
     async def claim(request:Request, authorization:str|None=Header(default=None)):
         auth(authorization[7:] if authorization and authorization.startswith("Bearer ") else None,app.state.runtime_token,"runtime")
         if app.state.owner_key is None: raise HTTPException(503,"owner verification key unavailable")
-        try: data=validate_claim(await request.json(),app.state.owner_key)
+        try:
+            claim_body=await request.json()
+            data=validate_claim(claim_body,app.state.owner_key)
         except PermissionError as exc: raise HTTPException(403,"delegation revoked") from exc
         except (ValueError,TypeError) as exc: raise HTTPException(403,"owner authorization invalid") from exc
         try: app.state.database.consume(data)
@@ -34,10 +36,12 @@ def create_app(*, database=None, runtime_token=None, admin_token=None, owner_pub
         if app.state.response_delay:
             import asyncio
             await asyncio.sleep(app.state.response_delay)
-        return {"claimed":True}
+        return {"claimed":True,"action_id":data["action_id"],"transition_capability":claim_body["transition_capability"]}
     @app.post("/v1/actions/{action_id}/transition")
     async def transition(action_id:str, request:Request, authorization:str|None=Header(default=None)):
-        auth(authorization[7:] if authorization and authorization.startswith("Bearer ") else None,app.state.runtime_token,"runtime")
+        capability=authorization[7:] if authorization and authorization.startswith("Bearer ") else None
+        if not isinstance(capability,str) or len(capability)<40:
+            raise HTTPException(401,"action-scoped transition capability required")
         try:
             body=await request.json()
             if (not isinstance(body,dict) or set(body)!={"expected_state","next_state","reason"}
@@ -46,7 +50,7 @@ def create_app(*, database=None, runtime_token=None, admin_token=None, owner_pub
                 raise ValueError("transition request invalid")
             if not re.fullmatch(r"agentz:[0-9a-f]{64}",action_id):
                 raise ValueError("action identifier invalid")
-            app.state.database.transition(action_id,body["expected_state"],body["next_state"],body["reason"].strip())
+            app.state.database.transition(action_id,body["expected_state"],body["next_state"],body["reason"].strip(),capability)
         except HTTPException: raise
         except ValueError as exc: raise HTTPException(409,"lifecycle transition rejected") from exc
         except Exception as exc: raise HTTPException(503,"lifecycle transition unavailable or indeterminate") from exc

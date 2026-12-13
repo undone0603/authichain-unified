@@ -7,11 +7,12 @@ Exposes core agents for Mobile, GPT, and Third-party integrations.
 from fastapi import FastAPI, Header, HTTPException, Depends, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 
 from agentz.api.auth import Scope, require_scope
-from agentz.api.delegation import authorize_api_request, require_api_delegation
+from agentz.api.delegation import authorize_api_request, api_request_sha256, require_api_delegation
 from agentz.api.cors import CORS_HEADERS, CORS_METHODS, cors_allow_origins
 from agentz.api.mode_contract import resolve_execution_mode
 from agentz.api.session_credentials import (
@@ -31,6 +32,62 @@ app = FastAPI(
     description="Unified API for AuthiChain, GovChain, StrainChain, and QRON.",
     version="1.0.0"
 )
+
+@app.middleware("http")
+async def finalize_agentz_action_lifecycle(request: Request, call_next):
+    from agentz.core.owner_delegation import DelegationDenied, transition_live_action
+    authorization = None
+    try:
+        response = await call_next(request)
+    except Exception:
+        authorization = getattr(request.state, "agentz_action_authorization", None)
+        if authorization is not None:
+            if getattr(request.state, "agentz_action_start_indeterminate", False):
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "detail": "Initial action transition is indeterminate; do not retry",
+                        "action_id": authorization.action_id,
+                    },
+                )
+            try:
+                await run_in_threadpool(
+                    transition_live_action, authorization, "running",
+                    "reconciliation_required", "API handler raised; side-effect outcome uncertain",
+                )
+            except DelegationDenied:
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "API action lifecycle receipt indeterminate; do not retry with a new request ID",
+                             "action_id": authorization.action_id},
+                )
+        raise
+    authorization = getattr(request.state, "agentz_action_authorization", None)
+    if authorization is not None and getattr(request.state, "agentz_action_start_indeterminate", False):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "Initial action transition is indeterminate; do not retry",
+                "action_id": authorization.action_id,
+            },
+        )
+    if authorization is not None:
+        if response.status_code < 400:
+            next_state = "awaiting_external_result"
+            reason = "API operation returned; independent verification remains pending"
+        else:
+            next_state = "reconciliation_required"
+            reason = "API operation returned an error; side-effect outcome uncertain"
+        try:
+            await run_in_threadpool(
+                transition_live_action, authorization, "running", next_state, reason,
+            )
+        except DelegationDenied:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "API action lifecycle receipt indeterminate; do not retry with a new request ID"},
+            )
+    return response
 
 app.add_middleware(
     CORSMiddleware,
@@ -98,7 +155,7 @@ async def api_scout(city: str, token: bool = Depends(verify_token)):
 
 @app.post("/products")
 async def api_create_product(data: ProductCreate, request: Request, supabase: Client = Depends(get_supabase), token: bool = Depends(verify_token)):
-    await run_in_threadpool(authorize_api_request, request, "api_create_product")
+    await authorize_api_request(request, "api_create_product")
     from agentz.core.blockchain import ChainSigningRefused
     from agentz.core.builder import create_product_identity
     try:
@@ -269,7 +326,10 @@ async def api_run_workflow(
         endpoint="workflow",
     )
     m = parse_mode(resolved)
-    result = execute(wf, m, verbose=False, parameters=body)
+    result = execute(
+        wf, m, verbose=False, parameters=body,
+        authorization_request_sha256=api_request_sha256(request, await request.body()),
+    )
     return {
         "workflow_id": result.workflow_id,
         "status": result.status,
@@ -308,7 +368,7 @@ async def api_architect_cycle(
     )
     m = parse_mode(resolved)
     if live_flag:
-        authorize_api_request(request, "api_architect_cycle")
+        await authorize_api_request(request, "api_architect_cycle")
     architect = ArchitectAgent()
     effective_goal = (
         goal
@@ -423,7 +483,7 @@ async def api_governor_cycle(
         else body_budget if isinstance(body_budget, (int, float)) else DEFAULT_DAILY_BUDGET_USD
     )
     if live_flag:
-        authorize_api_request(request, "api_governor_cycle")
+        await authorize_api_request(request, "api_governor_cycle")
     governor = LaunchGovernor(mode=parse_mode(resolved), daily_budget=float(daily_budget))
     cycle = governor.run_cycle(verbose=False)
     return {

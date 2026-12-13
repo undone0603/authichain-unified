@@ -16,9 +16,14 @@ LEDGER_SQL=__import__('pathlib').Path(LEDGER_SQL_PATH).read_text() if LEDGER_SQL
 _LEDGER_MIGRATION_APPLIED=False
 def snapshot(seq,ids=()): return {'revoked_delegation_ids':list(ids),'updated_at':1700000000,'sequence':seq}
 def digest(s): return hashlib.sha256(canonical(s)).hexdigest()
+CAPABILITIES={}
 def claim(did,request,seq=1,sha=None):
     aid='agentz:'+hashlib.sha256(('api:api_scan'+'\0'+request).encode()).hexdigest()
-    return (did,request,'api:api_scan','a'*40,hashlib.sha256(did.encode()).hexdigest(),time.time()+300,seq,sha,aid)
+    capability="test-capability-"+hashlib.sha256(did.encode()).hexdigest()[:40]
+    CAPABILITIES[aid]=capability
+    request_sha=hashlib.sha256(canonical({"request_id":request})).hexdigest()
+    cap_sha=hashlib.sha256(capability.encode()).hexdigest()
+    return (did,request,'api:api_scan','a'*40,hashlib.sha256(did.encode()).hexdigest(),time.time()+300,seq,sha,aid,request_sha,cap_sha)
 def setup_db():
     global _LEDGER_MIGRATION_APPLIED
     with psycopg.connect(DSN,autocommit=True) as c:
@@ -62,10 +67,10 @@ def reset_db(sha):
         c.execute('UPDATE agentz_authz.control_state SET revocation_sequence=1,snapshot_sha256=%s WHERE singleton=true',(sha,))
 def call_claim(values):
     with psycopg.connect(RUNTIME_DSN) as c:
-        with c.cursor() as cur: cur.execute('SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s,%s)',values)
+        with c.cursor() as cur: cur.execute('SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s,%s,%s,%s)',values)
 
 def call_transition(action_id,expected_state,next_state,reason="integration test transition"):
-    ReplayDatabase(RUNTIME_DSN).transition(action_id,expected_state,next_state,reason)
+    ReplayDatabase(RUNTIME_DSN).transition(action_id,expected_state,next_state,reason,CAPABILITIES[action_id])
 
 
 def test_atomic_migration_rejects_role_granted_membership_in_service_role():
@@ -92,13 +97,13 @@ def test_postgres_concurrent_duplicate_claim_exactly_one_wins():
     with ThreadPoolExecutor(max_workers=12) as pool: outcomes=list(pool.map(attempt,range(12)))
     assert outcomes.count('accepted')==1 and outcomes.count('denied')==11
     with psycopg.connect(DSN) as c:
-        row=c.execute("SELECT state,authorization_decision FROM public.founder_exit_actions WHERE action_id=%s",(values[-1],)).fetchone()
+        row=c.execute("SELECT state,authorization_decision FROM public.founder_exit_actions WHERE action_id=%s",(values[8],)).fetchone()
     assert row==('authorized','permitted')
 
 def test_postgres_revocation_race_linearizes_after_inflight_claim():
     sha=setup_db(); reset_db(sha); values=claim('delegation-race-0001','request-race-00001',1,sha)
     first=psycopg.connect(RUNTIME_DSN)
-    first.execute('SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s,%s)',values)
+    first.execute('SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s,%s,%s,%s)',values)
     new=snapshot(2,['delegation-race-0001']); new_sha=digest(new); started=threading.Event(); result=[]
     def publish():
         try:
@@ -118,19 +123,19 @@ def test_postgres_runtime_role_cannot_read_or_publish():
     with psycopg.connect(RUNTIME_DSN) as c:
         with pytest.raises(psycopg.Error): c.execute("SELECT agentz_authz.publish_revocations(1,2,%s,%s)",(digest(snapshot(2)),[]))
     with psycopg.connect(ADMIN_DSN) as c:
-        with pytest.raises(psycopg.Error): c.execute('SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s,%s)',claim('delegation-role-001','request-role-0001',1,sha))
+        with pytest.raises(psycopg.Error): c.execute('SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s,%s,%s,%s)',claim('delegation-role-001','request-role-0001',1,sha))
         with pytest.raises(psycopg.Error):
-            c.execute("SELECT agentz_authz.transition_action(%s,%s,%s,%s)",('agentz:'+'0'*64,'authorized','running','admin must not transition'))
+            c.execute("SELECT agentz_authz.transition_action(%s,%s,%s,%s,%s)",('agentz:'+'0'*64,'authorized','running','admin must not transition','0'*64))
     with psycopg.connect(DSN) as c:
         with pytest.raises(psycopg.Error):
-            c.execute("SELECT agentz_authz.transition_action(%s,%s,%s,%s)",('agentz:'+'0'*64,'authorized','running','migration session must not transition'))
+            c.execute("SELECT agentz_authz.transition_action(%s,%s,%s,%s,%s)",('agentz:'+'0'*64,'authorized','running','migration session must not transition','0'*64))
 
 def test_postgres_database_outage_fails_closed():
     from agentz.replay_broker.app import create_app
     from fastapi.testclient import TestClient
     # A closed loopback port simulates a broker DB outage without touching the live DB.
     db=ReplayDatabase('postgresql://postgres@127.0.0.1:1/unavailable')
-    with pytest.raises(Exception): db.consume({'delegation_id':'delegation-outage-01','request_id':'request-outage-001','action_scope':'api:api_scan','source_sha':'a'*40,'delegation_sha256':'b'*64,'expires_at':int(time.time())+60,'revocation_sequence':1,'revocation_sha256':'c'*64})
+    with pytest.raises(Exception): db.consume({'delegation_id':'delegation-outage-01','request_id':'request-outage-001','action_scope':'api:api_scan','source_sha':'a'*40,'delegation_sha256':'b'*64,'request_sha256':'d'*64,'transition_capability_sha256':'e'*64,'expires_at':int(time.time())+60,'revocation_sequence':1,'revocation_sha256':'c'*64,'action_id':'agentz:'+'f'*64})
 
 def test_ambiguous_timeout_after_commit_leaves_grant_consumed(monkeypatch):
     import base64, httpx
@@ -140,15 +145,19 @@ def test_ambiguous_timeout_after_commit_leaves_grant_consumed(monkeypatch):
     from agentz.core.owner_delegation import _claim_via_broker, DelegationDenied
     sha=setup_db(); reset_db(sha); key=Ed25519PrivateKey.generate(); now=int(time.time())
     def envelope(p): return {'payload':p,'signature':base64.b64encode(key.sign(canonical(p))).decode()}
-    d={'delegation_id':'delegation-timeout-001','workflow_id':'api:api_scan','source_sha':'a'*40,'request_id':'request-timeout-001','issued_at':now-1,'expires_at':now+300}
-    r=snapshot(1); body={'workflow_id':d['workflow_id'],'source_sha':d['source_sha'],'request_id':d['request_id'],'delegation':envelope(d),'revocations':envelope(r)}
+    request_sha=hashlib.sha256(canonical({'method':'POST','path':'/api/scan','query':'','body_sha256':'0'*64})).hexdigest()
+    d={'delegation_id':'delegation-timeout-001','workflow_id':'api:api_scan','source_sha':'a'*40,'request_id':'request-timeout-001','request_sha256':request_sha,'issued_at':now-1,'expires_at':now+300}
+    capability='t'*48
+    r=snapshot(1); body={'workflow_id':d['workflow_id'],'source_sha':d['source_sha'],'request_id':d['request_id'],'request_sha256':request_sha,
+      'transition_capability':capability,'transition_capability_sha256':hashlib.sha256(capability.encode()).hexdigest(),
+      'delegation':envelope(d),'revocations':envelope(r)}
     claim_data=validate_claim(body,key.public_key()); db=ReplayDatabase(RUNTIME_DSN); calls=[]
     def commit_then_lose(*args,**kwargs):
         calls.append(1); db.consume(claim_data); raise httpx.ReadTimeout('response lost after database commit')
     monkeypatch.setattr(httpx,'post',commit_then_lose)
     env={'AGENTZ_REPLAY_BROKER_URL':'https://broker.example','AGENTZ_REPLAY_BROKER_TOKEN':'r'*40}
     with pytest.raises(DelegationDenied,match='indeterminate'):
-        _claim_via_broker(env,d['workflow_id'],d['source_sha'],body['delegation'],body['revocations'],d['request_id'])
+        _claim_via_broker(env,d['workflow_id'],d['source_sha'],body['delegation'],body['revocations'],d['request_id'],request_sha,capability)
     assert calls==[1]
     with pytest.raises(Exception): db.consume(claim_data)
 
@@ -157,7 +166,7 @@ def test_service_role_cannot_bypass_agentz_authorization():
     sha=setup_db(); reset_db(sha)
     action_id='agentz:'+('f'*64)
     with psycopg.connect(DSN) as c:
-        allowed=c.execute("SELECT has_function_privilege('service_role','agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text)','EXECUTE')").fetchone()[0]
+        allowed=c.execute("SELECT has_function_privilege('service_role','agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text,text,text)','EXECUTE')").fetchone()[0]
         assert allowed is False
         assert c.execute("SELECT has_table_privilege('service_role','public.founder_exit_actions','DELETE')").fetchone()[0] is False
         assert c.execute("SELECT has_table_privilege('service_role','public.founder_exit_actions','TRUNCATE')").fetchone()[0] is False
@@ -204,7 +213,7 @@ def test_service_role_cannot_forge_agentz_evidence_or_success():
     sha=setup_db()
     values=claim('delegation-success-guard-001','request-success-guard-001',1,sha)
     call_claim(values)
-    action_id=values[-1]
+    action_id=values[8]
     forged_id='agentz:'+('e'*64)
     with psycopg.connect(DSN) as c:
         c.execute('SET ROLE service_role')
@@ -217,8 +226,8 @@ def test_service_role_cannot_forge_agentz_evidence_or_success():
                'test','test','verified','{}'::jsonb,true,'forged-request',
                jsonb_build_array(jsonb_build_object('from',NULL,'to','queued','actor','agentz-replay-broker')))""",(forged_id,'a'*40))
     with psycopg.connect(DSN) as c:
-        assert c.execute("SELECT has_function_privilege('service_role','agentz_authz.transition_action(text,text,text,text)','EXECUTE')").fetchone()[0] is False
-        assert c.execute("SELECT has_function_privilege('authichain_replay_runtime','agentz_authz.transition_action(text,text,text,text)','EXECUTE')").fetchone()[0] is True
+        assert c.execute("SELECT has_function_privilege('service_role','agentz_authz.transition_action(text,text,text,text,text)','EXECUTE')").fetchone()[0] is False
+        assert c.execute("SELECT has_function_privilege('authichain_replay_runtime','agentz_authz.transition_action(text,text,text,text,text)','EXECUTE')").fetchone()[0] is True
     with psycopg.connect(DSN) as c:
         c.execute('SET ROLE service_role')
         with pytest.raises(psycopg.Error):
@@ -258,9 +267,9 @@ def test_revoked_delegation_cannot_advance_after_authorization():
     with psycopg.connect(ADMIN_DSN) as c:
         c.execute('SELECT agentz_authz.publish_revocations(%s,%s,%s,%s)',(1,2,new_sha,snap['revoked_delegation_ids']))
     with pytest.raises(ValueError,match="lifecycle transition rejected"):
-        call_transition(values[-1],"authorized","running","must be blocked by revocation")
+        call_transition(values[8],"authorized","running","must be blocked by revocation")
     with psycopg.connect(DSN) as c:
-        row=c.execute("SELECT state FROM public.founder_exit_actions WHERE action_id=%s",(values[-1],)).fetchone()
+        row=c.execute("SELECT state FROM public.founder_exit_actions WHERE action_id=%s",(values[8],)).fetchone()
         assert row==("authorized",)
 
 
@@ -277,7 +286,7 @@ def test_action_insert_failure_rolls_back_the_preinserted_claim():
     with pytest.raises(psycopg.Error): call_claim(values)
     with psycopg.connect(DSN) as c:
         assert c.execute('SELECT count(*) FROM agentz_authz.claims WHERE delegation_id=%s',(values[0],)).fetchone()[0]==0
-        assert c.execute('SELECT count(*) FROM public.founder_exit_actions WHERE action_id=%s',(values[-1],)).fetchone()[0]==0
+        assert c.execute('SELECT count(*) FROM public.founder_exit_actions WHERE action_id=%s',(values[8],)).fetchone()[0]==0
 
 
 def test_ledger_migration_refuses_replay_after_atomic_guard():
@@ -285,3 +294,36 @@ def test_ledger_migration_refuses_replay_after_atomic_guard():
     with psycopg.connect(DSN) as c:
         with pytest.raises(psycopg.Error, match="migration_order_conflict"):
             c.execute(LEDGER_SQL)
+
+
+def test_postgres_transition_capability_digest_is_unique_across_claims():
+    sha=setup_db(); reset_db(sha)
+    first=claim("delegation-capability-unique-a01","request-capability-unique-a01",1,sha)
+    second=list(claim("delegation-capability-unique-b01","request-capability-unique-b01",1,sha))
+    # Simulate reuse of the exact same bearer: both claims carry one digest.
+    second[10]=first[10]
+    CAPABILITIES[second[8]]=CAPABILITIES[first[8]]
+    call_claim(first)
+    with pytest.raises(psycopg.Error):
+        call_claim(tuple(second))
+    with psycopg.connect(DSN) as c:
+        assert c.execute("SELECT count(*) FROM agentz_authz.claims").fetchone()[0]==1
+        assert c.execute("SELECT count(*) FROM public.founder_exit_actions").fetchone()[0]==1
+
+
+def test_postgres_transition_capability_cannot_cross_action_boundaries():
+    sha=setup_db(); reset_db(sha)
+    first=claim("delegation-capability-a001","request-capability-a001",1,sha)
+    second=claim("delegation-capability-b001","request-capability-b001",1,sha)
+    call_claim(first); call_claim(second)
+    db=ReplayDatabase(RUNTIME_DSN)
+    with pytest.raises(ValueError,match="lifecycle transition rejected"):
+        db.transition(first[8],"authorized","running","wrong action bearer",CAPABILITIES[second[8]])
+    with psycopg.connect(DSN) as c:
+        rows=c.execute(
+            "SELECT action_id,state FROM public.founder_exit_actions WHERE action_id IN (%s,%s) ORDER BY action_id",
+            (first[8],second[8]),
+        ).fetchall()
+    assert rows==[(first[8],"authorized"),(second[8],"authorized")]
+    call_transition(first[8],"authorized","running","correct scoped capability")
+    call_transition(second[8],"authorized","running","second scoped capability")

@@ -1,12 +1,26 @@
 """Owner-signed, one-shot workflow delegation; no key generation or grant."""
 from __future__ import annotations
-import base64, hashlib, json, os, re, time
+import base64, hashlib, json, os, re, secrets, time
 from pathlib import Path
+from dataclasses import dataclass
 from typing import Any, Mapping
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from agentz.core.release_identity import verify_source_binding
 _ID_RE = re.compile(r"^[A-Za-z0-9._:-]{8,160}$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+@dataclass(frozen=True)
+class ActionAuthorization:
+    action_id: str
+    transition_capability: str
+
+def canonical_request_sha256(parameters: Mapping[str, Any] | None) -> str:
+    try:
+        payload=json.dumps(dict(parameters or {}),sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
+    except (TypeError,ValueError) as exc:
+        raise DelegationDenied("request parameters are not canonical JSON") from exc
+    return hashlib.sha256(payload).hexdigest()
+
 class DelegationDenied(PermissionError):
     """A live action did not have a valid owner delegation."""
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -40,7 +54,7 @@ def _public_key(env: Mapping[str, str]) -> Ed25519PublicKey:
         return Ed25519PublicKey.from_public_bytes(raw)
     except (ValueError, TypeError) as exc:
         raise DelegationDenied("pinned owner public key missing or malformed") from exc
-def _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocation_envelope, request_id):
+def _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocation_envelope, request_id, request_sha256, transition_capability):
     """Consume a one-shot grant remotely; no retry and no local fallback."""
     import httpx
     from urllib.parse import urlparse
@@ -51,7 +65,10 @@ def _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocat
         raise DelegationDenied("replay broker URL must be an HTTPS origin")
     if len(token) < 32:
         raise DelegationDenied("replay broker runtime credential missing or malformed")
-    body={"workflow_id":workflow_id,"source_sha":source_sha,"request_id":request_id,"delegation":delegation_envelope,"revocations":revocation_envelope}
+    body={"workflow_id":workflow_id,"source_sha":source_sha,"request_id":request_id,
+          "request_sha256":request_sha256,"delegation":delegation_envelope,
+          "revocations":revocation_envelope,"transition_capability":transition_capability,
+          "transition_capability_sha256":hashlib.sha256(transition_capability.encode("ascii")).hexdigest()}
     try:
         response=httpx.post(base+"/v1/claims",json=body,headers={"Authorization":"Bearer "+token},timeout=httpx.Timeout(3.0,connect=1.0),follow_redirects=False)
     except (httpx.TimeoutException,httpx.TransportError) as exc:
@@ -60,10 +77,14 @@ def _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocat
         raise DelegationDenied(f"replay broker denied claim (HTTP {response.status_code})")
     try: result=response.json()
     except ValueError as exc: raise DelegationDenied("replay broker receipt malformed") from exc
-    if result != {"claimed":True}: raise DelegationDenied("replay broker receipt malformed")
+    if result != {"claimed":True,"action_id":body_action_id(workflow_id,request_id),"transition_capability":transition_capability}:
+        raise DelegationDenied("replay broker receipt malformed")
 
 
-def authorize_live_action(workflow_id: str, parameters: Mapping[str, Any] | None, *, environ: Mapping[str, str] | None = None, now: int | None = None) -> str:
+def body_action_id(workflow_id: str, request_id: str) -> str:
+    return "agentz:" + hashlib.sha256((workflow_id + "\0" + request_id).encode()).hexdigest()
+
+def authorize_live_action(workflow_id: str, parameters: Mapping[str, Any] | None, *, request_sha256: str | None = None, environ: Mapping[str, str] | None = None, now: int | None = None) -> ActionAuthorization:
     """Validate source, signed delegation, signed revocation state and one-shot use."""
     env = os.environ if environ is None else environ
     try:
@@ -75,7 +96,7 @@ def authorize_live_action(workflow_id: str, parameters: Mapping[str, Any] | None
     revocation_envelope = _load_json(env.get("AGENTZ_REVOCATION_FILE", ""), "revocation list")
     delegation = _verify(delegation_envelope, key, "delegation")
     revocations = _verify(revocation_envelope, key, "revocation list")
-    required = {"delegation_id", "workflow_id", "source_sha", "request_id", "issued_at", "expires_at"}
+    required = {"delegation_id", "workflow_id", "source_sha", "request_id", "request_sha256", "issued_at", "expires_at"}
     if set(delegation) != required: raise DelegationDenied("delegation payload schema invalid")
     delegation_id, request_id = delegation.get("delegation_id"), (parameters or {}).get("request_id")
     if not isinstance(delegation_id, str) or not _ID_RE.fullmatch(delegation_id): raise DelegationDenied("delegation identifier malformed")
@@ -83,6 +104,9 @@ def authorize_live_action(workflow_id: str, parameters: Mapping[str, Any] | None
     if delegation.get("workflow_id") != workflow_id: raise DelegationDenied("delegation workflow scope mismatch")
     if delegation.get("source_sha") != source_sha: raise DelegationDenied("delegation source scope mismatch")
     if delegation.get("request_id") != request_id: raise DelegationDenied("delegation request scope mismatch")
+    committed_request_sha=request_sha256 or canonical_request_sha256(parameters)
+    if not isinstance(committed_request_sha,str) or not _SHA256_RE.fullmatch(committed_request_sha) or delegation.get("request_sha256") != committed_request_sha:
+        raise DelegationDenied("delegation request content mismatch")
     current = int(time.time()) if now is None else int(now)
     issued, expires = delegation.get("issued_at"), delegation.get("expires_at")
     if type(issued) is not int or type(expires) is not int: raise DelegationDenied("delegation timestamps malformed")
@@ -98,12 +122,13 @@ def authorize_live_action(workflow_id: str, parameters: Mapping[str, Any] | None
             or sequence != int(expected_sequence)):
         raise DelegationDenied("signed revocation list schema/version invalid")
     if delegation_id in revoked: raise DelegationDenied("delegation has been revoked")
-    _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocation_envelope, request_id)
-    return "agentz:" + hashlib.sha256((workflow_id + "\0" + request_id).encode("utf-8")).hexdigest()
+    capability=secrets.token_urlsafe(32)
+    _claim_via_broker(env,workflow_id,source_sha,delegation_envelope,revocation_envelope,request_id,committed_request_sha,capability)
+    return ActionAuthorization(body_action_id(workflow_id,request_id),capability)
 
 
 def transition_live_action(
-    action_id: str,
+    authorization: ActionAuthorization,
     expected_state: str,
     next_state: str,
     reason: str,
@@ -116,8 +141,14 @@ def transition_live_action(
     leaves the transition outcome indeterminate and callers must stop.
     """
     env = os.environ if environ is None else environ
+    if not isinstance(authorization,ActionAuthorization):
+        raise DelegationDenied("action-scoped lifecycle capability required")
+    action_id=authorization.action_id
+    capability=authorization.transition_capability
     if not re.fullmatch(r"agentz:[0-9a-f]{64}", action_id):
         raise DelegationDenied("lifecycle action identifier malformed")
+    if not isinstance(capability,str) or len(capability)<40:
+        raise DelegationDenied("action-scoped lifecycle capability malformed")
     if not isinstance(expected_state, str) or not isinstance(next_state, str):
         raise DelegationDenied("lifecycle state fields malformed")
     if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 512:
@@ -125,18 +156,15 @@ def transition_live_action(
     import httpx
     from urllib.parse import urlparse
     base = env.get("AGENTZ_REPLAY_BROKER_URL", "").rstrip("/")
-    token = env.get("AGENTZ_REPLAY_BROKER_TOKEN", "")
     parsed = urlparse(base)
     if (parsed.scheme != "https" or not parsed.netloc or parsed.username or
             parsed.password or parsed.query or parsed.fragment):
         raise DelegationDenied("replay broker URL must be an HTTPS origin")
-    if len(token) < 32:
-        raise DelegationDenied("replay broker runtime credential missing or malformed")
     try:
         response = httpx.post(
             base + f"/v1/actions/{action_id}/transition",
             json={"expected_state": expected_state, "next_state": next_state, "reason": reason.strip()},
-            headers={"Authorization": "Bearer " + token},
+            headers={"Authorization": "Bearer " + capability},
             timeout=httpx.Timeout(3.0, connect=1.0),
             follow_redirects=False,
         )

@@ -4,7 +4,8 @@
 -- accidentally replayed after the authorization migration.
 DO $$
 BEGIN
-  IF to_regprocedure('agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text)') IS NOT NULL THEN
+  IF to_regprocedure('agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text,text,text)') IS NOT NULL
+     OR to_regprocedure('agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text)') IS NOT NULL THEN
     RAISE EXCEPTION 'migration_order_conflict: founder-exit verification must precede AgentZ atomic authorization';
   END IF;
 END;

@@ -11,23 +11,30 @@ SHA="a"*40; TOKEN="runtime-token-"+"r"*40; ADMIN="admin-token-"+"a"*40
 def signed():
     key=Ed25519PrivateKey.generate(); pub=key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw); now=int(time.time())
     def envelope(p): return {"payload":p,"signature":base64.b64encode(key.sign(canonical(p))).decode()}
-    d={"delegation_id":"delegation-0001","workflow_id":"api:api_scan","source_sha":SHA,"request_id":"request-00000001","issued_at":now-1,"expires_at":now+300}
+    request_sha256="b"*64
+    d={"delegation_id":"delegation-0001","workflow_id":"api:api_scan","source_sha":SHA,"request_id":"request-00000001","request_sha256":request_sha256,"issued_at":now-1,"expires_at":now+300}
     r={"revoked_delegation_ids":[],"updated_at":now,"sequence":1}
-    body={"workflow_id":d["workflow_id"],"source_sha":SHA,"request_id":d["request_id"],"delegation":envelope(d),"revocations":envelope(r)}
+    capability="c"*48
+    body={"workflow_id":d["workflow_id"],"source_sha":SHA,"request_id":d["request_id"],
+          "request_sha256":request_sha256,"transition_capability":capability,
+          "transition_capability_sha256":hashlib.sha256(capability.encode()).hexdigest(),
+          "delegation":envelope(d),"revocations":envelope(r)}
     return {"public":base64.b64encode(pub).decode(),"body":body,"envelope":envelope}
 class MemoryDB:
-    def __init__(self,snapshot): self.claims=set(); self.revoked=set(); self.actions={}; self.sequence=1; self.snapshot=snapshot; self.lock=threading.RLock()
+    def __init__(self,snapshot): self.claims=set(); self.revoked=set(); self.actions={}; self.capability_digests=set(); self.sequence=1; self.snapshot=snapshot; self.lock=threading.RLock()
     def consume(self,c):
         with self.lock:
             if (c['revocation_sequence'],c['revocation_sha256'])!=(self.sequence,self.snapshot): raise RuntimeError('stale')
             if c['delegation_id'] in self.revoked or c['delegation_id'] in self.claims: raise RuntimeError('replay')
             if c['action_id'] in self.actions: raise RuntimeError('action collision')
+            if c['transition_capability_sha256'] in self.capability_digests: raise RuntimeError('transition capability already claimed')
             # A single critical section models the DB transaction.
-            self.actions[c['action_id']]={'state':'queued','authorization_decision':'awaiting_approval','delegation_id':c['delegation_id'],'history':[]}
+            self.actions[c['action_id']]={'state':'queued','authorization_decision':'awaiting_approval','delegation_id':c['delegation_id'],'transition_capability_sha256':c['transition_capability_sha256'],'history':[]}
+            self.capability_digests.add(c['transition_capability_sha256'])
             self.claims.add(c['delegation_id'])
             self.actions[c['action_id']]['state']='authorized'
             self.actions[c['action_id']]['authorization_decision']='permitted'
-    def transition(self,action_id,expected_state,next_state,reason):
+    def transition(self,action_id,expected_state,next_state,reason,capability):
         allowed={
             "authorized":{"running","blocked","cancelled","denied"},
             "running":{"awaiting_external_result","succeeded","retryable_failure","permanent_failure","reconciliation_required","blocked"},
@@ -40,6 +47,9 @@ class MemoryDB:
             row=self.actions.get(action_id)
             if not row or row["state"]!=expected_state or next_state not in allowed.get(expected_state,set()):
                 raise ValueError("state conflict or transition invalid")
+            import hashlib
+            if hashlib.sha256(capability.encode()).hexdigest()!=row["transition_capability_sha256"]:
+                raise ValueError("action-scoped capability invalid")
             if row["delegation_id"] in self.revoked and next_state not in {"blocked","cancelled","denied"}:
                 raise ValueError("delegation revoked")
             row["state"]=next_state
@@ -66,14 +76,75 @@ def test_runtime_transition_route_is_authenticated_and_state_bound(signed,broker
     action_id=next(iter(db.actions))
     body={"expected_state":"authorized","next_state":"running","reason":"worker accepted execution"}
     assert c.post(f'/v1/actions/{action_id}/transition',json=body).status_code==401
-    response=c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+TOKEN})
+    # The shared runtime bearer alone is not enough to mutate a known action.
+    assert c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+TOKEN}).status_code==409
+    capability=signed["body"]["transition_capability"]
+    response=c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+capability})
     assert response.status_code==200 and response.json()["state"]=="running"
     assert db.actions[action_id]["history"][-1]=={
         "from":"authorized","to":"running","actor":"agentz-runtime-transition-writer","reason":"worker accepted execution"
     }
-    assert c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+TOKEN}).status_code==409
+    assert c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+capability}).status_code==409
     invalid={"expected_state":"running","next_state":"authorized","reason":"attempt rollback"}
-    assert c.post(f'/v1/actions/{action_id}/transition',json=invalid,headers={'Authorization':'Bearer '+TOKEN}).status_code==409
+    assert c.post(f'/v1/actions/{action_id}/transition',json=invalid,headers={'Authorization':'Bearer '+capability}).status_code==409
+
+
+def test_transition_capability_is_bound_to_exact_claimed_action(signed,broker):
+    c,db=broker
+    first=c.post('/v1/claims',json=signed["body"],headers={"Authorization":"Bearer "+TOKEN})
+    assert first.status_code==200
+    second_body=dict(signed["body"])
+    second_request="request-00000002"
+    second_request_sha="d"*64
+    second_capability="z"*48
+    second_delegation=dict(
+        signed["body"]["delegation"]["payload"],
+        delegation_id="delegation-0002",
+        request_id=second_request,
+        request_sha256=second_request_sha,
+    )
+    second_body.update({
+        "request_id":second_request,
+        "request_sha256":second_request_sha,
+        "transition_capability":second_capability,
+        "transition_capability_sha256":hashlib.sha256(second_capability.encode()).hexdigest(),
+        "delegation":signed["envelope"](second_delegation),
+    })
+    second=c.post('/v1/claims',json=second_body,headers={"Authorization":"Bearer "+TOKEN})
+    assert second.status_code==200
+    first_id=first.json()["action_id"]
+    second_id=second.json()["action_id"]
+    action={"expected_state":"authorized","next_state":"running","reason":"cross-action attempt"}
+    assert c.post(f"/v1/actions/{second_id}/transition",json=action,
+                  headers={"Authorization":"Bearer "+signed["body"]["transition_capability"]}).status_code==409
+    assert db.actions[second_id]["state"]=="authorized"
+    assert c.post(f"/v1/actions/{second_id}/transition",json=action,
+                  headers={"Authorization":"Bearer "+second_capability}).status_code==200
+    assert first_id!=second_id
+
+
+def test_transition_capability_cannot_be_reused_across_claims(signed,broker):
+    c,db=broker
+    first=c.post('/v1/claims',json=signed["body"],headers={"Authorization":"Bearer "+TOKEN})
+    assert first.status_code==200
+    reused=dict(signed["body"])
+    second_request="request-00000009"
+    second_request_sha="e"*64
+    second_delegation=dict(
+        signed["body"]["delegation"]["payload"],
+        delegation_id="delegation-reuse-0009",
+        request_id=second_request,
+        request_sha256=second_request_sha,
+    )
+    reused.update({
+        "request_id":second_request,
+        "request_sha256":second_request_sha,
+        # Deliberately reuse the first action's bearer and digest.
+        "delegation":signed["envelope"](second_delegation),
+    })
+    rejected=c.post('/v1/claims',json=reused,headers={"Authorization":"Bearer "+TOKEN})
+    assert rejected.status_code==503
+    assert len(db.actions)==1
 
 
 def test_revoked_delegation_cannot_start_after_claim(signed,broker):
@@ -84,7 +155,8 @@ def test_revoked_delegation_cannot_start_after_claim(signed,broker):
     assert c.post('/v1/revocations',json=publish,headers={'Authorization':'Bearer '+ADMIN}).status_code==200
     action_id=next(iter(db.actions))
     body={"expected_state":"authorized","next_state":"running","reason":"start after revocation"}
-    assert c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+TOKEN}).status_code==409
+    capability=signed["body"]["transition_capability"]
+    assert c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+capability}).status_code==409
 
 
 def test_duplicate_and_bad_signature_rejected(signed,broker):
@@ -115,7 +187,8 @@ def test_ambiguous_timeout_is_single_attempt_no_fallback(signed,monkeypatch,tmp_
     monkeypatch.setattr(httpx,'post',lost)
     env={'AGENTZ_REPLAY_BROKER_URL':'https://broker.example','AGENTZ_REPLAY_BROKER_TOKEN':TOKEN}
     with pytest.raises(DelegationDenied,match='indeterminate'):
-        _claim_via_broker(env,'api:api_scan',SHA,signed['body']['delegation'],signed['body']['revocations'],'request-00000001')
+        _claim_via_broker(env,'api:api_scan',SHA,signed['body']['delegation'],signed['body']['revocations'],
+                          'request-00000001',signed['body']['request_sha256'],signed['body']['transition_capability'])
     assert calls==[1] and not list(tmp_path.iterdir())
 
 
