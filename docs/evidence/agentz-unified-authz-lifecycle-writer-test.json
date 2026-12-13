@@ -1,7 +1,7 @@
 {
   "acceptance_status": "NOT_INDEPENDENT_ACCEPTANCE",
   "base_main_sha": "72451dfadf7b3d4eaaea162e99eeee636a210489",
-  "bound_source_files_sha256": {
+  "bound_file_sha256": {
     ".env.example": "8e0c2b2f340c462439bbbdb52fa814652be73d4dcd647cdb9661af2e06f1dceb",
     "agentz/api/delegation.py": "be8a213baa44fabdbb89933e9411fc32596e80b6bd82695e34d96abb5758ad74",
     "agentz/api/main.py": "02646f62e3e8dd89fde06a608f51ecf5ebd8e3e58a7b37628063329ffb694994",
@@ -13,16 +13,19 @@
     "agentz/replay_broker/app.py": "cf57ae25d7ae29889eb56a284f9581bda5069c62fd800c2202716f64ea8402b1",
     "agentz/replay_broker/database.py": "c4357089795d37f78b8ee2434bf7258e835eb01048066e650ac0d122d3038cb0",
     "agentz/replay_broker/protocol.py": "9bd33b71fd639fd8d46ef8f0e6ec6072fd0f102db5296f072b3c50bd4e77f255",
+    "agentz/scripts/run_all_workflows.py": "078a1b40347b6038fe6f6165725fe7bfe1ec22798a510524ab8177dc117e9431",
     "agentz/tests/test_api_delegation.py": "c6f16be80ef1769f7ed65f594476b9bda9cf4bbef8ff32244ee81cc14c14282c",
+    "agentz/tests/test_bulk_runner_containment.py": "ddb1be2840fbf1a40c90b834d3273883bb0375e3288bfae36393a1424b33fd26",
     "agentz/tests/test_gha_port.py": "cb6f11c4a64b62965c5905d274d183f34a5f8480721b89f227e95984d0c7e57a",
-    "agentz/tests/test_legacy_runner_policy.py": "e0a1858d6eedabff55296aa071de096a49aad0fa060fa4e1ed0a27b7a8d130b8",
-    "agentz/tests/test_owner_delegation.py": "b368570bd37443723f30ff5cc5ddc869b12968f95365f5b14c546e803e7a8ff5",
+    "agentz/tests/test_legacy_runner_policy.py": "deb5a276cf3dc8f2a6c1862b9161eeea7345133ff5f0d92f9a8ca543b5e8ae4e",
+    "agentz/tests/test_owner_delegation.py": "f766d27b862052616c221b08d2bf9bb0b920a32185e6f7be0adb2466d84d6f7b",
     "agentz/tests/test_replay_broker.py": "baa2cee18e82defd90692b3ee9b683d47d4098112f17463b8bf7c6429e963463",
-    "agentz/tests/test_replay_postgres.py": "ad50ca09ea6971faed645cad936f614f8f0fe8f697ea2c592eceef4547471c6c",
+    "agentz/tests/test_replay_postgres.py": "08c1f9fc57aca96cdea6093d1f07c2ce29cd6646c5775454dc833158d873f1a7",
     "agentz/tests/test_replay_store_design.py": "a3edf23c5ba5c229b3d52ee70aa79f76a78722d3cf7035f2cd0771ac08bfb952",
-    "agentz/workflows/runner.py": "39699513e6f199603b5be8a514021ea31a6a7283ce08a1f092ab72be541b02f6",
+    "agentz/workflows/runner.py": "7621cb1b770be269fccf631e64e80d519e355e420cd03fdea4b7e55da1a999b8",
     "docs/AUTONOMOUS_ACTION_LEDGER.md": "5273d137e78b7da7f57b14e659d20a5ed6b6b4058abd7e395056275cf610fce4",
     "docs/evidence/agentz-unified-atomic-authorization-local-postgres-test.json": "64b1bdf5d71b6b9ade3b677ad7e06908cd35e7c2993849770302448c4fe1dd68",
+    "docs/evidence/agentz-unified-authz-lifecycle-writer-test.json": "16000939e2690dd32b69a147e2c8debd1c47902ef861c6c923f49e8ea628d5a0",
     "docs/evidence/founder-exit-drill.json": "7f75782b54a49a6c4a66b44a6ff101756c23039067dc53f5ba547396c7730931",
     "docs/evidence/founder-exit-replica-drill.json": "86ab179f7ed28d2c97571bcb41295de08698e007abd8b139772d182d47edde34",
     "docs/security/agentz-replay-store/README.md": "956604b82fa70b584b94d548baf7244b3be39890790494238a474e079e525830",
@@ -38,7 +41,7 @@
     "src/lib/founder-exit/supabase-log.ts": "a1ea44d599e52dd94e7c591328181423fa5de66a1f025c9091958ab0ad40795e",
     "supabase/migrations/20261212170000_founder_exit_verification_receipts.sql": "fd80bb7d3edf4dd4dfcda2b02c7d12ea26c04ff35d30d191ed0bd1a0c82c1d09",
     "supabase/migrations/20261212190000_agentz_atomic_action_authorization.sql": "e8afc13fe93e25de8ac38f9eff5905cfa3dac53575d4a38c324bd5925e24381c",
-    "supabase/migrations/20261212210000_agentz_lifecycle_transition_writer.sql": "28dfd359f72bf320e179fd72ab77e481ed873bf7697502f62295d240ef6f9e47",
+    "supabase/migrations/20261212210000_agentz_lifecycle_transition_writer.sql": "e5fa6443dce0f25ff0642e39292a059f500eed85ed07f86e9dde61d578ee0b2b",
     "workers/authichain-agentz/Dockerfile": "b6efcf23ceb6aa12d20613dad95ffc4aea59a6b53d20507d7f45b63e6ff44604",
     "workers/authichain-agentz/SOURCE_BINDING_AND_DELEGATION.md": "c5e353820b246762c90fc11e8bc656596a9c6d116add8b75c986d3a875e6980b",
     "workers/authichain-agentz/src/env.test.ts": "efbb44c700120102f9b3d42c52fc2d69ad95595ebb8344750f77a5a787413d27",
@@ -46,57 +49,48 @@
     "workers/authichain-agentz/src/index.ts": "cb4e8924685f796245406854e0298ac79cc519aa309d2448b385a03204553ec1"
   },
   "branch": "agentz/unified-atomic-authz-review-main-refresh-20261212",
-  "environment": {
-    "database": "fresh disposable local PostgreSQL container",
+  "coverage": [
+    "Ledger and atomic-authz migrations applied in order on disposable PostgreSQL.",
+    "AgentZ row updates require session_user authichain_replay_runtime; service_role state/history/metadata tampering denied.",
+    "Revocation sequencing, non-runtime RPC callers, role membership isolation, rollback/race and migration order negative tests.",
+    "Legacy CLI containment/owner gates; legacy bulk AUTO dispatcher retired."
+  ],
+  "generated_at_utc": "2026-12-13T03:38:50.827913+00:00",
+  "limitations": [
+    "Internal tests only; not independent acceptance or production Supabase validation.",
+    "GitHub Actions/status not run; [skip ci] retained to avoid unapproved CI usage.",
+    "Ed25519 signature verification remains in broker process, not PostgreSQL.",
+    "No separate verifier-receipt writer, owner-key or independent revocation/external custody, production credentials, or independent human reviewer.",
+    "No production migration, deployment, runtime activation, merge, or release."
+  ],
+  "patch_sha256": "62d88f357b226513e6318dc663d3fafb00dab99fa09899ac075ed4aeba30daaf",
+  "python": {
     "fastapi": "0.168.0",
     "httpx": "0.28.1",
-    "postgres_image": "postgres:17-alpine",
-    "postgres_patch_version": "not separately captured in this run",
     "psycopg": "3.3.10",
     "pytest": "9.1.1",
-    "python": "3.12.3"
+    "version": "3.12.3"
   },
-  "generated_at_utc": "2026-12-13T03:30:03.792834+00:00",
-  "limitations": [
-    "Local disposable database tests are not production Supabase validation.",
-    "GitHub Actions and combined commit status were not run for the review branch; commits use [skip ci] to avoid unapproved CI usage.",
-    "The broker process remains the Ed25519 signature-verification boundary; PostgreSQL does not independently verify owner signatures.",
-    "No independently authorized database verifier-receipt writer is provisioned.",
-    "Owner-key custody, independent revocation custody, third-party custody receipt, and independent human security acceptance remain outstanding.",
-    "No production migration, credentials, deployment, runtime activation, merge, or release was performed."
-  ],
-  "record_type": "internal_local_agentz_lifecycle_writer_regression_manifest",
-  "tested_commit_sha": "891d856a806d7295c72c72f7326b36a398a4e587",
-  "typescript_validation": {
-    "command": "vitest run -c vitest.config.ts src/lib/founder-exit/ledger.test.ts src/lib/founder-exit/postgres-log.test.ts",
-    "node": "v24.22.0",
-    "result": {
-      "failed": 0,
-      "passed": 16,
-      "skipped": 1
-    },
-    "skip_reason": "The DATABASE_URL-gated PostgreSQL continuity test was not enabled in this focused Vitest run.",
-    "source_code_parent_sha": "891d856a806d7295c72c72f7326b36a398a4e587",
-    "test_worktree_head": "592904cb33f6a122d9f73079f640565c42833bc8",
-    "typecheck": {
-      "command": "tsc --noEmit --pretty false --skipLibCheck --target ES2022 --module NodeNext --moduleResolution NodeNext src/lib/founder-exit/ledger.ts",
-      "result": "PASS"
-    },
-    "vitest": "5.0.5",
-    "vitest_log_sha256": "b8af837d6ec0e284c87f1c3b4cffaf8027279a23df656298cd16beb872b23a82"
-  },
-  "validation": {
-    "command": "python -m pytest -q agentz/tests/test_replay_store_design.py agentz/tests/test_owner_delegation.py agentz/tests/test_replay_broker.py agentz/tests/test_replay_postgres.py",
+  "python_postgres": {
     "compileall": "PASS",
+    "database": "fresh disposable postgres:17-alpine; patch version not captured",
+    "failed": 0,
     "git_diff_check": "PASS",
-    "origin_main_to_tested_commit_patch_sha256": "982722a0249fb0073dad046969fafacf843fd95f84affc2e38af74d4e1fee260",
-    "result": {
-      "failed": 0,
-      "passed": 45,
-      "skipped": 0,
-      "warnings": 1
-    },
-    "test_log_sha256": "b376f48436781fb575d013149402a4da292701b75e1cd83777368bc96ca974a7",
-    "warning": "Starlette TestClient/httpx deprecation warning; non-failing."
+    "log_sha256": "241d667b7a54f97ea162ca926662ea2716c937a43ab0968be150414ff7c12e83",
+    "passed": 98,
+    "skipped": 0,
+    "warnings": 1
+  },
+  "record_type": "internal_authz_lifecycle_regression",
+  "tested_source_commit_sha": "e422740db55b10cbeb12b71a7a4b19a4fb9880c9",
+  "typescript": {
+    "failed": 0,
+    "node": "v24.22.0",
+    "passed": 16,
+    "skip_reason": "FOUNDER_EXIT_DATABASE_URL-gated PostgreSQL continuity test not enabled",
+    "skipped": 1,
+    "tsc": "PASS",
+    "vitest": "5.0.5",
+    "vitest_log_sha256": "ade111cec095ec027f2fed3f201fdac2bf0ebf00097b31a647d39ceaac456bea"
   }
 }
