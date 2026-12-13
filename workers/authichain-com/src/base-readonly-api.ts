@@ -122,6 +122,12 @@ function transferAmount(data: string): string {
   }
   return BigInt(data).toString(10);
 }
+function formatUnits(amountAtomic: string, decimals: number): string {
+  const value = BigInt(amountAtomic).toString(10).padStart(decimals + 1, "0");
+  const whole = value.slice(0, -decimals) || "0";
+  const fraction = value.slice(-decimals).replace(/0+$/, "");
+  return fraction ? whole + "." + fraction : whole;
+}
 
 export class BaseReadOnlyClient {
   private readonly url: string;
@@ -166,7 +172,7 @@ export class BaseReadOnlyClient {
   private async assertBase(): Promise<void> {
     if (!this.chainCheck) {
       this.chainCheck = this.rpc<string>("eth_chainId", []).then((id) => {
-        if (typeof id !== "string" || BigInt(id) !== BigInt(BASE_CHAIN_ID)) {
+        if (typeof id !== "string" || !/^0x[0-9a-fA-F]+$/.test(id) || BigInt(id) !== BigInt(BASE_CHAIN_ID)) {
           throw new BaseReadError("wrong_chain", "RPC endpoint is not Base mainnet.", 502);
         }
       }).catch((error) => {
@@ -214,9 +220,12 @@ export class BaseReadOnlyClient {
         state: "pending", headBlock, confirmations: 0, transaction, receipt: null,
         canonicalBlock: null, block: null, source: "Base JSON-RPC", readOnly: true };
     }
+    if (transaction.hash?.toLowerCase() !== hash.toLowerCase() || receipt.transactionHash?.toLowerCase() !== hash.toLowerCase()) {
+      throw new BaseReadError("rpc_transaction_hash_mismatch");
+    }
     const blockNumber = hexNumber(receipt.blockNumber);
     const block = await this.rpc<RpcBlock | null>("eth_getBlockByNumber", [receipt.blockNumber, false]);
-    const canonicalBlock = !!block && block.hash?.toLowerCase() === receipt.blockHash?.toLowerCase();
+    const canonicalBlock = !!block && block.number?.toLowerCase() === receipt.blockNumber.toLowerCase() && block.hash?.toLowerCase() === receipt.blockHash?.toLowerCase();
     const confirmations = headBlock >= blockNumber ? headBlock - blockNumber + 1 : 0;
     return {
       network: BASE_NETWORK, chainId: BASE_CHAIN_ID, transactionHash: hash.toLowerCase(),
@@ -294,7 +303,7 @@ export class BaseReadOnlyClient {
           transactionIndex: hexNumber(log.transactionIndex),
           logIndex: hexNumber(log.logIndex),
           tokenAddress, from: from || "", to: to || "", amountAtomic,
-          amount: isUsdc ? (Number(BigInt(amountAtomic)) / 1e6).toFixed(6) : null,
+          amount: isUsdc ? formatUnits(amountAtomic, 6) : null,
         };
       }),
       source: "ERC-20 Transfer logs via Base JSON-RPC",
