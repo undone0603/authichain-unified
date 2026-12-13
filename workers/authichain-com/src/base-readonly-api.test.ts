@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   BASE_CHAIN_HEX,
   BASE_USDC,
-  BaseReadError,
   BaseReadOnlyClient,
   handleBaseReadOnlyApi,
 } from "./base-readonly-api";
