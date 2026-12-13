@@ -66,10 +66,26 @@ async def authorize_api_request(request: Request, operation: str) -> None:
     try:
         await asyncio.shield(worker)
     except asyncio.CancelledError:
-        try:
-            await asyncio.shield(worker)
-        except BaseException:
-            pass
+        # Keep awaiting this exact worker through repeated ASGI cancellations.
+        # It must publish its durable outcome to request.state before the
+        # lifecycle middleware sees cancellation. Never cancel or replay it.
+        while not worker.done():
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                # Outer-task cancellation may be delivered repeatedly. A
+                # worker-originated cancellation is terminal and checked below.
+                if worker.done():
+                    break
+                continue
+            except BaseException:
+                # Worker failed terminally; preserve the original cancellation.
+                break
+        if worker.done() and not worker.cancelled():
+            try:
+                worker.exception()  # retrieve a terminal exception, if any
+            except BaseException:
+                pass
         raise
 
 

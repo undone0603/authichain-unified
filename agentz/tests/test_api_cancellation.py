@@ -127,3 +127,68 @@ def test_api_dependency_shields_claim_worker_until_request_context_is_saved(monk
         with pytest.raises(asyncio.CancelledError): await task
         assert request.state.agentz_action_authorization is AUTH
     asyncio.run(scenario())
+
+
+def test_api_dependency_waits_for_same_worker_through_repeated_cancellation(monkeypatch):
+    async def scenario():
+        from agentz.api import delegation
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class Request:
+            method = "POST"
+            url = SimpleNamespace(path="/api/scan", query="")
+            headers = {"x-agentz-request-id": "request-00000002"}
+            state = SimpleNamespace()
+            async def body(self): return b"{}"
+
+        request = Request()
+        def authorize(req, operation, digest):
+            req.state.agentz_action_authorization = AUTH
+        async def delayed(fn, *args, **kwargs):
+            started.set()
+            await release.wait()
+            return fn(*args, **kwargs)
+
+        monkeypatch.setattr(delegation, "_authorize_api_request", authorize)
+        monkeypatch.setattr(delegation, "run_in_threadpool", delayed)
+        task = asyncio.create_task(delegation.authorize_api_request(request, "api_scan"))
+        await started.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        assert not hasattr(request.state, "agentz_action_authorization")
+        release.set()
+        with pytest.raises(asyncio.CancelledError): await task
+        assert request.state.agentz_action_authorization is AUTH
+    asyncio.run(scenario())
+
+
+def test_api_dependency_preserves_cancellation_when_shielded_worker_fails(monkeypatch):
+    async def scenario():
+        from agentz.api import delegation
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class Request:
+            method = "POST"
+            url = SimpleNamespace(path="/api/scan", query="")
+            headers = {"x-agentz-request-id": "request-00000003"}
+            state = SimpleNamespace()
+            async def body(self): return b"{}"
+
+        request = Request()
+        async def failing_worker(*args, **kwargs):
+            started.set()
+            await release.wait()
+            raise RuntimeError("simulated authorization worker failure")
+
+        monkeypatch.setattr(delegation, "run_in_threadpool", failing_worker)
+        task = asyncio.create_task(delegation.authorize_api_request(request, "api_scan"))
+        await started.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        release.set()
+        with pytest.raises(asyncio.CancelledError): await task
+        assert not hasattr(request.state, "agentz_action_authorization")
+    asyncio.run(scenario())
