@@ -56,9 +56,13 @@ type RpcEnvelope<T> = {
 };
 
 export class BaseReadError extends Error {
-  constructor(readonly code: string, message = code, readonly status = 502) {
+  readonly code: string;
+  readonly status: number;
+  constructor(code: string, message = code, status = 502) {
     super(message);
     this.name = "BaseReadError";
+    this.code = code;
+    this.status = status;
   }
 }
 
