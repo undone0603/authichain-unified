@@ -42,6 +42,14 @@ async def finalize_agentz_action_lifecycle(request: Request, call_next):
     except Exception:
         authorization = getattr(request.state, "agentz_action_authorization", None)
         if authorization is not None:
+            if getattr(request.state, "agentz_action_start_indeterminate", False):
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "detail": "Initial action transition is indeterminate; do not retry",
+                        "action_id": authorization.action_id,
+                    },
+                )
             try:
                 await run_in_threadpool(
                     transition_live_action, authorization, "running",
@@ -50,10 +58,19 @@ async def finalize_agentz_action_lifecycle(request: Request, call_next):
             except DelegationDenied:
                 return JSONResponse(
                     status_code=503,
-                    content={"detail": "API action lifecycle receipt indeterminate; do not retry with a new request ID"},
+                    content={"detail": "API action lifecycle receipt indeterminate; do not retry with a new request ID",
+                             "action_id": authorization.action_id},
                 )
         raise
     authorization = getattr(request.state, "agentz_action_authorization", None)
+    if authorization is not None and getattr(request.state, "agentz_action_start_indeterminate", False):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "Initial action transition is indeterminate; do not retry",
+                "action_id": authorization.action_id,
+            },
+        )
     if authorization is not None:
         if response.status_code < 400:
             next_state = "awaiting_external_result"
