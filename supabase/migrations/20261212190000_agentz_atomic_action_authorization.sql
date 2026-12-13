@@ -115,14 +115,14 @@ DO $agentz$ BEGIN
    UNIQUE(transition_capability_sha256);
  END IF;
 END $agentz$;
-DO $ BEGIN
+DO $agentz_fk$ BEGIN
  ALTER TABLE agentz_authz.claims DROP CONSTRAINT IF EXISTS agentz_claims_action_fk;
  ALTER TABLE agentz_authz.claims ADD CONSTRAINT agentz_claims_action_fk
   FOREIGN KEY(action_id) REFERENCES public.founder_exit_actions(action_id) DEFERRABLE INITIALLY DEFERRED;
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='agentz_claims_action_unique' AND conrelid='agentz_authz.claims'::regclass) THEN
   ALTER TABLE agentz_authz.claims ADD CONSTRAINT agentz_claims_action_unique UNIQUE(action_id);
  END IF;
-END $$;
+END $agentz_fk$;
 CREATE OR REPLACE FUNCTION agentz_authz.authorize_action_once(
  p_delegation_id text,p_request_id text,p_action_scope text,p_source_sha text,
  p_delegation_sha256 text,p_expires_at timestamptz,
