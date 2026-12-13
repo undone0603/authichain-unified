@@ -1,0 +1,71 @@
+{
+  "evidence_id": "AGENTZ-API-REPEATED-CANCELLATION-20261213",
+  "created_at": "2026-12-13",
+  "repository": "undone0603/authichain-unified",
+  "branch": "agentz/api-repeated-cancellation-fix-20261213",
+  "base_pr": 2863,
+  "base_pr_head": "a5d1b6d482b35157ce5740c947ecc5569b6881c2",
+  "source_commit": "f96df9f2fc6dc5b83990dfd4161a292d370f0604",
+  "source_parent": "a5d1b6d482b35157ce5740c947ecc5569b6881c2",
+  "source_tree_sha": "973f07c5ff0dfdf85be0633aa73c01b04c21056f",
+  "changed_files_sha256": {
+    "agentz/api/delegation.py": "587e7aaee1cff1c0aad0fc45bfe027f56a4605fabbb2e7d6bb43beec541cdb40",
+    "agentz/tests/test_api_cancellation.py": "d6f613fffe5944be7ed71802cd0bbe02d49535c6b2e535c429ea99396db38a55"
+  },
+  "changes": [
+    "Wait for the same shielded authorization worker through repeated ASGI cancellation until it is terminal.",
+    "Never cancel, replace, replay, or dispatch the worker; preserve and propagate the original CancelledError after its request-state outcome is published.",
+    "Retrieve terminal worker exceptions without replacing the original cancellation.",
+    "Add deterministic repeated-cancellation and worker-failure regressions."
+  ],
+  "validation": {
+    "python": "3.12",
+    "compileall": "PASS",
+    "git_diff_check": "PASS",
+    "focused_api_cancellation": {
+      "result": "8 passed, 2 warnings in 0.21s",
+      "log": "docs/evidence/logs/agentz-api-repeated-cancellation-focused-20261213.txt",
+      "sha256": "c431a0bd1d8c7cce80f5cc5a286eaf5bec610c62a8525cd44d8931dcc0e549e5"
+    },
+    "combined_regression": {
+      "result": "115 passed, 1 skipped, 2 warnings in 0.67s",
+      "log": "docs/evidence/logs/agentz-api-repeated-cancellation-combined-20261213.txt",
+      "sha256": "5e24fb393d75deeb49bd7176d8f8542d009db838933d5905ca8e6e210848aee7",
+      "scope": "10 request-commitment, replay, delegation, API, runner, containment and PostgreSQL test files",
+      "skip": "PostgreSQL module environment-gated in this default run."
+    }
+  },
+  "postgres_integration": {
+    "status": "BLOCKED_FIXTURE_GRANTOR_MISMATCH",
+    "environment": "Fresh disposable postgres:17-alpine container, removed after run",
+    "result": "116 passed, 14 failed",
+    "finding": "PG catalog trace showed service_role membership grantors as bootstrap_root, whereas the migration allowlist expects supabase_admin. This was a local test-fixture role-grantor mismatch; the attempt does not validate hosted Supabase migration behavior. Temporary fixture instrumentation was reverted; no migration SQL was changed.",
+    "production_mutations": false
+  },
+  "review": {
+    "automated_exact_head": "OUTSTANDING",
+    "human_exact_head": "OUTSTANDING",
+    "independent_acceptance": "OUTSTANDING"
+  },
+  "gates": {
+    "production_send": false,
+    "human_hold": true,
+    "ci_dispatched": false,
+    "production_migration": false,
+    "credentials_provisioned": false,
+    "runtime_activated": false,
+    "deployment": false,
+    "merge": false,
+    "release": false,
+    "owner_key_custody": "OUTSTANDING",
+    "revocation_custody": "OUTSTANDING",
+    "external_custody_receipt": "OUTSTANDING",
+    "independent_verifier_receipt_writer": "OUTSTANDING"
+  },
+  "acceptance_status": "NOT_INDEPENDENT_ACCEPTANCE",
+  "limitations": [
+    "Local PG fixture failure is attributable to the observed bootstrap_root grantor and is not hosted Supabase validation.",
+    "QRON-v2's prerequisite receipt migration remains absent; hosted migration and ownership-transfer validation remain blocked.",
+    "Tests do not authorize merge, deployment, production migration, or AgentZ runtime activation."
+  ]
+}
