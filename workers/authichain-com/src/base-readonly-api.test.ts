@@ -38,6 +38,8 @@ describe("BaseReadOnlyClient", () => {
     };
     const block = { number: "0x10", hash: blockHash, timestamp: "0x65" };
     const client = new BaseReadOnlyClient({
+      rpcUrl: "https://primary.example",
+      secondaryRpcUrl: "https://secondary.example",
       fetchImpl: rpcFetch((method) => {
         if (method === "eth_chainId") return BASE_CHAIN_HEX;
         if (method === "eth_getTransactionByHash") return tx;
@@ -51,6 +53,10 @@ describe("BaseReadOnlyClient", () => {
     expect(result.state).toBe("succeeded");
     expect(result.confirmations).toBe(3);
     expect(result.canonicalBlock).toBe(true);
+    expect(result.crossCheck.status).toBe("matched");
+    expect(result.crossCheck.primaryHost).toBe("primary.example");
+    expect(result.crossCheck.secondaryHost).toBe("secondary.example");
+    expect(result.evidenceHash).toMatch(/^0x[0-9a-f]{64}$/);
     expect(result.transaction).toEqual(tx);
     expect(result.receipt).toEqual(receipt);
     expect(result.readOnly).toBe(true);
