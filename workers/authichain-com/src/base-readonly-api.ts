@@ -148,24 +148,10 @@ function comparableEvidence(value: {
   state: string; transaction: RpcTransaction | null; receipt: RpcReceipt | null;
   canonicalBlock: boolean | null; block: { number: number; hash: string; timestamp: number } | null;
 }): unknown {
-  const tx = value.transaction;
-  const receipt = value.receipt;
   return {
     state: value.state,
-    transaction: tx ? {
-      hash: tx.hash, from: tx.from, to: tx.to, nonce: tx.nonce, value: tx.value,
-      input: tx.input, blockNumber: tx.blockNumber, blockHash: tx.blockHash,
-    } : null,
-    receipt: receipt ? {
-      status: receipt.status, transactionHash: receipt.transactionHash,
-      blockNumber: receipt.blockNumber, blockHash: receipt.blockHash,
-      from: receipt.from, to: receipt.to,
-      logs: (receipt.logs || []).map((log) => ({
-        address: log.address, topics: log.topics, data: log.data,
-        blockNumber: log.blockNumber, transactionHash: log.transactionHash,
-        transactionIndex: log.transactionIndex, logIndex: log.logIndex,
-      })),
-    } : null,
+    transaction: value.transaction,
+    receipt: value.receipt,
     canonicalBlock: value.canonicalBlock,
     block: value.block,
   };
@@ -253,6 +239,15 @@ export class BaseReadOnlyClient {
       status: "not_configured" | "same_provider" | "matched" | "mismatch" | "unavailable";
       primaryHost: string;
       secondaryHost: string | null;
+      secondaryEvidence: {
+        state: "not_found" | "pending" | "succeeded" | "failed";
+        headBlock: number;
+        confirmations: number;
+        transaction: RpcTransaction | null;
+        receipt: RpcReceipt | null;
+        canonicalBlock: boolean | null;
+        block: { number: number; hash: string; timestamp: number } | null;
+      } | null;
     };
     evidenceHash: string;
     source: "Base JSON-RPC";
@@ -310,11 +305,22 @@ export class BaseReadOnlyClient {
     };
     let crossCheck: {
       status: "not_configured" | "same_provider" | "matched" | "mismatch" | "unavailable";
-      primaryHost: string; secondaryHost: string | null;
+      primaryHost: string;
+      secondaryHost: string | null;
+      secondaryEvidence: {
+        state: "not_found" | "pending" | "succeeded" | "failed";
+        headBlock: number;
+        confirmations: number;
+        transaction: RpcTransaction | null;
+        receipt: RpcReceipt | null;
+        canonicalBlock: boolean | null;
+        block: { number: number; hash: string; timestamp: number } | null;
+      } | null;
     } = {
       status: "not_configured",
       primaryHost: new URL(this.url).host,
       secondaryHost: this.secondaryUrl ? new URL(this.secondaryUrl).host : null,
+      secondaryEvidence: null,
     };
     if (this.secondaryUrl && crossCheck.secondaryHost === crossCheck.primaryHost) {
       crossCheck = { ...crossCheck, status: "same_provider" };
@@ -325,7 +331,19 @@ export class BaseReadOnlyClient {
         });
         const other = await secondary.getTransactionEvidence(hash);
         const same = stableJson(comparableEvidence(evidence)) === stableJson(comparableEvidence(other));
-        crossCheck = { ...crossCheck, status: same ? "matched" : "mismatch" };
+        crossCheck = {
+          ...crossCheck,
+          status: same ? "matched" : "mismatch",
+          secondaryEvidence: {
+            state: other.state,
+            headBlock: other.headBlock,
+            confirmations: other.confirmations,
+            transaction: other.transaction,
+            receipt: other.receipt,
+            canonicalBlock: other.canonicalBlock,
+            block: other.block,
+          },
+        };
       } catch {
         crossCheck = { ...crossCheck, status: "unavailable" };
       }
