@@ -250,7 +250,7 @@ export class BaseReadOnlyClient {
     canonicalBlock: boolean | null;
     block: { number: number; hash: string; timestamp: number } | null;
     crossCheck: {
-      status: "not_configured" | "matched" | "mismatch" | "unavailable";
+      status: "not_configured" | "same_provider" | "matched" | "mismatch" | "unavailable";
       primaryHost: string;
       secondaryHost: string | null;
     };
@@ -298,14 +298,16 @@ export class BaseReadOnlyClient {
       source: "Base JSON-RPC" as const, readOnly: true as const,
     };
     let crossCheck: {
-      status: "not_configured" | "matched" | "mismatch" | "unavailable";
+      status: "not_configured" | "same_provider" | "matched" | "mismatch" | "unavailable";
       primaryHost: string; secondaryHost: string | null;
     } = {
       status: "not_configured",
       primaryHost: new URL(this.url).host,
       secondaryHost: this.secondaryUrl ? new URL(this.secondaryUrl).host : null,
     };
-    if (this.secondaryUrl) {
+    if (this.secondaryUrl && crossCheck.secondaryHost === crossCheck.primaryHost) {
+      crossCheck = { ...crossCheck, status: "same_provider" };
+    } else if (this.secondaryUrl) {
       try {
         const secondary = new BaseReadOnlyClient({
           rpcUrl: this.secondaryUrl, fetchImpl: this.fetchImpl,
