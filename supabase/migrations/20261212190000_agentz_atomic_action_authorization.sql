@@ -98,7 +98,24 @@ ALTER TABLE agentz_authz.claims ALTER COLUMN action_id SET NOT NULL;
 ALTER TABLE agentz_authz.claims ALTER COLUMN claimed_txid SET NOT NULL;
 ALTER TABLE agentz_authz.claims ALTER COLUMN request_sha256 SET NOT NULL;
 ALTER TABLE agentz_authz.claims ALTER COLUMN transition_capability_sha256 SET NOT NULL;
-DO $$ BEGIN
+DO $ BEGIN
+ IF EXISTS (
+  SELECT 1 FROM agentz_authz.claims
+  GROUP BY transition_capability_sha256 HAVING count(*)>1
+ ) THEN
+  RAISE EXCEPTION 'duplicate transition capability digests require explicit reconciliation';
+ END IF;
+ IF NOT EXISTS (
+  SELECT 1 FROM pg_constraint
+  WHERE conname='agentz_claims_transition_capability_unique'
+    AND conrelid='agentz_authz.claims'::regclass
+ ) THEN
+  ALTER TABLE agentz_authz.claims
+   ADD CONSTRAINT agentz_claims_transition_capability_unique
+   UNIQUE(transition_capability_sha256);
+ END IF;
+END $;
+DO $ BEGIN
  ALTER TABLE agentz_authz.claims DROP CONSTRAINT IF EXISTS agentz_claims_action_fk;
  ALTER TABLE agentz_authz.claims ADD CONSTRAINT agentz_claims_action_fk
   FOREIGN KEY(action_id) REFERENCES public.founder_exit_actions(action_id) DEFERRABLE INITIALLY DEFERRED;
