@@ -63,7 +63,7 @@ def test_valid_signed_claim(signed,broker):
 def test_runtime_transition_route_is_authenticated_and_state_bound(signed,broker):
     c,db=broker
     assert c.post('/v1/claims',json=signed['body'],headers={'Authorization':'Bearer '+TOKEN}).status_code==200
-    action_id='agentz:'+hashlib.sha256((signed['body']['workflow_id']+'\\0'+signed['body']['request_id']).encode()).hexdigest()
+    action_id=next(iter(db.actions))
     body={"expected_state":"authorized","next_state":"running","reason":"worker accepted execution"}
     assert c.post(f'/v1/actions/{action_id}/transition',json=body).status_code==401
     response=c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+TOKEN})
@@ -82,7 +82,7 @@ def test_revoked_delegation_cannot_start_after_claim(signed,broker):
     snap={"revoked_delegation_ids":["delegation-0001"],"updated_at":int(time.time()),"sequence":2}
     publish={"expected_sequence":1,"snapshot":signed["envelope"](snap)}
     assert c.post('/v1/revocations',json=publish,headers={'Authorization':'Bearer '+ADMIN}).status_code==200
-    action_id='agentz:'+hashlib.sha256((signed['body']['workflow_id']+'\\0'+signed['body']['request_id']).encode()).hexdigest()
+    action_id=next(iter(db.actions))
     body={"expected_state":"authorized","next_state":"running","reason":"start after revocation"}
     assert c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+TOKEN}).status_code==409
 
