@@ -123,6 +123,30 @@ def test_transition_capability_is_bound_to_exact_claimed_action(signed,broker):
     assert first_id!=second_id
 
 
+def test_transition_capability_cannot_be_reused_across_claims(signed,broker):
+    c,db=broker
+    first=c.post('/v1/claims',json=signed["body"],headers={"Authorization":"Bearer "+TOKEN})
+    assert first.status_code==200
+    reused=dict(signed["body"])
+    second_request="request-00000009"
+    second_request_sha="e"*64
+    second_delegation=dict(
+        signed["body"]["delegation"]["payload"],
+        delegation_id="delegation-reuse-0009",
+        request_id=second_request,
+        request_sha256=second_request_sha,
+    )
+    reused.update({
+        "request_id":second_request,
+        "request_sha256":second_request_sha,
+        # Deliberately reuse the first action's bearer and digest.
+        "delegation":signed["envelope"](second_delegation),
+    })
+    rejected=c.post('/v1/claims',json=reused,headers={"Authorization":"Bearer "+TOKEN})
+    assert rejected.status_code==503
+    assert len(db.actions)==1
+
+
 def test_revoked_delegation_cannot_start_after_claim(signed,broker):
     c,db=broker
     assert c.post('/v1/claims',json=signed['body'],headers={'Authorization':'Bearer '+TOKEN}).status_code==200
