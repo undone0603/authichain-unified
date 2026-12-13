@@ -208,7 +208,13 @@ def main(argv: list[str] | None = None) -> int:
                 return _refuse("owner delegation did not produce an action identifier")
             transition_live_action(action_id, "authorized", "running", f"CLI handler {args.handler} dispatch began")
         except DelegationDenied as exc:
-            return _refuse(f"owner lifecycle gate: {exc}")
+            action_ref = getattr(action_id, "action_id", "unknown")
+            print(
+                f"[runner] Initial lifecycle transition indeterminate for action {action_ref}; "
+                f"do not retry: {exc}",
+                file=sys.stderr,
+            )
+            return 1
 
     print(f"[runner] Starting handler '{args.handler}' in mode='{mode.value}'")
     try:
