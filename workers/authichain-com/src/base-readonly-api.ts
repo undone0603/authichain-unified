@@ -135,12 +135,13 @@ export class BaseReadOnlyClient {
   }
 
   private async rpc<T>(method: string, params: unknown[]): Promise<T> {
+    const requestId = ++this.requestId;
     let response: Response;
     try {
       response = await this.fetchImpl(this.url, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: ++this.requestId, method, params }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: requestId, method, params }),
       });
     } catch {
       throw new BaseReadError("rpc_network_error");
@@ -152,7 +153,7 @@ export class BaseReadOnlyClient {
     } catch {
       throw new BaseReadError("rpc_invalid_json");
     }
-    if (body.jsonrpc !== "2.0" || body.id !== this.requestId) {
+    if (body.jsonrpc !== "2.0" || body.id !== requestId) {
       throw new BaseReadError("rpc_invalid_envelope");
     }
     if (body.error) {
