@@ -23,6 +23,17 @@ def canonical_request_sha256(parameters: Mapping[str, Any] | None) -> str:
 
 class DelegationDenied(PermissionError):
     """A live action did not have a valid owner delegation."""
+
+
+class ClaimIndeterminate(DelegationDenied):
+    """Claim may have committed while its response was lost.
+
+    The capability remains in-process only for one conservative reconciliation;
+    it is never returned to an API caller and the claim is never replayed.
+    """
+    def __init__(self, authorization: ActionAuthorization, message: str):
+        super().__init__(message)
+        self.authorization = authorization
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
@@ -69,16 +80,21 @@ def _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocat
           "request_sha256":request_sha256,"delegation":delegation_envelope,
           "revocations":revocation_envelope,"transition_capability":transition_capability,
           "transition_capability_sha256":hashlib.sha256(transition_capability.encode("ascii")).hexdigest()}
+    authorization = ActionAuthorization(body_action_id(workflow_id, request_id), transition_capability)
     try:
         response=httpx.post(base+"/v1/claims",json=body,headers={"Authorization":"Bearer "+token},timeout=httpx.Timeout(3.0,connect=1.0),follow_redirects=False)
     except (httpx.TimeoutException,httpx.TransportError) as exc:
-        raise DelegationDenied("replay broker unavailable or claim outcome indeterminate") from exc
+        raise ClaimIndeterminate(authorization,"replay broker unavailable; claim outcome indeterminate; do not retry") from exc
+    if response.status_code >= 500 or 300 <= response.status_code < 400:
+        raise ClaimIndeterminate(authorization,f"replay broker HTTP {response.status_code}; claim outcome indeterminate; do not retry")
     if response.status_code != 200:
         raise DelegationDenied(f"replay broker denied claim (HTTP {response.status_code})")
-    try: result=response.json()
-    except ValueError as exc: raise DelegationDenied("replay broker receipt malformed") from exc
-    if result != {"claimed":True,"action_id":body_action_id(workflow_id,request_id),"transition_capability":transition_capability}:
-        raise DelegationDenied("replay broker receipt malformed")
+    try:
+        result=response.json()
+    except ValueError as exc:
+        raise ClaimIndeterminate(authorization,"malformed broker receipt; claim outcome indeterminate; do not retry") from exc
+    if result != {"claimed":True,"action_id":authorization.action_id,"transition_capability":transition_capability}:
+        raise ClaimIndeterminate(authorization,"broker receipt mismatch; claim outcome indeterminate; do not retry")
 
 
 def body_action_id(workflow_id: str, request_id: str) -> str:

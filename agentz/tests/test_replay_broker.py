@@ -209,3 +209,31 @@ def test_sequence_zero_revocation_snapshot_must_be_empty(signed):
     snap={'revoked_delegation_ids':['delegation-0001'],'updated_at':int(time.time()),'sequence':0}
     result=c.post('/v1/revocations',json={'expected_sequence':0,'snapshot':signed['envelope'](snap)},headers={'Authorization':'Bearer '+ADMIN})
     assert result.status_code==403 and db.sequence==0 and not db.revoked
+
+
+def test_lost_claim_response_retains_private_action_capability(signed, monkeypatch):
+    from agentz.core.owner_delegation import ClaimIndeterminate
+
+    calls = []
+    def lost_response(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise httpx.ReadTimeout("broker committed claim, response lost")
+
+    monkeypatch.setattr(httpx, "post", lost_response)
+    body = signed["body"]
+    env = {
+        "AGENTZ_REPLAY_BROKER_URL": "https://broker.example.test",
+        "AGENTZ_REPLAY_BROKER_TOKEN": TOKEN,
+    }
+    with pytest.raises(ClaimIndeterminate) as caught:
+        _claim_via_broker(
+            env, body["workflow_id"], body["source_sha"], body["delegation"],
+            body["revocations"], body["request_id"], body["request_sha256"],
+            body["transition_capability"],
+        )
+    expected_id = "agentz:" + hashlib.sha256(
+        (body["workflow_id"] + "\0" + body["request_id"]).encode()
+    ).hexdigest()
+    assert caught.value.authorization.action_id == expected_id
+    assert caught.value.authorization.transition_capability == body["transition_capability"]
+    assert len(calls) == 1

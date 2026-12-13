@@ -5,6 +5,11 @@
 -- Apply only after 20261212190000_agentz_atomic_action_authorization.sql.
 -- This migration has not been applied to production.
 
+-- The previous migration removed its temporary SET grant after installing
+-- the base objects. Reacquire it for this ordered migration, then revoke it.
+GRANT authichain_replay_owner TO postgres WITH SET TRUE, INHERIT FALSE;
+SET ROLE authichain_replay_owner;
+
 CREATE OR REPLACE FUNCTION agentz_authz.guard_agentz_lifecycle_writer()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -28,6 +33,11 @@ ALTER FUNCTION agentz_authz.guard_agentz_lifecycle_writer()
   OWNER TO authichain_replay_owner;
 REVOKE ALL ON FUNCTION agentz_authz.guard_agentz_lifecycle_writer()
   FROM PUBLIC, service_role;
+-- Trigger DDL is performed by postgres, the owner of founder_exit_actions.
+GRANT EXECUTE ON FUNCTION agentz_authz.guard_agentz_lifecycle_writer()
+  TO postgres;
+GRANT USAGE ON SCHEMA agentz_authz TO postgres;
+RESET ROLE;
 
 DROP TRIGGER IF EXISTS founder_exit_agentz_lifecycle_writer_guard
   ON public.founder_exit_actions;
@@ -35,6 +45,11 @@ CREATE TRIGGER founder_exit_agentz_lifecycle_writer_guard
   BEFORE UPDATE ON public.founder_exit_actions
   FOR EACH ROW
   EXECUTE FUNCTION agentz_authz.guard_agentz_lifecycle_writer();
+
+SET ROLE authichain_replay_owner;
+REVOKE EXECUTE ON FUNCTION agentz_authz.guard_agentz_lifecycle_writer()
+  FROM postgres;
+REVOKE USAGE ON SCHEMA agentz_authz FROM postgres;
 
 CREATE OR REPLACE FUNCTION agentz_authz.transition_action(
   p_action_id text,
@@ -132,7 +147,7 @@ BEGIN
   END IF;
 
   allowed := CASE current_state
-    WHEN 'authorized' THEN p_next_state IN ('running','blocked','cancelled','denied')
+    WHEN 'authorized' THEN p_next_state IN ('running','blocked','cancelled','denied','reconciliation_required')
     WHEN 'running' THEN p_next_state IN ('awaiting_external_result','succeeded','retryable_failure','permanent_failure','reconciliation_required','blocked')
     WHEN 'awaiting_external_result' THEN p_next_state IN ('succeeded','retryable_failure','permanent_failure','reconciliation_required')
     WHEN 'retryable_failure' THEN p_next_state IN ('permanent_failure','blocked','reconciliation_required')
@@ -191,3 +206,5 @@ END;
 $anon_revoke$;
 GRANT EXECUTE ON FUNCTION agentz_authz.transition_action(text,text,text,text,text)
   TO authichain_replay_runtime;
+RESET ROLE;
+REVOKE authichain_replay_owner FROM postgres;

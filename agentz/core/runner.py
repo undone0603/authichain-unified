@@ -226,11 +226,27 @@ def execute(
     action_authorization = None
     if mode != Mode.DRY_RUN:
         from agentz.core.owner_delegation import (
-            DelegationDenied, authorize_live_action, transition_live_action,
+            ClaimIndeterminate, DelegationDenied, authorize_live_action, transition_live_action,
         )
         try:
             action_authorization = authorize_live_action(
                 wf.id, parameters or {}, request_sha256=authorization_request_sha256
+            )
+        except ClaimIndeterminate as exc:
+            try:
+                transition_live_action(
+                    exc.authorization, "authorized", "reconciliation_required",
+                    "Claim response indeterminate; handler was not dispatched",
+                )
+                reconciliation = "marked reconciliation_required"
+            except DelegationDenied:
+                reconciliation = "reconciliation receipt also indeterminate"
+            return RunResult(
+                workflow_id=wf.id, status="failed", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started,
+                notes=(f"claim outcome indeterminate for action {exc.authorization.action_id}; "
+                       f"{reconciliation}; do not retry: {exc}"),
             )
         except DelegationDenied as exc:
             return RunResult(
