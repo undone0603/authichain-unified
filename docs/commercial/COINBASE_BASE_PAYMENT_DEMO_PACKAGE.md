@@ -28,7 +28,7 @@ Default demonstration endpoints:
 - **Base public RPC:** `https://mainnet.base.org`
 - **Alchemy public Base RPC:** `https://base-mainnet.g.alchemy.com/public`
 
-These are configured as two separate RPC endpoints. Before claiming independent-provider corroboration, the reviewer must verify the actual operator and upstream provenance for each service; different hostnames alone are not sufficient proof. No API keys, paid credits, or infrastructure are required for this read-only demonstration.
+These are configured as two separate RPC endpoints. The API preserves both providers' raw transaction and receipt payloads inside the digest-bearing evidence response, and compares the complete normalized transaction/receipt objects rather than only selected fields. Before claiming independent-provider corroboration, the reviewer must verify the actual operator and upstream provenance for each service; different hostnames alone are not sufficient proof. No API keys, paid credits, or infrastructure are required for this read-only demonstration.
 
 The implementation also verifies Base chain ID 8453 and refuses to call a transaction successful unless the receipt succeeds and the receipt block matches the canonical block returned by the primary RPC.
 
@@ -57,14 +57,15 @@ The script emits a JSON package containing:
 1. Chain ID and network.
 2. Exact transaction hash.
 3. Declared provider identities and endpoint hostnames.
-4. Raw transaction object and raw transaction receipt.
-5. Receipt success/failure status.
-6. Receipt block number/hash and canonical-block comparison.
-7. Primary head block and confirmation count.
-8. Cross-provider comparison state.
-9. SHA-256 evidence digest from the API.
-10. A second SHA-256 demonstration digest binding the evidence digest to the transaction hash, chain, and declared provider identities.
-11. Explicit claim boundaries for payer identity, settlement, delivery, and acceptance.
+4. Primary provider's raw transaction object and raw transaction receipt.
+5. Secondary provider's raw transaction object and raw transaction receipt, retained in the response for independent comparison.
+6. Receipt success/failure status.
+7. Receipt block number/hash and canonical-block comparison.
+8. Primary head block and confirmation count; secondary head and confirmation metadata.
+9. Cross-provider comparison state.
+10. SHA-256 evidence digest from the API, now binding both raw provider evidence sets.
+11. A second SHA-256 demonstration digest binding the evidence digest to the transaction hash, chain, and declared provider identities.
+12. Explicit claim boundaries for payer identity, settlement, delivery, and acceptance.
 
 The JSON output must be preserved byte-for-byte with the exact source commit, command, Node version, and UTC collection time. The retrievedAt timestamp is descriptive metadata and is not part of the deterministic manifest digest.
 
