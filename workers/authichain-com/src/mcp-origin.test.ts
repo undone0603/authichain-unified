@@ -29,20 +29,29 @@ const PAID_VERIFY_PROOF = Buffer.from(JSON.stringify({
   signature: "0xdead",
 })).toString("base64");
 
-const PAID_VERIFY_BODY = JSON.stringify({
-  jsonrpc: "2.0",
-  id: 4,
-  method: "tools/call",
-  params: { name: "verify", arguments: { serial: "AC-1" } },
-});
+const VALID_SEAL_ID = "5bd8f022-eab5-4bd0-9cf7-6f08fbc0384a";
 
-function paidVerifyRequest(path: string, origin: string, withProof: boolean): Request {
+function verifyBody(args: Record<string, unknown>): string {
+  return JSON.stringify({
+    jsonrpc: "2.0",
+    id: 4,
+    method: "tools/call",
+    params: { name: "verify", arguments: args },
+  });
+}
+
+function paidVerifyRequest(
+  path: string,
+  origin: string,
+  withProof: boolean,
+  args: Record<string, unknown> = { sealId: VALID_SEAL_ID },
+): Request {
   const headers = new Headers({ "content-type": "application/json", Origin: origin });
   if (withProof) headers.set("x-payment", PAID_VERIFY_PROOF);
   return new Request("https://authichain.com" + path, {
     method: "POST",
     headers,
-    body: PAID_VERIFY_BODY,
+    body: verifyBody(args),
   });
 }
 
@@ -63,7 +72,7 @@ describe("MCP Origin × paid verification boundary", () => {
   it.each(["/mcp", "/api/mcp"])("trusted Origin without payment proof remains unpaid on %s", async path => {
     let verificationCalls = 0;
     const response = await tryHandleMcp(
-      paidVerifyRequest(path, "https://authichain.com", false),
+      paidVerifyRequest(path, "https://authichain.com", false, {}),
       { X402_PAY_TO: "0xabc0000000000000000000000000000000000001" },
       { fetch: async () => { verificationCalls += 1; return new Response("unexpected"); } }
     );
