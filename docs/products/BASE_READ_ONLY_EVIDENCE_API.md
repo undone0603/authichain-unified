@@ -31,7 +31,7 @@ Transfer endpoint parameters:
 - Maximum range: 50,000 blocks per request.
 - Maximum response: 10,000 logs; larger responses fail closed and require a narrower range.
 
-All responses are marked read-only and non-cacheable. The handler accepts GET only and requires a configured bearer token. RPC URLs must be HTTPS. The client verifies `eth_chainId == 8453` before chain reads. If `BASE_READ_SECONDARY_RPC_URL` is configured on a distinct hostname, transaction evidence is fetched from both providers and the core transaction/receipt/block facts are compared. Same-host configuration is explicitly reported as `same_provider`; provider failure is `unavailable`. A deterministic SHA-256 digest is emitted for the normalized evidence payload.
+All responses are marked read-only and non-cacheable. The handler accepts GET only and requires a configured bearer token. RPC URLs must be HTTPS. The client verifies `eth_chainId == 8453` before chain reads. If `BASE_READ_SECONDARY_RPC_URL` is configured on a distinct hostname, transaction evidence is fetched from both providers; both raw transaction and receipt objects plus block/confirmation metadata are retained in the response and included in the digest. Complete normalized transaction/receipt objects are compared. Same-host configuration is explicitly reported as `same_provider`; provider failure is `unavailable`. A deterministic SHA-256 digest is emitted for the normalized evidence payload.
 
 ## Explicit limitations
 
