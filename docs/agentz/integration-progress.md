@@ -9,18 +9,18 @@ secrets or sensitive outputs belong here.
 | --- | --- |
 | Source revision | `b4afbb3fc7a44dee4f7b2b2b1b8f58a9e4dcc883` (origin/main) |
 | Work branch | `feat/agentz-capability-registry` |
-| Port 8000 runtime (reconciled at source and dependency level 2026-11-22; see runtime-reconciliation-2026-11-22.md) | uvicorn `agentz.api.main:app`, cwd `~/worktrees/agentz-pinned-5ab5e2c93`, worktree HEAD `5ab5e2c9`, clean. Process identified only. It has **not** been reconciled with a protected build artifact, so the owner pause on host-executable verifier and signer features still applies. |
+| Port 8000 runtime (reconciled at source and dependency level 2026-11-22; see runtime-reconciliation-2026-11-22.md) | uvicorn `agentz.api.main:app`, cwd `~/worktrees/agentz-pinned-5ab5e2c93`, worktree HEAD `5ab5e2c9`, clean. Process identified only. It has **not** been reconciled with a protected build artifact, so the owner pause on host-executable verifier and signer features still applies. **Update 2026-12-11:** the owner lifted the port 8000 runtime hold and that pause (see below). |
 
 ## Capability registry
 
-`agentz/capabilities/registry.yaml` lists 21 capabilities. List them with
+`agentz/capabilities/registry.yaml` lists 22 capabilities. List them with
 `python -m agentz.cli capabilities list`.
 
 | Status | Count | Notes |
 | --- | --- | --- |
 | AVAILABLE | 11 | 7 free hosted MCP tools, the A2A agent card, the on-chain x402 revenue counter, the verify_request workflow, and the settlement proof |
-| INTEGRATION_READY | 2 | Control plane, taskmarket pick |
-| BLOCKED | 5 | Paid x402 verify, paid A2A evidence skill, local /scan verifier (owner pause), x402 settlement, Stripe billing |
+| INTEGRATION_READY | 4 | Control plane, taskmarket pick, reqbin REST MCP, local /scan verifier (owner pause lifted 2026-12-11; still not executable) |
+| BLOCKED | 4 | Paid x402 verify, paid A2A evidence skill, x402 settlement, Stripe billing |
 | PROPOSED | 3 | StrainChain, GovChain, GS1 resolver. Not yet inspected deeply. |
 
 ## Completed slices
@@ -188,7 +188,7 @@ secrets or sensitive outputs belong here.
 
 ## Active blockers
 
-- Port 8000 runtime: source trees and all 183 packages match the protected `75e2c5b5d` artifact; only Python differs (3.12.3 host vs 3.12.16 image). Lifting the pause is the owner's call.
+- Port 8000 runtime: source trees and all 183 packages match the protected `75e2c5b5d` artifact; only Python differs (3.12.3 host vs 3.12.16 image). Lifting the pause is the owner's call. **Lifted 2026-12-11** by the owner (see below).
 - Financial rails (x402, Stripe) need scoped authorization and signing authority.
 
 ## Next safe actions
@@ -198,3 +198,21 @@ secrets or sensitive outputs belong here.
 2. Wire `/control-plane/state` as a read-only registry capability.
 3. Inspect StrainChain, GovChain and GS1 code and classify them with evidence.
 4. Read-only customer entitlement visibility, without charging.
+
+## Owner lift of the port 8000 runtime hold and host-executable owner pause (2026-12-11)
+
+- The owner, Zachary Kietzman, lifted both firsthand on 2026-12-11 at 5:03 AM ET:
+  "RUNTIME HOLD — LIFT" and "OWNER PAUSE — LIFT". At 5:05 AM ET he named the
+  repo: "authichain-unified repo".
+- Lifted: the port 8000 runtime hold, and the owner pause on new
+  host-executable verifier/signer features.
+- `agentz.scan.local_signature` (local /scan verifier) moves from BLOCKED to
+  INTEGRATION_READY. It stays `agentz_executable: false`: host-executable
+  capabilities stay non-executable in the registry, and it is not wired as a
+  registry-invocable adapter.
+- Not changed: the financial rails blockers (paid x402 verify, paid A2A
+  evidence skill, x402 settlement, Stripe billing) still need scoped
+  authorization and signing authority.
+- The reconciliation record itself is unchanged
+  (runtime-reconciliation-2026-11-22.md): the Python patch-level difference
+  (3.12.3 host vs 3.12.16 image) is still recorded there.

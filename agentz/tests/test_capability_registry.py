@@ -67,7 +67,8 @@ def test_shipped_registry_loads_and_is_consistent(registry):
         if c["risk"] in ("financial", "host_executable_verifier"):
             assert c["agentz_executable"] is False, c["id"]
     assert registry.capabilities["authichain.mcp.verify"]["status"] == "BLOCKED"
-    assert registry.capabilities["agentz.scan.local_signature"]["status"] == "BLOCKED"
+    assert registry.capabilities["agentz.scan.local_signature"]["status"] == "INTEGRATION_READY"
+    assert registry.capabilities["agentz.scan.local_signature"]["agentz_executable"] is False
 
 
 def write(tmp_path, entries):

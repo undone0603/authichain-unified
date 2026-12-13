@@ -4,6 +4,7 @@
  */
 import { openCatalogOffers } from "../../../src/lib/retired-plans.ts";
 import { X402_PUBLISHED_PAY_TO, x402PriceUsd } from "../../../src/lib/x402.ts";
+import { signalLinkLines } from "./signal-link.ts";
 
 const X402_USD = x402PriceUsd();
 
@@ -50,6 +51,8 @@ export function renderLlmsTxt(): string {
     "- Verification: https://authichain.com/docs/verification",
     "- DPP architecture: https://authichain.com/docs/dpp-architecture",
     "- Examples: https://authichain.com/docs/examples",
+    "",
+    ...signalLinkLines(),
     "",
     "## Protocol (this host verifies)",
     "- Issuer: https://authichain.com/protocol/issuer.json",
