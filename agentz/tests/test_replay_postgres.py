@@ -217,6 +217,9 @@ def test_service_role_cannot_forge_agentz_evidence_or_success():
                'test','test','verified','{}'::jsonb,true,'forged-request',
                jsonb_build_array(jsonb_build_object('from',NULL,'to','queued','actor','agentz-replay-broker')))""",(forged_id,'a'*40))
     with psycopg.connect(DSN) as c:
+        assert c.execute("SELECT has_function_privilege('service_role','agentz_authz.transition_action(text,text,text,text)','EXECUTE')").fetchone()[0] is False
+        assert c.execute("SELECT has_function_privilege('authichain_replay_runtime','agentz_authz.transition_action(text,text,text,text)','EXECUTE')").fetchone()[0] is True
+    with psycopg.connect(DSN) as c:
         c.execute('SET ROLE service_role')
         with pytest.raises(psycopg.Error):
             with c.transaction():
@@ -226,8 +229,6 @@ def test_service_role_cannot_forge_agentz_evidence_or_success():
                 c.execute("""UPDATE public.founder_exit_actions SET state='running',
                   history=history||jsonb_build_array(jsonb_build_object('from','authorized','to','running','actor','service-role'))
                   WHERE action_id=%s""",(action_id,))
-        assert c.execute("SELECT has_function_privilege('service_role','agentz_authz.transition_action(text,text,text,text)','EXECUTE')").fetchone()[0] is False
-        assert c.execute("SELECT has_function_privilege('authichain_replay_runtime','agentz_authz.transition_action(text,text,text,text)','EXECUTE')").fetchone()[0] is True
     call_transition(action_id,"authorized","running","worker acknowledged")
     with psycopg.connect(DSN) as c:
         row=c.execute("SELECT state,history->-1->>'actor' FROM public.founder_exit_actions WHERE action_id=%s",(action_id,)).fetchone()
