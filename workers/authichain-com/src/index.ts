@@ -3296,6 +3296,8 @@ interface Env {
   RECEIPT_JWKS_URL?: string;
   /** CD-23 optional https Base JSON-RPC (default mainnet.base.org). */
   RECEIPT_RPC_URL?: string;
+  /** CD-35 follow-up optional comma-separated https Base JSON-RPC fallbacks (max 2) for the non-logs reads. */
+  RECEIPT_RPC_FALLBACK_URLS?: string;
   /** CD-35 optional https Base JSON-RPC for the eth_getLogs lookback only (default base-rpc.publicnode.com). */
   RECEIPT_LOGS_RPC_URL?: string;
   /** CD-23 optional funding lookback in blocks (default 1,000,000, max 2,000,000). */
