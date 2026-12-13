@@ -166,7 +166,7 @@ ALTER FUNCTION agentz_authz.transition_action(text,text,text,text)
   OWNER TO authichain_replay_owner;
 REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text)
   FROM PUBLIC, service_role, authichain_replay_admin;
-DO $
+DO $anon_revoke$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     EXECUTE 'REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text) FROM anon';
@@ -175,6 +175,6 @@ BEGIN
     EXECUTE 'REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text) FROM authenticated';
   END IF;
 END;
-$;
+$anon_revoke$;
 GRANT EXECUTE ON FUNCTION agentz_authz.transition_action(text,text,text,text)
   TO authichain_replay_runtime;
