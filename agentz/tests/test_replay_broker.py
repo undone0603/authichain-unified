@@ -21,14 +21,16 @@ def signed():
           "delegation":envelope(d),"revocations":envelope(r)}
     return {"public":base64.b64encode(pub).decode(),"body":body,"envelope":envelope}
 class MemoryDB:
-    def __init__(self,snapshot): self.claims=set(); self.revoked=set(); self.actions={}; self.sequence=1; self.snapshot=snapshot; self.lock=threading.RLock()
+    def __init__(self,snapshot): self.claims=set(); self.revoked=set(); self.actions={}; self.capability_digests=set(); self.sequence=1; self.snapshot=snapshot; self.lock=threading.RLock()
     def consume(self,c):
         with self.lock:
             if (c['revocation_sequence'],c['revocation_sha256'])!=(self.sequence,self.snapshot): raise RuntimeError('stale')
             if c['delegation_id'] in self.revoked or c['delegation_id'] in self.claims: raise RuntimeError('replay')
             if c['action_id'] in self.actions: raise RuntimeError('action collision')
+            if c['transition_capability_sha256'] in self.capability_digests: raise RuntimeError('transition capability already claimed')
             # A single critical section models the DB transaction.
             self.actions[c['action_id']]={'state':'queued','authorization_decision':'awaiting_approval','delegation_id':c['delegation_id'],'transition_capability_sha256':c['transition_capability_sha256'],'history':[]}
+            self.capability_digests.add(c['transition_capability_sha256'])
             self.claims.add(c['delegation_id'])
             self.actions[c['action_id']]['state']='authorized'
             self.actions[c['action_id']]['authorization_decision']='permitted'
