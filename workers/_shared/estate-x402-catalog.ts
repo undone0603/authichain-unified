@@ -148,7 +148,7 @@ export async function sisterX402Catalog(
       free("/api/x402", "Health alias"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents"),
       free("/.well-known/x402.json", "Well-known catalog document"),
-      free("/.well-known/x402", "x402scan fan-out (version + resources)"),
+      free("/.well-known/x402", "Well-known catalog document (same body as /.well-known/x402.json)"),
       free("/openapi.json", "OpenAPI 3.1 with x-payment-info for x402scan"),
       free(
         "/llms.txt",

@@ -11,7 +11,13 @@ The `agentz/` directory contains the control-plane layer for autonomous operatio
 
 ## Getting Started
 
-1. Set up Python environment: `pip install -r requirements-agentz.txt`
+1. Install AgentZ as a package, pinned to the host lock, from the repo root:
+   `pip install -c requirements-agentz.txt -e '.[test]'`.
+   This adds an `agentz` command that works from any folder. The editable
+   install runs the checkout's code, the same as `python -m agentz.cli` did.
+   `requirements-agentz.txt` stays the exact lock for the protected host image.
+   The release unit is the wheel: `pip wheel --no-deps .` builds `agentz-<version>.whl`,
+   with the version taken from `agentz/__init__.py`.
 2. Configure environment variables.
 3. List workflows: `python -m agentz.cli list`
 4. Credential inventory (names, status, length — never values): `python -m agentz.cli creds --critical`
@@ -78,7 +84,16 @@ See `../docs/launch-governor.md` and `../docs/technical-reference/` for API and 
 
 - `AGENT_SECRET` must be set in that shell, to the same value claw holds as
   `AGENTZ_API_KEY`. Without it every token-protected route (including
-  `/architect/cycle`) returns 503 on purpose: it fails closed.
+  `/architect/cycle`) returns 503 on purpose: it fails closed. Optional
+  `AGENT_SECRET_READ`, `AGENT_SECRET_RUN`, and `AGENT_SECRET_CREDENTIALS`
+  split that bearer into scopes; when only `AGENT_SECRET` is set, behavior
+  is unchanged. CORS origins default to the apex hosts in `agentz/api/cors.py`
+  (`AGENTZ_CORS_ORIGINS` replaces the list; `*` is refused). SSE clients
+  authenticate with `Authorization: Bearer` or an HttpOnly cookie from
+  `POST /launch/sse/session` — not `?token=`. On-chain `anchor_identity`
+  sign/send stays off unless `AGENTZ_CHAIN_SIGNING_ENABLED=true` and the
+  chain, destination, value and gas allowlists pass.
+
 - `/scan` verifies a scan only when the request carries a signed `record`
   (optional `anchor`) per `protocol/SPEC.md`. `agentz/core/signature.py` runs it
   through `protocol/verifier.mjs`, so `node` must be on `PATH` (or set
@@ -133,4 +148,14 @@ their speech provider. Use typed input if fully local speech transcription is
 required. Browser speech synthesis is used for spoken answers. This console
 is intentionally localhost-only and disabled unless opted in. The vision
 endpoint and tests are at `agentz/api/voice_vision.py` and
-`tests/test_agentz_voice_vision.py`.
+`agentz/tests/test_agentz_voice_vision.py`.
+
+## CI scope
+
+CircleCI reports `ci/circleci: agentz-quality-gate` for AgentZ and
+`ci/circleci: authichain-quality-gate` for the web app; the required
+`ci/circleci: main-quality-gate` passes when both do. A PR that only touches
+`agentz/`, `docs/agentz/`, `pyproject.toml` or `requirements-agentz.txt`
+skips the AuthiChain jobs, and a PR confined to AuthiChain app roots skips the
+AgentZ job. The rules, and what counts as shared, live in
+`scripts/ci/ci-scope.mjs`. Anything shared or unclear runs both.

@@ -77,7 +77,8 @@ export async function claimStripeEvent(
       );
       return "unavailable";
     }
-    if (Array.isArray(data) && data.length > 0) return "claimed";
+    if (!Array.isArray(data)) return "unavailable";
+    if (data.length > 0) return "claimed";
 
     // Row already existed. Let Stripe's retry of a failed delivery through.
     const staleBefore = new Date(
@@ -91,13 +92,13 @@ export async function claimStripeEvent(
         `status.eq.error,and(status.eq.received,processed_at.lt."${staleBefore}")`
       )
       .select("event_id")) as { data: unknown[] | null; error: SupabaseError };
-    if (reErr) {
+    if (reErr || !Array.isArray(re)) {
       console.warn(
-        `[stripe-webhook] re-claim check failed (${reErr.code ?? "error"}); treating as duplicate`
+        `[stripe-webhook] re-claim check failed (${reErr?.code ?? "invalid_response"}); retry required`
       );
-      return "duplicate";
+      return "unavailable";
     }
-    return Array.isArray(re) && re.length > 0 ? "claimed" : "duplicate";
+    return re.length > 0 ? "claimed" : "duplicate";
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn(`[stripe-webhook] claim skipped (${msg})`);

@@ -8,8 +8,8 @@
 import { execFileSync } from "node:child_process";
 
 // Same set as the full matrix in deploy-workers.yml, minus
-// authichain-agentz (Cloudflare Containers, Workers Paid, dispatch-only)
-// authichain-com (protected manual production release only), and
+// authichain-agentz (separate owner-held runtime), authichain-com (protected
+// manual release), authichain-verify-worker (dedicated protected release), and
 // stripe-webhook (payment-sensitive; manual release only).
 // A push deploys the members of this list that the push actually changed.
 // passport-demo, qron-portfolio, and first-dollar-desk stay off: they are
@@ -57,7 +57,6 @@ export const AUTO_DEPLOY_ALLOWLIST = [
   "authichain-qron-provenance",
   "authichain-scan-validate",
   "authichain-telegram",
-  "authichain-verify-worker",
   "authichain-openclaw",
   "authichain-infra",
   "authichain-outreach-engine",

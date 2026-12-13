@@ -17,6 +17,8 @@ function fixture() {
       statuses: REQUIRED.map(context => ({context, state: 'success', target_url: URL}))},
   };
 }
+const OWNER_REVIEW = () => ({type: 'required_reviewers', prevent_self_review: true,
+  reviewers: [{type: 'User', reviewer: {login: 'Z-kie'}}]});
 function rejects(change, why) {const x=fixture();change(x);assert.throws(() => assertReleasePolicy(x), why);}
 
 test('accepts exact main SHA, protected branch, no human gate and all seven successful jobs', () => {
@@ -85,6 +87,16 @@ test('requires the exact environment and protected branch restrictions', () => {
   rejects(x => x.environment.deployment_branch_policy.custom_branch_policies = true, /environment/);
   rejects(x => x.environment.protection_rules = [{type: 'required_reviewers'}], /environment/);
   rejects(x => x.environment.protection_rules = [{type: 'wait_timer'}], /environment/);
+  // Owner-chosen human gate (2026-11-25): one named reviewer who is not the dispatcher.
+  const reviewed = fixture();
+  reviewed.environment.protection_rules = [{type: 'branch_policy'}, OWNER_REVIEW()];
+  assert.deepEqual(assertReleasePolicy(reviewed), {sha: SHA, checks: 7, environment: ENV});
+  rejects(x => x.environment.protection_rules = [{...OWNER_REVIEW(), reviewers: []}], /environment/);
+  rejects(x => x.environment.protection_rules = [{...OWNER_REVIEW(), prevent_self_review: false}], /environment/);
+  rejects(x => x.environment.protection_rules = [{...OWNER_REVIEW(), prevent_self_review: undefined}], /environment/);
+  rejects(x => x.environment.protection_rules = [OWNER_REVIEW(), OWNER_REVIEW()], /environment/);
+  rejects(x => x.environment.protection_rules = [OWNER_REVIEW(), {type: 'wait_timer', wait_timer: 0}], /environment/);
+  rejects(x => x.environment.protection_rules = [{type: 'branch_policy'}, OWNER_REVIEW(), {type: 'custom'}], /environment/);
   // GitHub API echo of protected_branches — must still pass.
   const withBranchPolicy = fixture();
   withBranchPolicy.environment.protection_rules = [{type: 'branch_policy'}];
@@ -133,4 +145,22 @@ test('live verifier on ancestor path still reads CircleCI statuses for expected_
     DISPATCH_SHA:'b'.repeat(40),SHA_MATCH_PATH:'ancestor'},fakeFetch)).checks,7);
   assert.equal(paths.filter(p => p.startsWith('/commits/')).join(),
     '/commits/' + SHA + '/status?per_page=100');
+});
+
+test('candidate requires exact main, the AuthiChain product gate, and database integration', () => {
+  const x = fixture();
+  x.candidate = true;
+  x.statuses.statuses.pop();
+  for (const name of ['authichain-quality-gate', 'runtime-db-attestation-postgres']) {
+    x.statuses.statuses.push({context: 'ci/circleci: ' + name, state: 'success', target_url: URL});
+  }
+  x.statuses.total_count = x.statuses.statuses.length;
+  assert.equal(assertReleasePolicy(x).checks, 8);
+  assert.throws(() => assertReleasePolicy({...x, candidate: false}), /main-quality-gate/);
+  assert.throws(() => assertReleasePolicy({...x, shaMatchPath: 'ancestor'}), /candidate requires/);
+  for (const status of x.statuses.statuses.slice(-2)) {
+    status.state = 'pending';
+    assert.throws(() => assertReleasePolicy(x), new RegExp(status.context));
+    status.state = 'success';
+  }
 });

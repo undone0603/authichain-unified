@@ -83,7 +83,7 @@ const base = {
   description: "AuthiChain agent verification",
   env: {
     SUPABASE_URL: "https://example.supabase.co",
-    SUPABASE_ANON_KEY: "anon-test",
+    SUPABASE_SERVICE_ROLE_KEY: "service-test",
   },
 };
 

@@ -180,12 +180,20 @@ function priceText(plan: Plan): string {
 }
 
 async function getText(url: string, fetchImpl: typeof fetch) {
-  const res = await fetchImpl(url, {
-    method: "GET",
-    redirect: "follow",
-    headers: { "User-Agent": UA, Accept: "text/html" },
-  });
-  return { status: res.status, body: await res.text() };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetchImpl(url, {
+        method: "GET",
+        redirect: "follow",
+        headers: { "User-Agent": UA, Accept: "text/html" },
+        signal: AbortSignal.timeout(10_000),
+      });
+      return { status: res.status, body: await res.text() };
+    } catch (err) {
+      // A transient network or response-body failure gets one retry.
+      if (attempt === 1) throw err;
+    }
+  }
 }
 
 export async function checkLivePages(

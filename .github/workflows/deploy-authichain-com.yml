@@ -9,9 +9,10 @@ on:
         required: true
 
 permissions:
+  actions: read
   contents: read
   statuses: read
-  actions: read
+  deployments: read
 
 concurrency:
   group: deploy-authichain-com
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   verify:
     name: Verify exact-main commit and CircleCI gate
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.sha == inputs.expected_sha
     # Self-hosted: GitHub-hosted ubuntu is billing-locked on this account.
     # Free path is the dedicated local WSL publish runner (wsl-deploy-arm64 / authichain-deploy).
     runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
@@ -29,24 +30,26 @@ jobs:
       NODE_OPTIONS: "--dns-result-order=ipv4first --no-network-family-autoselection"
     outputs:
       sha: ${{ steps.head.outputs.sha }}
-      path: ${{ steps.match.outputs.path }}
     steps:
       - name: Pin dispatch commit
         id: head
         env:
           TARGET_SHA: ${{ inputs.expected_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          REF_PROTECTED: ${{ github.ref_protected }}
         run: |
           set -euo pipefail
-          [[ "$TARGET_SHA" =~ ^[[:xdigit:]]{40}$ ]]
+          [[ "$TARGET_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$REF" = "refs/heads/main"
+          test "$REF_PROTECTED" = "true"
+          test "$TARGET_SHA" = "$DISPATCH_SHA"
           echo "sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
       # Separately tested, fail-closed automated protection instead of a human
       # environment reviewer. Missing/stale evidence stops the release.
-      # Always check out expected_sha (exact HEAD or ancestor), never live main.
-      # fetch-depth: 0 is required so resolve-com-deploy-sha.mjs can run
-      # git merge-base --is-ancestor and git diff expected_sha..main. A
-      # depth-1 checkout of expected_sha plus a default fetch of origin/main
-      # does not guarantee that ancestry graph. The #2457 sparse-checkout
-      # restore below still applies after a full-history checkout.
+      # Always check out expected_sha. The release requires exact current main,
+      # never an ancestor/stale commit. fetch-depth: 0 is retained so the
+      # resolver can independently compare the pinned commit with origin/main.
       - uses: actions/checkout@v7
         with:
           ref: ${{ steps.head.outputs.sha }}
@@ -86,13 +89,13 @@ jobs:
           echo "NODE=$(command -v node)" >> "$GITHUB_ENV"
           echo "PATH=$PATH" >> "$GITHUB_ENV"
       - name: Resolve expected SHA vs current main
-        id: match
         env:
           TARGET_SHA: ${{ steps.head.outputs.sha }}
           MAIN_REF: origin/main
         run: |
           set -euo pipefail
           git fetch --no-tags origin main
+          test "$(git rev-parse origin/main)" = "$TARGET_SHA"
           node "$GITHUB_WORKSPACE/scripts/ci/resolve-com-deploy-sha.mjs"
       - name: Test fail-closed automated release policy
         run: |
@@ -115,13 +118,13 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           TARGET_SHA: ${{ steps.head.outputs.sha }}
           DISPATCH_SHA: ${{ github.sha }}
-          SHA_MATCH_PATH: ${{ steps.match.outputs.path }}
+          SHA_MATCH_PATH: exact-head
         run: node "$GITHUB_WORKSPACE/scripts/ci/autonomous-release-gate.mjs"
 
   deploy:
     name: Publish exact automatically policy-approved Worker
     needs: verify
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.sha == inputs.expected_sha
     runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 30
     environment:
@@ -129,8 +132,10 @@ jobs:
     env:
       NODE_OPTIONS: "--dns-result-order=ipv4first --no-network-family-autoselection"
     permissions:
+      actions: read
       contents: read
       statuses: read
+      deployments: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -171,7 +176,6 @@ jobs:
           node --version
           echo "PATH=$PATH" >> "$GITHUB_ENV"
       - name: Confirm checked-out SHA and main identity
-        id: match
         env:
           TARGET_SHA: ${{ needs.verify.outputs.sha }}
           MAIN_REF: origin/main
@@ -179,6 +183,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
           git fetch --no-tags origin main
+          test "$(git rev-parse origin/main)" = "$TARGET_SHA"
           node "$GITHUB_WORKSPACE/scripts/ci/resolve-com-deploy-sha.mjs"
       - name: Install pinned dependencies
         timeout-minutes: 15
@@ -204,7 +209,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           TARGET_SHA: ${{ needs.verify.outputs.sha }}
           DISPATCH_SHA: ${{ github.sha }}
-          SHA_MATCH_PATH: ${{ steps.match.outputs.path }}
+          SHA_MATCH_PATH: exact-head
         run: node "$GITHUB_WORKSPACE/scripts/ci/autonomous-release-gate.mjs"
       # Require these names to be configured ONLY as production-cloudflare environment secrets.
       # Never define these aliases as repository/org secrets: GitHub falls back to broader scope.
