@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { findOfferDrift } from "./founder-business-pulse.mjs";
+import {
+  findMissingFounderGates,
+  findOfferDrift,
+  REQUIRED_FOUNDER_GATES,
+} from "./founder-business-pulse.mjs";
 import { PLANS } from "../../src/lib/plans.ts";
 
 // The bug this guards against: the pulse only checked that each offer ID
@@ -63,4 +67,21 @@ test("the committed founder-business.json matches the real PLANS", () => {
     readFileSync(new URL("../../.github/founder-business.json", import.meta.url), "utf8")
   );
   assert.deepEqual(findOfferDrift(manifest.offers, PLANS), []);
+});
+
+test("the committed founder-only gate list matches every pulse-enforced gate", () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../../.github/founder-business.json", import.meta.url), "utf8")
+  );
+  assert.deepEqual(
+    [...manifest.founder_only_gates].sort(),
+    [...REQUIRED_FOUNDER_GATES].sort()
+  );
+});
+
+test("the pulse reports any omitted founder-only gate", () => {
+  for (const omitted of REQUIRED_FOUNDER_GATES) {
+    const remaining = REQUIRED_FOUNDER_GATES.filter((gate) => gate !== omitted);
+    assert.deepEqual(findMissingFounderGates(remaining), [omitted]);
+  }
 });
