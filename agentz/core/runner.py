@@ -229,14 +229,33 @@ def execute(
             DelegationDenied, authorize_live_action, transition_live_action,
         )
         try:
-            action_authorization = authorize_live_action(wf.id, parameters or {}, request_sha256=authorization_request_sha256)
-            transition_live_action(action_authorization, "authorized", "running", f"workflow {wf.id} dispatch began")
+            action_authorization = authorize_live_action(
+                wf.id, parameters or {}, request_sha256=authorization_request_sha256
+            )
         except DelegationDenied as exc:
             return RunResult(
                 workflow_id=wf.id, status="blocked", started_at=started_iso,
                 finished_at=datetime.now(timezone.utc).isoformat(),
                 duration_s=time.time() - started,
                 notes=f"owner delegation gate: {exc}",
+            )
+        try:
+            transition_live_action(
+                action_authorization, "authorized", "running",
+                f"workflow {wf.id} dispatch began",
+            )
+        except DelegationDenied as exc:
+            # The claim has committed. The transition may also have committed
+            # despite a lost response, so retain the action ID and stop without
+            # attempting a compensating transition or invoking the handler.
+            return RunResult(
+                workflow_id=wf.id, status="failed", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started,
+                notes=(
+                    "owner lifecycle start transition indeterminate for action "
+                    f"{action_authorization.action_id}; do not retry: {exc}"
+                ),
             )
 
     def record_action(next_state: str, reason: str):
