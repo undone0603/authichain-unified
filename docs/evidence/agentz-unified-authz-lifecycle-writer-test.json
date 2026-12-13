@@ -67,6 +67,24 @@
   ],
   "record_type": "internal_local_agentz_lifecycle_writer_regression_manifest",
   "tested_commit_sha": "891d856a806d7295c72c72f7326b36a398a4e587",
+  "typescript_validation": {
+    "command": "vitest run -c vitest.config.ts src/lib/founder-exit/ledger.test.ts src/lib/founder-exit/postgres-log.test.ts",
+    "node": "v24.22.0",
+    "result": {
+      "failed": 0,
+      "passed": 16,
+      "skipped": 1
+    },
+    "skip_reason": "The DATABASE_URL-gated PostgreSQL continuity test was not enabled in this focused Vitest run.",
+    "source_code_parent_sha": "891d856a806d7295c72c72f7326b36a398a4e587",
+    "test_worktree_head": "592904cb33f6a122d9f73079f640565c42833bc8",
+    "typecheck": {
+      "command": "tsc --noEmit --pretty false --skipLibCheck --target ES2022 --module NodeNext --moduleResolution NodeNext src/lib/founder-exit/ledger.ts",
+      "result": "PASS"
+    },
+    "vitest": "5.0.5",
+    "vitest_log_sha256": "b8af837d6ec0e284c87f1c3b4cffaf8027279a23df656298cd16beb872b23a82"
+  },
   "validation": {
     "command": "python -m pytest -q agentz/tests/test_replay_store_design.py agentz/tests/test_owner_delegation.py agentz/tests/test_replay_broker.py agentz/tests/test_replay_postgres.py",
     "compileall": "PASS",
