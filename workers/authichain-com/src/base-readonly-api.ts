@@ -355,7 +355,7 @@ export async function handleBaseReadOnlyApi(
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/base-read/")) return null;
   if (request.method !== "GET") return json(405, { error: "method_not_allowed" });
-  if (!env.BASE_READ_API_TOKEN) return json(503, { error: "api_not_configured" });
+  if (!env.BASE_READ_API_TOKEN || env.BASE_READ_API_TOKEN.length < 32) return json(503, { error: "api_not_configured" });
   const auth = request.headers.get("authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!constantTimeEqual(token, env.BASE_READ_API_TOKEN)) return json(401, { error: "unauthorized" });
