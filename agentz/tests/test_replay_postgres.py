@@ -10,6 +10,7 @@ RUNTIME_DSN=psycopg.conninfo.make_conninfo(DSN,user='authichain_replay_runtime',
 ADMIN_DSN=psycopg.conninfo.make_conninfo(DSN,user='authichain_replay_admin',password='test-admin') if DSN else None
 pytestmark=pytest.mark.skipif(not DSN,reason='local disposable Postgres DSN not configured')
 SQL=__import__('pathlib').Path(__file__).resolve().parents[2].joinpath('supabase/migrations/20261212190000_agentz_atomic_action_authorization.sql').read_text()
+LIFECYCLE_SQL=__import__('pathlib').Path(__file__).resolve().parents[2].joinpath('supabase/migrations/20261212210000_agentz_lifecycle_transition_writer.sql').read_text()
 LEDGER_SQL_PATH=os.getenv('AGENTZ_LEDGER_VERIFICATION_MIGRATION')
 LEDGER_SQL=__import__('pathlib').Path(LEDGER_SQL_PATH).read_text() if LEDGER_SQL_PATH else None
 _LEDGER_MIGRATION_APPLIED=False
@@ -45,6 +46,7 @@ def setup_db():
         c.execute('ALTER TABLE public.founder_exit_actions ENABLE ROW LEVEL SECURITY')
         c.execute('DROP SCHEMA IF EXISTS agentz_authz CASCADE')
         c.execute(SQL)
+        c.execute(LIFECYCLE_SQL)
         c.execute("ALTER ROLE authichain_replay_runtime PASSWORD 'test-runtime'")
         c.execute("ALTER ROLE authichain_replay_admin PASSWORD 'test-admin'")
         c.execute('GRANT SELECT,INSERT,UPDATE ON public.founder_exit_actions TO service_role')
@@ -61,6 +63,12 @@ def reset_db(sha):
 def call_claim(values):
     with psycopg.connect(RUNTIME_DSN) as c:
         with c.cursor() as cur: cur.execute('SELECT agentz_authz.authorize_action_once(%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s,%s)',values)
+
+def call_transition(action_id,expected_state,next_state,reason="integration test transition"):
+    with psycopg.connect(RUNTIME_DSN) as c:
+        with c.cursor() as cur:
+            cur.execute('SELECT agentz_authz.transition_action(%s,%s,%s,%s)',(action_id,expected_state,next_state,reason))
+            assert cur.fetchone()==(True,)
 
 def test_postgres_concurrent_duplicate_claim_exactly_one_wins():
     sha=setup_db(); reset_db(sha); values=claim('delegation-concurrent-001','request-concurrent-001',1,sha)
@@ -194,13 +202,21 @@ def test_service_role_cannot_forge_agentz_evidence_or_success():
         with pytest.raises(psycopg.Error):
             with c.transaction():
                 c.execute("UPDATE public.founder_exit_actions SET state='running' WHERE action_id=%s",(action_id,))
-        c.execute("""UPDATE public.founder_exit_actions SET state='running',
-          history=history||jsonb_build_array(jsonb_build_object('from','authorized','to','running','actor','service-role'))
-          WHERE action_id=%s""",(action_id,))
         with pytest.raises(psycopg.Error):
-            c.execute("""UPDATE public.founder_exit_actions SET state='succeeded',
-              history=history||jsonb_build_array(jsonb_build_object('from','running','to','succeeded','actor','service-role'))
+            c.execute("""UPDATE public.founder_exit_actions SET state='running',
+              history=history||jsonb_build_array(jsonb_build_object('from','authorized','to','running','actor','service-role'))
               WHERE action_id=%s""",(action_id,))
+        assert c.execute("SELECT has_function_privilege('service_role','agentz_authz.transition_action(text,text,text,text)','EXECUTE')").fetchone()[0] is False
+        assert c.execute("SELECT has_function_privilege('authichain_replay_runtime','agentz_authz.transition_action(text,text,text,text)','EXECUTE')").fetchone()[0] is True
+    call_transition(action_id,"authorized","running","worker acknowledged")
+    with psycopg.connect(DSN) as c:
+        row=c.execute("SELECT state,history->-1->>'actor' FROM public.founder_exit_actions WHERE action_id=%s",(action_id,)).fetchone()
+        assert row==("running","agentz-runtime-transition-writer")
+        with pytest.raises(psycopg.Error):
+            with c.transaction():
+                c.execute("""UPDATE public.founder_exit_actions SET state='succeeded',
+                  history=history||jsonb_build_array(jsonb_build_object('from','running','to','succeeded','actor','service-role'))
+                  WHERE action_id=%s""",(action_id,))
     with psycopg.connect(DSN) as c:
         c.execute('SET ROLE service_role')
         with pytest.raises(psycopg.Error):
@@ -208,6 +224,20 @@ def test_service_role_cannot_forge_agentz_evidence_or_success():
         with pytest.raises(psycopg.Error):
             c.execute("""UPDATE public.founder_exit_actions SET verification_status='verified',
               verification_receipt='{}'::jsonb,result_independently_verified=true WHERE action_id=%s""",(action_id,))
+
+
+def test_revoked_delegation_cannot_advance_after_authorization():
+    sha=setup_db(); reset_db(sha)
+    values=claim('delegation-lifecycle-revoke-01','request-lifecycle-revoke-001',1,sha)
+    call_claim(values)
+    snap=snapshot(2,['delegation-lifecycle-revoke-01']); new_sha=digest(snap)
+    with psycopg.connect(ADMIN_DSN) as c:
+        c.execute('SELECT agentz_authz.publish_revocations(%s,%s,%s,%s)',(1,2,new_sha,snap['revoked_delegation_ids']))
+    with pytest.raises(psycopg.Error):
+        call_transition(values[-1],"authorized","running","must be blocked by revocation")
+    with psycopg.connect(DSN) as c:
+        row=c.execute("SELECT state FROM public.founder_exit_actions WHERE action_id=%s",(values[-1],)).fetchone()
+        assert row==("authorized",)
 
 
 def test_action_insert_failure_rolls_back_the_preinserted_claim():

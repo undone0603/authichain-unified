@@ -1,10 +1,11 @@
 from __future__ import annotations
-import hashlib, hmac, os, time
+import hashlib, hmac, os, re, time
 from fastapi import FastAPI, Header, HTTPException, Request
 from .database import ReplayDatabase
 from .protocol import ID_RE, canonical, pinned_key, validate_claim, verify_envelope
 class UnconfiguredDatabase:
     def consume(self, claim): raise RuntimeError("database not configured")
+    def transition(self, *args, **kwargs): raise RuntimeError("database not configured")
     def publish(self, **kwargs): raise RuntimeError("database not configured")
 def create_app(*, database=None, runtime_token=None, admin_token=None, owner_public_key=None, response_delay=0.0):
     runtime_token=os.getenv("AGENTZ_REPLAY_RUNTIME_TOKEN","") if runtime_token is None else runtime_token
@@ -34,6 +35,23 @@ def create_app(*, database=None, runtime_token=None, admin_token=None, owner_pub
             import asyncio
             await asyncio.sleep(app.state.response_delay)
         return {"claimed":True}
+    @app.post("/v1/actions/{action_id}/transition")
+    async def transition(action_id:str, request:Request, authorization:str|None=Header(default=None)):
+        auth(authorization[7:] if authorization and authorization.startswith("Bearer ") else None,app.state.runtime_token,"runtime")
+        try:
+            body=await request.json()
+            if (not isinstance(body,dict) or set(body)!={"expected_state","next_state","reason"}
+                or not isinstance(body["expected_state"],str) or not isinstance(body["next_state"],str)
+                or not isinstance(body["reason"],str) or not 1<=len(body["reason"].strip())<=512):
+                raise ValueError("transition request invalid")
+            if not re.fullmatch(r"agentz:[0-9a-f]{64}",action_id):
+                raise ValueError("action identifier invalid")
+            app.state.database.transition(action_id,body["expected_state"],body["next_state"],body["reason"].strip())
+        except HTTPException: raise
+        except ValueError as exc: raise HTTPException(409,"lifecycle transition rejected") from exc
+        except Exception as exc: raise HTTPException(503,"lifecycle transition unavailable or indeterminate") from exc
+        return {"transitioned":True,"action_id":action_id,"state":body["next_state"]}
+
     @app.post("/v1/revocations")
     async def publish(request:Request, authorization:str|None=Header(default=None)):
         auth(authorization[7:] if authorization and authorization.startswith("Bearer ") else None,app.state.admin_token,"admin")

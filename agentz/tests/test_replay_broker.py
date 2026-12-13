@@ -23,9 +23,27 @@ class MemoryDB:
             if c['delegation_id'] in self.revoked or c['delegation_id'] in self.claims: raise RuntimeError('replay')
             if c['action_id'] in self.actions: raise RuntimeError('action collision')
             # A single critical section models the DB transaction.
-            self.actions[c['action_id']]={'state':'queued','authorization_decision':'awaiting_approval'}
+            self.actions[c['action_id']]={'state':'queued','authorization_decision':'awaiting_approval','delegation_id':c['delegation_id'],'history':[]}
             self.claims.add(c['delegation_id'])
-            self.actions[c['action_id']]={'state':'authorized','authorization_decision':'permitted'}
+            self.actions[c['action_id']]['state']='authorized'
+            self.actions[c['action_id']]['authorization_decision']='permitted'
+    def transition(self,action_id,expected_state,next_state,reason):
+        allowed={
+            "authorized":{"running","blocked","cancelled","denied"},
+            "running":{"awaiting_external_result","succeeded","retryable_failure","permanent_failure","reconciliation_required","blocked"},
+            "awaiting_external_result":{"succeeded","retryable_failure","permanent_failure","reconciliation_required"},
+            "retryable_failure":{"permanent_failure","blocked","reconciliation_required"},
+            "reconciliation_required":{"succeeded","permanent_failure","blocked"},
+            "blocked":{"cancelled","denied"},
+        }
+        with self.lock:
+            row=self.actions.get(action_id)
+            if not row or row["state"]!=expected_state or next_state not in allowed.get(expected_state,set()):
+                raise ValueError("state conflict or transition invalid")
+            if row["delegation_id"] in self.revoked and next_state not in {"blocked","cancelled","denied"}:
+                raise ValueError("delegation revoked")
+            row["state"]=next_state
+            row.setdefault("history",[]).append({"from":expected_state,"to":next_state,"actor":"agentz-runtime-transition-writer","reason":reason})
     def publish(self,*,expected_sequence,sequence,snapshot_sha256,revoked_ids):
         with self.lock:
             bootstrap=expected_sequence==0 and self.sequence==0 and self.snapshot=='0'*64 and sequence>=0 and not self.claims and not self.revoked
@@ -40,7 +58,34 @@ def test_valid_signed_claim(signed,broker):
     c,db=broker; r=c.post('/v1/claims',json=signed['body'],headers={'Authorization':'Bearer '+TOKEN})
     assert r.status_code==200 and 'delegation-0001' in db.claims
     action_id='agentz:'+hashlib.sha256((signed['body']['workflow_id']+'\0'+signed['body']['request_id']).encode()).hexdigest()
-    assert db.actions[action_id] == {'state':'authorized','authorization_decision':'permitted'}
+    assert (db.actions[action_id]['state'],db.actions[action_id]['authorization_decision']) == ('authorized','permitted')
+
+def test_runtime_transition_route_is_authenticated_and_state_bound(signed,broker):
+    c,db=broker
+    assert c.post('/v1/claims',json=signed['body'],headers={'Authorization':'Bearer '+TOKEN}).status_code==200
+    action_id='agentz:'+hashlib.sha256((signed['body']['workflow_id']+'\\0'+signed['body']['request_id']).encode()).hexdigest()
+    body={"expected_state":"authorized","next_state":"running","reason":"worker accepted execution"}
+    assert c.post(f'/v1/actions/{action_id}/transition',json=body).status_code==401
+    response=c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+TOKEN})
+    assert response.status_code==200 and response.json()["state"]=="running"
+    assert db.actions[action_id]["history"][-1]=={
+        "from":"authorized","to":"running","actor":"agentz-runtime-transition-writer","reason":"worker accepted execution"
+    }
+    assert c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+TOKEN}).status_code==409
+    invalid={"expected_state":"running","next_state":"authorized","reason":"attempt rollback"}
+    assert c.post(f'/v1/actions/{action_id}/transition',json=invalid,headers={'Authorization':'Bearer '+TOKEN}).status_code==409
+
+
+def test_revoked_delegation_cannot_start_after_claim(signed,broker):
+    c,db=broker
+    assert c.post('/v1/claims',json=signed['body'],headers={'Authorization':'Bearer '+TOKEN}).status_code==200
+    snap={"revoked_delegation_ids":["delegation-0001"],"updated_at":int(time.time()),"sequence":2}
+    publish={"expected_sequence":1,"snapshot":signed["envelope"](snap)}
+    assert c.post('/v1/revocations',json=publish,headers={'Authorization':'Bearer '+ADMIN}).status_code==200
+    action_id='agentz:'+hashlib.sha256((signed['body']['workflow_id']+'\\0'+signed['body']['request_id']).encode()).hexdigest()
+    body={"expected_state":"authorized","next_state":"running","reason":"start after revocation"}
+    assert c.post(f'/v1/actions/{action_id}/transition',json=body,headers={'Authorization':'Bearer '+TOKEN}).status_code==409
+
 
 def test_duplicate_and_bad_signature_rejected(signed,broker):
     c,_=broker; h={'Authorization':'Bearer '+TOKEN}
