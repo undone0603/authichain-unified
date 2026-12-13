@@ -34,6 +34,8 @@
  *
  * Optional:
  *   RECEIPT_RPC_URL          https JSON-RPC for Base (default mainnet.base.org).
+ *   RECEIPT_RPC_FALLBACK_URLS optional comma-separated https Base JSON-RPCs tried
+ *                            in order (max 2) when the primary read fails (CD-35).
  *   RECEIPT_LOGS_RPC_URL     https JSON-RPC used only for the eth_getLogs
  *                            funding lookback (default base-rpc.publicnode.com).
  *   RECEIPT_LOOKBACK_BLOCKS  payTo -> payer funding lookback, default
@@ -130,6 +132,7 @@ export type ReceiptEnv = {
   RECEIPT_SIGNING_KID?: string;
   RECEIPT_JWKS_URL?: string;
   RECEIPT_RPC_URL?: string;
+  RECEIPT_RPC_FALLBACK_URLS?: string;
   RECEIPT_LOGS_RPC_URL?: string;
   RECEIPT_LOOKBACK_BLOCKS?: string;
   X402_PAY_TO?: string;
@@ -200,6 +203,39 @@ export function receiptLogsRpcUrl(raw?: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** CD-35 follow-up: max fallback RPCs tried after the primary. */
+export const RECEIPT_MAX_FALLBACK_RPCS = 2;
+
+/**
+ * Parse RECEIPT_RPC_FALLBACK_URLS (comma-separated). Unset or blank -> [] (the
+ * single-RPC behavior). Any non-https or unparsable entry -> null so the
+ * caller answers 503 before claiming replay. Duplicates and the primary are
+ * dropped; at most RECEIPT_MAX_FALLBACK_RPCS entries are kept.
+ */
+export function receiptRpcFallbackUrls(
+  raw?: string,
+  primaryUrl?: string
+): string[] | null {
+  const value = (raw || "").trim();
+  if (!value) return [];
+  const out: string[] = [];
+  for (const part of value.split(",")) {
+    const entry = part.trim();
+    if (!entry) continue;
+    let normalized: string;
+    try {
+      const u = new URL(entry);
+      if (u.protocol !== "https:") return null;
+      normalized = u.toString();
+    } catch {
+      return null;
+    }
+    if (normalized === primaryUrl || out.includes(normalized)) continue;
+    out.push(normalized);
+  }
+  return out.slice(0, RECEIPT_MAX_FALLBACK_RPCS);
 }
 
 // ---------------------------------------------------------- signing key
@@ -476,10 +512,71 @@ type RpcReceipt = {
   logs: RpcLog[];
 };
 
-export class ChainReadError extends Error {}
+export type ChainReadInfo = {
+  method?: string;
+  /** Hostname only; never the full URL (the path can hold an API key). */
+  rpcHost?: string;
+  httpStatus?: number;
+  rpcErrorCode?: number | string;
+  reason:
+    "network_error" | "http_error" | "non_json" | "rpc_error" | "not_base";
+};
+
+export class ChainReadError extends Error {
+  constructor(
+    message: string,
+    readonly info: ChainReadInfo
+  ) {
+    super(message);
+    this.name = "ChainReadError";
+  }
+}
+
+function rpcHostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "invalid_url";
+  }
+}
+
+export type ChainReadLogStage =
+  "primary_failed" | "fallback_failed" | "all_failed";
+
+const HEX_LONG_RE = /0x[0-9a-fA-F]{40,}/g;
+const URL_IN_TEXT_RE = /https?:\/\/\S+/gi;
+const LOG_MESSAGE_MAX = 120;
+
+/**
+ * One sanitized console.warn JSON line for a failed chain read. Carries the
+ * RPC hostname, method, HTTP status and JSON-RPC code only: never headers,
+ * secrets, tx hashes, payer, payTo, the payment header or a full URL.
+ */
+export function logChainReadError(e: unknown, stage: ChainReadLogStage): void {
+  const raw = e instanceof Error ? e.message : String(e);
+  const message = raw
+    .replace(HEX_LONG_RE, "0x…")
+    .replace(URL_IN_TEXT_RE, "[url]")
+    .slice(0, LOG_MESSAGE_MAX);
+  const info = e instanceof ChainReadError ? e.info : undefined;
+  console.warn(
+    JSON.stringify({
+      event: "x402_receipt_chain_read_error",
+      stage,
+      rpcHost: info?.rpcHost ?? null,
+      method: info?.method ?? null,
+      httpStatus: info?.httpStatus ?? null,
+      rpcErrorCode: info?.rpcErrorCode ?? null,
+      errorName: e instanceof Error ? e.name : "NonError",
+      reason: info?.reason ?? null,
+      message,
+    })
+  );
+}
 
 export function rpcClient(url: string, fetchImpl: typeof fetch) {
   let id = 0;
+  const rpcHost = rpcHostOf(url);
   return async function rpc<T>(method: string, params: unknown[]): Promise<T> {
     let res: Response;
     try {
@@ -489,16 +586,45 @@ export function rpcClient(url: string, fetchImpl: typeof fetch) {
         body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
       });
     } catch {
-      throw new ChainReadError(`${method}: network_error`);
+      throw new ChainReadError(`${method}: network_error`, {
+        method,
+        rpcHost,
+        reason: "network_error",
+      });
     }
-    if (!res.ok) throw new ChainReadError(`${method}: http_${res.status}`);
+    if (!res.ok)
+      throw new ChainReadError(`${method}: http_${res.status}`, {
+        method,
+        rpcHost,
+        httpStatus: res.status,
+        reason: "http_error",
+      });
     let j: { result?: T; error?: unknown };
     try {
       j = (await res.json()) as { result?: T; error?: unknown };
     } catch {
-      throw new ChainReadError(`${method}: non_json`);
+      throw new ChainReadError(`${method}: non_json`, {
+        method,
+        rpcHost,
+        httpStatus: res.status,
+        reason: "non_json",
+      });
     }
-    if (j.error !== undefined) throw new ChainReadError(`${method}: rpc_error`);
+    if (j.error !== undefined) {
+      const code = (j.error as { code?: unknown } | null)?.code;
+      const rpcErrorCode =
+        typeof code === "number" ||
+        (typeof code === "string" && code.length <= 16)
+          ? code
+          : undefined;
+      throw new ChainReadError(`${method}: rpc_error`, {
+        method,
+        rpcHost,
+        httpStatus: res.status,
+        rpcErrorCode,
+        reason: "rpc_error",
+      });
+    }
     return j.result as T;
   };
 }
@@ -565,7 +691,11 @@ export async function readChainFacts(input: {
     !/^0x[0-9a-fA-F]+$/.test(chainIdHex) ||
     BigInt(chainIdHex) !== 8453n
   ) {
-    throw new ChainReadError("eth_chainId: not_base");
+    throw new ChainReadError("eth_chainId: not_base", {
+      method: "eth_chainId",
+      rpcHost: rpcHostOf(input.rpcUrl),
+      reason: "not_base",
+    });
   }
   const headBlock = hexToNumber(headHex);
   if (!receipt) return { found: false, headBlock };
@@ -1365,7 +1495,11 @@ export async function tryHandleX402Receipt(
 
   const rpcUrl = receiptRpcUrl(env.RECEIPT_RPC_URL);
   const logsRpcUrl = receiptLogsRpcUrl(env.RECEIPT_LOGS_RPC_URL);
-  if (!rpcUrl || !logsRpcUrl)
+  const fallbackUrls = receiptRpcFallbackUrls(
+    env.RECEIPT_RPC_FALLBACK_URLS,
+    rpcUrl ?? undefined
+  );
+  if (!rpcUrl || !logsRpcUrl || fallbackUrls === null)
     return json(503, { error: "chain_read_unavailable", settled: false });
 
   const store =
@@ -1377,17 +1511,39 @@ export async function tryHandleX402Receipt(
   if (claim) return json(claim.status, claim.body);
 
   const fetchImpl = opts.fetchImpl ?? fetch;
-  let facts: ChainFacts;
-  try {
-    facts = await readChainFacts({
-      rpcUrl,
-      logsRpcUrl,
-      fetchImpl,
-      tx: parsed.request.tx,
-      payTo: parsed.request.payTo,
-      lookbackBlocks: receiptLookbackBlocks(env.RECEIPT_LOOKBACK_BLOCKS),
-    });
-  } catch {
+  // CD-35 follow-up: retry the WHOLE read on the next RPC (never per call, so
+  // receipt/tx/block/head/chainId always come from one provider). Only a
+  // ChainReadError moves on; "not found" is a valid result, not a failure.
+  const rpcAttempts = [rpcUrl, ...fallbackUrls];
+  let facts: ChainFacts | undefined;
+  let usedRpcUrl = rpcUrl;
+  for (let i = 0; i < rpcAttempts.length; i++) {
+    try {
+      facts = await readChainFacts({
+        rpcUrl: rpcAttempts[i],
+        logsRpcUrl,
+        fetchImpl,
+        tx: parsed.request.tx,
+        payTo: parsed.request.payTo,
+        lookbackBlocks: receiptLookbackBlocks(env.RECEIPT_LOOKBACK_BLOCKS),
+      });
+      usedRpcUrl = rpcAttempts[i];
+      break;
+    } catch (e) {
+      const last = i === rpcAttempts.length - 1;
+      const retryable = e instanceof ChainReadError;
+      logChainReadError(
+        e,
+        last || !retryable
+          ? "all_failed"
+          : i === 0
+            ? "primary_failed"
+            : "fallback_failed"
+      );
+      if (last || !retryable) break;
+    }
+  }
+  if (!facts) {
     await releaseReplay(store, keys);
     return json(503, { error: "chain_read_unavailable", settled: false });
   }
@@ -1396,7 +1552,7 @@ export async function tryHandleX402Receipt(
     request: parsed.request,
     facts,
     verdict,
-    rpcUrl,
+    rpcUrl: usedRpcUrl,
     now,
   });
 

@@ -21,6 +21,8 @@ import {
   RECEIPT_TYP,
   RECEIPT_VERDICTS,
   TRANSFER_TOPIC,
+  ChainReadError,
+  logChainReadError,
   loadReceiptSigner,
   receiptInputExample,
   receiptInputSchema,
@@ -28,6 +30,7 @@ import {
   receiptOutputExample,
   receiptOutputSchema,
   receiptRequestMessage,
+  receiptRpcFallbackUrls,
   receiptRpcUrl,
   receiptLogsRpcUrl,
   rfc7638Thumbprint,
@@ -1167,6 +1170,479 @@ describe("CD-35 split RPC: eth_getLogs lookback on RECEIPT_LOGS_RPC_URL", () => 
     expect(toml).toMatch(
       /^RECEIPT_LOGS_RPC_URL = "https:\/\/base-rpc\.publicnode\.com"$/m
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CD-35 follow-up: ordered RECEIPT_RPC_FALLBACK_URLS + sanitized chain-read log
+// ---------------------------------------------------------------------------
+
+const FB1 = "https://base.gateway.tenderly.co/";
+const FB2 = "https://base.api.pocket.network/";
+const FALLBACKS =
+  "https://base.gateway.tenderly.co,https://base.api.pocket.network";
+
+type RouteBehavior =
+  "ok" | "network" | number | { rpcError: { code: number; message: string } };
+
+/** One fake fetch that routes by URL; "ok" delegates to chainFetch. */
+function routedFetch(
+  payTo: string,
+  routes: Record<string, RouteBehavior>,
+  chainOpts: ChainOpts = {},
+  failOnlyMethod?: string
+) {
+  const chain = chainFetch(payTo, chainOpts);
+  const seen: Array<{ url: string; method: string }> = [];
+  const impl = vi.fn(
+    async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      const method = (JSON.parse(String(init?.body)) as { method: string })
+        .method;
+      seen.push({ url: u, method });
+      const b = routes[u] ?? "ok";
+      const applies = failOnlyMethod === undefined || failOnlyMethod === method;
+      if (b === "ok" || !applies)
+        return (chain.impl as unknown as typeof fetch)(url, init);
+      if (b === "network") throw new TypeError("fetch failed");
+      if (typeof b === "number")
+        return new Response("blocked", {
+          status: b,
+          headers: { "x-secret-header": "should-never-be-logged" },
+        });
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, error: b.rpcError }),
+        {
+          status: 200,
+        }
+      );
+    }
+  );
+  const urls = (u: string) => seen.filter(c => c.url === u);
+  return { impl: impl as unknown as typeof fetch, spy: impl, seen, urls };
+}
+
+async function fallbackCall(
+  routes: Record<string, RouteBehavior>,
+  o: {
+    chain?: ChainOpts;
+    env?: Partial<ReceiptEnv>;
+    failOnlyMethod?: string;
+  } = {}
+) {
+  const { env } = await configuredEnv({
+    RECEIPT_RPC_FALLBACK_URLS: FALLBACKS,
+    ...(o.env ?? {}),
+  });
+  const me = owner();
+  const net = routedFetch(me.address, routes, o.chain ?? {}, o.failOnlyMethod);
+  const settle = okSettle();
+  const store = kvStub();
+  const res = (await tryHandleX402Receipt(
+    post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+    env,
+    { fetchImpl: net.impl, now: NOW, settle, replayStore: store }
+  ))!;
+  return { res, net, settle, store };
+}
+
+function firstBatch(calls: Array<{ method: string }>) {
+  return ["eth_getTransactionReceipt", "eth_blockNumber", "eth_chainId"].every(
+    m => calls.some(c => c.method === m)
+  );
+}
+
+function warnSpy() {
+  return vi.spyOn(console, "warn").mockImplementation(() => undefined);
+}
+
+describe("CD-35 follow-up: ordered RECEIPT_RPC_FALLBACK_URLS", () => {
+  it("1. unknown tx, primary HTTP 403: fallback 1 answers 'not found'; fallback 2 never called", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net } = await fallbackCall(
+        { [PRIMARY_RPC]: 403 },
+        {
+          chain: { receipt: "none" },
+          failOnlyMethod: "eth_getTransactionReceipt",
+        }
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as any;
+      expect(body.receipt.payload.verdict).toBe("not found");
+      expect(body.receipt.payload.source.rpc).toBe("base.gateway.tenderly.co");
+      expect(firstBatch(net.urls(PRIMARY_RPC))).toBe(true);
+      expect(firstBatch(net.urls(FB1))).toBe(true);
+      expect(net.urls(FB2)).toHaveLength(0);
+      const stages = warn.mock.calls.map(
+        c => (JSON.parse(String(c[0])) as { stage: string }).stage
+      );
+      expect(stages).toEqual(["primary_failed"]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("2. primary network error, fallback 1 HTTP 429: fallback 2 serves the read", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net } = await fallbackCall(
+        { [PRIMARY_RPC]: "network", [FB1]: 429 },
+        { chain: { receipt: "none" } }
+      );
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).receipt.payload.source.rpc).toBe(
+        "base.api.pocket.network"
+      );
+      expect(firstBatch(net.urls(FB2))).toBe(true);
+      const stages = warn.mock.calls.map(
+        c => (JSON.parse(String(c[0])) as { stage: string }).stage
+      );
+      expect(stages).toEqual(["primary_failed", "fallback_failed"]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("3. found settled tx, primary fails: every non-logs read on fallback 1, eth_getLogs only on the logs RPC", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net } = await fallbackCall({ [PRIMARY_RPC]: 503 });
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).receipt.payload.source.rpc).toBe(
+        "base.gateway.tenderly.co"
+      );
+      const onFb1 = net.urls(FB1).map(c => c.method);
+      for (const m of [
+        "eth_getTransactionReceipt",
+        "eth_getTransactionByHash",
+        "eth_getBlockByNumber",
+        "eth_blockNumber",
+        "eth_chainId",
+      ])
+        expect(onFb1).toContain(m);
+      expect(onFb1).not.toContain("eth_getLogs");
+      const logs = net.seen.filter(c => c.method === "eth_getLogs");
+      expect(logs.length).toBeGreaterThan(0);
+      expect(logs.every(c => c.url === LOGS_RPC)).toBe(true);
+      // Primary only saw the first batch (second batch never ran there).
+      expect(net.urls(PRIMARY_RPC).map(c => c.method)).not.toContain(
+        "eth_getTransactionByHash"
+      );
+      expect(net.urls(FB2)).toHaveLength(0);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("4. primary 'not found' (null receipt) is a valid answer: fallback never called, no warning", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net } = await fallbackCall(
+        {},
+        { chain: { receipt: "none" } }
+      );
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).receipt.payload.verdict).toBe(
+        "not found"
+      );
+      expect(net.urls(FB1)).toHaveLength(0);
+      expect(net.urls(FB2)).toHaveLength(0);
+      expect(net.seen.every(c => c.url === PRIMARY_RPC)).toBe(true);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("5. all RPCs fail: 503 chain_read_unavailable, not settled, replay marker released, all_failed warning", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net, settle, store } = await fallbackCall({
+        [PRIMARY_RPC]: 403,
+        [FB1]: "network",
+        [FB2]: 502,
+      });
+      expect(res.status).toBe(503);
+      expect((await res.json()) as any).toEqual({
+        error: "chain_read_unavailable",
+        settled: false,
+      });
+      expect(settle).not.toHaveBeenCalled();
+      expect(store.m.size).toBe(0);
+      expect(net.urls(PRIMARY_RPC).length).toBeGreaterThan(0);
+      expect(net.urls(FB1).length).toBeGreaterThan(0);
+      expect(net.urls(FB2).length).toBeGreaterThan(0);
+      const logged = warn.mock.calls.map(
+        c => JSON.parse(String(c[0])) as Record<string, unknown>
+      );
+      expect(logged.map(l => l.stage)).toEqual([
+        "primary_failed",
+        "fallback_failed",
+        "all_failed",
+      ]);
+      const last = logged[2];
+      expect(last).toMatchObject({
+        event: "x402_receipt_chain_read_error",
+        rpcHost: "base.api.pocket.network",
+        httpStatus: 502,
+        errorName: "ChainReadError",
+        reason: "http_error",
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("5b. all fail and no fallback configured: unchanged single-RPC 503 with one all_failed warning", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net, store } = await fallbackCall(
+        { [PRIMARY_RPC]: 502 },
+        { env: { RECEIPT_RPC_FALLBACK_URLS: undefined } }
+      );
+      expect(res.status).toBe(503);
+      expect(store.m.size).toBe(0);
+      expect(net.seen.every(c => c.url === PRIMARY_RPC)).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(
+        (JSON.parse(String(warn.mock.calls[0][0])) as { stage: string }).stage
+      ).toBe("all_failed");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("5c. a wrong-chain primary (not_base) falls back; not_base is logged with host only", async () => {
+    const warn = warnSpy();
+    try {
+      const me = owner();
+      const { env } = await configuredEnv({
+        RECEIPT_RPC_FALLBACK_URLS: FALLBACKS,
+      });
+      const wrong = chainFetch(me.address, { receipt: "none", chainId: "0x1" });
+      const good = chainFetch(me.address, { receipt: "none" });
+      const impl = vi.fn(
+        async (url: string | URL | Request, init?: RequestInit) =>
+          String(url) === PRIMARY_RPC
+            ? (wrong.impl as unknown as typeof fetch)(url, init)
+            : (good.impl as unknown as typeof fetch)(url, init)
+      );
+      const res = (await tryHandleX402Receipt(
+        post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+        env,
+        {
+          fetchImpl: impl as unknown as typeof fetch,
+          now: NOW,
+          settle: okSettle(),
+          replayStore: kvStub(),
+        }
+      ))!;
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).receipt.payload.source.rpc).toBe(
+        "base.gateway.tenderly.co"
+      );
+      expect(JSON.parse(String(warn.mock.calls[0][0]))).toMatchObject({
+        stage: "primary_failed",
+        rpcHost: "mainnet.base.org",
+        method: "eth_chainId",
+        reason: "not_base",
+        httpStatus: null,
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("6. log sanitation: exact key set, no hex hashes/addresses, headers, payment header or full URL", async () => {
+    const warn = warnSpy();
+    try {
+      const hash64 = "0x" + "ab".repeat(32);
+      const addr40 = "0x" + "cd".repeat(20);
+      const header = paymentHeader();
+      const me = owner();
+      const { env } = await configuredEnv({
+        RECEIPT_RPC_FALLBACK_URLS: FALLBACKS,
+      });
+      const chain = chainFetch(me.address, { receipt: "none" });
+      const impl = vi.fn(
+        async (url: string | URL | Request, init?: RequestInit) => {
+          if (String(url) === PRIMARY_RPC)
+            return new Response(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                error: {
+                  code: -32000,
+                  message: "tx " + hash64 + " from " + addr40,
+                },
+              }),
+              { status: 200, headers: { "x-secret-header": "s3cret" } }
+            );
+          return (chain.impl as unknown as typeof fetch)(url, init);
+        }
+      );
+      const res = (await tryHandleX402Receipt(
+        post(signedBody(me.sk, me.address), { "X-PAYMENT": header }),
+        env,
+        {
+          fetchImpl: impl as unknown as typeof fetch,
+          now: NOW,
+          settle: okSettle(),
+          replayStore: kvStub(),
+        }
+      ))!;
+      expect(res.status).toBe(200);
+      expect(warn).toHaveBeenCalled();
+      const allowed = [
+        "errorName",
+        "event",
+        "httpStatus",
+        "message",
+        "method",
+        "reason",
+        "rpcErrorCode",
+        "rpcHost",
+        "stage",
+      ];
+      for (const call of warn.mock.calls) {
+        expect(call).toHaveLength(1);
+        const line = String(call[0]);
+        const parsedLine = JSON.parse(line) as Record<string, unknown>;
+        expect(Object.keys(parsedLine).sort()).toEqual(allowed);
+        expect(parsedLine).toMatchObject({
+          event: "x402_receipt_chain_read_error",
+          rpcHost: "mainnet.base.org",
+          reason: "rpc_error",
+          rpcErrorCode: -32000,
+          httpStatus: 200,
+        });
+        expect(line).not.toMatch(/0x[0-9a-fA-F]{40,}/);
+        expect(line).not.toContain(hash64);
+        expect(line).not.toContain(addr40);
+        expect(line).not.toContain(header);
+        expect(line).not.toContain(TX);
+        expect(line).not.toContain(me.address);
+        expect(line).not.toContain(me.address.toLowerCase());
+        expect(line).not.toMatch(/x-secret-header|s3cret|https?:\/\//i);
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("6b. logChainReadError masks long hex and URLs, truncates to 120 chars, nulls fields for a non-ChainReadError", () => {
+    const warn = warnSpy();
+    try {
+      logChainReadError(
+        new Error(
+          "boom 0x" +
+            "ef".repeat(32) +
+            " https://rpc.example/v1/KEY123 " +
+            "x".repeat(300)
+        ),
+        "all_failed"
+      );
+      const line = String(warn.mock.calls[0][0]);
+      const j = JSON.parse(line) as Record<string, unknown>;
+      expect((j.message as string).length).toBeLessThanOrEqual(120);
+      expect(j.message).toContain("boom 0x…");
+      expect(line).not.toMatch(/0x[0-9a-fA-F]{40,}/);
+      expect(line).not.toContain("KEY123");
+      expect(j).toMatchObject({
+        event: "x402_receipt_chain_read_error",
+        stage: "all_failed",
+        errorName: "Error",
+        rpcHost: null,
+        method: null,
+        httpStatus: null,
+        rpcErrorCode: null,
+        reason: null,
+      });
+      const ce = new ChainReadError("eth_chainId: not_base", {
+        method: "eth_chainId",
+        rpcHost: "mainnet.base.org",
+        reason: "not_base",
+      });
+      expect(ce.name).toBe("ChainReadError");
+      expect(ce.info.reason).toBe("not_base");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("7. an invalid fallback entry is rejected with 503 before any chain read or replay claim", async () => {
+    for (const bad of [
+      "http://insecure.example",
+      "https://ok.example,not a url",
+    ]) {
+      const { env } = await configuredEnv({ RECEIPT_RPC_FALLBACK_URLS: bad });
+      const me = owner();
+      const chain = chainFetch(me.address);
+      const settle = okSettle();
+      const store = kvStub();
+      const put = vi.spyOn(store, "put");
+      const res = (await tryHandleX402Receipt(
+        post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+        env,
+        { fetchImpl: chain.impl, now: NOW, settle, replayStore: store }
+      ))!;
+      expect(res.status).toBe(503);
+      expect((await res.json()) as any).toEqual({
+        error: "chain_read_unavailable",
+        settled: false,
+      });
+      expect(chain.spy).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+      expect(store.m.size).toBe(0);
+      expect(settle).not.toHaveBeenCalled();
+    }
+  });
+
+  it("8. receiptRpcFallbackUrls: unset/blank -> [], dedupes, drops the primary, caps at 2, rejects non-https", () => {
+    expect(receiptRpcFallbackUrls(undefined)).toEqual([]);
+    expect(receiptRpcFallbackUrls("")).toEqual([]);
+    expect(receiptRpcFallbackUrls("  ,  ")).toEqual([]);
+    expect(receiptRpcFallbackUrls(FALLBACKS)).toEqual([FB1, FB2]);
+    expect(
+      receiptRpcFallbackUrls(
+        "https://mainnet.base.org, https://a.example, https://a.example/ ,https://b.example,https://c.example",
+        "https://mainnet.base.org/"
+      )
+    ).toEqual(["https://a.example/", "https://b.example/"]);
+    expect(receiptRpcFallbackUrls("http://x.example")).toBeNull();
+    expect(receiptRpcFallbackUrls("https://a.example,nope")).toBeNull();
+  });
+
+  it("8b. unset RECEIPT_RPC_FALLBACK_URLS: a primary failure behaves exactly like before (503, one RPC only)", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net, settle } = await fallbackCall(
+        { [PRIMARY_RPC]: 403 },
+        { env: { RECEIPT_RPC_FALLBACK_URLS: "" } }
+      );
+      expect(res.status).toBe(503);
+      expect(settle).not.toHaveBeenCalled();
+      expect(net.seen.every(c => c.url === PRIMARY_RPC)).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("9. wrangler.toml pins the two fallbacks and keeps the primary and logs RPC pins", () => {
+    const toml = readFileSync(
+      join(import.meta.dirname, "..", "wrangler.toml"),
+      "utf8"
+    );
+    expect(toml).toMatch(
+      /^RECEIPT_RPC_FALLBACK_URLS = "https:\/\/base\.gateway\.tenderly\.co,https:\/\/base\.api\.pocket\.network"$/m
+    );
+    expect(toml).toMatch(/^RECEIPT_RPC_URL = "https:\/\/mainnet\.base\.org"$/m);
+    expect(toml).toMatch(
+      /^RECEIPT_LOGS_RPC_URL = "https:\/\/base-rpc\.publicnode\.com"$/m
+    );
+    expect(toml).toMatch(/^FEATURE_ENABLED = "false"$/m);
+    expect(toml).toMatch(/^READINESS_SIGNING_ENABLED = "false"$/m);
   });
 });
 

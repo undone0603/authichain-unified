@@ -232,6 +232,9 @@ RECEIPT_JWKS_URL = "https://authichain.com/.well-known/jwks.json"
 # receipt route answer 503 chain_read_unavailable. mainnet.base.org returns null.
 # Rollback: delete this line (code default is also mainnet.base.org).
 RECEIPT_RPC_URL = "https://mainnet.base.org"
+# CD-35 follow-up: non-Cloudflare-fronted fallbacks for the non-logs receipt reads.
+# Tried in order only when the primary read throws; max 2. Rollback: delete this line.
+RECEIPT_RPC_FALLBACK_URLS = "https://base.gateway.tenderly.co,https://base.api.pocket.network"
 # CD-35 split RPC: mainnet.base.org returns 429 on eth_getLogs; publicnode serves it.
 # Only the funding-lookback eth_getLogs calls use this URL.
 RECEIPT_LOGS_RPC_URL = "https://base-rpc.publicnode.com"
