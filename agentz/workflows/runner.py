@@ -154,6 +154,18 @@ def main(argv: list[str] | None = None) -> int:
             "Run it interactively, or use --mode dry-run."
         )
 
+    # The legacy CLI dispatches handlers directly, so it must enforce the
+    # same owner-delegation and durable lifecycle boundary as core.runner.
+    if mode != Mode.DRY_RUN:
+        from agentz.core.owner_delegation import (
+            DelegationDenied, authorize_live_action, transition_live_action,
+        )
+        try:
+            action_id = authorize_live_action(workflow_id, params)
+            transition_live_action(action_id, "authorized", "running", f"CLI handler {args.handler} dispatch began")
+        except DelegationDenied as exc:
+            return _refuse(f"owner delegation gate: {exc}")
+
     ctx = ExecutionContext(mode=mode, workflow_id=workflow_id, verbose=args.verbose, parameters=params)
 
     module_path = f"agentz.workflows.handlers.{args.handler}"

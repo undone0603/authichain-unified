@@ -20,7 +20,9 @@ BEGIN
  IF service_oid IS NULL THEN RAISE EXCEPTION 'Supabase service_role is required for privilege hardening'; END IF;
  SELECT rolsuper,rolcreaterole,rolcreatedb,rolreplication INTO service_super,service_createrole,service_createdb,service_replication FROM pg_roles WHERE oid=service_oid;
  IF service_super OR service_createrole OR service_createdb OR service_replication THEN RAISE EXCEPTION 'service_role has excessive role-level authority'; END IF;
- IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member=service_oid) THEN RAISE EXCEPTION 'service_role must have no role memberships'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member=service_oid OR roleid=service_oid) THEN
+  RAISE EXCEPTION 'service_role must have no inbound or outbound role memberships';
+ END IF;
  IF to_regclass('public.founder_exit_actions') IS NULL THEN RAISE EXCEPTION 'founder_exit_actions missing'; END IF;
  SELECT relowner INTO actions_owner FROM pg_class WHERE oid='public.founder_exit_actions'::regclass;
  SELECT nspowner INTO public_schema_owner FROM pg_namespace WHERE nspname='public';

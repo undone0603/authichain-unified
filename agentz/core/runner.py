@@ -141,19 +141,6 @@ def execute(
     if blocked is not None:
         return blocked
 
-    # Signed owner authorization is checked before context fetchers or handlers.
-    if mode != Mode.DRY_RUN:
-        from agentz.core.owner_delegation import DelegationDenied, authorize_live_action
-        try:
-            authorize_live_action(wf.id, parameters or {})
-        except DelegationDenied as exc:
-            return RunResult(
-                workflow_id=wf.id, status="blocked", started_at=started_iso,
-                finished_at=datetime.now(timezone.utc).isoformat(),
-                duration_s=time.time() - started,
-                notes=f"owner delegation gate: {exc}",
-            )
-
     # 1. Rate limit check
     if wf.max_runs_per_day is not None and audit_log_path.exists():
         recent_count = _count_recent_runs(wf.id, audit_log_path)
@@ -232,6 +219,23 @@ def execute(
             duration_s=time.time() - started,
             notes=f"risk firewall requires interactive confirmation for {wf.id}; no TTY available",
         )
+
+    # Consume the owner grant and record execution start only after all
+    # non-side-effect preflight and confirmation gates have passed.
+    if mode != Mode.DRY_RUN:
+        from agentz.core.owner_delegation import (
+            DelegationDenied, authorize_live_action, transition_live_action,
+        )
+        try:
+            action_id = authorize_live_action(wf.id, parameters or {})
+            transition_live_action(action_id, "authorized", "running", f"workflow {wf.id} dispatch began")
+        except DelegationDenied as exc:
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started,
+                notes=f"owner delegation gate: {exc}",
+            )
 
     print(f"\n[{wf.priority.upper()}] {wf.id} : {wf.title}")
     print(f"   mode={effective_mode.value}  type={wf.type}  est={wf.estimated_minutes}min")

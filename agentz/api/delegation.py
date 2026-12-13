@@ -1,11 +1,13 @@
 from __future__ import annotations
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
-from agentz.core.owner_delegation import DelegationDenied, authorize_live_action
+from agentz.core.owner_delegation import DelegationDenied, authorize_live_action, transition_live_action
 
 def authorize_api_request(request: Request, operation: str) -> None:
     try:
-        authorize_live_action(f"api:{operation}", {"request_id": request.headers.get("x-agentz-request-id", "")})
+        workflow_id = f"api:{operation}"
+        action_id = authorize_live_action(workflow_id, {"request_id": request.headers.get("x-agentz-request-id", "")})
+        transition_live_action(action_id, "authorized", "running", f"API operation {operation} began")
     except DelegationDenied as exc:
         raise HTTPException(403, "Owner delegation denied for this API operation") from exc
 

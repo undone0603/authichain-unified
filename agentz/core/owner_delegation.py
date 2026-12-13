@@ -1,6 +1,6 @@
 """Owner-signed, one-shot workflow delegation; no key generation or grant."""
 from __future__ import annotations
-import base64, json, os, re, time
+import base64, hashlib, json, os, re, time
 from pathlib import Path
 from typing import Any, Mapping
 from cryptography.exceptions import InvalidSignature
@@ -63,7 +63,7 @@ def _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocat
     if result != {"claimed":True}: raise DelegationDenied("replay broker receipt malformed")
 
 
-def authorize_live_action(workflow_id: str, parameters: Mapping[str, Any] | None, *, environ: Mapping[str, str] | None = None, now: int | None = None) -> None:
+def authorize_live_action(workflow_id: str, parameters: Mapping[str, Any] | None, *, environ: Mapping[str, str] | None = None, now: int | None = None) -> str:
     """Validate source, signed delegation, signed revocation state and one-shot use."""
     env = os.environ if environ is None else environ
     try:
@@ -99,3 +99,54 @@ def authorize_live_action(workflow_id: str, parameters: Mapping[str, Any] | None
         raise DelegationDenied("signed revocation list schema/version invalid")
     if delegation_id in revoked: raise DelegationDenied("delegation has been revoked")
     _claim_via_broker(env, workflow_id, source_sha, delegation_envelope, revocation_envelope, request_id)
+    return "agentz:" + hashlib.sha256((workflow_id + "\0" + request_id).encode("utf-8")).hexdigest()
+
+
+def transition_live_action(
+    action_id: str,
+    expected_state: str,
+    next_state: str,
+    reason: str,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> None:
+    """Record an authenticated AgentZ lifecycle transition through the broker.
+
+    This method deliberately has no retry or local fallback: a lost response
+    leaves the transition outcome indeterminate and callers must stop.
+    """
+    env = os.environ if environ is None else environ
+    if not re.fullmatch(r"agentz:[0-9a-f]{64}", action_id):
+        raise DelegationDenied("lifecycle action identifier malformed")
+    if not isinstance(expected_state, str) or not isinstance(next_state, str):
+        raise DelegationDenied("lifecycle state fields malformed")
+    if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 512:
+        raise DelegationDenied("lifecycle reason missing or too long")
+    import httpx
+    from urllib.parse import urlparse
+    base = env.get("AGENTZ_REPLAY_BROKER_URL", "").rstrip("/")
+    token = env.get("AGENTZ_REPLAY_BROKER_TOKEN", "")
+    parsed = urlparse(base)
+    if (parsed.scheme != "https" or not parsed.netloc or parsed.username or
+            parsed.password or parsed.query or parsed.fragment):
+        raise DelegationDenied("replay broker URL must be an HTTPS origin")
+    if len(token) < 32:
+        raise DelegationDenied("replay broker runtime credential missing or malformed")
+    try:
+        response = httpx.post(
+            base + f"/v1/actions/{action_id}/transition",
+            json={"expected_state": expected_state, "next_state": next_state, "reason": reason.strip()},
+            headers={"Authorization": "Bearer " + token},
+            timeout=httpx.Timeout(3.0, connect=1.0),
+            follow_redirects=False,
+        )
+    except (httpx.TimeoutException, httpx.TransportError) as exc:
+        raise DelegationDenied("replay broker lifecycle transition unavailable or indeterminate") from exc
+    if response.status_code != 200:
+        raise DelegationDenied(f"replay broker lifecycle transition denied (HTTP {response.status_code})")
+    try:
+        result = response.json()
+    except ValueError as exc:
+        raise DelegationDenied("replay broker lifecycle receipt malformed") from exc
+    if result != {"transitioned": True, "action_id": action_id, "state": next_state}:
+        raise DelegationDenied("replay broker lifecycle receipt malformed")

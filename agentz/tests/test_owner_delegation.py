@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from agentz.core.owner_delegation import DelegationDenied, authorize_live_action
+from agentz.core.owner_delegation import DelegationDenied, authorize_live_action, transition_live_action
 from agentz.core.release_identity import verify_source_binding
 SHA, WORKFLOW, REQUEST = "a" * 40, "research_probe", "request-00000001"
 def _canonical(value):
@@ -47,7 +47,8 @@ def test_valid_delegation_claims_through_broker(signed_env, monkeypatch):
         status_code=200
         def json(self): return {"claimed": True}
     monkeypatch.setattr(httpx, "post", lambda url, **kw: (calls.append((url,kw)) or Response()))
-    authorize_live_action(WORKFLOW, {"request_id":REQUEST}, environ=signed_env["env"], now=signed_env["now"])
+    action_id = authorize_live_action(WORKFLOW, {"request_id":REQUEST}, environ=signed_env["env"], now=signed_env["now"])
+    assert action_id == "agentz:" + __import__("hashlib").sha256((WORKFLOW + "\0" + REQUEST).encode()).hexdigest()
     assert len(calls)==1 and calls[0][0]=="https://replay.example.test/v1/claims"
     assert calls[0][1]["json"]["delegation"]["payload"]["delegation_id"]=="delegation-0001"
     assert not list(signed_env["replay"].iterdir())
@@ -102,6 +103,57 @@ def test_runner_blocks_before_context_fetcher_without_owner_delegation(monkeypat
     assert result.status == "blocked"
     assert "owner delegation gate" in result.notes
     assert calls == []
+
+
+
+def test_lifecycle_transition_uses_runtime_broker_and_exact_receipt(signed_env, monkeypatch):
+    import httpx
+    calls=[]
+    action_id="agentz:"+"b"*64
+    class Response:
+        status_code=200
+        def json(self):
+            return {"transitioned":True,"action_id":action_id,"state":"running"}
+    monkeypatch.setattr(httpx,"post",lambda url,**kw:(calls.append((url,kw)) or Response()))
+    transition_live_action(action_id,"authorized","running","CLI worker began",environ=signed_env["env"])
+    assert len(calls)==1
+    assert calls[0][0]==f"https://replay.example.test/v1/actions/{action_id}/transition"
+    assert calls[0][1]["json"]=={
+        "expected_state":"authorized","next_state":"running","reason":"CLI worker began"
+    }
+
+
+def test_lifecycle_transition_timeout_is_indeterminate_and_not_retried(signed_env,monkeypatch):
+    import httpx
+    calls=[]
+    def timeout(*args,**kwargs):
+        calls.append(1)
+        raise httpx.ReadTimeout("response lost")
+    monkeypatch.setattr(httpx,"post",timeout)
+    with pytest.raises(DelegationDenied,match="indeterminate"):
+        transition_live_action("agentz:"+"c"*64,"authorized","running","worker began",environ=signed_env["env"])
+    assert calls==[1]
+
+
+def test_legacy_cli_runner_blocks_before_handler_import_without_delegation(monkeypatch):
+    from types import SimpleNamespace
+    from agentz.workflows import runner as legacy
+    workflow=SimpleNamespace(
+        id=WORKFLOW,handler="handlers.power_user_ops",risk_class="low",
+        financial_limit_usd=0,requires_human_approval=False,confirm_before_run=False,
+    )
+    calls=[]
+    monkeypatch.setattr(legacy,"resolve_registry_entry",lambda handler:workflow)
+    monkeypatch.setattr("agentz.core.risk_firewall.assess_workflow",
+        lambda **kwargs: SimpleNamespace(approved=True,escalated_mode=None,reason=""))
+    monkeypatch.setattr(legacy.importlib,"import_module",lambda *a,**k:calls.append("handler import"))
+    monkeypatch.setattr(legacy.sys,"stdin",SimpleNamespace(isatty=lambda:True))
+    monkeypatch.delenv("AGENTZ_SOURCE_SHA",raising=False)
+    monkeypatch.delenv("AGENTZ_BUILD_IDENTITY_FILE",raising=False)
+    monkeypatch.delenv("AGENTZ_OWNER_PUBLIC_KEY",raising=False)
+    result=legacy.main(["--handler","power_user_ops","--mode","auto","--params",'{"request_id":"request-00000001","notify_openclaw":true}'])
+    assert result==legacy.POLICY_REFUSED
+    assert calls==[]
 
 
 def test_stale_signed_revocation_snapshot_rejected(signed_env):
