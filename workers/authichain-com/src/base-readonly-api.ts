@@ -270,6 +270,9 @@ export class BaseReadOnlyClient {
     let confirmations = 0;
     let canonicalBlock: boolean | null = null;
     let block: { number: number; hash: string; timestamp: number } | null = null;
+    if (!transaction && receipt) {
+      throw new BaseReadError("rpc_receipt_without_transaction");
+    }
     if (!transaction) {
       state = "not_found";
     } else if (!receipt) {
