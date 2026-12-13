@@ -296,6 +296,21 @@ def test_ledger_migration_refuses_replay_after_atomic_guard():
             c.execute(LEDGER_SQL)
 
 
+def test_postgres_transition_capability_digest_is_unique_across_claims():
+    sha=setup_db(); reset_db(sha)
+    first=claim("delegation-capability-unique-a01","request-capability-unique-a01",1,sha)
+    second=list(claim("delegation-capability-unique-b01","request-capability-unique-b01",1,sha))
+    # Simulate reuse of the exact same bearer: both claims carry one digest.
+    second[10]=first[10]
+    CAPABILITIES[second[8]]=CAPABILITIES[first[8]]
+    call_claim(first)
+    with pytest.raises(psycopg.Error):
+        call_claim(tuple(second))
+    with psycopg.connect(DSN) as c:
+        assert c.execute("SELECT count(*) FROM agentz_authz.claims").fetchone()[0]==1
+        assert c.execute("SELECT count(*) FROM public.founder_exit_actions").fetchone()[0]==1
+
+
 def test_postgres_transition_capability_cannot_cross_action_boundaries():
     sha=setup_db(); reset_db(sha)
     first=claim("delegation-capability-a001","request-capability-a001",1,sha)
