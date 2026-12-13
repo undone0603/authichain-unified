@@ -1,0 +1,71 @@
+{
+  "evidence_id": "agentz-action-scoped-request-binding-review-fix",
+  "created_at": "2026-12-13",
+  "acceptance_status": "NOT_INDEPENDENT_ACCEPTANCE",
+  "repository": "undone0603/authichain-unified",
+  "branch": "agentz/atomic-authz-review-findings-20261213",
+  "base_pr_head": "d02abca2bb83854f6c88a61ebc87cde4b39bcf7a",
+  "tested_source_commit": "d4cf32bd7791d1d92155f19240ef84d78b8869fb",
+  "tree_sha": "aa8a8223e0885427a63730bac3eddf741cdcff6f",
+  "patch_sha256": "1d6cc65fb9a6d4f87e5877d60e421f392afc66294f4246597b4b2c49143313f2",
+  "changed_files": {
+    "agentz/api/delegation.py": "6645d2c59529cf9298af78240e11baa04804416b2c4c7e4ac23a78dd8fee26b5",
+    "agentz/api/main.py": "357a1d44e2311c796a07dc972c39ae2cafd29c47a62ebbcb15fec173399e75d6",
+    "agentz/api/voice_vision.py": "08c764ec3972295716e76dc035e2bc84dfb14a6fb1cf79ba6939748aa80f6e95",
+    "agentz/core/owner_delegation.py": "93da16905dcbe1fda35702af1b2816cd98974ad284bf55b03d3e5a13f03d5670",
+    "agentz/core/request_commitment.py": "f72adc03112e98d6f3192ef2d0db22112bdff4901551b2d14ee84dd0f78d2e40",
+    "agentz/core/runner.py": "6a703a71692b8b8f2b3430b207ee39b32c6e4677e9d09a92c930e1cb1f2f9c3d",
+    "agentz/replay_broker/app.py": "77969c6a79e8e9896d14d45acdc392df99d065917542be1ea734909e3854863b",
+    "agentz/replay_broker/database.py": "e665cbcbbbb1e7f5922e7f3cc5708c54028e791decc80370d18be1bfb0b1d231",
+    "agentz/replay_broker/protocol.py": "5c8a42952c8b9d942fdd6050e6674a00acdf3e06c7782386c088e562fbf38b49",
+    "agentz/tests/test_api_delegation.py": "b4df2b9aa9abebcb7a45016ca850b1e293b9daa013cee1be0185b7f5423ca723",
+    "agentz/tests/test_owner_delegation.py": "180be59e0106cda328260e852cd6484fd4ca840f70bd342b7c91e77504efef27",
+    "agentz/tests/test_replay_broker.py": "63857d439fed4919ca70cb508b09a1616fa12256acc0df8a2e04b7b672cb5b69",
+    "agentz/tests/test_replay_postgres.py": "9d26ad1082e0d9ce8875bdc0ec25f28b1fb240f048abf7077b0717a02aab0de5",
+    "agentz/tests/test_replay_store_design.py": "583f51de55e21d460730d313f7416ee86ea4e8035274f1562d49ee0ea5b9b2e6",
+    "agentz/tests/test_request_commitment.py": "3ee844475708f5f102585cd38b7f7b26e18358400fc3e2e0491b744d35744d10",
+    "agentz/workflows/runner.py": "befaf7612432e6eeca4f551b1d9a1fd4f4c05628267d32985e1a9535a007166e",
+    "docs/security/agentz-replay-store/README.md": "b77d7331142676f1d51c84b53132a3a39f1c0133ffc092267ec5da68761a56ec",
+    "supabase/migrations/20261212170000_founder_exit_verification_receipts.sql": "9a42dac0423fe8a810ba8930010da08fb65e594060ddb4635d87ca5e0cefda4f",
+    "supabase/migrations/20261212190000_agentz_atomic_action_authorization.sql": "a731437bbb2396e353d5b8f81fa0df4d0dc0ada9801750abf9c5ac99dd13746b",
+    "supabase/migrations/20261212210000_agentz_lifecycle_transition_writer.sql": "093387a2e6cd61be4d5c7f2d7eca332c9bf2df47ec140bc4f989eb870a349a57"
+  },
+  "validation": {
+    "result": "115 passed, 1 warning",
+    "warning": "Non-failing Starlette TestClient/httpx deprecation",
+    "postgresql": "17.11",
+    "python": "3.12",
+    "pytest_log": "/tmp/authichain-agentz-review-fixes-final-pytest-20261213.log",
+    "pytest_log_sha256": "67e6afb9bb55e0e1efd30da7cf70bd7290521df6692bd8324b408d41a397b323",
+    "compileall": "PASS",
+    "git_diff_check": "PASS"
+  },
+  "changes": [
+    "Owner-signed request_sha256 binds HTTP method/path/query/raw body; CLI/core bind canonical params.",
+    "Fresh 256-bit action-specific transition capability is issued only after claim commit; DB stores only SHA-256.",
+    "SQL transition RPC verifies exact action/capability pairing; shared runtime bearer cannot mutate arbitrary actions.",
+    "API/core/CLI terminal outcomes recorded; handler return stops at awaiting_external_result pending independent receipt.",
+    "Indeterminate legacy CLI terminal receipt does not trigger a second transition or handler retry."
+  ],
+  "gates": {
+    "production_migration": false,
+    "credentials_provisioned": false,
+    "runtime_activated": false,
+    "deployment": false,
+    "merge": false,
+    "release": false,
+    "CI_dispatched": false,
+    "independent_human_review": "OUTSTANDING",
+    "owner_key_custody": "OUTSTANDING",
+    "revocation_custody": "OUTSTANDING",
+    "external_custody_receipt": "OUTSTANDING",
+    "production_supabase_validation": "OUTSTANDING",
+    "independent_acceptance": "OUTSTANDING"
+  },
+  "limitations": [
+    "PostgreSQL tests used a disposable local database, not production Supabase.",
+    "Broker process remains Ed25519 verification boundary; runtime DB credential is sensitive.",
+    "No independent verifier receipt writer; AgentZ cannot self-certify succeeded.",
+    "Local regression evidence does not constitute independent acceptance."
+  ]
+}
