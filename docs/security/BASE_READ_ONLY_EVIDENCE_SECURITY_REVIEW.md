@@ -1,13 +1,14 @@
 # Base Read-Only Evidence API — Security Review Record
 
 **Review type:** internal adversarial design/code review  
-**Reviewed commit:** `260f56de132ebac41f98cb64a4ac251ef5fe6f91` (source changes after this commit require re-review)  
+**Initial review baseline:** `260f56de132ebac41f98cb64a4ac251ef5fe6f91`  
+**Subsequent hardening:** receipt consistency, strict status validation, transfer-log validation, CI test inclusion, and retention/comparison of both providers' full raw transaction/receipt objects were added after that baseline; the exact final head still requires fresh independent review.  
 **Status:** preliminary; NOT an independent security audit or acceptance  
 **Production status:** HOLD; no deployment or credentials configured
 
 ## Scope
 
-Reviewed the Base read-only evidence handler, Worker route placement, Wrangler route, tests, and Coinbase demonstration boundaries. The review focused on RPC response integrity, chain identity, transaction/receipt binding, log provenance, request authority, and claims made by the evidence digest.
+Reviewed the Base read-only evidence handler, Worker route placement, Wrangler route, tests, and Coinbase demonstration boundaries. The initial review focused on RPC response integrity, chain identity, transaction/receipt binding, log provenance, request authority, and claims made by the evidence digest. Later code changes expanded the response to retain both raw provider evidence sets and compare complete normalized transaction/receipt objects; those changes have not yet received independent review.
 
 ## Findings and remediation
 
@@ -37,7 +38,7 @@ Reviewed the Base read-only evidence handler, Worker route placement, Wrangler r
 
 ## Residual risks / acceptance blockers
 
-1. **Provider independence is not self-proving.** Different hostnames do not establish different legal operators, upstream nodes, cloud regions, or data dependencies. The live demo must identify providers and an independent reviewer must validate their operation/provenance.
+1. **Provider independence is not self-proving.** Different hostnames do not establish different legal operators, upstream nodes, cloud regions, or data dependencies. The response now retains both providers' raw transaction and receipt objects and includes both in the evidence digest, but operator independence still requires external verification. The live demo must identify providers and an independent reviewer must validate their operation/provenance.
 2. **No production rate limiter, tenant isolation, usage metering, key rotation workflow, abuse monitoring, or operational SLA.** The API must remain disabled until these are reviewed and configured.
 3. **The SHA-256 digest is a deterministic integrity fingerprint, not a signature, timestamp authority, or proof of who collected the evidence.** A signed receipt requires separate key custody and verifier acceptance.
 4. **A successful chain receipt does not establish payer identity, customer independence, application-level x402 settlement, service delivery, or buyer acceptance.** Those require separate AgentZ/checkout/delivery records.
