@@ -6,30 +6,64 @@ DO $$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authichain_replay_runtime') THEN CREATE ROLE authichain_replay_runtime LOGIN NOINHERIT; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authichain_replay_admin') THEN CREATE ROLE authichain_replay_admin LOGIN NOINHERIT; END IF;
 END $$;
-ALTER ROLE authichain_replay_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-ALTER ROLE authichain_replay_runtime LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-ALTER ROLE authichain_replay_admin LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+-- CREATEROLE on hosted Supabase cannot change a role's SUPERUSER bit.
+-- CREATE ROLE defaults every privilege attribute below to false; verify
+-- existing roles are still least-privileged, then set only LOGIN/INHERIT.
+DO $$ BEGIN
+ IF EXISTS (
+  SELECT 1 FROM pg_roles
+  WHERE rolname IN ('authichain_replay_owner','authichain_replay_runtime','authichain_replay_admin')
+    AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+ ) THEN
+  RAISE EXCEPTION 'replay roles must not carry elevated PostgreSQL role attributes';
+ END IF;
+END $$;
+ALTER ROLE authichain_replay_owner NOLOGIN NOINHERIT;
+ALTER ROLE authichain_replay_runtime LOGIN NOINHERIT;
+ALTER ROLE authichain_replay_admin LOGIN NOINHERIT;
 DO $$
 DECLARE runtime_oid oid := (SELECT oid FROM pg_roles WHERE rolname='authichain_replay_runtime');
         owner_oid oid := (SELECT oid FROM pg_roles WHERE rolname='authichain_replay_owner');
         admin_oid oid := (SELECT oid FROM pg_roles WHERE rolname='authichain_replay_admin');
         service_oid oid := (SELECT oid FROM pg_roles WHERE rolname='service_role');
+        postgres_oid oid := (SELECT oid FROM pg_roles WHERE rolname='postgres');
+        authenticator_oid oid := (SELECT oid FROM pg_roles WHERE rolname='authenticator');
+        supabase_admin_oid oid := (SELECT oid FROM pg_roles WHERE rolname='supabase_admin');
         service_super boolean; service_createrole boolean; service_createdb boolean; service_replication boolean;
         actions_owner oid; public_schema_owner oid;
 BEGIN
  IF service_oid IS NULL THEN RAISE EXCEPTION 'Supabase service_role is required for privilege hardening'; END IF;
  SELECT rolsuper,rolcreaterole,rolcreatedb,rolreplication INTO service_super,service_createrole,service_createdb,service_replication FROM pg_roles WHERE oid=service_oid;
  IF service_super OR service_createrole OR service_createdb OR service_replication THEN RAISE EXCEPTION 'service_role has excessive role-level authority'; END IF;
- IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member=service_oid OR roleid=service_oid) THEN
-  RAISE EXCEPTION 'service_role must have no inbound or outbound role memberships';
+ -- Permit only Supabase-managed authenticator->service_role and
+ -- postgres->service_role edges; reject all other memberships touching it.
+ IF supabase_admin_oid IS NULL OR postgres_oid IS NULL OR authenticator_oid IS NULL THEN
+  RAISE EXCEPTION 'required Supabase-managed role identities are missing';
  END IF;
+ IF EXISTS (
+  SELECT 1 FROM pg_auth_members m
+  WHERE (m.member=service_oid OR m.roleid=service_oid)
+    AND NOT (m.roleid=service_oid AND m.member=authenticator_oid
+      AND m.grantor=supabase_admin_oid AND m.set_option
+      AND NOT m.inherit_option AND NOT m.admin_option)
+    AND NOT (m.roleid=service_oid AND m.member=postgres_oid
+      AND m.grantor=supabase_admin_oid AND m.admin_option
+      AND m.inherit_option AND m.set_option)
+ ) THEN RAISE EXCEPTION 'service_role has an unmanaged role membership'; END IF;
  IF to_regclass('public.founder_exit_actions') IS NULL THEN RAISE EXCEPTION 'founder_exit_actions missing'; END IF;
  SELECT relowner INTO actions_owner FROM pg_class WHERE oid='public.founder_exit_actions'::regclass;
  SELECT nspowner INTO public_schema_owner FROM pg_namespace WHERE nspname='public';
  IF public_schema_owner=service_oid THEN RAISE EXCEPTION 'service_role must not own the public schema'; END IF;
  IF actions_owner=service_oid OR EXISTS (SELECT 1 FROM pg_auth_members WHERE roleid=actions_owner AND member=service_oid) THEN RAISE EXCEPTION 'service_role must not own or inherit ownership of founder_exit_actions'; END IF;
- IF EXISTS (SELECT 1 FROM pg_auth_members WHERE roleid IN (runtime_oid,admin_oid) OR member IN (runtime_oid,admin_oid)) THEN RAISE EXCEPTION 'replay runtime/admin roles must have no role memberships'; END IF;
- IF EXISTS (SELECT 1 FROM pg_auth_members WHERE roleid=owner_oid) OR EXISTS (SELECT 1 FROM pg_auth_members WHERE member=owner_oid) THEN RAISE EXCEPTION 'replay owner role must have no memberships'; END IF;
+ -- Permit only Supabase PG16+ bootstrap ADMIN edges from postgres.
+ IF EXISTS (
+  SELECT 1 FROM pg_auth_members m
+  WHERE (m.roleid IN (owner_oid,runtime_oid,admin_oid)
+      OR m.member IN (owner_oid,runtime_oid,admin_oid))
+    AND NOT (m.roleid IN (owner_oid,runtime_oid,admin_oid)
+      AND m.member=postgres_oid AND m.grantor=supabase_admin_oid
+      AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option)
+ ) THEN RAISE EXCEPTION 'replay roles have an unmanaged role membership'; END IF;
 
 END $$;
 CREATE SCHEMA IF NOT EXISTS agentz_authz;
@@ -276,7 +310,7 @@ BEGIN
    IF NEW.state IS DISTINCT FROM OLD.state THEN
     allowed:=CASE OLD.state
      WHEN 'queued' THEN NEW.state IN ('authorized','denied','blocked','cancelled')
-     WHEN 'authorized' THEN NEW.state IN ('running','blocked','cancelled','denied')
+     WHEN 'authorized' THEN NEW.state IN ('running','blocked','cancelled','denied','reconciliation_required')
      WHEN 'running' THEN NEW.state IN ('awaiting_external_result','succeeded','retryable_failure','permanent_failure','reconciliation_required','blocked')
      WHEN 'awaiting_external_result' THEN NEW.state IN ('succeeded','retryable_failure','permanent_failure','reconciliation_required')
      WHEN 'retryable_failure' THEN NEW.state IN ('permanent_failure','blocked','reconciliation_required')
@@ -313,22 +347,36 @@ BEGIN
  END IF;
  RETURN NEW;
 END $$;
-ALTER SCHEMA agentz_authz OWNER TO authichain_replay_owner;
+-- Hosted Supabase postgres is not SUPERUSER; its bootstrap ADMIN membership
+-- has SET=FALSE. Add a temporary, non-inheriting SET path for ownership work.
+GRANT authichain_replay_owner TO postgres WITH SET TRUE, INHERIT FALSE;
+GRANT CREATE ON SCHEMA agentz_authz TO authichain_replay_owner;
+GRANT USAGE,CREATE ON SCHEMA public TO authichain_replay_owner;
+GRANT SELECT,INSERT,UPDATE ON public.founder_exit_actions TO authichain_replay_owner;
+-- Transfer contained objects while postgres still owns the schema; otherwise
+-- the old schema owner loses implicit access before the remaining ALTERs.
 ALTER TABLE agentz_authz.control_state OWNER TO authichain_replay_owner;
 ALTER TABLE agentz_authz.revoked_delegations OWNER TO authichain_replay_owner;
 ALTER TABLE agentz_authz.claims OWNER TO authichain_replay_owner;
 ALTER FUNCTION agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text,text,text) OWNER TO authichain_replay_owner;
 ALTER FUNCTION agentz_authz.publish_revocations(bigint,bigint,text,text[]) OWNER TO authichain_replay_owner;
-GRANT USAGE,CREATE ON SCHEMA public TO authichain_replay_owner;
 ALTER FUNCTION public.founder_exit_actions_guard() OWNER TO authichain_replay_owner;
+-- postgres owns the ledger table and needs EXECUTE solely while it replaces
+-- the row trigger. Grant as the function owner, then return to postgres for
+-- the table-owner trigger DDL.
+SET ROLE authichain_replay_owner;
+GRANT EXECUTE ON FUNCTION public.founder_exit_actions_guard() TO postgres;
+RESET ROLE;
 DROP TRIGGER IF EXISTS founder_exit_actions_insert_guard ON public.founder_exit_actions;
 DROP TRIGGER IF EXISTS founder_exit_actions_atomic_guard ON public.founder_exit_actions;
 CREATE TRIGGER founder_exit_actions_atomic_guard BEFORE INSERT OR UPDATE OR DELETE ON public.founder_exit_actions FOR EACH ROW EXECUTE FUNCTION public.founder_exit_actions_guard();
 GRANT USAGE ON SCHEMA agentz_authz TO authichain_replay_owner,authichain_replay_runtime,authichain_replay_admin;
-GRANT SELECT,INSERT,UPDATE ON public.founder_exit_actions TO authichain_replay_owner;
 DROP POLICY IF EXISTS founder_exit_replay_owner_write ON public.founder_exit_actions;
 CREATE POLICY founder_exit_replay_owner_write ON public.founder_exit_actions FOR ALL TO authichain_replay_owner USING(true) WITH CHECK(true);
-GRANT SELECT ON agentz_authz.claims TO authichain_replay_owner;
+-- Change schema owner only after all schema-contained DDL as postgres is done.
+ALTER SCHEMA agentz_authz OWNER TO authichain_replay_owner;
+SET ROLE authichain_replay_owner;
+REVOKE EXECUTE ON FUNCTION public.founder_exit_actions_guard() FROM postgres;
 REVOKE ALL ON ALL TABLES IN SCHEMA agentz_authz FROM PUBLIC,service_role,authichain_replay_runtime,authichain_replay_admin;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA agentz_authz FROM PUBLIC,service_role,authichain_replay_runtime,authichain_replay_admin;
 REVOKE ALL ON FUNCTION public.founder_exit_actions_guard() FROM PUBLIC,service_role;
@@ -350,3 +398,8 @@ DROP FUNCTION IF EXISTS agentz_authz.authorize_action_once(text,text,text,text,t
 GRANT EXECUTE ON FUNCTION agentz_authz.authorize_action_once(text,text,text,text,text,timestamptz,bigint,text,text,text,text) TO authichain_replay_runtime;
 GRANT EXECUTE ON FUNCTION agentz_authz.publish_revocations(bigint,bigint,text,text[]) TO authichain_replay_admin;
 DROP FUNCTION IF EXISTS agentz_authz.consume_delegation_once(text,text,text,text,text,timestamptz,bigint,text);
+RESET ROLE;
+-- Remove only the temporary grant created above; Supabase's bootstrap ADMIN
+-- membership (grantor supabase_admin, SET/INHERIT false) remains intact.
+REVOKE CREATE ON SCHEMA public FROM authichain_replay_owner;
+REVOKE authichain_replay_owner FROM postgres;

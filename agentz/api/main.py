@@ -4,6 +4,8 @@ agentz.api.main
 FastAPI Gateway for the AgentZ Autonomous Trust Infrastructure.
 Exposes core agents for Mobile, GPT, and Third-party integrations.
 """
+import asyncio
+
 from fastapi import FastAPI, Header, HTTPException, Depends, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
@@ -39,9 +41,35 @@ async def finalize_agentz_action_lifecycle(request: Request, call_next):
     authorization = None
     try:
         response = await call_next(request)
+    except asyncio.CancelledError:
+        authorization = getattr(request.state, "agentz_action_authorization", None)
+        if authorization is not None and not getattr(request.state, "agentz_action_start_indeterminate", False):
+            expected = "authorized" if getattr(request.state, "agentz_action_claim_indeterminate", False) else "running"
+            task = asyncio.create_task(run_in_threadpool(
+                transition_live_action, authorization, expected,
+                "reconciliation_required", "ASGI task cancelled; side-effect outcome uncertain",
+            ))
+            task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
+            try:
+                await asyncio.shield(task)
+            except BaseException:
+                pass
+        raise
     except Exception:
         authorization = getattr(request.state, "agentz_action_authorization", None)
         if authorization is not None:
+            if getattr(request.state, "agentz_action_claim_indeterminate", False):
+                try:
+                    await run_in_threadpool(
+                        transition_live_action, authorization, "authorized",
+                        "reconciliation_required", "Claim response indeterminate; handler was not dispatched",
+                    )
+                except DelegationDenied:
+                    pass
+                return JSONResponse(status_code=503, content={
+                    "detail": "Claim outcome indeterminate; action not dispatched; do not retry",
+                    "action_id": authorization.action_id,
+                })
             if getattr(request.state, "agentz_action_start_indeterminate", False):
                 return JSONResponse(
                     status_code=503,
@@ -63,6 +91,18 @@ async def finalize_agentz_action_lifecycle(request: Request, call_next):
                 )
         raise
     authorization = getattr(request.state, "agentz_action_authorization", None)
+    if authorization is not None and getattr(request.state, "agentz_action_claim_indeterminate", False):
+        try:
+            await run_in_threadpool(
+                transition_live_action, authorization, "authorized",
+                "reconciliation_required", "Claim response indeterminate; handler was not dispatched",
+            )
+        except DelegationDenied:
+            pass
+        return JSONResponse(status_code=503, content={
+            "detail": "Claim outcome indeterminate; action not dispatched; do not retry",
+            "action_id": authorization.action_id,
+        })
     if authorization is not None and getattr(request.state, "agentz_action_start_indeterminate", False):
         return JSONResponse(
             status_code=503,

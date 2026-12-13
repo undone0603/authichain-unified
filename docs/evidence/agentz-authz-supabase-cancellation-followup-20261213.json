@@ -1,0 +1,85 @@
+{
+  "acceptance_status": "NOT_INDEPENDENT_ACCEPTANCE",
+  "automated_review": {
+    "provider": "Codex",
+    "requested_exact_head": "9dc191081a803cac77c263f354f90db0934415bb",
+    "status": "NOT_YET_REVIEWED"
+  },
+  "base_child_pr": 2859,
+  "base_child_pr_head": "0272f56241f13581e79ca11f9fc3679e0a5cd874",
+  "branch": "agentz/atomic-authz-followups-20261213",
+  "changed_files": {
+    "agentz/api/delegation.py": "855677d6877538f6903de1c020da23e8a8bd7e624bbc2c93575c7455702d3611",
+    "agentz/api/main.py": "980e2acaeea43c46a80a8eeaa146039da9538baf058bc23aa799ea9d67d2d387",
+    "agentz/core/owner_delegation.py": "529c445a27f33a21ced45cbcf0f8ee1e525bdd2cdc4281baa3c4480aef4790e6",
+    "agentz/core/runner.py": "36e9c2044c624f7912688c9bc2aa345761337a6494e89c7d1602c8cb3c8fe8b9",
+    "agentz/tests/test_api_cancellation.py": "4119a406a3213b7efc3b5b0b8ed5b4c4312be36a9278de52abd40ebba607d177",
+    "agentz/tests/test_owner_delegation.py": "622dde93839e036011fd75e6f316ce2afcfb99499fa58d0ebc2b105ea7635e5a",
+    "agentz/tests/test_replay_broker.py": "28b010c45f5344e36c8d07fa9d2f479cbab1350432de6aeb95fe5053bb2d7e57",
+    "agentz/tests/test_replay_postgres.py": "7934c0c20e8d7e5123fae3c54367d1bcebd6cd62ef153a3aebb0a2685e1ce482",
+    "agentz/workflows/runner.py": "99cae95cf455952baf5a4b6d3ba1da81c848f2772b539a8bcad8699aa8943744",
+    "supabase/migrations/20261212190000_agentz_atomic_action_authorization.sql": "49731337b8ea00f3f378e48d065c1411041ae01bfa51dbf544a856b6c50dca68",
+    "supabase/migrations/20261212210000_agentz_lifecycle_transition_writer.sql": "7d76cbda8e07bfb5a1791140910b3d7100642a053d913f6a8a639407e2f2f9c5"
+  },
+  "changes": [
+    "Exact Supabase-managed role-membership allowlist; reject other service_role/replay-role edges.",
+    "Hosted-compatible role attributes and temporary SET ROLE ownership transfer with temporary ACL cleanup.",
+    "Retain action-scoped capability privately after ambiguous claim response; no retry or handler dispatch.",
+    "API/core/CLI perform one conservative reconciliation attempt; API cancellation is reconciled then propagated.",
+    "Authorize authorized->reconciliation_required in both trigger guard and lifecycle RPC."
+  ],
+  "created_at": "2026-12-13",
+  "evidence_id": "AGENTZ-AUTHZ-SUPABASE-CANCELLATION-2026-12-13",
+  "gates": {
+    "ci_dispatched": false,
+    "credentials_provisioned": false,
+    "deployment": false,
+    "external_custody_receipt": "OUTSTANDING",
+    "independent_acceptance": "OUTSTANDING",
+    "independent_human_review": "OUTSTANDING exact follow-up head",
+    "independent_verifier_receipt_writer": "OUTSTANDING",
+    "merge": false,
+    "owner_key_custody": "OUTSTANDING",
+    "production_migration": false,
+    "production_supabase_validation": "OUTSTANDING",
+    "release": false,
+    "revocation_custody": "OUTSTANDING",
+    "runtime_activated": false
+  },
+  "limitations": [
+    "Local PostgreSQL 17 fixture models selected Supabase role semantics; it is not hosted Supabase validation.",
+    "QRON-v2 was read-only inspected and lacks the prerequisite migration; production migration remains blocked.",
+    "Broker runtime DSN/session_user, hosted ownership transfer, custody and independent acceptance remain unverified."
+  ],
+  "production_observations": {
+    "identity": "current_user=postgres; session_user=postgres",
+    "missing_prerequisite": "20261212170000_founder_exit_verification_receipts; verification_receipt/output_evidence_hashes and checks absent",
+    "postgresql": "17.6",
+    "production_mutations": "none",
+    "project": "QRON-v2",
+    "project_ref": "nhdnkzhtadfkkluiulhs",
+    "read_only_only": true,
+    "service_role_edges": [
+      "authenticator->service_role: supabase_admin grantor; SET=true, INHERIT=false, ADMIN=false",
+      "postgres->service_role: supabase_admin grantor; ADMIN=true, INHERIT=true, SET=true"
+    ]
+  },
+  "repository": "undone0603/authichain-unified",
+  "tested_source_commit": "9dc191081a803cac77c263f354f90db0934415bb",
+  "tree_sha": "63fccc3063962158346b217622169c7205153d71",
+  "validation": {
+    "api_cancellation_reconciliation": "PASS",
+    "authorized_to_reconciliation_required": "PASS",
+    "capability_reuse": "PASS",
+    "compileall": "PASS",
+    "git_diff_check": "PASS",
+    "lost_claim_capability_retention": "PASS",
+    "postgres_integration": "14 passed",
+    "postgresql": "17; disposable postgres:17-alpine, Supabase-shaped roles; non-superuser postgres",
+    "pytest": "9.1.1",
+    "pytest_log": "/tmp/authichain-agentz-followup-full-regression-20261213r.log",
+    "pytest_log_sha256": "31c2e487c9061acf0de7198df314c6a556d28d7daa5db19e06799572454d4162",
+    "python": "3.12.3",
+    "result": "128 passed, 3 warnings in 6.25s"
+  }
+}

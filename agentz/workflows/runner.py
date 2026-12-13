@@ -166,9 +166,24 @@ def main(argv: list[str] | None = None) -> int:
     # running transition only after the handler is importable and callable.
     action_id = None
     if mode != Mode.DRY_RUN:
-        from agentz.core.owner_delegation import DelegationDenied, authorize_live_action
+        from agentz.core.owner_delegation import (
+            ClaimIndeterminate, DelegationDenied, authorize_live_action, transition_live_action,
+        )
         try:
             action_id = authorize_live_action(workflow_id, params)
+        except ClaimIndeterminate as exc:
+            try:
+                transition_live_action(
+                    exc.authorization, "authorized", "reconciliation_required",
+                    "CLI claim response indeterminate; handler was not dispatched",
+                )
+                reconciliation = "marked reconciliation_required"
+            except DelegationDenied:
+                reconciliation = "reconciliation receipt also indeterminate"
+            return _refuse(
+                f"claim outcome indeterminate for action {exc.authorization.action_id}; "
+                f"{reconciliation}; do not retry"
+            )
         except DelegationDenied as exc:
             return _refuse(f"owner delegation gate: {exc}")
 
