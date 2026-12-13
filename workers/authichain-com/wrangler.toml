@@ -111,7 +111,8 @@ zone_name = "govchain.us"
 [[routes]]
 pattern = "authichain.com/api/base-read*"
 zone_name = "authichain.com"
-\n# More specific than edge-router so live JWKS is this worker. The 8.8 MiB
+
+# More specific than edge-router so live JWKS is this worker. The 8.8 MiB
 # edge-router versions POST cannot complete from authichain-wsl. After the
 # matching edge-router routes are deleted, authichain.com/* would also
 # reach these handlers; keep the exact routes so a future edge-router
