@@ -3262,6 +3262,8 @@ interface Env {
   BASE_READ_API_TOKEN?: string;
   /** Optional HTTPS Base JSON-RPC URL for read-only evidence API. */
   BASE_READ_RPC_URL?: string;
+  /** Optional distinct HTTPS RPC host for cross-provider evidence comparison. */
+  BASE_READ_SECONDARY_RPC_URL?: string;
   /** Workers Rate Limiting binding. POST /api/agentz/readiness-sign fails closed if unset. */
   READINESS_SIGN_RATE_LIMITER?: {
     limit(options: { key: string }): Promise<{ success: boolean }>;
