@@ -177,6 +177,56 @@ def test_legacy_cli_runner_obeys_containment_before_owner_claim_or_import(monkey
     assert calls==[]
 
 
+
+def test_legacy_cli_transitions_only_after_handler_is_importable(monkeypatch):
+    from types import ModuleType, SimpleNamespace
+    from agentz.workflows import runner as legacy
+    from agentz.core import owner_delegation
+    workflow=SimpleNamespace(
+        id=WORKFLOW,handler="handlers.power_user_ops",risk_class="low",
+        financial_limit_usd=0,requires_human_approval=False,confirm_before_run=False,
+    )
+    calls=[]
+    module=ModuleType("agentz.workflows.handlers.power_user_ops")
+    module.run=lambda ctx:calls.append("handler")
+    monkeypatch.setattr(legacy,"resolve_registry_entry",lambda handler:workflow)
+    monkeypatch.setattr(legacy,"live_dispatch_denial",lambda *args:None)
+    monkeypatch.setattr("agentz.core.risk_firewall.assess_workflow",
+        lambda **kwargs: SimpleNamespace(approved=True,escalated_mode=None,reason=""))
+    monkeypatch.setattr(legacy.sys,"stdin",SimpleNamespace(isatty=lambda:True))
+    monkeypatch.setattr(owner_delegation,"authorize_live_action",lambda *args,**kwargs:(calls.append("claim") or "agentz:"+"d"*64))
+    monkeypatch.setattr(owner_delegation,"transition_live_action",lambda *args,**kwargs:calls.append("transition"))
+    monkeypatch.setattr(legacy.importlib,"import_module",lambda *args,**kwargs:(calls.append("import") or module))
+    result=legacy.main(["--handler","power_user_ops","--mode","auto","--params",'{"request_id":"request-00000001"}'])
+    assert result==0
+    assert calls==["claim","import","transition","handler"]
+
+
+def test_legacy_cli_import_failure_never_records_running_transition(monkeypatch):
+    from types import SimpleNamespace
+    from agentz.workflows import runner as legacy
+    from agentz.core import owner_delegation
+    workflow=SimpleNamespace(
+        id=WORKFLOW,handler="handlers.missing_live_handler",risk_class="low",
+        financial_limit_usd=0,requires_human_approval=False,confirm_before_run=False,
+    )
+    calls=[]
+    monkeypatch.setattr(legacy,"resolve_registry_entry",lambda handler:workflow)
+    monkeypatch.setattr(legacy,"live_dispatch_denial",lambda *args:None)
+    monkeypatch.setattr("agentz.core.risk_firewall.assess_workflow",
+        lambda **kwargs: SimpleNamespace(approved=True,escalated_mode=None,reason=""))
+    monkeypatch.setattr(legacy.sys,"stdin",SimpleNamespace(isatty=lambda:True))
+    monkeypatch.setattr(owner_delegation,"authorize_live_action",lambda *args,**kwargs:(calls.append("claim") or "agentz:"+"e"*64))
+    monkeypatch.setattr(owner_delegation,"transition_live_action",lambda *args,**kwargs:calls.append("transition"))
+    def missing(*args,**kwargs):
+        calls.append("import")
+        raise ModuleNotFoundError("handler absent")
+    monkeypatch.setattr(legacy.importlib,"import_module",missing)
+    result=legacy.main(["--handler","missing_live_handler","--mode","auto","--params",'{"request_id":"request-00000002"}'])
+    assert result==1
+    assert calls==["claim","import"]
+
+
 def test_stale_signed_revocation_snapshot_rejected(signed_env):
     signed_env["env"]["AGENTZ_REVOCATION_SEQUENCE"] = "2"
     with pytest.raises(DelegationDenied, match="version"):

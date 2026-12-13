@@ -162,15 +162,13 @@ def main(argv: list[str] | None = None) -> int:
         if containment_reason is not None:
             return _refuse(f"runtime containment gate: {containment_reason}")
 
-    # The legacy CLI dispatches handlers directly, so it must enforce the
-    # same owner-delegation and durable lifecycle boundary as core.runner.
+    # Consume the owner grant before importing a live handler. Record the
+    # running transition only after the handler is importable and callable.
+    action_id = None
     if mode != Mode.DRY_RUN:
-        from agentz.core.owner_delegation import (
-            DelegationDenied, authorize_live_action, transition_live_action,
-        )
+        from agentz.core.owner_delegation import DelegationDenied, authorize_live_action
         try:
             action_id = authorize_live_action(workflow_id, params)
-            transition_live_action(action_id, "authorized", "running", f"CLI handler {args.handler} dispatch began")
         except DelegationDenied as exc:
             return _refuse(f"owner delegation gate: {exc}")
 
@@ -194,6 +192,15 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+
+    if mode != Mode.DRY_RUN:
+        from agentz.core.owner_delegation import DelegationDenied, transition_live_action
+        try:
+            if action_id is None:
+                return _refuse("owner delegation did not produce an action identifier")
+            transition_live_action(action_id, "authorized", "running", f"CLI handler {args.handler} dispatch began")
+        except DelegationDenied as exc:
+            return _refuse(f"owner lifecycle gate: {exc}")
 
     print(f"[runner] Starting handler '{args.handler}' in mode='{mode.value}'")
     try:

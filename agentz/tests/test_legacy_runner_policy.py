@@ -36,6 +36,9 @@ def probe(monkeypatch, tmp_path):
     registry: dict = {"policy_probe": _wf()}
     monkeypatch.setattr(core_runner, "load_registry", lambda *a, **k: registry)
     monkeypatch.setattr(wf_runner, "AUDIT_LOG_PATH", tmp_path / "runs.jsonl")
+    # These tests isolate the legacy risk/mode policy. Containment admission
+    # is exercised independently in test_owner_delegation and core-containment tests.
+    monkeypatch.setattr(wf_runner, "live_dispatch_denial", lambda *args: None)
     monkeypatch.delenv("AGENTZ_MODE", raising=False)
     monkeypatch.delenv("AGENTZ_PROTOCOL_VETO", raising=False)
     return types.SimpleNamespace(calls=calls, registry=registry, log=tmp_path / "runs.jsonl")
