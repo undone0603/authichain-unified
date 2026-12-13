@@ -76,7 +76,9 @@ Pricing is intentionally not fixed until Coinbase confirms workflow, transaction
 
 ## Requested next step
 
-Seek a technical discovery conversation with the Coinbase team responsible for CDP Onchain Data, payments, x402, or developer infrastructure. The first question is whether an external, reproducible evidence record solves a concrete reconciliation or support problem that Coinbase's native tools do not already solve.
+Seek a technical discovery conversation with the Coinbase team responsible for CDP Onchain Data, payments, x402, or developer infrastructure. Coinbase's official CDP product page provides a “Talk to our team” route and a “Start Building with Coinbase” interest form: https://www.coinbase.com/developer-platform/developer-interest?country=US&currency=USD. The first question is whether an external, reproducible evidence record solves a concrete reconciliation or support problem that Coinbase's native tools do not already solve.
+
+The companion demonstration plan is `docs/commercial/COINBASE_BASE_PAYMENT_DEMO_PACKAGE.md`; the current preliminary security findings and independent-review checklist are `docs/security/BASE_READ_ONLY_EVIDENCE_SECURITY_REVIEW.md`. Do not submit the interest form or claim a completed demonstration until a real transaction hash, two-provider evidence package, exact-head CI, and independent acceptance are available.
 
 ## Commercial safeguards
 
