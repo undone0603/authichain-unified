@@ -68,6 +68,8 @@ export class BaseReadError extends Error {
 
 export type BaseReadOnlyOptions = {
   rpcUrl?: string;
+  /** Optional second HTTPS RPC for independent response comparison. */
+  secondaryRpcUrl?: string;
   fetchImpl?: typeof fetch;
 };
 
@@ -126,6 +128,48 @@ function transferAmount(data: string): string {
   }
   return BigInt(data).toString(10);
 }
+function stableJson(value: unknown): string {
+  const normalize = (input: unknown): unknown => {
+    if (Array.isArray(input)) return input.map(normalize);
+    if (input && typeof input === "object") {
+      return Object.fromEntries(Object.keys(input as Record<string, unknown>).sort()
+        .map((key) => [key, normalize((input as Record<string, unknown>)[key])]));
+    }
+    return input;
+  };
+  return JSON.stringify(normalize(value));
+}
+async function sha256Hex(value: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(stableJson(value));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return "0x" + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+function comparableEvidence(value: {
+  state: string; transaction: RpcTransaction | null; receipt: RpcReceipt | null;
+  canonicalBlock: boolean | null; block: { number: number; hash: string; timestamp: number } | null;
+}): unknown {
+  const tx = value.transaction;
+  const receipt = value.receipt;
+  return {
+    state: value.state,
+    transaction: tx ? {
+      hash: tx.hash, from: tx.from, to: tx.to, nonce: tx.nonce, value: tx.value,
+      input: tx.input, blockNumber: tx.blockNumber, blockHash: tx.blockHash,
+    } : null,
+    receipt: receipt ? {
+      status: receipt.status, transactionHash: receipt.transactionHash,
+      blockNumber: receipt.blockNumber, blockHash: receipt.blockHash,
+      from: receipt.from, to: receipt.to,
+      logs: (receipt.logs || []).map((log) => ({
+        address: log.address, topics: log.topics, data: log.data,
+        blockNumber: log.blockNumber, transactionHash: log.transactionHash,
+        transactionIndex: log.transactionIndex, logIndex: log.logIndex,
+      })),
+    } : null,
+    canonicalBlock: value.canonicalBlock,
+    block: value.block,
+  };
+}
 function formatUnits(amountAtomic: string, decimals: number): string {
   const value = BigInt(amountAtomic).toString(10).padStart(decimals + 1, "0");
   const whole = value.slice(0, -decimals) || "0";
@@ -136,12 +180,14 @@ function formatUnits(amountAtomic: string, decimals: number): string {
 export class BaseReadOnlyClient {
   private readonly url: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly secondaryUrl: string | null;
   private requestId = 0;
   private chainCheck?: Promise<void>;
 
   constructor(options: BaseReadOnlyOptions = {}) {
     this.url = normalizeUrl(options.rpcUrl || "https://mainnet.base.org");
     this.fetchImpl = options.fetchImpl || fetch;
+    this.secondaryUrl = options.secondaryRpcUrl ? normalizeUrl(options.secondaryRpcUrl) : null;
   }
 
   private async rpc<T>(method: string, params: unknown[]): Promise<T> {
@@ -203,6 +249,12 @@ export class BaseReadOnlyClient {
     receipt: RpcReceipt | null;
     canonicalBlock: boolean | null;
     block: { number: number; hash: string; timestamp: number } | null;
+    crossCheck: {
+      status: "not_configured" | "matched" | "mismatch" | "unavailable";
+      primaryHost: string;
+      secondaryHost: string | null;
+    };
+    evidenceHash: string;
     source: "Base JSON-RPC";
     readOnly: true;
   }> {
@@ -214,30 +266,59 @@ export class BaseReadOnlyClient {
       this.rpc<string>("eth_blockNumber", []),
     ]);
     const headBlock = hexNumber(head);
+    let state: "not_found" | "pending" | "succeeded" | "failed";
+    let confirmations = 0;
+    let canonicalBlock: boolean | null = null;
+    let block: { number: number; hash: string; timestamp: number } | null = null;
     if (!transaction) {
-      return { network: BASE_NETWORK, chainId: BASE_CHAIN_ID, transactionHash: hash.toLowerCase(),
-        state: "not_found", headBlock, confirmations: 0, transaction: null, receipt: null,
-        canonicalBlock: null, block: null, source: "Base JSON-RPC", readOnly: true };
+      state = "not_found";
+    } else if (!receipt) {
+      if (transaction.hash?.toLowerCase() !== hash.toLowerCase()) {
+        throw new BaseReadError("rpc_transaction_hash_mismatch");
+      }
+      state = "pending";
+    } else {
+      if (transaction.hash?.toLowerCase() !== hash.toLowerCase() || receipt.transactionHash?.toLowerCase() !== hash.toLowerCase()) {
+        throw new BaseReadError("rpc_transaction_hash_mismatch");
+      }
+      const blockNumber = hexNumber(receipt.blockNumber);
+      const blockResult = await this.rpc<RpcBlock | null>("eth_getBlockByNumber", [receipt.blockNumber, false]);
+      canonicalBlock = !!blockResult &&
+        blockResult.number?.toLowerCase() === receipt.blockNumber.toLowerCase() &&
+        blockResult.hash?.toLowerCase() === receipt.blockHash?.toLowerCase();
+      confirmations = headBlock >= blockNumber ? headBlock - blockNumber + 1 : 0;
+      block = blockResult ? {
+        number: blockNumber, hash: blockResult.hash, timestamp: hexNumber(blockResult.timestamp),
+      } : null;
+      state = receipt.status === "0x1" ? "succeeded" : "failed";
     }
-    if (!receipt) {
-      return { network: BASE_NETWORK, chainId: BASE_CHAIN_ID, transactionHash: hash.toLowerCase(),
-        state: "pending", headBlock, confirmations: 0, transaction, receipt: null,
-        canonicalBlock: null, block: null, source: "Base JSON-RPC", readOnly: true };
-    }
-    if (transaction.hash?.toLowerCase() !== hash.toLowerCase() || receipt.transactionHash?.toLowerCase() !== hash.toLowerCase()) {
-      throw new BaseReadError("rpc_transaction_hash_mismatch");
-    }
-    const blockNumber = hexNumber(receipt.blockNumber);
-    const block = await this.rpc<RpcBlock | null>("eth_getBlockByNumber", [receipt.blockNumber, false]);
-    const canonicalBlock = !!block && block.number?.toLowerCase() === receipt.blockNumber.toLowerCase() && block.hash?.toLowerCase() === receipt.blockHash?.toLowerCase();
-    const confirmations = headBlock >= blockNumber ? headBlock - blockNumber + 1 : 0;
-    return {
+    const evidence = {
       network: BASE_NETWORK, chainId: BASE_CHAIN_ID, transactionHash: hash.toLowerCase(),
-      state: receipt.status === "0x1" ? "succeeded" : "failed", headBlock, confirmations,
-      transaction, receipt, canonicalBlock,
-      block: block ? { number: blockNumber, hash: block.hash, timestamp: hexNumber(block.timestamp) } : null,
-      source: "Base JSON-RPC", readOnly: true,
+      state, headBlock, confirmations, transaction, receipt, canonicalBlock, block,
+      source: "Base JSON-RPC" as const, readOnly: true as const,
     };
+    let crossCheck: {
+      status: "not_configured" | "matched" | "mismatch" | "unavailable";
+      primaryHost: string; secondaryHost: string | null;
+    } = {
+      status: "not_configured",
+      primaryHost: new URL(this.url).host,
+      secondaryHost: this.secondaryUrl ? new URL(this.secondaryUrl).host : null,
+    };
+    if (this.secondaryUrl) {
+      try {
+        const secondary = new BaseReadOnlyClient({
+          rpcUrl: this.secondaryUrl, fetchImpl: this.fetchImpl,
+        });
+        const other = await secondary.getTransactionEvidence(hash);
+        const same = stableJson(comparableEvidence(evidence)) === stableJson(comparableEvidence(other));
+        crossCheck = { ...crossCheck, status: same ? "matched" : "mismatch" };
+      } catch {
+        crossCheck = { ...crossCheck, status: "unavailable" };
+      }
+    }
+    const payload = { ...evidence, crossCheck };
+    return { ...payload, evidenceHash: await sha256Hex(payload) };
   }
 
   async getAddressTransfers(address: string, query: TransferQuery): Promise<{
@@ -319,6 +400,7 @@ export class BaseReadOnlyClient {
 
 export type BaseReadOnlyEnv = {
   BASE_READ_RPC_URL?: string;
+  BASE_READ_SECONDARY_RPC_URL?: string;
   BASE_READ_API_TOKEN?: string;
 };
 
@@ -363,7 +445,7 @@ export async function handleBaseReadOnlyApi(
   const auth = request.headers.get("authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!constantTimeEqual(token, env.BASE_READ_API_TOKEN)) return json(401, { error: "unauthorized" });
-  const client = new BaseReadOnlyClient({ rpcUrl: env.BASE_READ_RPC_URL, fetchImpl: options.fetchImpl });
+  const client = new BaseReadOnlyClient({ rpcUrl: env.BASE_READ_RPC_URL, secondaryRpcUrl: env.BASE_READ_SECONDARY_RPC_URL, fetchImpl: options.fetchImpl });
   try {
     const txMatch = url.pathname.match(/^\/api\/base-read\/v1\/transactions\/(0x[0-9a-fA-F]{64})$/);
     if (txMatch) return json(200, await client.getTransactionEvidence(txMatch[1]));
