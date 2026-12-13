@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import {
+  BASE_CHAIN_HEX,
+  BASE_USDC,
+  BaseReadError,
+  BaseReadOnlyClient,
+  handleBaseReadOnlyApi,
+} from "./base-readonly-api";
+
+function rpcFetch(handler: (method: string, params: unknown[]) => unknown) {
+  return async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body)) as { id: number; method: string; params: unknown[] };
+    const result = handler(request.method, request.params);
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+}
+
+const hash = "0x" + "a".repeat(64);
+const wallet = "0x" + "1".repeat(40);
+const payer = "0x" + "2".repeat(40);
+const blockHash = "0x" + "b".repeat(64);
+const topic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const pad = (address: string) => "0x" + address.slice(2).padStart(64, "0");
+
+describe("BaseReadOnlyClient", () => {
+  it("refuses an RPC endpoint that is not Base mainnet", async () => {
+    const client = new BaseReadOnlyClient({
+      fetchImpl: rpcFetch((method) => method === "eth_chainId" ? "0x1" : "0x1"),
+    });
+    await expect(client.getBlockNumber()).rejects.toMatchObject({ code: "wrong_chain" });
+  });
+
+  it("returns a hash-bound transaction, raw receipt, canonical block and confirmations", async () => {
+    const tx = { hash, from: payer, to: wallet, blockNumber: "0x10", blockHash };
+    const receipt = {
+      transactionHash: hash, status: "0x1", blockNumber: "0x10", blockHash, logs: [],
+    };
+    const block = { number: "0x10", hash: blockHash, timestamp: "0x65" };
+    const client = new BaseReadOnlyClient({
+      fetchImpl: rpcFetch((method) => {
+        if (method === "eth_chainId") return BASE_CHAIN_HEX;
+        if (method === "eth_getTransactionByHash") return tx;
+        if (method === "eth_getTransactionReceipt") return receipt;
+        if (method === "eth_blockNumber") return "0x12";
+        if (method === "eth_getBlockByNumber") return block;
+        throw new Error("unexpected RPC method " + method);
+      }),
+    });
+    const result = await client.getTransactionEvidence(hash);
+    expect(result.state).toBe("succeeded");
+    expect(result.confirmations).toBe(3);
+    expect(result.canonicalBlock).toBe(true);
+    expect(result.transaction).toEqual(tx);
+    expect(result.receipt).toEqual(receipt);
+    expect(result.readOnly).toBe(true);
+  });
+
+  it("returns bounded inbound and outbound ERC-20 transfer logs with decoded USDC units", async () => {
+    const log = {
+      address: BASE_USDC,
+      topics: [topic, pad(payer), pad(wallet)],
+      data: "0xf4240",
+      blockNumber: "0x20",
+      transactionHash: hash,
+      transactionIndex: "0x0",
+      logIndex: "0x1",
+    };
+    const seen: unknown[] = [];
+    const client = new BaseReadOnlyClient({
+      fetchImpl: rpcFetch((method, params) => {
+        if (method === "eth_chainId") return BASE_CHAIN_HEX;
+        if (method === "eth_getLogs") { seen.push(params[0]); return [log]; }
+        throw new Error("unexpected RPC method " + method);
+      }),
+    });
+    const result = await client.getAddressTransfers(wallet, {
+      fromBlock: 1, toBlock: 100, direction: "both",
+    });
+    expect(seen).toHaveLength(2);
+    expect(result.transfers).toHaveLength(1);
+    expect(result.transfers[0]).toMatchObject({
+      from: payer, to: wallet, amountAtomic: "1000000", amount: "1.000000",
+      transactionHash: hash,
+    });
+    expect(result.coverage).toBe("bounded_block_range");
+  });
+
+  it("rejects unbounded or excessive address-history ranges before RPC", async () => {
+    const client = new BaseReadOnlyClient({ fetchImpl: rpcFetch(() => BASE_CHAIN_HEX) });
+    await expect(client.getAddressTransfers(wallet, {
+      fromBlock: 0, toBlock: 50_000, direction: "in",
+    })).rejects.toMatchObject({ code: "invalid_block_range" });
+  });
+
+  it("requires bearer authentication and rejects write methods", async () => {
+    const env = { BASE_READ_API_TOKEN: "test-secret" };
+    const unauthorized = await handleBaseReadOnlyApi(
+      new Request("https://example.test/api/base-read/v1/transactions/" + hash), env,
+    );
+    expect(unauthorized?.status).toBe(401);
+    const write = await handleBaseReadOnlyApi(
+      new Request("https://example.test/api/base-read/v1/transactions/" + hash, {
+        method: "POST", headers: { authorization: "Bearer test-secret" },
+      }), env,
+    );
+    expect(write?.status).toBe(405);
+  });
+
+  it("does not intercept unrelated routes", async () => {
+    const response = await handleBaseReadOnlyApi(
+      new Request("https://example.test/api/x402/health"), {},
+    );
+    expect(response).toBeNull();
+  });
+});
