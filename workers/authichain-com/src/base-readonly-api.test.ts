@@ -56,6 +56,8 @@ describe("BaseReadOnlyClient", () => {
     expect(result.crossCheck.status).toBe("matched");
     expect(result.crossCheck.primaryHost).toBe("primary.example");
     expect(result.crossCheck.secondaryHost).toBe("secondary.example");
+    expect(result.crossCheck.secondaryEvidence?.receipt).toEqual(receipt);
+    expect(result.crossCheck.secondaryEvidence?.transaction).toEqual(tx);
     expect(result.evidenceHash).toMatch(/^0x[0-9a-f]{64}$/);
     expect(result.transaction).toEqual(tx);
     expect(result.receipt).toEqual(receipt);
@@ -99,6 +101,38 @@ describe("BaseReadOnlyClient", () => {
     await expect(client.getTransactionEvidence(hash)).rejects.toMatchObject({
       code: "rpc_invalid_receipt_status",
     });
+  });
+
+  it("retains both providers' raw evidence and detects a raw receipt-field mismatch", async () => {
+    const tx = { hash, from: payer, to: wallet, nonce: "0x1", blockNumber: "0x10", blockHash };
+    const block = { number: "0x10", hash: blockHash, timestamp: "0x65" };
+    const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const host = new URL(String(input)).host;
+      const request = JSON.parse(String(init?.body)) as { id: number; method: string };
+      let result: unknown;
+      if (request.method === "eth_chainId") result = BASE_CHAIN_HEX;
+      else if (request.method === "eth_getTransactionByHash") result = tx;
+      else if (request.method === "eth_getTransactionReceipt") {
+        result = {
+          transactionHash: hash, status: "0x1", blockNumber: "0x10", blockHash, logs: [],
+          gasUsed: host === "secondary.example" ? "0x5209" : "0x5208",
+        };
+      } else if (request.method === "eth_blockNumber") result = "0x12";
+      else if (request.method === "eth_getBlockByNumber") result = block;
+      else throw new Error("unexpected RPC method " + request.method);
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    };
+    const client = new BaseReadOnlyClient({
+      rpcUrl: "https://primary.example",
+      secondaryRpcUrl: "https://secondary.example",
+      fetchImpl,
+    });
+    const result = await client.getTransactionEvidence(hash);
+    expect(result.crossCheck.status).toBe("mismatch");
+    expect(result.crossCheck.secondaryEvidence?.receipt?.gasUsed).toBe("0x5209");
+    expect(result.evidenceHash).toMatch(/^0x[0-9a-f]{64}$/);
   });
 
   it("returns bounded inbound and outbound ERC-20 transfer logs with decoded USDC units", async () => {
