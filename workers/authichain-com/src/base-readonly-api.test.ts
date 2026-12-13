@@ -86,7 +86,7 @@ describe("BaseReadOnlyClient", () => {
     expect(seen).toHaveLength(2);
     expect(result.transfers).toHaveLength(1);
     expect(result.transfers[0]).toMatchObject({
-      from: payer, to: wallet, amountAtomic: "1000000", amount: "1.000000",
+      from: payer, to: wallet, amountAtomic: "1000000", amount: "1",
       transactionHash: hash,
     });
     expect(result.coverage).toBe("bounded_block_range");
