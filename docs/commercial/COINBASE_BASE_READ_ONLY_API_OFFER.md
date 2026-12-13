@@ -1,85 +1,87 @@
-# Coinbase Proposal: Read-Only Base Evidence Gateway
+# Coinbase Proposal: Independent Base Payment Evidence
 
 **Prepared by:** AuthiChain  
 **Status:** confidential discussion draft; no outreach sent  
-**Product:** Base Read-Only Evidence API  
+**Product:** AuthiChain Base Evidence Verification Layer  
 **Code status:** prototype branch; handler and route config are present, but not deployed or independently accepted
 
-## The problem
+## Positioning
 
-Wallet and payment operations need dependable, auditable answers to questions such as:
+Coinbase already offers CDP Onchain Data for Base, including Node/RPC access, SQL API, webhooks, token balances, and pre-indexed Address History. Its public documentation describes enterprise-grade infrastructure, sub-500ms response times, and historical address data:
 
-- What happened in this transaction?
-- Did it succeed, which block included it, and is that block still canonical?
-- Which USDC Transfer events involved this wallet?
-- Can support, reconciliation, risk, and x402 payment systems retrieve the same raw chain evidence without granting transaction authority?
+- https://www.coinbase.com/developer-platform/products/data-api
+- https://docs.cdp.coinbase.com/data/get-started/overview
 
-Coinbase already operates its own blockchain infrastructure and may have internal equivalents. This proposal is therefore not a claim that Coinbase lacks this capability. It is an offer to evaluate whether AuthiChain's evidence normalization, provenance, and independent-verification layer can reduce integration or reconciliation work in a specific Coinbase workflow.
+AuthiChain should not pitch a duplicate wallet-history or RPC product. The opportunity to validate is narrower: an independent evidence layer that checks selected transaction facts against a separately operated Base RPC source, normalizes the receipt, and produces a deterministic evidence digest that a downstream system can retain and independently reproduce.
+
+This is a hypothesis to test with Coinbase, not a claim that Coinbase lacks internal verification systems or needs an external provider.
 
 ## Proposed product
 
-A read-only Base evidence gateway with:
+A read-only Base evidence verification component for payment operations, x402, support, reconciliation, and agentic commerce:
 
-1. Transaction-by-hash retrieval: transaction, raw receipt, block reference, status, confirmations, and canonical-block comparison.
-2. Bounded ERC-20 Transfer history by address and token contract.
-3. Explicit chain identity and source metadata.
-4. Deterministic response shapes suitable for support tooling, audit trails, reconciliation, and agent/MCP integrations.
-5. A future indexed-history adapter for complete native and token address activity.
-6. Optional cryptographically signed evidence receipts, reusing AuthiChain's existing receipt-verification primitives where appropriate.
+1. **Transaction-by-hash evidence:** transaction, raw receipt, block reference, success/failure status, confirmations, and canonical-block comparison.
+2. **Cross-provider comparison:** optionally compare transaction/receipt/block facts from two distinct RPC hostnames. Results distinguish matched, mismatch, unavailable, same-provider, and not-configured states.
+3. **Deterministic evidence digest:** SHA-256 over a stable normalized evidence payload so a stored record can be checked for byte-level change.
+4. **Bounded token transfer history:** incoming/outgoing ERC-20 Transfer logs for a selected token contract and explicit block range.
+5. **Separation of facts and conclusions:** raw chain evidence remains distinct from x402 classification, payer independence, service delivery, customer acceptance, and legal interpretation.
+6. **Future signed evidence receipts:** reuse AuthiChain's Ed25519/JWS receipt primitives only after a separate signing policy, key custody, and independent verifier review.
 
 ## Prototype evidence
 
-The current repository already contains a Base USDC x402 receipt verifier, a Python settlement-proof implementation, and a USDC Transfer-log revenue scanner. The new prototype adds a generic read-only client and authenticated HTTP handler.
-
-Repository paths:
+The current branch adds:
 
 - `workers/authichain-com/src/base-readonly-api.ts`
 - `workers/authichain-com/src/base-readonly-api.test.ts`
 - `docs/products/BASE_READ_ONLY_EVIDENCE_API.md`
 
-The prototype is deliberately not mounted or deployed. Its tests use mocked RPC responses. Live-chain performance, full address-history coverage, and independent acceptance are not yet claimed.
+It also mounts a GET-only, bearer-authenticated handler in the AuthiChain landing Worker and adds a specific Wrangler route. The API remains disabled until a strong `BASE_READ_API_TOKEN` is configured; no secret has been set and no deployment has occurred.
 
-## What Coinbase would evaluate
+The prototype tests are mocked unit tests. A local focused test attempt could not start because Vitest is not installed in the laptop checkout. A dependency-free Node smoke test is queued separately. No live-chain, performance, production-readiness, or independent-acceptance claim is made.
 
-A technical evaluation should compare the gateway against Coinbase's existing node, indexer, and internal wallet-history capabilities. The useful question is not whether AuthiChain can replace Coinbase infrastructure; it is whether an independently verifiable evidence contract provides incremental value.
+## Proposed Coinbase evaluation
 
-Suggested evaluation criteria:
+The evaluation should use a Coinbase-selected transaction sample or payment workflow and compare:
 
-- Correct transaction and receipt retrieval on Base.
-- Canonical block comparison and explicit confirmation semantics.
-- Accurate ERC-20 transfer decoding, including USDC.
-- Clear distinction between raw chain facts and inferred payment classifications.
-- Reproducible evidence records with stable hashes.
-- Read-only isolation: no wallet keys, signing, transaction submission, or transfer permissions.
-- Operational cost, latency, coverage, and failure behavior compared with Coinbase's current stack.
+- Coinbase's native CDP Data API / Node / SQL outputs;
+- AuthiChain's read-only receipt retrieval and canonical-block checks;
+- a second independently hosted RPC response;
+- deterministic evidence digest reproduction by a Coinbase-controlled verifier.
 
-## Proposed engagement
+Acceptance criteria should be agreed before work begins:
 
-**Phase 1 — paid technical evaluation.** Agree one Coinbase-owned workflow, acceptance contact, data scope, traffic profile, and success metrics. Deliver a time-boxed integration proof with a written comparison against Coinbase's current method.
+- transaction hash, chain ID, receipt status, block number/hash, and key receipt logs match the expected Base facts;
+- cross-provider mismatch and provider outage are explicit, never silently passed;
+- evidence digest reproduces from the normalized payload;
+- no signing, key custody, transaction submission, or transfer permission is required;
+- latency, reliability, and operational cost are measured against Coinbase's existing stack;
+- no payment is classified as a paid x402 settlement solely because a token transfer exists; payer authorization and application delivery remain separate evidence.
 
-**Phase 2 — production license or integration.** If the evaluation passes, negotiate one of:
-- a non-exclusive software license and annual support;
-- a hosted API and support agreement; or
-- a source-code / IP acquisition, subject to title, dependency, contributor, and open-source-license diligence.
+## Commercial structure
 
-Pricing should be set only after Coinbase confirms the workflow, volume, deployment model, security requirements, and ownership preference. No unpaid production work, broad IP assignment, exclusivity, or transfer of repository ownership is included in this draft.
+**Phase 1 — paid technical evaluation.** A scoped, time-boxed proof of value with a Coinbase-owned workflow, sample data, named acceptance contact, and written metrics. Coinbase supplies or approves the test transactions and verifier environment.
+
+**Phase 2 — production license or integration.** If Phase 1 passes, negotiate a non-exclusive software license with support, a hosted evidence-verification service, or a separately priced source/IP acquisition after title and dependency diligence.
+
+Pricing is intentionally not fixed until Coinbase confirms workflow, transaction volume, hosting requirements, security review, support expectations, and whether it wants a license, service, or acquisition. No unpaid production work, broad IP assignment, exclusivity, or repository ownership transfer is included in this draft.
 
 ## What is not being represented
 
-- No claim that Coinbase requested or endorses this product.
-- No claim that the prototype provides complete wallet history today.
-- No claim of production readiness, SLA, audit certification, or independent acceptance.
+- Coinbase has not requested, approved, purchased, or endorsed this product.
+- AuthiChain does not replace Coinbase CDP Onchain Data, Base RPC, SQL, or Address History.
+- The prototype does not provide complete native-coin or all-token address history.
+- Two RPC hostnames do not prove organizational independence or finality.
+- No production SLA, audit certification, or independent acceptance exists yet.
 - No Coinbase-specific code or proprietary Coinbase data is included.
-- No access to Coinbase internal systems is assumed.
 
 ## Requested next step
 
-A technical discovery session with the Coinbase team responsible for Base data, wallet infrastructure, developer platform, or payments reconciliation. The first decision is whether a bounded paid evaluation is useful relative to Coinbase's existing infrastructure.
+Seek a technical discovery conversation with the Coinbase team responsible for CDP Onchain Data, payments, x402, or developer infrastructure. The first question is whether an external, reproducible evidence record solves a concrete reconciliation or support problem that Coinbase's native tools do not already solve.
 
 ## Commercial safeguards
 
 - Keep AuthiChain IP and repository ownership with its current owner unless a separately negotiated written agreement says otherwise.
 - Grant no exclusivity or source assignment during evaluation.
-- Scope deliverables, acceptance criteria, and payment milestones in a signed statement of work.
+- Define deliverables, acceptance criteria, and payment milestones in a signed statement of work.
 - Do not incur paid RPC, infrastructure, travel, or contractor costs without explicit authorization and a funded customer scope.
 - Do not publish customer names, logos, claims, or evaluation results without written permission.
