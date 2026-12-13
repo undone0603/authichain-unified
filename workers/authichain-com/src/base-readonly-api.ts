@@ -284,6 +284,14 @@ export class BaseReadOnlyClient {
       if (transaction.hash?.toLowerCase() !== hash.toLowerCase() || receipt.transactionHash?.toLowerCase() !== hash.toLowerCase()) {
         throw new BaseReadError("rpc_transaction_hash_mismatch");
       }
+      if (!transaction.blockNumber || !transaction.blockHash ||
+          transaction.blockNumber.toLowerCase() !== receipt.blockNumber.toLowerCase() ||
+          transaction.blockHash.toLowerCase() !== receipt.blockHash.toLowerCase()) {
+        throw new BaseReadError("rpc_transaction_receipt_block_mismatch");
+      }
+      if (receipt.status !== "0x0" && receipt.status !== "0x1") {
+        throw new BaseReadError("rpc_invalid_receipt_status");
+      }
       const blockNumber = hexNumber(receipt.blockNumber);
       const blockResult = await this.rpc<RpcBlock | null>("eth_getBlockByNumber", [receipt.blockNumber, false]);
       canonicalBlock = !!blockResult &&
@@ -370,6 +378,18 @@ export class BaseReadOnlyClient {
     const pages = await Promise.all(filters);
     const unique = new Map<string, RpcLog>();
     for (const logs of pages) for (const log of logs || []) {
+      if (log.removed) continue;
+      if (!validAddress(log.address) || log.address.toLowerCase() !== tokenAddress ||
+          !Array.isArray(log.topics) || log.topics.length !== 3 ||
+          log.topics[0]?.toLowerCase() !== ERC20_TRANSFER_TOPIC ||
+          !validHash(log.transactionHash) ||
+          !/^0x[0-9a-fA-F]+$/.test(log.blockNumber) ||
+          !/^0x[0-9a-fA-F]+$/.test(log.transactionIndex) ||
+          !/^0x[0-9a-fA-F]+$/.test(log.logIndex) ||
+          !addressFromTopic(log.topics[1]) || !addressFromTopic(log.topics[2])) {
+        throw new BaseReadError("invalid_transfer_log");
+      }
+      transferAmount(log.data);
       unique.set(log.transactionHash.toLowerCase() + ":" + log.logIndex.toLowerCase(), log);
     }
     const logs = [...unique.values()].sort((a, b) =>
@@ -437,7 +457,7 @@ function parseBlock(value: string | null): number | null {
   return null;
 }
 
-/** Mountable handler; intentionally not wired to a production route by this prototype. */
+/** GET-only handler mounted by the authichain-com Worker; production remains disabled until configured and approved. */
 export async function handleBaseReadOnlyApi(
   request: Request,
   env: BaseReadOnlyEnv,
