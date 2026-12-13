@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { describe, expect, it, vi } from "vitest";
@@ -11,6 +12,7 @@ import {
 import {
   AUTHORIZATION_USED_TOPIC,
   RECEIPT_AMOUNT_ATOMIC,
+  RECEIPT_DEFAULT_RPC_URL,
   RECEIPT_DEFAULT_LOOKBACK_BLOCKS,
   RECEIPT_LOGS_CHUNK_BLOCKS,
   RECEIPT_MAX_LOOKBACK_BLOCKS,
@@ -750,7 +752,7 @@ describe("verdicts", () => {
       transfers_found: 0,
       lookback_blocks: RECEIPT_DEFAULT_LOOKBACK_BLOCKS,
     });
-    expect(p.source.rpc).toBe("base-rpc.publicnode.com");
+    expect(p.source.rpc).toBe("mainnet.base.org");
     expect(body.receipt).toMatchObject({
       typ: RECEIPT_TYP,
       alg: "EdDSA",
@@ -782,7 +784,7 @@ describe("verdicts", () => {
       )
     );
     expect(String((chain.spy.mock.calls[0] as unknown[])[0])).toBe(
-      "https://base-rpc.publicnode.com/"
+      "https://mainnet.base.org/"
     );
   });
 
@@ -994,8 +996,29 @@ describe("money path safety", () => {
       Math.ceil((RECEIPT_MAX_LOOKBACK_BLOCKS + 1) / RECEIPT_LOGS_CHUNK_BLOCKS) +
         6
     ).toBeLessThan(50);
-    expect(receiptRpcUrl(undefined)).toBe("https://base-rpc.publicnode.com/");
+    expect(receiptRpcUrl(undefined)).toBe("https://mainnet.base.org/");
     expect(receiptRpcUrl("http://insecure.example")).toBeNull();
+  });
+});
+
+describe("CD-35 receipt RPC default", () => {
+  it("defaults the receipt RPC to https://mainnet.base.org, not publicnode", () => {
+    expect(RECEIPT_DEFAULT_RPC_URL).toBe("https://mainnet.base.org");
+    expect(receiptRpcUrl(undefined)).toBe("https://mainnet.base.org/");
+    expect(receiptRpcUrl("")).toBe("https://mainnet.base.org/");
+    expect(RECEIPT_DEFAULT_RPC_URL).not.toContain("publicnode");
+  });
+
+  it("wrangler.toml pins RECEIPT_RPC_URL to https://mainnet.base.org and keeps signing flags false", () => {
+    // join(import.meta.dirname, ...) works under both worker vitest and root jsdom vitest.
+    const toml = readFileSync(
+      join(import.meta.dirname, "..", "wrangler.toml"),
+      "utf8"
+    );
+    expect(toml).toMatch(/^RECEIPT_RPC_URL = "https:\/\/mainnet\.base\.org"$/m);
+    expect(toml).not.toMatch(/base-rpc\.publicnode\.com/);
+    expect(toml).toMatch(/^FEATURE_ENABLED = "false"$/m);
+    expect(toml).toMatch(/^READINESS_SIGNING_ENABLED = "false"$/m);
   });
 });
 

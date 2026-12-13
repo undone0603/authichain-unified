@@ -3294,7 +3294,7 @@ interface Env {
   RECEIPT_SIGNING_KID?: string;
   /** CD-23 public JWKS URL that lists RECEIPT_SIGNING_KID. */
   RECEIPT_JWKS_URL?: string;
-  /** CD-23 optional https Base JSON-RPC (default base-rpc.publicnode.com). */
+  /** CD-23 optional https Base JSON-RPC (default mainnet.base.org). */
   RECEIPT_RPC_URL?: string;
   /** CD-23 optional funding lookback in blocks (default 1,000,000, max 2,000,000). */
   RECEIPT_LOOKBACK_BLOCKS?: string;

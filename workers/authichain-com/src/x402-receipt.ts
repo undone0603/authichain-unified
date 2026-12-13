@@ -14,7 +14,7 @@
  * Research, Dec 4 2026) and Zac's Dec 4 go. Verdict labels are exactly
  * "settled", "not found", "mismatch" and "observed onchain pattern".
  *
- * Reads public Base chain data only (default RPC base-rpc.publicnode.com, no
+ * Reads public Base chain data only (default RPC mainnet.base.org, no
  * paid RPC, $0 spend). Every chain read happens BEFORE settlement, so a
  * failed read never charges the buyer.
  *
@@ -33,7 +33,7 @@
  * and the JWKS URL, and RECEIPT_SIGNING_KEY is bound only after the gate.
  *
  * Optional:
- *   RECEIPT_RPC_URL          https JSON-RPC for Base (default publicnode).
+ *   RECEIPT_RPC_URL          https JSON-RPC for Base (default mainnet.base.org).
  *   RECEIPT_LOOKBACK_BLOCKS  payTo -> payer funding lookback, default
  *                            1,000,000 blocks (~55.6 h at 0.2 s/block), max
  *                            2,000,000 so one request stays under the free
@@ -76,7 +76,7 @@ export const RECEIPT_NETWORK = "eip155:8453";
 export const RECEIPT_TYP = "authichain-receipt+jws";
 export const RECEIPT_VERSION = "receipt/0.1";
 export const RECEIPT_METHOD_VERSION = "x402-receipt-method/0.1";
-export const RECEIPT_DEFAULT_RPC_URL = "https://base-rpc.publicnode.com";
+export const RECEIPT_DEFAULT_RPC_URL = "https://mainnet.base.org";
 export const RECEIPT_DEFAULT_LOOKBACK_BLOCKS = 1_000_000;
 export const RECEIPT_MAX_LOOKBACK_BLOCKS = 2_000_000;
 export const RECEIPT_LOGS_CHUNK_BLOCKS = 50_000;
