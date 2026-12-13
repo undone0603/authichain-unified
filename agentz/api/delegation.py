@@ -25,13 +25,24 @@ def _authorize_api_request(request: Request, operation: str, request_digest: str
             {"request_id": request.headers.get("x-agentz-request-id", "")},
             request_sha256=request_digest,
         )
+    except DelegationDenied as exc:
+        raise HTTPException(403, "Owner delegation denied for this API operation") from exc
+
+    # Preserve the capability immediately after the claim commits. The first
+    # transition can commit even when its response is lost; later middleware
+    # must report that ambiguity without replaying or guessing the state.
+    request.state.agentz_action_authorization = authorization
+    try:
         transition_live_action(
             authorization, "authorized", "running",
             f"API operation {operation} began",
         )
-        request.state.agentz_action_authorization = authorization
     except DelegationDenied as exc:
-        raise HTTPException(403, "Owner delegation denied for this API operation") from exc
+        request.state.agentz_action_start_indeterminate = True
+        raise HTTPException(
+            503,
+            "Owner action start transition is indeterminate; do not retry this request",
+        ) from exc
 
 
 async def authorize_api_request(request: Request, operation: str) -> None:
