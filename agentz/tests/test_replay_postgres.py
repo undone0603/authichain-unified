@@ -229,6 +229,9 @@ def test_service_role_cannot_forge_agentz_evidence_or_success():
                 c.execute("""UPDATE public.founder_exit_actions SET state='running',
                   history=history||jsonb_build_array(jsonb_build_object('from','authorized','to','running','actor','service-role'))
                   WHERE action_id=%s""",(action_id,))
+        with pytest.raises(psycopg.Error):
+            with c.transaction():
+                c.execute("UPDATE public.founder_exit_actions SET started_at=now() WHERE action_id=%s",(action_id,))
     call_transition(action_id,"authorized","running","worker acknowledged")
     with psycopg.connect(DSN) as c:
         row=c.execute("SELECT state,history->-1->>'actor' FROM public.founder_exit_actions WHERE action_id=%s",(action_id,)).fetchone()

@@ -12,11 +12,10 @@ SECURITY DEFINER
 SET search_path = pg_catalog, agentz_authz
 AS $$
 BEGIN
+  -- No non-runtime session may mutate any AgentZ row field. This includes
+  -- lifecycle timestamps, leases, retry counters and error metadata, not
+  -- only state/history. Non-AgentZ webhook rows remain on their existing path.
   IF (OLD.agent_id = 'agentz-runtime' OR NEW.agent_id = 'agentz-runtime')
-     AND (
-       NEW.state IS DISTINCT FROM OLD.state
-       OR NEW.history IS DISTINCT FROM OLD.history
-     )
      AND session_user <> 'authichain_replay_runtime' THEN
     RAISE EXCEPTION 'agentz_lifecycle_writer_required'
       USING ERRCODE = '42501';
@@ -46,7 +45,7 @@ CREATE OR REPLACE FUNCTION agentz_authz.transition_action(
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, agentz_authz, public
+SET search_path = pg_catalog, agentz_authz
 AS $$
 DECLARE
   current_state text;
@@ -167,5 +166,15 @@ ALTER FUNCTION agentz_authz.transition_action(text,text,text,text)
   OWNER TO authichain_replay_owner;
 REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text)
   FROM PUBLIC, service_role, authichain_replay_admin;
+DO $
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text) FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION agentz_authz.transition_action(text,text,text,text) FROM authenticated';
+  END IF;
+END;
+$;
 GRANT EXECUTE ON FUNCTION agentz_authz.transition_action(text,text,text,text)
   TO authichain_replay_runtime;

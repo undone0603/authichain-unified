@@ -39,6 +39,9 @@ def probe(monkeypatch, tmp_path):
     # These tests isolate the legacy risk/mode policy. Containment admission
     # is exercised independently in test_owner_delegation and core-containment tests.
     monkeypatch.setattr(wf_runner, "live_dispatch_denial", lambda *args: None)
+    from agentz.core import owner_delegation
+    monkeypatch.setattr(owner_delegation, "authorize_live_action", lambda *args, **kwargs: "agentz:" + "f"*64)
+    monkeypatch.setattr(owner_delegation, "transition_live_action", lambda *args, **kwargs: None)
     monkeypatch.delenv("AGENTZ_MODE", raising=False)
     monkeypatch.delenv("AGENTZ_PROTOCOL_VETO", raising=False)
     return types.SimpleNamespace(calls=calls, registry=registry, log=tmp_path / "runs.jsonl")
