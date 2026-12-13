@@ -62,6 +62,45 @@ describe("BaseReadOnlyClient", () => {
     expect(result.readOnly).toBe(true);
   });
 
+  it("fails closed when the transaction and receipt disagree on block identity", async () => {
+    const tx = { hash, from: payer, to: wallet, blockNumber: "0x10", blockHash };
+    const receipt = {
+      transactionHash: hash, status: "0x1", blockNumber: "0x10",
+      blockHash: "0x" + "c".repeat(64), logs: [],
+    };
+    const client = new BaseReadOnlyClient({
+      fetchImpl: rpcFetch((method) => {
+        if (method === "eth_chainId") return BASE_CHAIN_HEX;
+        if (method === "eth_getTransactionByHash") return tx;
+        if (method === "eth_getTransactionReceipt") return receipt;
+        if (method === "eth_blockNumber") return "0x12";
+        throw new Error("unexpected RPC method " + method);
+      }),
+    });
+    await expect(client.getTransactionEvidence(hash)).rejects.toMatchObject({
+      code: "rpc_transaction_receipt_block_mismatch",
+    });
+  });
+
+  it("rejects malformed receipt status rather than classifying it as failed", async () => {
+    const tx = { hash, from: payer, to: wallet, blockNumber: "0x10", blockHash };
+    const receipt = {
+      transactionHash: hash, status: "0x2", blockNumber: "0x10", blockHash, logs: [],
+    };
+    const client = new BaseReadOnlyClient({
+      fetchImpl: rpcFetch((method) => {
+        if (method === "eth_chainId") return BASE_CHAIN_HEX;
+        if (method === "eth_getTransactionByHash") return tx;
+        if (method === "eth_getTransactionReceipt") return receipt;
+        if (method === "eth_blockNumber") return "0x12";
+        throw new Error("unexpected RPC method " + method);
+      }),
+    });
+    await expect(client.getTransactionEvidence(hash)).rejects.toMatchObject({
+      code: "rpc_invalid_receipt_status",
+    });
+  });
+
   it("returns bounded inbound and outbound ERC-20 transfer logs with decoded USDC units", async () => {
     const log = {
       address: BASE_USDC,
@@ -90,6 +129,25 @@ describe("BaseReadOnlyClient", () => {
       transactionHash: hash,
     });
     expect(result.coverage).toBe("bounded_block_range");
+  });
+
+  it("rejects malformed or wrong-contract transfer logs", async () => {
+    const invalidLog = {
+      address: "0x" + "3".repeat(40),
+      topics: [topic, pad(payer), pad(wallet)],
+      data: "0xf4240", blockNumber: "0x20", transactionHash: hash,
+      transactionIndex: "0x0", logIndex: "0x1",
+    };
+    const client = new BaseReadOnlyClient({
+      fetchImpl: rpcFetch((method) => {
+        if (method === "eth_chainId") return BASE_CHAIN_HEX;
+        if (method === "eth_getLogs") return [invalidLog];
+        throw new Error("unexpected RPC method " + method);
+      }),
+    });
+    await expect(client.getAddressTransfers(wallet, {
+      fromBlock: 1, toBlock: 100, direction: "in",
+    })).rejects.toMatchObject({ code: "invalid_transfer_log" });
   });
 
   it("rejects unbounded or excessive address-history ranges before RPC", async () => {
