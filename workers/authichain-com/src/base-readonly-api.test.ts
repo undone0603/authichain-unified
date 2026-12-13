@@ -94,14 +94,14 @@ describe("BaseReadOnlyClient", () => {
   });
 
   it("requires bearer authentication and rejects write methods", async () => {
-    const env = { BASE_READ_API_TOKEN: "test-secret" };
+    const env = { BASE_READ_API_TOKEN: "test-secret-0123456789abcdef0123456789" };
     const unauthorized = await handleBaseReadOnlyApi(
       new Request("https://example.test/api/base-read/v1/transactions/" + hash), env,
     );
     expect(unauthorized?.status).toBe(401);
     const write = await handleBaseReadOnlyApi(
       new Request("https://example.test/api/base-read/v1/transactions/" + hash, {
-        method: "POST", headers: { authorization: "Bearer test-secret" },
+        method: "POST", headers: { authorization: "Bearer test-secret-0123456789abcdef0123456789" },
       }), env,
     );
     expect(write?.status).toBe(405);
