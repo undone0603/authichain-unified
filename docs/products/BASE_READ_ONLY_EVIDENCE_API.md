@@ -43,7 +43,7 @@ This is not yet a complete wallet explorer or indexed chain data service. Coinba
 4. **Full historical address activity requires an indexer or bounded block scanning.** Standard JSON-RPC has no universal `getTransactionsByAddress` method. Do not market this prototype as complete wallet history.
 5. **No websocket subscriptions, mempool feed, trace API, token metadata registry, NFT indexing, or multi-chain support.**
 6. Confirmation count and canonical block match are evidence fields, not a universal finality guarantee. Consumers must apply their own finality policy.
-7. The prototype has bearer authentication but no deployed rate limiter, tenant isolation, usage metering, SLA, or production operations runbook. A second RPC host is not proof of organizational independence or a cryptographic finality certificate; it is a provider-response consistency check.
+7. The prototype has bearer authentication but no deployed rate limiter, tenant isolation, usage metering, SLA, or production operations runbook. A second RPC host is not proof of organizational independence or a cryptographic finality certificate; it is a provider-response consistency check. For a demonstration, record each RPC operator and endpoint provenance separately; distinct hostnames alone do not establish independent operation.
 
 ## Security invariants
 
@@ -65,7 +65,9 @@ From the repository root, run the focused suite with the worker's installed Vite
 pnpm --dir workers/authichain-com exec vitest run src/base-readonly-api.test.ts
 ```
 
-The tests use a mocked JSON-RPC transport. They do not claim live-chain verification. A live read-only smoke test must be separately recorded with request/response hashes and no credentials.
+The test is also included in `workers/authichain-com/package.json`'s worker test script.
+
+The tests use a mocked JSON-RPC transport and are included in the worker test script. They do not claim live-chain verification. A live read-only smoke test must be separately recorded with request/response hashes and no credentials.
 
 ## Next engineering gates
 
@@ -74,7 +76,7 @@ The tests use a mocked JSON-RPC transport. They do not claim live-chain verifica
 3. Add configurable token registry and metadata with provenance.
 4. Add a dedicated indexer adapter for full native and token address history; keep provider selection server-side.
 5. Add per-tenant authentication, quotas, abuse controls, and audit logs.
-6. Wire the handler into a separately reviewed Worker route and add route-level tests.
+6. The handler is mounted in the `authichain-com` Worker and the Wrangler route is present; add/retain route-level regression coverage and verify the deployed route only after approval.
 7. Run security review, exact-head CI, independent acceptance, and production approval before any deployment.
 
 ## Commercial boundary
