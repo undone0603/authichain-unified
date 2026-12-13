@@ -1,6 +1,6 @@
 # Base Read-Only Evidence API
 
-**Status:** prototype on `base-readonly-evidence-api-20261213`; not mounted, deployed, independently accepted, or offered as a Coinbase integration.
+**Status:** prototype on `base-readonly-evidence-api-20261213`; handler is mounted in the Worker code and route config, but not deployed, independently accepted, or offered as a Coinbase integration.
 
 ## Purpose
 
