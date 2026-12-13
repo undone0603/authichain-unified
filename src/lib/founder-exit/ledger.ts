@@ -11,6 +11,7 @@
  * This module does not call Stripe or send mail.
  */
 
+import { verify as verifySignature } from "node:crypto";
 import {
   existsSync,
   readFileSync,
@@ -58,6 +59,24 @@ export type AuditEvent = {
   reason: string;
 };
 
+export type VerificationReceipt = {
+  action_id: string;
+  verifier_id: string;
+  verifier_key_id: string;
+  evidence_hashes: string[];
+  policy_version: string;
+  issued_at: string;
+  expires_at: string;
+  result: "verified";
+  signature: string;
+};
+export type TrustedVerifierKey = {
+  verifier_id: string;
+  key_id: string;
+  public_key_pem: string;
+  revoked: boolean;
+};
+
 export type ActionRecord = {
   action_id: string;
   idempotency_key: string;
@@ -75,6 +94,8 @@ export type ActionRecord = {
   policy_version: string;
   input_evidence_refs: string[];
   output_evidence_refs: string[];
+  output_evidence_hashes: string[];
+  verification_receipt: VerificationReceipt | null;
   economic_event_refs: string[];
   retry_count: number;
   next_retry_at: string | null;
@@ -362,6 +383,8 @@ export class MemorySideEffects {
   }
 }
 
+const VERIFIED_RECEIPT_AUTHORITY = Symbol("verified-receipt-authority");
+
 export class MemoryActionLedger {
   private rows = new Map<string, ActionRecord>();
   private byKey = new Map<string, string>();
@@ -394,7 +417,35 @@ export class MemoryActionLedger {
     this.rows.clear();
     this.byKey.clear();
     for (const action of actions) {
-      this.rows.set(action.action_id, clone(action));
+      const legacyUnverified =
+        !action.verification_receipt &&
+        (action.result_independently_verified ||
+          action.verification_status === "verified");
+      const normalized: ActionRecord = {
+        ...action,
+        output_evidence_hashes: action.output_evidence_hashes ?? [],
+        verification_receipt: action.verification_receipt ?? null,
+        result_independently_verified: legacyUnverified
+          ? false
+          : action.result_independently_verified,
+        verification_status: legacyUnverified
+          ? "observed_unverified"
+          : action.verification_status,
+        history: legacyUnverified
+          ? [
+              ...(action.history ?? []),
+              {
+                at: action.updated_at,
+                from: action.state,
+                to: action.state,
+                actor: "ledger-load-compatibility",
+                reason:
+                  "legacy verified flag lacked a signed independent verifier receipt; downgraded",
+              },
+            ]
+          : (action.history ?? []),
+      };
+      this.rows.set(action.action_id, clone(normalized));
       this.byKey.set(action.idempotency_key, action.action_id);
     }
   }
@@ -423,6 +474,8 @@ export class MemoryActionLedger {
       policy_version: POLICY_VERSION,
       input_evidence_refs: input.input_evidence_refs ?? [],
       output_evidence_refs: [],
+      output_evidence_hashes: [],
+      verification_receipt: null,
       economic_event_refs: input.economic_event_refs ?? [],
       retry_count: input.retry_count ?? 0,
       next_retry_at: null,
@@ -465,10 +518,16 @@ export class MemoryActionLedger {
   ): ActionRecord {
     const current = this.rows.get(actionId);
     if (!current) throw new Error("missing_action");
+    const safePatch = { ...patch };
+    if (
+      safePatch.result_independently_verified === true ||
+      safePatch.verification_receipt != null ||
+      safePatch.verification_status === "verified"
+    )
+      throw new Error("independent_verifier_receipt_required");
     if (!TRANSITIONS[current.state].includes(to)) {
       throw new Error(`illegal_transition ${current.state} -> ${to}`);
     }
-    const safePatch = { ...patch };
     if (typeof safePatch.error_detail_redacted === "string") {
       safePatch.error_detail_redacted = redactDetail(
         safePatch.error_detail_redacted
@@ -489,6 +548,39 @@ export class MemoryActionLedger {
       ],
     };
     return this.commit(next);
+  }
+
+  recordVerifiedReceipt(
+    actionId: string,
+    receipt: VerificationReceipt,
+    now: Date,
+    authority: symbol
+  ): ActionRecord {
+    if (authority !== VERIFIED_RECEIPT_AUTHORITY)
+      throw new Error("independent_verifier_receipt_required");
+    const current = this.rows.get(actionId);
+    if (!current) throw new Error("missing_action");
+    if (current.state !== "succeeded") throw new Error("action_not_completed");
+    if (current.result_independently_verified || current.verification_receipt)
+      throw new Error("already_independently_verified");
+    const at = now.toISOString();
+    return this.commit({
+      ...current,
+      verification_status: "verified",
+      result_independently_verified: true,
+      verification_receipt: clone(receipt),
+      updated_at: at,
+      history: [
+        ...current.history,
+        {
+          at,
+          from: current.state,
+          to: current.state,
+          actor: receipt.verifier_id,
+          reason: "distinct verifier receipt cryptographically validated",
+        },
+      ],
+    });
   }
 
   private commit(row: ActionRecord): ActionRecord {
@@ -680,6 +772,7 @@ export function completeVerified(
     measurement_result: string;
     verification_status: EvidenceClass;
     output_evidence_refs: string[];
+    output_evidence_hashes?: string[];
     simulated?: boolean;
   },
   now: Date
@@ -687,26 +780,28 @@ export function completeVerified(
   const current = log.ledger.get(actionId);
   if (!current) throw new Error("missing_action");
   if (agent.revoked) throw new Error("revoked");
-  if (current.lease_owner && current.lease_owner !== agent.agent_id) {
+  if (current.lease_owner && current.lease_owner !== agent.agent_id)
     throw new Error("lease_held");
-  }
-  if (result.simulated && result.verification_status === "verified") {
-    throw new Error("simulated_cannot_verify");
-  }
+  if (result.verification_status === "verified")
+    throw new Error("independent_verifier_receipt_required");
+  const hashes = result.output_evidence_hashes ?? [];
   if (
-    result.verification_status === "verified" &&
-    result.output_evidence_refs.length === 0
-  ) {
-    throw new Error("missing_evidence");
-  }
+    hashes.some(hash => !/^[a-f0-9]{64}$/.test(hash)) ||
+    new Set(hashes).size !== hashes.length
+  )
+    throw new Error("invalid_output_evidence_hashes");
   return log.ledger.transition(
     actionId,
     "succeeded",
     {
       measurement_result: result.measurement_result,
-      verification_status: result.verification_status,
+      verification_status: result.simulated
+        ? "simulated"
+        : result.verification_status,
       output_evidence_refs: result.output_evidence_refs,
-      result_independently_verified: result.verification_status === "verified",
+      output_evidence_hashes: hashes,
+      result_independently_verified: false,
+      verification_receipt: null,
       result_reconciled: true,
       external_completed:
         current.request_submitted || current.external_completed,
@@ -714,8 +809,99 @@ export function completeVerified(
       lease_expires_at: null,
     },
     agent.agent_id,
-    "explicit completion",
+    "execution completed; independent verification pending",
     now
+  );
+}
+
+export function verificationReceiptSigningPayload(
+  receipt: Omit<VerificationReceipt, "signature">
+): string {
+  return JSON.stringify({
+    action_id: receipt.action_id,
+    verifier_id: receipt.verifier_id,
+    verifier_key_id: receipt.verifier_key_id,
+    evidence_hashes: [...receipt.evidence_hashes].sort(),
+    policy_version: receipt.policy_version,
+    issued_at: receipt.issued_at,
+    expires_at: receipt.expires_at,
+    result: receipt.result,
+  });
+}
+
+export function recordIndependentVerification(
+  log: ContinuityStore,
+  actionId: string,
+  receipt: VerificationReceipt,
+  trustedKeys: readonly TrustedVerifierKey[],
+  now: Date
+): ActionRecord {
+  const current = log.ledger.get(actionId);
+  if (!current) throw new Error("missing_action");
+  if (current.state !== "succeeded") throw new Error("action_not_completed");
+  if (current.result_independently_verified || current.verification_receipt)
+    throw new Error("already_independently_verified");
+  if (current.verification_status === "simulated")
+    throw new Error("simulated_output_cannot_be_verified");
+  if (receipt.action_id !== current.action_id)
+    throw new Error("receipt_action_mismatch");
+  if (
+    !receipt.verifier_id ||
+    receipt.verifier_id === current.agent_id ||
+    receipt.verifier_id === current.history[current.history.length - 1]?.actor
+  )
+    throw new Error("verifier_not_independent");
+  if (receipt.policy_version !== current.policy_version)
+    throw new Error("receipt_policy_mismatch");
+  if (receipt.result !== "verified") throw new Error("receipt_result_invalid");
+  const issued = Date.parse(receipt.issued_at),
+    expires = Date.parse(receipt.expires_at);
+  if (
+    !Number.isFinite(issued) ||
+    !Number.isFinite(expires) ||
+    issued > now.getTime() ||
+    expires <= now.getTime() ||
+    expires <= issued
+  )
+    throw new Error("receipt_expired_or_invalid_time");
+  const expected = current.output_evidence_hashes;
+  if (
+    !expected.length ||
+    expected.some(h => !/^[a-f0-9]{64}$/.test(h)) ||
+    new Set(expected).size !== expected.length ||
+    receipt.evidence_hashes.length !== expected.length ||
+    receipt.evidence_hashes.some(h => !/^[a-f0-9]{64}$/.test(h)) ||
+    new Set(receipt.evidence_hashes).size !== receipt.evidence_hashes.length ||
+    [...receipt.evidence_hashes].sort().join() !== [...expected].sort().join()
+  )
+    throw new Error("receipt_evidence_hash_mismatch");
+  const key = trustedKeys.find(
+    k =>
+      k.verifier_id === receipt.verifier_id &&
+      k.key_id === receipt.verifier_key_id
+  );
+  if (!key || key.revoked) throw new Error("verifier_key_untrusted_or_revoked");
+  let valid = false;
+  try {
+    const { signature, ...unsigned } = receipt;
+    const bytes = Buffer.from(signature, "base64");
+    if (!bytes.length || bytes.toString("base64") !== signature)
+      throw new Error("bad_signature_encoding");
+    valid = verifySignature(
+      null,
+      Buffer.from(verificationReceiptSigningPayload(unsigned)),
+      key.public_key_pem,
+      bytes
+    );
+  } catch {
+    valid = false;
+  }
+  if (!valid) throw new Error("receipt_signature_invalid");
+  return log.ledger.recordVerifiedReceipt(
+    actionId,
+    receipt,
+    now,
+    VERIFIED_RECEIPT_AUTHORITY
   );
 }
 
@@ -772,11 +958,13 @@ function reconcileExisting(
     "succeeded",
     {
       external_completed: true,
-      result_independently_verified: true,
+      result_independently_verified: false,
       result_reconciled: true,
-      verification_status: "verified",
+      verification_status: "observed_unverified",
       measurement_result: "side_effect_present_once",
       output_evidence_refs: [`side-effect:${action.idempotency_key}`],
+      output_evidence_hashes: [],
+      verification_receipt: null,
       lease_owner: null,
       lease_expires_at: null,
       recovery_instruction: null,
@@ -1208,7 +1396,9 @@ function runFaults(): Record<string, "pass" | "fail"> {
         at(1000)
       );
     } catch (err) {
-      threw = err instanceof Error && err.message === "missing_evidence";
+      threw =
+        err instanceof Error &&
+        err.message === "independent_verifier_receipt_required";
     }
     mark(
       "missing_evidence",

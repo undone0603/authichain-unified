@@ -29,6 +29,7 @@ def validate_claim(body: Any, key: Ed25519PublicKey, *, now: int | None=None) ->
     if type(issued)is not int or type(expires)is not int or issued>now+30 or expires<=now or expires<=issued or expires-issued>3600: raise ValueError("delegation expired or timestamps invalid")
     if set(r)!={"revoked_delegation_ids","updated_at","sequence"}: raise ValueError("revocation schema invalid")
     ids,updated,seq=r["revoked_delegation_ids"],r["updated_at"],r["sequence"]
-    if not isinstance(ids,list) or any(not isinstance(x,str) or not ID_RE.fullmatch(x) for x in ids) or len(ids)!=len(set(ids)) or type(updated)is not int or updated>now+30 or type(seq)is not int or seq<1: raise ValueError("revocation snapshot invalid")
+    if not isinstance(ids,list) or any(not isinstance(x,str) or not ID_RE.fullmatch(x) for x in ids) or len(ids)!=len(set(ids)) or type(updated)is not int or updated>now+30 or type(seq)is not int or seq<0 or (seq==0 and ids): raise ValueError("revocation snapshot invalid")
     if did in ids: raise PermissionError("delegation revoked")
-    return {"delegation_id":did,"request_id":request,"action_scope":workflow,"source_sha":source,"delegation_sha256":hashlib.sha256(canonical(d)).hexdigest(),"expires_at":expires,"revocation_sequence":seq,"revocation_sha256":hashlib.sha256(canonical(r)).hexdigest()}
+    action_id = "agentz:" + hashlib.sha256((workflow + "\0" + request).encode("utf-8")).hexdigest()
+    return {"delegation_id":did,"request_id":request,"action_scope":workflow,"source_sha":source,"delegation_sha256":hashlib.sha256(canonical(d)).hexdigest(),"expires_at":expires,"revocation_sequence":seq,"revocation_sha256":hashlib.sha256(canonical(r)).hexdigest(),"action_id":action_id}

@@ -16,15 +16,20 @@ def signed():
     body={"workflow_id":d["workflow_id"],"source_sha":SHA,"request_id":d["request_id"],"delegation":envelope(d),"revocations":envelope(r)}
     return {"public":base64.b64encode(pub).decode(),"body":body,"envelope":envelope}
 class MemoryDB:
-    def __init__(self,snapshot): self.claims=set(); self.revoked=set(); self.sequence=1; self.snapshot=snapshot; self.lock=threading.RLock()
+    def __init__(self,snapshot): self.claims=set(); self.revoked=set(); self.actions={}; self.sequence=1; self.snapshot=snapshot; self.lock=threading.RLock()
     def consume(self,c):
         with self.lock:
             if (c['revocation_sequence'],c['revocation_sha256'])!=(self.sequence,self.snapshot): raise RuntimeError('stale')
             if c['delegation_id'] in self.revoked or c['delegation_id'] in self.claims: raise RuntimeError('replay')
+            if c['action_id'] in self.actions: raise RuntimeError('action collision')
+            # A single critical section models the DB transaction.
+            self.actions[c['action_id']]={'state':'queued','authorization_decision':'awaiting_approval'}
             self.claims.add(c['delegation_id'])
+            self.actions[c['action_id']]={'state':'authorized','authorization_decision':'permitted'}
     def publish(self,*,expected_sequence,sequence,snapshot_sha256,revoked_ids):
         with self.lock:
-            if expected_sequence!=self.sequence or sequence!=self.sequence+1: raise RuntimeError('sequence conflict')
+            bootstrap=expected_sequence==0 and self.sequence==0 and self.snapshot=='0'*64 and sequence>=0 and not self.claims and not self.revoked
+            if not bootstrap and (expected_sequence!=self.sequence or sequence!=self.sequence+1): raise RuntimeError('sequence conflict')
             self.revoked.update(revoked_ids); self.sequence=sequence; self.snapshot=snapshot_sha256
 @pytest.fixture
 def broker(signed):
@@ -34,6 +39,8 @@ def broker(signed):
 def test_valid_signed_claim(signed,broker):
     c,db=broker; r=c.post('/v1/claims',json=signed['body'],headers={'Authorization':'Bearer '+TOKEN})
     assert r.status_code==200 and 'delegation-0001' in db.claims
+    action_id='agentz:'+hashlib.sha256((signed['body']['workflow_id']+'\0'+signed['body']['request_id']).encode()).hexdigest()
+    assert db.actions[action_id] == {'state':'authorized','authorization_decision':'permitted'}
 
 def test_duplicate_and_bad_signature_rejected(signed,broker):
     c,_=broker; h={'Authorization':'Bearer '+TOKEN}
@@ -65,3 +72,22 @@ def test_ambiguous_timeout_is_single_attempt_no_fallback(signed,monkeypatch,tmp_
     with pytest.raises(DelegationDenied,match='indeterminate'):
         _claim_via_broker(env,'api:api_scan',SHA,signed['body']['delegation'],signed['body']['revocations'],'request-00000001')
     assert calls==[1] and not list(tmp_path.iterdir())
+
+
+def test_initial_signed_revocation_snapshot_can_bootstrap_empty_store(signed):
+    db=MemoryDB('0'*64); db.sequence=0
+    c=TestClient(create_app(database=db,runtime_token=TOKEN,admin_token=ADMIN,owner_public_key=signed['public']))
+    snap={'revoked_delegation_ids':['delegation-0001'],'updated_at':int(time.time()),'sequence':7}
+    body={'expected_sequence':0,'snapshot':signed['envelope'](snap)}
+    result=c.post('/v1/revocations',json=body,headers={'Authorization':'Bearer '+ADMIN})
+    assert result.status_code==200 and db.sequence==7 and 'delegation-0001' in db.revoked
+    stale=c.post('/v1/revocations',json=body,headers={'Authorization':'Bearer '+ADMIN})
+    assert stale.status_code==503
+
+
+def test_sequence_zero_revocation_snapshot_must_be_empty(signed):
+    db=MemoryDB('0'*64); db.sequence=0
+    c=TestClient(create_app(database=db,runtime_token=TOKEN,admin_token=ADMIN,owner_public_key=signed['public']))
+    snap={'revoked_delegation_ids':['delegation-0001'],'updated_at':int(time.time()),'sequence':0}
+    result=c.post('/v1/revocations',json={'expected_sequence':0,'snapshot':signed['envelope'](snap)},headers={'Authorization':'Bearer '+ADMIN})
+    assert result.status_code==403 and db.sequence==0 and not db.revoked

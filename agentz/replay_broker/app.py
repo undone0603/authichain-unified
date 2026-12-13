@@ -2,7 +2,7 @@ from __future__ import annotations
 import hashlib, hmac, os, time
 from fastapi import FastAPI, Header, HTTPException, Request
 from .database import ReplayDatabase
-from .protocol import canonical, pinned_key, validate_claim, verify_envelope
+from .protocol import ID_RE, canonical, pinned_key, validate_claim, verify_envelope
 class UnconfiguredDatabase:
     def consume(self, claim): raise RuntimeError("database not configured")
     def publish(self, **kwargs): raise RuntimeError("database not configured")
@@ -11,7 +11,7 @@ def create_app(*, database=None, runtime_token=None, admin_token=None, owner_pub
     admin_token=os.getenv("AGENTZ_REPLAY_ADMIN_TOKEN","") if admin_token is None else admin_token
     owner_public_key=os.getenv("AGENTZ_OWNER_PUBLIC_KEY","") if owner_public_key is None else owner_public_key
     if database is None:
-        dsn=os.getenv("DATABASE_URL",""); database=ReplayDatabase(dsn) if dsn else UnconfiguredDatabase()
+        dsn=os.getenv("DATABASE_URL",""); admin_dsn=os.getenv("ADMIN_DATABASE_URL",""); database=ReplayDatabase(dsn,admin_dsn) if dsn else UnconfiguredDatabase()
     try: key=pinned_key(owner_public_key)
     except (ValueError,TypeError): key=None
     app=FastAPI(title="AgentZ isolated replay broker",docs_url=None,redoc_url=None,openapi_url=None)
@@ -40,11 +40,13 @@ def create_app(*, database=None, runtime_token=None, admin_token=None, owner_pub
         if app.state.owner_key is None: raise HTTPException(503,"owner verification key unavailable")
         try:
             body=await request.json()
-            if not isinstance(body,dict) or set(body)!={"expected_sequence","snapshot"} or type(body["expected_sequence"]) is not int: raise ValueError("request invalid")
+            if not isinstance(body,dict) or set(body)!={"expected_sequence","snapshot"} or type(body["expected_sequence"]) is not int or body["expected_sequence"]<0: raise ValueError("request invalid")
             snap=verify_envelope(body["snapshot"],app.state.owner_key,"revocation snapshot")
             if set(snap)!={"revoked_delegation_ids","updated_at","sequence"}: raise ValueError("snapshot schema")
             ids,updated,seq=snap["revoked_delegation_ids"],snap["updated_at"],snap["sequence"]
-            if not isinstance(ids,list) or any(not isinstance(x,str) for x in ids) or type(updated)is not int or type(seq)is not int or seq!=body["expected_sequence"]+1 or updated>int(time.time())+30: raise ValueError("snapshot invalid")
+            if not isinstance(ids,list) or any(not isinstance(x,str) or not ID_RE.fullmatch(x) for x in ids) or len(ids)!=len(set(ids)) or type(updated)is not int or type(seq)is not int or (seq==0 and ids): raise ValueError("snapshot invalid")
+            advance_ok=(seq==body["expected_sequence"]+1) or (body["expected_sequence"]==0 and seq>=0)
+            if not advance_ok or updated>int(time.time())+30: raise ValueError("snapshot invalid")
             digest=hashlib.sha256(canonical(snap)).hexdigest()
             app.state.database.publish(expected_sequence=body["expected_sequence"],sequence=seq,snapshot_sha256=digest,revoked_ids=ids)
         except HTTPException: raise

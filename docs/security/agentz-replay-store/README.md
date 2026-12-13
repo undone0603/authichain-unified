@@ -1,41 +1,29 @@
-# AgentZ replay store — implementation complete; production deployment HOLD
+# AgentZ atomic owner authorization
 
-## Trust boundaries
+## Boundary
 
-1. AgentZ runtime holds only an HTTPS broker URL and a revocable runtime bearer credential. It has no SQL credentials, database URL, revocation-admin credential, or owner private key.
-2. The separate replay broker pins the owner's Ed25519 public key and verifies the signed delegation, exact operation, source SHA, request ID, expiry, and signed revocation snapshot. It does not execute AgentZ actions.
-3. A dedicated Postgres database is separate from AgentZ's operational Supabase database. The broker DB login can execute only `consume_delegation_once`; it cannot read or mutate tables directly.
-4. A distinct owner-control-plane credential publishes signed revocation snapshots. Its DB login can execute only `publish_revocations`; the signing private key remains owner-controlled and isolated.
+The replay broker and `public.founder_exit_actions` MUST use the same Postgres database. A separate replay database cannot atomically authorize an action in the operational ledger and is not supported by this design.
 
-Never reuse AgentZ's broad Supabase service-role key or put DB credentials in the AgentZ container. A separate DB is not a separate trust boundary if AgentZ can obtain broker/admin DB credentials.
+The broker verifies the owner's Ed25519-signed delegation and revocation snapshot, checks source binding and request scope, then calls `agentz_authz.authorize_action_once`. The database function inserts the unique delegation claim first, then creates/transitions the matching ledger action from `queued / awaiting_approval` to `authorized / permitted` in one transaction. Its initially-deferred foreign key guarantees the claim cannot commit without its action; the INSERT trigger requires that exact action claim in the same transaction, so even a forged queued AgentZ row cannot be inserted directly. A duplicate, stale revocation snapshot, revoked grant, constraint failure, or failed transition rolls back both the claim and action state. The migration refuses to carry forward legacy claims that lack an action binding; those records require explicit archive/reconciliation first.
 
-## Request protocol
+The database serializes claims against revocation publication with a shared lock on the revocation-state row; the owner publisher takes an exclusive lock. The function records the delegation and snapshot hashes in the action's evidence references and an append-only history event. It does not claim execution or independent verification.
 
-- AgentZ sends its signed delegation and signed revocation snapshot to `POST /v1/claims`; the request ID is bound in the signed payload.
-- Delegation binds `delegation_id`, exact operation scope (`api:<operation>` or workflow ID), immutable source SHA, request ID, issued-at, and expiry (maximum one hour).
-- Broker verifies Ed25519 using its pinned owner public key; rejects scope/source/request mismatch, expiry, malformed input, and revoked IDs.
-- Broker hashes the canonical signed revocation payload and calls `agentz_authz.consume_delegation_once(...)` with the exact sequence and snapshot hash.
-- SQL takes a shared lock on the singleton revocation-state row and atomically inserts the unique claim. The owner publisher takes an exclusive lock, so concurrent claim/revocation ordering is linearizable. Unique constraints reject replay across workers/regions.
-- Only after a successful durable claim may the API handler proceed. Broker/database errors and ambiguous responses fail closed. The AgentZ client makes one request only: no retries and no local-file fallback.
+## Service-role boundary
 
-The store guarantees one-time admission, not exactly-once completion of arbitrary side effects. A crash after claim but before action completion leaves the grant consumed. A timeout after commit is treated as indeterminate; the grant remains consumed and must not be retried.
+`service_role` may retain the existing ledger DML required by non-AgentZ webhook workflows, but the database trigger rejects any AgentZ action inserted directly as authorized, any AgentZ transition to `authorized` without a claim for that exact action created in the same transaction, and any change to the AgentZ action's identity/source/delegation bindings. The trigger also enforces the action transition graph and requires every AgentZ state change to append exactly one matching history entry. `service_role` additionally loses DELETE, TRUNCATE, and TRIGGER privileges on the ledger plus CREATE on `public`; the migration fails if effective destructive/trigger-creation privileges remain. This change adds no independent-verifier receipt writer; AgentZ success remains blocked until a separately authorized verifier path can attach a valid receipt. `service_role` has no access to the `agentz_authz` tables and no EXECUTE permission on the authorization or revocation functions; it must not be a member of any replay role.
 
-## Storage and operations
+The broker runtime role is a dedicated `NOINHERIT`-isolated login with EXECUTE only on `authorize_action_once`; the function also checks `session_user` is exactly `authichain_replay_runtime`. The admin role can execute only `publish_revocations`, which checks `session_user` is exactly `authichain_replay_admin`. Even a superuser connection cannot accidentally use either function under the wrong login identity. Neither role may inherit from or be a member of the owner role. The owner role is `NOLOGIN`, has no role memberships, and owns the SECURITY DEFINER functions and authorization tables.
 
-- Runtime DB role can execute only the claim function. It has no direct table, DDL, or role privileges.
-- Revocations are additive; a delegation is never un-revoked. Sequence advances exactly one per owner-admin transaction.
-- Claims are append-only for the grant lifetime plus incident-response retention. Archive only through an auditable owner process; runtime cannot prune claims.
-- Require TLS, private service connectivity where available, revocable broker credentials, quotas, audit logs, backups, and tested restore. Broker/database outage is HOLD, never local fallback.
-- Runtime and admin broker tokens are separate. Owner can revoke the runtime token without changing AgentZ.
+## Important trust boundary
 
-## Implementation and validation status
+The broker process is the cryptographic verification boundary for the owner's Ed25519 delegation and revocation envelopes. The database function independently enforces expiry, revocation sequence/hash, one-shot use, action binding, and atomic state transition, but it does not implement Ed25519 verification inside PostgreSQL. Therefore the broker runtime DB credential must remain confined to the broker process; it must never be placed in AgentZ or exposed to `service_role`. A compromised broker credential could call the narrow function with forged normalized claims, so independent credential custody and rotation remain required.
 
-- Runtime adapter: `agentz/core/owner_delegation.py`; missing broker configuration, HTTP errors, transport failures, malformed receipts, and ambiguous timeouts deny the live action.
-- Broker: `agentz/replay_broker/`; separate non-root service packaging: `services/agentz-replay-broker/`.
-- SQL contract: `schema.sql`; applied and exercised against a disposable, loopback-only PostgreSQL 16 test container. This is test evidence only, not a production database or provisioned external service.
-- Real Postgres tests cover 12-way duplicate claims (exactly one succeeds), claim-versus-revocation locking, runtime/admin role separation, database outage, and timeout after commit. Broker tests cover signature validation, replay, credential separation, outage, and no-retry behavior.
-- Production broker, production database, real owner public key, runtime/admin credentials, signed live documents, TLS/network policy, backup/restore, and independent acceptance remain unprovisioned / HOLD.
+## Rollout gates
 
-## Revocation linearization
+- Apply `supabase/migrations/20261212190000_agentz_atomic_action_authorization.sql` only after review and only to the same database as `founder_exit_actions`. Before enabling runtime claims, bootstrap the current complete owner-signed revocation snapshot once with `expected_sequence=0` (snapshot sequence may be zero or higher; sequence zero is valid only with an empty revoked-ID set); the database permits this only while the store is pristine. Thereafter every update must advance exactly one sequence. If the owner snapshot is incremental rather than complete, replay the signed history in order instead of using the bootstrap jump.
+- Provision the dedicated runtime/admin DB credentials out-of-band; do not reuse the Supabase service-role key.
+- Point broker `DATABASE_URL` and `ADMIN_DATABASE_URL` at that same database, using the runtime-only and admin-only credentials respectively.
+- Run the real Postgres concurrency, revocation-race, role-separation, and service-role adversarial tests against a disposable database.
+- Do not enable live AgentZ execution until the owner key, revocation publisher, source binding, runtime identity, and independent acceptance gates are separately satisfied.
 
-A claim holding the shared state-row lock linearizes before a concurrent revocation publication; the owner publisher waits for that claim transaction to finish. Once the new revocation sequence commits, claims using an older sequence or hash fail. Revocation cannot retroactively cancel an action whose claim already committed; long-running actions need a separate cancellation/checkpoint mechanism if immediate interruption is required.
+This patch does not apply the migration, configure credentials, deploy the broker, or authorize production execution.
