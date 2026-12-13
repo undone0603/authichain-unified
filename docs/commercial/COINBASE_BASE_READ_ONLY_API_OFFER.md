@@ -3,7 +3,7 @@
 **Prepared by:** AuthiChain  
 **Status:** confidential discussion draft; no outreach sent  
 **Product:** Base Read-Only Evidence API  
-**Code status:** prototype branch only; not deployed or independently accepted
+**Code status:** prototype branch; handler and route config are present, but not deployed or independently accepted
 
 ## The problem
 
