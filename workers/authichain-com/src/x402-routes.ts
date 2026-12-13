@@ -9,10 +9,9 @@
  * GET  /api/x402 + /api/x402/health + /api/v1/agent-verify → 200 health
  *      (not_configured is OK — GET must not 404). `freeCalls` says whether
  *      the daily UUID allowance is armed. It never includes the salt or keys.
- * GET  /api/x402/catalog + /.well-known/x402.json → machine catalog
+ * GET  /api/x402/catalog + /.well-known/x402 + /.well-known/x402.json → machine catalog
  * GET  /api/x402/listing → PayAPI-ready pack copied from health
  * GET  /api/x402/growth → directories + skills + sisters
- * GET  /.well-known/x402 → x402scan fan-out (version + resources)
  * GET  /.well-known/agent-card.json (+ agent.json) → A2A Agent Card
  *      with skills and x402 payment metadata. No contact email. No ERC-8004.
  * POST /api/a2a → A2A 1.0 JSON-RPC. Does not settle a payment.
@@ -45,11 +44,12 @@ import {
   x402HealthReport,
   x402OpenApiDocument,
   x402PriceUsd,
-  x402ScanFanout,
   type X402EnvVars,
   type X402HealthEnv,
   type X402VerifyBinding,
 } from "../../../src/lib/x402";
+import { signalFanoutInstructions } from "./signal-link";
+import { receiptOpenApiPaths } from "./x402-receipt";
 import {
   A2A_RPC_PATH,
   a2aMethodList,
@@ -57,6 +57,7 @@ import {
   memoryA2aStore,
 } from "../../../src/lib/a2a-jsonrpc";
 import { growthDiscovery, x402ListingPack } from "../../../src/lib/x402-growth";
+import { resolveTierRequest } from "../../../src/lib/x402-tiers";
 import { sealBaseline } from "../../../src/lib/seal-baseline";
 import {
   readSeal,
@@ -183,7 +184,11 @@ function isHealthPath(pathname: string): boolean {
 
 function isCatalogPath(pathname: string): boolean {
   const p = normalizePath(pathname);
-  return p === "/api/x402/catalog" || p === "/.well-known/x402.json";
+  return (
+    p === "/api/x402/catalog" ||
+    p === "/.well-known/x402.json" ||
+    p === "/.well-known/x402"
+  );
 }
 
 function isListingPath(pathname: string): boolean {
@@ -192,10 +197,6 @@ function isListingPath(pathname: string): boolean {
 
 function isGrowthPath(pathname: string): boolean {
   return normalizePath(pathname) === "/api/x402/growth";
-}
-
-function isFanoutPath(pathname: string): boolean {
-  return normalizePath(pathname) === "/.well-known/x402";
 }
 
 function isAgentCardPath(pathname: string): boolean {
@@ -241,6 +242,8 @@ function hydrateX402(env?: X402Env) {
     "X402_USDC_ASSET",
     "X402_PRICE_USD",
     "X402_DAILY_CAP_USD",
+    "PAYAI_API_KEY_ID",
+    "PAYAI_API_KEY_SECRET",
   ];
   for (const name of keys) {
     const value = env[name];
@@ -294,9 +297,18 @@ async function healthResponse(env?: X402Env): Promise<Response> {
   return json(200, { ...report, freeCalls: x402FreeCallsHealth(env) });
 }
 
-async function catalogResponse(env?: X402Env): Promise<Response> {
+async function catalogResponse(
+  env?: X402Env,
+  includeInstructions = false
+): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402Catalog(healthEnv(env)));
+  const catalog = await x402Catalog(healthEnv(env));
+  return json(
+    200,
+    includeInstructions
+      ? { ...catalog, instructions: signalFanoutInstructions() }
+      : catalog
+  );
 }
 
 async function listingResponse(env?: X402Env): Promise<Response> {
@@ -311,10 +323,6 @@ async function growthResponse(env?: X402Env): Promise<Response> {
   return json(200, growthDiscovery(health));
 }
 
-function fanoutResponse(): Response {
-  return json(200, x402ScanFanout());
-}
-
 async function agentCardResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   return json(200, await x402AgentCard(healthEnv(env)));
@@ -322,7 +330,9 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
 
 async function openApiResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402OpenApiDocument(healthEnv(env)));
+  const doc = await x402OpenApiDocument(healthEnv(env));
+  // CD-23: POST /api/x402/receipt ($0.01) lives in x402-receipt.ts.
+  return json(200, { ...doc, paths: { ...doc.paths, ...receiptOpenApiPaths() } });
 }
 
 function parseJsonObject(text: string): Record<string, unknown> {
@@ -419,7 +429,12 @@ function unpaidQuote(request: Request, env?: X402Env): Response {
   hydrateX402(env);
   const payTo = (env?.X402_PAY_TO || process.env.X402_PAY_TO || "").trim();
   const resource = new URL(request.url).toString();
-  const priceUsd = x402PriceUsd(env?.X402_PRICE_USD);
+  const tierReq = resolveTierRequest(
+    resource,
+    x402PriceUsd(env?.X402_PRICE_USD)
+  );
+  if (!tierReq.ok) return json(tierReq.status, tierReq.body);
+  const priceUsd = tierReq.priceUsd;
   if (!payTo) {
     return json(503, {
       error: "payments_not_configured",
@@ -445,7 +460,10 @@ async function agentVerify(
   hydrateX402(env);
   const payTo = (env?.X402_PAY_TO || process.env.X402_PAY_TO || "").trim();
   const resource = new URL(request.url).toString();
-  const priceUsd = x402PriceUsd(env?.X402_PRICE_USD);
+  const verifyUsd = x402PriceUsd(env?.X402_PRICE_USD);
+  const tierReq = resolveTierRequest(resource, verifyUsd);
+  if (!tierReq.ok) return json(tierReq.status, tierReq.body);
+  const priceUsd = tierReq.priceUsd;
   if (!payTo) {
     return json(503, {
       error: "payments_not_configured",
@@ -463,7 +481,12 @@ async function agentVerify(
   const proofHeader = readPaymentProofHeader(name => request.headers.get(name));
   const proof = parsePaymentHeader(proofHeader);
   if (!proof || !proofHeader) {
-    const free = await tryFreeCall(request, env, opts);
+    // The daily free allowance is the default (verify) tier only: the free
+    // body is the verify baseline, which is not what ping or evidence sell.
+    const free =
+      tierReq.tier === "verify"
+        ? await tryFreeCall(request, env, opts)
+        : { response: null, remaining: null };
     if (free.response) return free.response;
     return json(402, required.v2, {
       ...required.headers,
@@ -480,6 +503,8 @@ async function agentVerify(
     bodyText,
     resource,
     priceUsd,
+    tier: tierReq.tier,
+    verifyPriceUsd: verifyUsd,
     payTo,
     description: X402_RESOURCE_DESCRIPTION,
     env,
@@ -542,7 +567,8 @@ export async function tryHandleX402(
   }
 
   if (request.method === "GET" && isCatalogPath(url.pathname)) {
-    return catalogResponse(env);
+    const isWellKnown = normalizePath(url.pathname).startsWith("/.well-known/");
+    return catalogResponse(env, isWellKnown);
   }
 
   if (request.method === "GET" && isListingPath(url.pathname)) {
@@ -551,10 +577,6 @@ export async function tryHandleX402(
 
   if (request.method === "GET" && isGrowthPath(url.pathname)) {
     return growthResponse(env);
-  }
-
-  if (request.method === "GET" && isFanoutPath(url.pathname)) {
-    return fanoutResponse();
   }
 
   if (normalizePath(url.pathname) === A2A_RPC_PATH) {
