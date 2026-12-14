@@ -53,6 +53,7 @@ Required attestation fields:
 - `delivered_at`, `accepted_at`: timezone-aware ISO-8601 timestamps
 - `acceptance_evidence_sha256`: SHA-256 of the recipient's acceptance artifact
 - `signer_id`: independent HTTPS organization identifier
+- `key_id`: evaluator key identifier, included in the signed payload
 - `expires_at`
 
 The verifier requires the caller to supply the exact artifact bytes, exact
@@ -60,8 +61,7 @@ acceptance evidence bytes, expected delivery ID, expected recipient ID, and
 an out-of-band trust-pin map. The pin map binds signer ID to key ID and raw
 32-byte Ed25519 public key, with optional `valid_from` and `revoked_at`
 timestamps. Signer hostname parsing rejects the AuthiChain apex and its
-subdomains rather than relying on substring matching. A key embedded only in the submitted envelope is
-never trusted. AuthiChain's own domain is explicitly rejected as an independent
+subdomains rather than relying on substring matching. A key embedded only in the submitted envelope is never trusted. AuthiChain's own domain is explicitly rejected as an independent
 signer. Unknown keys, mismatched digests, wrong recipients/delivery IDs,
 invalid signatures, malformed or timezone-naive timestamps, future delivery or
 acceptance, and expired receipts all fail closed. The key-status pin rejects a
