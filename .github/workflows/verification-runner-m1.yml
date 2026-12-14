@@ -55,16 +55,18 @@ jobs:
         run: pnpm install --frozen-lockfile --prefer-offline
 
       # This runner has no /etc/subuid or /etc/subgid entries. Use a
-      # job-private graphroot and Podman's documented single-ID fallback.
-      # Image owners are squashed to the invoking unprivileged UID; no
-      # system-wide or shared AgentZ storage configuration is changed.
+      # temporary HOME with a job-private graphroot and Podman's documented
+      # single-ID fallback. Image owners are squashed to the invoking
+      # unprivileged UID; no system-wide or shared AgentZ storage changes.
       - name: Configure isolated single-ID rootless Podman storage
         if: runner.environment == 'self-hosted'
+        env:
+          HOME: ${{ runner.temp }}/authichain-m1-home
         run: |
           set -eu
           storage_root="${RUNNER_TEMP:?}/authichain-m1-podman"
-          mkdir -p "$storage_root"
-          storage_conf="$storage_root/storage.conf"
+          mkdir -p "$HOME/.config/containers" "$storage_root"
+          storage_conf="$HOME/.config/containers/storage.conf"
           cat > "$storage_conf" <<EOF
           [storage]
           driver = "overlay"
@@ -75,15 +77,16 @@ jobs:
           ignore_chown_errors = "true"
           EOF
           chmod 600 "$storage_conf"
-          printf 'CONTAINERS_STORAGE_CONF=%s\n' "$storage_conf" >> "$GITHUB_ENV"
-          export CONTAINERS_STORAGE_CONF="$storage_conf"
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = "true"
+          test "$(podman info --format '{{.Store.GraphRoot}}')" = "$storage_root/graphroot"
+          test "$(podman info --format '{{.Store.RunRoot}}')" = "$storage_root/runroot"
 
       # Dependency/image acquisition happens on the runner. The validation
       # container itself has no network and receives no auth file or secrets.
       - name: Pull versioned Node validation image (self-hosted)
         if: runner.environment == 'self-hosted'
         env:
+          HOME: ${{ runner.temp }}/authichain-m1-home
           VALIDATION_IMAGE: docker.io/library/node:22.23.4-bookworm-slim
         run: |
           set -eu
@@ -96,6 +99,7 @@ jobs:
       - name: Rootless Podman M1 + M2a validation (network disabled)
         if: runner.environment == 'self-hosted'
         env:
+          HOME: ${{ runner.temp }}/authichain-m1-home
           VALIDATION_IMAGE: docker.io/library/node:22.23.4-bookworm-slim
         run: |
           set -eu
@@ -160,6 +164,7 @@ jobs:
           case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
           podman_root="${RUNNER_TEMP:?}/authichain-m1-podman"
           case "$podman_root" in "${RUNNER_TEMP}"/authichain-m1-podman) rm -rf -- "$podman_root";; esac
+          rm -rf -- "$RUNNER_TEMP/authichain-m1-home"
           rm -f -- "$RUNNER_TEMP/authichain-m1-empty-auth.json"
           cd "$ws"
           find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +
