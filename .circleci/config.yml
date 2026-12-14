@@ -252,9 +252,11 @@ workflows:
             - runtime-db-attestation-postgres
           filters: *quality-branches
       - agentz-quality-gate:
+          # AgentZ has its own fast and comprehensive checks. The final
+          # main-quality-gate still waits for authichain-quality-gate too.
           requires:
-            - quality
             - agentz
+            - agentz-buyer-response
           filters: *quality-branches
       - main-quality-gate:
           requires:
