@@ -1,19 +1,21 @@
 """Offline verifier for independently signed buyer-delivery receipts.
 
 This verifier is deliberately separate from buyer_response.delivery_ready().
-A valid receipt proves one completed, recipient-accepted delivery; it does not
-by itself authorize payment collection, future delivery promises, or release.
-The trust pin must be supplied out-of-band by an operator independent of
-AuthiChain. No key is generated, fetched, or trusted by this module.
+It verifies a signed evidence claim against caller-supplied, out-of-band trust
+pins. It does not establish signer independence, recipient authority, delivery
+transport, durable replay uniqueness, payment authorization, or release.
 """
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import json
+import math
 import re
 from datetime import datetime, timezone
 from typing import Any, Mapping
+from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -23,7 +25,8 @@ OFFER_VERSION = "1"
 ATTESTATION_FIELDS = frozenset({
     "version", "attestation_id", "delivery_id", "offer_id", "offer_version",
     "recipient_id", "scope_sha256", "artifact_sha256", "delivered_at",
-    "accepted_at", "acceptance_evidence_sha256", "signer_id", "expires_at",
+    "accepted_at", "acceptance_evidence_sha256", "signer_id", "key_id",
+    "expires_at",
 })
 ENVELOPE_FIELDS = frozenset({"attestation", "signature"})
 HEX_256 = re.compile(r"^[a-f0-9]{64}$")
@@ -34,8 +37,57 @@ class DeliveryAttestationError(ValueError):
     """Receipt is malformed, untrusted, expired, or does not bind the delivery."""
 
 
+def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise DeliveryAttestationError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
+def parse_delivery_attestation(raw: bytes) -> dict[str, Any]:
+    """Strictly parse UTF-8 JSON, rejecting duplicate keys and non-finite numbers."""
+    if not isinstance(raw, bytes):
+        raise DeliveryAttestationError("envelope input must be UTF-8 bytes")
+    try:
+        parsed = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_pairs,
+            parse_constant=lambda value: (_ for _ in ()).throw(
+                DeliveryAttestationError(f"invalid JSON numeric constant: {value}")
+            ),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise DeliveryAttestationError("envelope must be valid UTF-8 JSON") from exc
+    if not isinstance(parsed, dict):
+        raise DeliveryAttestationError("envelope JSON root must be an object")
+    return parsed
+
+
+def _validate_json_values(value: Any) -> None:
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise DeliveryAttestationError("floating-point values are not allowed")
+        raise DeliveryAttestationError("floating-point values are not allowed")
+    if isinstance(value, list):
+        for item in value:
+            _validate_json_values(item)
+        return
+    if isinstance(value, dict):
+        if not all(isinstance(key, str) for key in value):
+            raise DeliveryAttestationError("JSON object keys must be strings")
+        for item in value.values():
+            _validate_json_values(item)
+        return
+    raise DeliveryAttestationError("attestation contains a non-JSON value")
+
+
 def _canonical_json(value: Any) -> bytes:
-    """Stable UTF-8 JSON for this schema (no floats, NaN, or duplicate keys)."""
+    """Canonical UTF-8 JSON: sorted keys, compact separators, no floats."""
+    _validate_json_values(value)
     try:
         return json.dumps(
             value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
@@ -52,7 +104,7 @@ def _timestamp(value: Any, field: str) -> datetime:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         raise DeliveryAttestationError(f"{field} must be an ISO-8601 timestamp") from None
-    if parsed.tzinfo is None:
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise DeliveryAttestationError(f"{field} must include a timezone")
     return parsed.astimezone(timezone.utc)
 
@@ -63,13 +115,35 @@ def _digest(value: Any, field: str) -> str:
     return value
 
 
-def _b64url_decode(value: Any) -> bytes:
+def _b64url_decode(value: Any, field: str) -> bytes:
     if not isinstance(value, str) or not B64URL.fullmatch(value):
-        raise DeliveryAttestationError("signature must be unpadded base64url")
+        raise DeliveryAttestationError(f"{field} must be unpadded base64url")
     try:
         return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-    except (ValueError, base64.binascii.Error):
-        raise DeliveryAttestationError("signature encoding is invalid") from None
+    except (ValueError, binascii.Error):
+        raise DeliveryAttestationError(f"{field} encoding is invalid") from None
+
+
+def _validate_signer_id(value: Any) -> str:
+    if not isinstance(value, str):
+        raise DeliveryAttestationError("signer_id must be an HTTPS organization identifier")
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        # Accessing port also validates malformed port syntax.
+        _ = parsed.port
+    except ValueError:
+        raise DeliveryAttestationError("signer_id URL is malformed") from None
+    if (
+        parsed.scheme.lower() != "https" or not hostname
+        or parsed.username is not None or parsed.password is not None
+        or parsed.query or parsed.fragment
+    ):
+        raise DeliveryAttestationError("signer_id must be a canonical HTTPS organization identifier")
+    host = hostname.rstrip(".").lower()
+    if host == "authichain.com" or host.endswith(".authichain.com"):
+        raise DeliveryAttestationError("AuthiChain cannot act as the independent delivery attestor")
+    return value
 
 
 def verify_delivery_attestation(
@@ -83,14 +157,15 @@ def verify_delivery_attestation(
     expected_recipient_id: str,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Verify an externally signed receipt against out-of-band trust pins.
+    """Verify a signed receipt against independently provisioned trust pins.
 
-    trusted_signers is provisioned independently and shaped as:
-      {signer_id: {"key_id": "...", "public_key_b64url": "<32-byte Ed25519 key>"}}
+    Trust pin shape:
+      {signer_id: {"key_id": "...", "public_key_b64url": "...",
+                   "valid_from": optional ISO-8601, "revoked_at": optional ISO-8601}}
 
-    The signature covers the complete attestation object. Both artifact bytes
-    and recipient acceptance evidence are hashed locally and compared with the
-    signed claims. A valid result is evidence of a completed delivery only.
+    The signed attestation includes key_id. Durable replay prevention must be
+    enforced by the stateful caller using attestation_id/delivery_id; this
+    stateless verifier intentionally does not claim uniqueness or consume IDs.
     """
     if not isinstance(envelope, dict) or set(envelope) != ENVELOPE_FIELDS:
         raise DeliveryAttestationError("envelope must contain exactly attestation and signature")
@@ -98,14 +173,14 @@ def verify_delivery_attestation(
     sig_obj = envelope["signature"]
     if not isinstance(claim, dict) or set(claim) != ATTESTATION_FIELDS:
         raise DeliveryAttestationError("attestation fields do not match the required schema")
-    if not isinstance(sig_obj, dict) or set(sig_obj) != {"key_id", "value"}:
-        raise DeliveryAttestationError("signature must contain exactly key_id and value")
+    if not isinstance(sig_obj, dict) or set(sig_obj) != {"value"}:
+        raise DeliveryAttestationError("signature must contain exactly value")
+    _canonical_json(claim)
 
-    signer_id, key_id = claim["signer_id"], sig_obj["key_id"]
-    if not isinstance(signer_id, str) or not signer_id.startswith("https://"):
-        raise DeliveryAttestationError("signer_id must be an HTTPS organization identifier")
-    if "authichain.com" in signer_id.lower():
-        raise DeliveryAttestationError("AuthiChain cannot act as the independent delivery attestor")
+    signer_id = _validate_signer_id(claim["signer_id"])
+    key_id = claim["key_id"]
+    if not isinstance(key_id, str) or not key_id.strip():
+        raise DeliveryAttestationError("key_id must be a non-empty string")
     pin = trusted_signers.get(signer_id) if isinstance(trusted_signers, Mapping) else None
     if not isinstance(pin, Mapping) or pin.get("key_id") != key_id:
         raise DeliveryAttestationError("signer or key is not present in the out-of-band trust pins")
@@ -115,9 +190,9 @@ def verify_delivery_attestation(
     for field in ("attestation_id", "delivery_id", "recipient_id"):
         if not isinstance(claim[field], str) or not claim[field].strip():
             raise DeliveryAttestationError(f"{field} must be a non-empty string")
-    if claim["delivery_id"] != expected_delivery_id:
+    if not isinstance(expected_delivery_id, str) or claim["delivery_id"] != expected_delivery_id:
         raise DeliveryAttestationError("delivery_id does not match the expected delivery")
-    if claim["recipient_id"] != expected_recipient_id:
+    if not isinstance(expected_recipient_id, str) or claim["recipient_id"] != expected_recipient_id:
         raise DeliveryAttestationError("recipient_id does not match the expected recipient")
 
     scope_hash = _digest(claim["scope_sha256"], "scope_sha256")
@@ -137,23 +212,29 @@ def verify_delivery_attestation(
     accepted = _timestamp(claim["accepted_at"], "accepted_at")
     expires = _timestamp(claim["expires_at"], "expires_at")
     clock = now or datetime.now(timezone.utc)
-    if clock.tzinfo is None:
+    if not isinstance(clock, datetime) or clock.tzinfo is None or clock.utcoffset() is None:
         raise DeliveryAttestationError("verification clock must be timezone-aware")
     clock = clock.astimezone(timezone.utc)
+    if delivered > clock:
+        raise DeliveryAttestationError("delivery timestamp is in the future")
     if delivered > accepted:
         raise DeliveryAttestationError("acceptance cannot precede delivery")
-    if expires <= accepted or clock > expires:
-        raise DeliveryAttestationError("attestation is expired or has an invalid expiry")
     if accepted > clock:
         raise DeliveryAttestationError("attestation acceptance timestamp is in the future")
+    if expires <= accepted or clock > expires:
+        raise DeliveryAttestationError("attestation is expired or has an invalid expiry")
 
-    public_key_text = pin.get("public_key_b64url")
-    if not isinstance(public_key_text, str):
-        raise DeliveryAttestationError("trusted signer pin has no public key")
-    raw_key = _b64url_decode(public_key_text)
+    valid_from = pin.get("valid_from")
+    revoked_at = pin.get("revoked_at")
+    if valid_from is not None and delivered < _timestamp(valid_from, "trusted key valid_from"):
+        raise DeliveryAttestationError("trusted signer key was not yet valid at delivery")
+    if revoked_at is not None and delivered >= _timestamp(revoked_at, "trusted key revoked_at"):
+        raise DeliveryAttestationError("trusted signer key was revoked at delivery")
+
+    raw_key = _b64url_decode(pin.get("public_key_b64url"), "trusted public key")
     if len(raw_key) != 32:
         raise DeliveryAttestationError("trusted Ed25519 public key must be 32 bytes")
-    signature = _b64url_decode(sig_obj["value"])
+    signature = _b64url_decode(sig_obj["value"], "signature")
     if len(signature) != 64:
         raise DeliveryAttestationError("Ed25519 signature must be 64 bytes")
     try:
