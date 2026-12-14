@@ -21,8 +21,8 @@
 /** Path prefix. Only /x/<token> matches; /x and /x/ fall through to the generic 404. */
 export const SAMPLE_PASSPORT_PREFIX = "/x/";
 
-/** base64url of 16 random bytes is 22 characters; anything shorter is refused. */
-export const SAMPLE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,}$/;
+/** base64url of 16 random bytes is 22 characters; shorter or longer than 64 is refused (no KV read). */
+export const SAMPLE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
 
 /** Stored HTML must carry this exact tag, or the route fails closed. */
 export const SAMPLE_ROBOTS_META =
@@ -73,6 +73,20 @@ export function samplePassportHeaders(): Record<string, string> {
 }
 
 /**
+ * Adds the privacy headers to the Worker's standard 404 so that every response
+ * from this route, refusals included, says noindex and never leaks the token in
+ * a Referer. The body is untouched, so a refusal still reads as any other 404.
+ */
+export function withSampleRefusalHeaders(res: Response): Response {
+  const out = new Response(res.body, res);
+  out.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  out.headers.set("Referrer-Policy", "no-referrer");
+  out.headers.set("Cache-Control", "private, no-store");
+  out.headers.set("CDN-Cache-Control", "no-store");
+  return out;
+}
+
+/**
  * Handles one /x/<token> request. `miss` builds the Worker's standard 404 for
  * this request, so every refusal is byte-identical to any other unknown path.
  * Any method other than GET or HEAD gets that same 404, as an unknown path
@@ -81,8 +95,9 @@ export function samplePassportHeaders(): Record<string, string> {
 export async function handleSamplePassport(
   request: Request,
   env: SamplePassportEnv,
-  miss: () => Response
+  missRaw: () => Response
 ): Promise<Response> {
+  const miss = (): Response => withSampleRefusalHeaders(missRaw());
   if (request.method !== "GET" && request.method !== "HEAD") return miss();
   const pathname = new URL(request.url).pathname;
   if (!pathname.startsWith(SAMPLE_PASSPORT_PREFIX)) return miss();

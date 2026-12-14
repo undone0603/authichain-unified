@@ -75,8 +75,57 @@ test("an unknown token is byte-identical to the generic 404 of an unknown path",
   // The generic 404 page echoes the requested path, so only that differs.
   assert.equal(body, genericBody.split(`/y/${TOKEN}`).join(`/x/${TOKEN}`));
   assert.ok(body.includes("This page does not exist"));
-  assert.deepEqual(sortedHeaders(missed), sortedHeaders(generic));
-  assert.equal(missed.headers.get("x-robots-tag"), null);
+  const stripped = sortedHeaders(missed).filter(
+    ([k]) => !["x-robots-tag", "referrer-policy", "cache-control"].includes(k)
+  );
+  const genericStripped = sortedHeaders(generic).filter(
+    ([k]) => !["x-robots-tag", "referrer-policy", "cache-control"].includes(k)
+  );
+  assert.deepEqual(stripped, genericStripped);
+  assert.equal(
+    missed.headers.get("x-robots-tag"),
+    "noindex, nofollow, noarchive"
+  );
+  assert.equal(missed.headers.get("referrer-policy"), "no-referrer");
+});
+
+test("every /x/ refusal carries the privacy headers, including bare /x/ and the markdown 404", async () => {
+  const env = envWith(kvWith({}));
+  const long = "a".repeat(65);
+  const kv = kvWith({ [long]: GOOD_HTML });
+  const requests: [string, Promise<Response>][] = [
+    ["unknown", call(`/x/${TOKEN}`, env)],
+    ["bare", call("/x/", env)],
+    ["short", call("/x/short", env)],
+    [
+      "markdown unknown",
+      call(`/x/${TOKEN}`, env, { headers: { Accept: "text/markdown" } }),
+    ],
+    [
+      "markdown bare",
+      call("/x/", env, { headers: { Accept: "text/markdown" } }),
+    ],
+    ["long", call(`/x/${long}`, envWith(kv))],
+    ["no binding", call(`/x/${TOKEN}`, envWith())],
+    ["POST", call(`/x/${TOKEN}`, env, { method: "POST", body: "x" })],
+  ];
+  for (const [name, pending] of requests) {
+    const res = await pending;
+    assert.equal(res.status, 404, name);
+    assert.equal(
+      res.headers.get("x-robots-tag"),
+      "noindex, nofollow, noarchive",
+      name
+    );
+    assert.equal(res.headers.get("referrer-policy"), "no-referrer", name);
+    assert.equal(res.headers.get("cache-control"), "private, no-store", name);
+    assert.equal(res.headers.get("cdn-cache-control"), "no-store", name);
+  }
+  const md = await call(`/x/${TOKEN}`, env, {
+    headers: { Accept: "text/markdown" },
+  });
+  assert.match(md.headers.get("content-type") ?? "", /markdown/);
+  assert.deepEqual(kv.calls, []);
 });
 
 test("a binding that is not set, a bad token and a page without the footer all 404 like any other path", async () => {
@@ -110,7 +159,10 @@ test("POST and other methods are the generic 404 with no KV read; HEAD works", a
   for (const method of ["POST", "PUT", "DELETE"]) {
     const res = await call(`/x/${TOKEN}`, env, { method, body: "x" });
     assert.equal(res.status, 404, method);
-    assert.equal(res.headers.get("x-robots-tag"), null);
+    assert.equal(
+      res.headers.get("x-robots-tag"),
+      "noindex, nofollow, noarchive"
+    );
   }
   assert.deepEqual(kv.calls, []);
 });

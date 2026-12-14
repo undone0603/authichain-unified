@@ -14,7 +14,8 @@
  *   1. the exact robots meta tag
  *   2. the exact removal footer sentence
  *   3. no <script> tag
- *   4. no external resource: no http(s):// or protocol-relative src/href/data/
+ *   4. no <meta http-equiv="refresh"> and no <base> tag
+ *   5. no external resource: no http(s):// or protocol-relative src/href/data/
  *      srcset/poster on link, img, iframe, object, embed, source, video,
  *      audio or input tags, and no external url() or @import in CSS
  * Any page that names a third party needs Zac's go before it is put.
@@ -28,7 +29,7 @@ export const REMOVAL_FOOTER =
   "Want this removed? Reply 'remove' and we delete it within 2 business days.";
 export const TTL_SECONDS = 2592000; // 30 days
 export const BINDING = "SAMPLE_PASSPORT_KV";
-export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,}$/;
+export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
 
 /** base64url (no padding) of 16 bytes from crypto.getRandomValues = 22 chars, 128 bits. */
 export function generateToken(cryptoImpl = globalThis.crypto) {
@@ -71,6 +72,11 @@ export function validateSampleHtml(html) {
   if (/url\(\s*["']?\s*(?:https?:)?\/\//i.test(html))
     problems.push("external url() in CSS");
   if (/@import\b/i.test(html)) problems.push("@import in CSS");
+  // A meta refresh is the one redirect the CSP does not stop; <base> is
+  // already blocked by base-uri 'none' but is refused here as well.
+  if (/<meta\b[^>]*http-equiv\s*=\s*["']?refresh/i.test(html))
+    problems.push("meta refresh");
+  if (/<base\b/i.test(html)) problems.push("<base tag");
   return problems;
 }
 

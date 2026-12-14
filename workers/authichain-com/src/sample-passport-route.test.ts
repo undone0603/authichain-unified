@@ -147,14 +147,62 @@ describe("handleSamplePassport", () => {
     for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
       const res = await call(`/x/${TOKEN}`, kv, { method, body: "x" });
       expect(res.status, method).toBe(404);
-      expect(res.headers.get("x-robots-tag"), method).toBeNull();
+      expect(res.headers.get("x-robots-tag"), method).toBe(
+        "noindex, nofollow, noarchive"
+      );
     }
     expect(kv.get).not.toHaveBeenCalled();
+  });
+
+  it("a 65-character token is a miss with no KV read", async () => {
+    const long = "a".repeat(65);
+    const kv = kvWith({ [long]: GOOD_HTML });
+    const res = await call(`/x/${long}`, kv);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe(MISS_BODY);
+    expect(kv.get).not.toHaveBeenCalled();
+    const ok = "a".repeat(64);
+    const kv64 = kvWith({ [ok]: GOOD_HTML });
+    expect((await call(`/x/${ok}`, kv64)).status).toBe(200);
+  });
+
+  it("every refusal carries the noindex, no-referrer and no-store headers", async () => {
+    const throwing = {
+      get: vi.fn(async () => {
+        throw new Error("down");
+      }),
+    };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const noFooter = GOOD_HTML.replace(SAMPLE_REMOVAL_FOOTER, "");
+    const cases: [string, Promise<Response>][] = [
+      ["unknown token", call(`/x/${TOKEN}`, kvWith({}))],
+      ["bare /x/", call("/x/", kvWith({}))],
+      ["short token", call("/x/short", kvWith({}))],
+      ["long token", call(`/x/${"a".repeat(65)}`, kvWith({}))],
+      ["no binding", call(`/x/${TOKEN}`)],
+      ["kv error", call(`/x/${TOKEN}`, throwing)],
+      ["no footer", call(`/x/${TOKEN}`, kvWith({ [TOKEN]: noFooter }))],
+      ["POST", call(`/x/${TOKEN}`, kvWith({}), { method: "POST", body: "x" })],
+    ];
+    for (const [name, pending] of cases) {
+      const res = await pending;
+      expect(res.status, name).toBe(404);
+      expect(res.headers.get("x-robots-tag"), name).toBe(
+        "noindex, nofollow, noarchive"
+      );
+      expect(res.headers.get("referrer-policy"), name).toBe("no-referrer");
+      expect(res.headers.get("cache-control"), name).toBe("private, no-store");
+      expect(res.headers.get("cdn-cache-control"), name).toBe("no-store");
+      expect(await res.text(), name).toBe(MISS_BODY);
+    }
+    err.mockRestore();
   });
 
   it("the token pattern accepts 22+ base64url and nothing else", () => {
     expect(SAMPLE_TOKEN_PATTERN.test(TOKEN)).toBe(true);
     expect(SAMPLE_TOKEN_PATTERN.test(TOKEN + "x")).toBe(true);
+    expect(SAMPLE_TOKEN_PATTERN.test("a".repeat(64))).toBe(true);
+    expect(SAMPLE_TOKEN_PATTERN.test("a".repeat(65))).toBe(false);
     expect(SAMPLE_TOKEN_PATTERN.test(TOKEN.slice(1))).toBe(false);
     expect(SAMPLE_TOKEN_PATTERN.test(TOKEN + "=")).toBe(false);
     expect(SAMPLE_TOKEN_PATTERN.test(TOKEN + "\n")).toBe(false);
@@ -231,6 +279,31 @@ describe("operator script put-sample-passport.mjs", () => {
       )
     ).toBe(true);
     expect(bad("")).toBe(true);
+    expect(
+      bad(
+        GOOD_HTML.replace(
+          "<head>",
+          '<head><meta http-equiv="refresh" content="0;url=https://x.example/">'
+        )
+      )
+    ).toBe(true);
+    expect(
+      bad(
+        GOOD_HTML.replace(
+          "<head>",
+          "<head><META HTTP-EQUIV='Refresh' content='5'>"
+        )
+      )
+    ).toBe(true);
+    expect(
+      bad(
+        GOOD_HTML.replace("<head>", "<head><meta content=0 http-equiv=refresh>")
+      )
+    ).toBe(true);
+    expect(
+      bad(GOOD_HTML.replace("<head>", '<head><base href="https://x.example/">'))
+    ).toBe(true);
+    expect(bad(GOOD_HTML.replace("<head>", "<head><BASE href=/>"))).toBe(true);
   });
 
   it("allows data: images", () => {
