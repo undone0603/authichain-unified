@@ -14,6 +14,7 @@ from agentz.integrations.delivery_attestation import (
 
 ARTIFACT = b"fixture: exact delivered 25-record report\n"
 ACCEPTANCE = b"fixture: recipient accepted delivery D-001\n"
+SCOPE = b"25 public records; one report"
 NOW = datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)
 
 
@@ -116,8 +117,8 @@ def test_authichain_cannot_self_attest(signed_fixture):
 
 def test_modified_claim_invalidates_signature(signed_fixture):
     envelope, pins = signed_fixture
-    envelope["attestation"]["scope_sha256"] = hashlib.sha256(b"tampered scope").hexdigest()
-    with pytest.raises(DeliveryAttestationError, match="scope digest mismatch"):
+    envelope["attestation"]["attestation_id"] = "attest-D-TAMPERED"
+    with pytest.raises(DeliveryAttestationError, match="signature is invalid"):
         verify(envelope, pins)
 
 
