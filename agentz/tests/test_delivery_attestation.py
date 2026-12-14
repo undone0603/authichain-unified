@@ -9,8 +9,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agentz.integrations.delivery_attestation import (
-    DeliveryAttestationError, OFFER_ID, parse_delivery_attestation,
-    verify_delivery_attestation,
+    DeliveryAttestationError, DeliveryAttestationReplayError, OFFER_ID,
+    parse_delivery_attestation, verify_delivery_attestation,
+    verify_and_consume_delivery_attestation,
 )
 
 ARTIFACT = b"fixture: exact delivered 25-record report\n"
@@ -66,7 +67,7 @@ def signed_fixture():
 
 def verify(envelope, pins):
     return verify_delivery_attestation(
-        envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
+            canonical(envelope), artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
         trusted_signers=pins, expected_delivery_id="D-001",
         expected_recipient_id="buyer:fixture-001", now=NOW,
     )
@@ -86,7 +87,7 @@ def test_tampered_report_bytes_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="artifact digest mismatch"):
         verify_delivery_attestation(
-            envelope, artifact=ARTIFACT + b"tampered", acceptance_evidence=ACCEPTANCE, scope=SCOPE,
+            canonical(envelope), artifact=ARTIFACT + b"tampered", acceptance_evidence=ACCEPTANCE, scope=SCOPE,
             trusted_signers=pins, expected_delivery_id="D-001",
             expected_recipient_id="buyer:fixture-001", now=NOW,
         )
@@ -96,7 +97,7 @@ def test_tampered_acceptance_evidence_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="acceptance evidence digest mismatch"):
         verify_delivery_attestation(
-            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE + b"tampered", scope=SCOPE,
+            canonical(envelope), artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE + b"tampered", scope=SCOPE,
             trusted_signers=pins, expected_delivery_id="D-001",
             expected_recipient_id="buyer:fixture-001", now=NOW,
         )
@@ -106,7 +107,7 @@ def test_tampered_scope_bytes_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="scope digest mismatch"):
         verify_delivery_attestation(
-            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE + b" altered",
+            canonical(envelope), artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE + b" altered",
             trusted_signers=pins, expected_delivery_id="D-001",
             expected_recipient_id="buyer:fixture-001", now=NOW,
         )
@@ -122,7 +123,7 @@ def test_wrong_delivery_id_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="delivery_id"):
         verify_delivery_attestation(
-            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
+            canonical(envelope), artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
             trusted_signers=pins, expected_delivery_id="D-OTHER",
             expected_recipient_id="buyer:fixture-001", now=NOW,
         )
@@ -132,7 +133,7 @@ def test_wrong_recipient_id_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="recipient_id"):
         verify_delivery_attestation(
-            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
+            canonical(envelope), artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
             trusted_signers=pins, expected_delivery_id="D-001",
             expected_recipient_id="buyer:OTHER", now=NOW,
         )
@@ -266,3 +267,79 @@ def test_replay_is_explicitly_a_stateful_caller_responsibility(signed_fixture):
     envelope, pins = signed_fixture
     assert verify(envelope, pins)["valid"] is True
     assert verify(envelope, pins)["valid"] is True
+
+
+
+def test_verifier_requires_raw_bytes_and_rejects_duplicate_keys_at_entrypoint(signed_fixture):
+    envelope, pins = signed_fixture
+    raw = canonical(envelope)
+    assert verify_delivery_attestation(
+        raw, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
+        trusted_signers=pins, expected_delivery_id="D-001",
+        expected_recipient_id="buyer:fixture-001", now=NOW,
+    )["valid"] is True
+    duplicate = b'{"attestation":{},"attestation":{},"signature":{}}'
+    with pytest.raises(DeliveryAttestationError, match="duplicate JSON object key"):
+        verify_delivery_attestation(
+            duplicate, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
+            trusted_signers=pins, expected_delivery_id="D-001",
+            expected_recipient_id="buyer:fixture-001", now=NOW,
+        )
+
+
+def test_durable_replay_rpc_consumes_once_and_binds_receipt(signed_fixture):
+    envelope, pins = signed_fixture
+    calls = []
+    def rpc(name, params):
+        calls.append((name, params))
+        return True
+    result = verify_and_consume_delivery_attestation(
+        canonical(envelope), artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE,
+        scope=SCOPE, trusted_signers=pins, expected_delivery_id="D-001",
+        expected_recipient_id="buyer:fixture-001", replay_rpc=rpc, now=NOW,
+    )
+    assert result["replay_status"] == "first_use_durably_consumed"
+    assert len(calls) == 1
+    assert calls[0][0] == "consume_delivery_attestation"
+    assert calls[0][1]["p_attestation_id"] == "attest-D-001"
+    assert calls[0][1]["p_delivery_id"] == "D-001"
+    assert calls[0][1]["p_receipt_sha256"] == hashlib.sha256(canonical(envelope)).hexdigest()
+
+
+def test_duplicate_durable_replay_fails_closed(signed_fixture):
+    envelope, pins = signed_fixture
+    with pytest.raises(DeliveryAttestationReplayError, match="already consumed"):
+        verify_and_consume_delivery_attestation(
+            canonical(envelope), artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE,
+            scope=SCOPE, trusted_signers=pins, expected_delivery_id="D-001",
+            expected_recipient_id="buyer:fixture-001", replay_rpc=lambda _name, _params: False,
+            now=NOW,
+        )
+
+
+def test_durable_replay_store_unavailable_fails_closed(signed_fixture):
+    envelope, pins = signed_fixture
+    def unavailable(_name, _params):
+        raise ConnectionError("database down")
+    with pytest.raises(DeliveryAttestationReplayError, match="store unavailable"):
+        verify_and_consume_delivery_attestation(
+            canonical(envelope), artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE,
+            scope=SCOPE, trusted_signers=pins, expected_delivery_id="D-001",
+            expected_recipient_id="buyer:fixture-001", replay_rpc=unavailable, now=NOW,
+        )
+
+
+def test_invalid_receipt_never_calls_durable_replay_rpc(signed_fixture):
+    envelope, pins = signed_fixture
+    calls = []
+    def rpc(name, params):
+        calls.append((name, params))
+        return True
+    with pytest.raises(DeliveryAttestationError, match="artifact digest mismatch"):
+        verify_and_consume_delivery_attestation(
+            canonical(envelope), artifact=ARTIFACT + b"tamper",
+            acceptance_evidence=ACCEPTANCE, scope=SCOPE, trusted_signers=pins,
+            expected_delivery_id="D-001", expected_recipient_id="buyer:fixture-001",
+            replay_rpc=rpc, now=NOW,
+        )
+    assert calls == []
