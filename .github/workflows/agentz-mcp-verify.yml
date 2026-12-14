@@ -40,7 +40,7 @@ jobs:
         timeout-minutes: 15
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install --disable-pip-version-check 'mcp>=1,<2' pytest
+          .venv/bin/pip install --disable-pip-version-check 'mcp>=1,<2' 'cryptography==48.0.1' pytest
       - name: Run AgentZ focused tests
         run: |
           .venv/bin/python -m pytest -q agentz/tests/test_agentz_capability_policy.py
@@ -49,6 +49,7 @@ jobs:
           .venv/bin/python -m pytest -q agentz/tests/test_agentz_code_proposals.py
           .venv/bin/python -m pytest -q agentz/tests/test_agentz_mcp_readiness.py
           .venv/bin/python -m pytest -q agentz/tests/test_ping_claw_agentz.py
+          .venv/bin/python -m pytest -q agentz/tests/test_delivery_attestation.py
       - name: AgentZ edge and scheduler Node integration tests
         run: |
           node --test agentz/cloudflare-mcp/worker-runtime.test.mjs agentz/cloudflare-mcp/automation-integration.test.mjs
