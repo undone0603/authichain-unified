@@ -57,7 +57,7 @@ jobs:
       # Dependency acquisition stays in the workflow runner. All appraisal,
       # tests, typechecking, lint, and formatting execute inside an ephemeral
       # rootless container with no network and no inherited host credentials.
-      - name: Pull pinned Node validation image (self-hosted)
+      - name: Pull versioned Node validation image (self-hosted)
         if: runner.environment == 'self-hosted'
         env:
           VALIDATION_IMAGE: docker.io/library/node:22.23.4-bookworm-slim
@@ -79,8 +79,6 @@ jobs:
           esac
           podman run --rm --pull=never \
             --network=none \
-            --userns=keep-id \
-            --user "$(id -u):$(id -g)" \
             --read-only \
             --cap-drop=all \
             --security-opt=no-new-privileges \
