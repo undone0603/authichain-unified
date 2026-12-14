@@ -36,10 +36,12 @@ The signature object has exactly `value`. The attestation object itself includes
 `key_id`, so key identity is covered by the Ed25519 signature. The signature
 covers UTF-8 canonical JSON of the complete attestation object, with sorted
 keys, compact separators, Unicode preserved, and no floating-point values.
-The verifier exposes `parse_delivery_attestation()` for strict UTF-8 JSON
-parsing with duplicate-object-key and non-finite-number rejection. Callers
-must use this parser at the untrusted JSON boundary rather than ordinary
-`json.loads()`.
+`verify_delivery_attestation()` accepts only the original UTF-8 JSON bytes
+and invokes `parse_delivery_attestation()` internally. It rejects already
+parsed objects, so callers cannot bypass duplicate-key rejection at the
+untrusted JSON boundary. Duplicate object keys and non-finite numbers fail
+before signature verification. Signer identifiers must be canonical HTTPS
+origins without credentials, ports, paths, queries, or fragments.
 
 Required attestation fields:
 
