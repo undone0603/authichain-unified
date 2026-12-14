@@ -163,8 +163,28 @@ jobs:
           ws="${GITHUB_WORKSPACE:?}"
           case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
           podman_root="${RUNNER_TEMP:?}/authichain-m1-podman"
-          case "$podman_root" in "${RUNNER_TEMP}"/authichain-m1-podman) rm -rf -- "$podman_root";; esac
-          rm -rf -- "$RUNNER_TEMP/authichain-m1-home"
+          podman_home="${RUNNER_TEMP:?}/authichain-m1-home"
+          if [ -f "$podman_home/.config/containers/storage.conf" ]; then
+            HOME="$podman_home" podman system reset --force || echo "::warning::Podman reset did not fully clear the temporary store"
+          fi
+          case "$podman_root" in
+            "${RUNNER_TEMP}"/authichain-m1-podman)
+              if [ -d "$podman_root" ]; then
+                find "$podman_root" -type d -exec chmod u+rwx {} +
+                rm -rf -- "$podman_root"
+              fi
+              ;;
+            *) echo "::error::refusing unexpected Podman graphroot path"; exit 1 ;;
+          esac
+          case "$podman_home" in
+            "${RUNNER_TEMP}"/authichain-m1-home)
+              if [ -d "$podman_home" ]; then
+                find "$podman_home" -type d -exec chmod u+rwx {} +
+                rm -rf -- "$podman_home"
+              fi
+              ;;
+            *) echo "::error::refusing unexpected Podman HOME path"; exit 1 ;;
+          esac
           rm -f -- "$RUNNER_TEMP/authichain-m1-empty-auth.json"
           cd "$ws"
           find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +
