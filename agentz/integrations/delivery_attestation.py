@@ -142,8 +142,8 @@ def _validate_signer_id(value: Any) -> str:
         raise DeliveryAttestationError("signer_id must be a canonical HTTPS organization identifier")
     host = hostname.lower()
     if (
-        parsed.netloc != host or parsed.path not in ("", "/")
-        or value != f"https://{host}"
+        host.endswith(".") or parsed.netloc != host
+        or parsed.path not in ("", "/") or value != f"https://{host}"
     ):
         raise DeliveryAttestationError("signer_id must be a canonical HTTPS origin without path or port")
     if host == "authichain.com" or host.endswith(".authichain.com"):
