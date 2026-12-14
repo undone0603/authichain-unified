@@ -77,6 +77,7 @@ def verify_delivery_attestation(
     *,
     artifact: bytes,
     acceptance_evidence: bytes,
+    scope: bytes,
     trusted_signers: Mapping[str, Mapping[str, str]],
     expected_delivery_id: str,
     expected_recipient_id: str,
@@ -122,8 +123,11 @@ def verify_delivery_attestation(
     scope_hash = _digest(claim["scope_sha256"], "scope_sha256")
     artifact_hash = _digest(claim["artifact_sha256"], "artifact_sha256")
     acceptance_hash = _digest(claim["acceptance_evidence_sha256"], "acceptance_evidence_sha256")
+    actual_scope_hash = hashlib.sha256(scope).hexdigest()
     actual_artifact_hash = hashlib.sha256(artifact).hexdigest()
     actual_acceptance_hash = hashlib.sha256(acceptance_evidence).hexdigest()
+    if scope_hash != actual_scope_hash:
+        raise DeliveryAttestationError("agreed scope digest mismatch")
     if artifact_hash != actual_artifact_hash:
         raise DeliveryAttestationError("delivered artifact digest mismatch")
     if acceptance_hash != actual_acceptance_hash:
