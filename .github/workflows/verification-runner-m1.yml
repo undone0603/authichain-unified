@@ -21,25 +21,27 @@ concurrency:
 jobs:
   m1:
     name: Strict typecheck, tests, lint and format
-    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Restore full tree after sparse checkout
-        run: |
-          git sparse-checkout disable
-          git reset --hard HEAD
-          test -f package.json
-      - name: Use runner Node and pnpm
-        run: bash scripts/ci/use-runner-pnpm.sh
+      - name: Install pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: "10.28.2"
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+          cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
       - name: Strict package typecheck
         run: pnpm exec tsc --noEmit -p packages/verification-runner/tsconfig.json
       - name: Runner fixture and adversarial tests
-        run: pnpm exec vitest run packages/verification-runner/tests/runner.test.ts
+        run: pnpm exec vitest run packages/verification-runner/tests
       - name: Runner ESLint (including ignored workspace files)
         run: pnpm exec eslint --no-ignore packages/verification-runner/src packages/verification-runner/tests
       - name: Runner formatting

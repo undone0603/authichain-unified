@@ -1,6 +1,6 @@
-# Shared Verification Runner — M1 architecture
+# Shared Verification Runner — M1 / M2a architecture
 
-**Status:** M1 fixture-driven core implementation. Not a live scanner, production integration, certification, or independent acceptance. Keep public exposure and Stripe inactive until the M4 commercial gate.
+**Status:** M1 shared appraisal core plus M2a GET-only public HTTPS collector foundation. M2a is not yet a production scanner or live service integration. No independent acceptance or customer delivery is claimed. Keep public exposure and Stripe inactive until the M4 commercial gate.
 
 ## Design intent
 
@@ -68,13 +68,15 @@ Before a live collector is considered, a separate security review must cover: pu
 ## Milestone sequence
 
 - **M1 — shared engine:** deterministic profiles, normalized evidence, fail-closed states, report provenance and hash. Fixture tests only.
-- **M2 — constrained collector:** separately reviewed network/runtime collectors, SSRF-safe egress, real observations, bounded resource controls and replayable output. Still no buyer charge or public activation.
+- **M2a — GET-only public HTTPS foundation (implemented):** strict target policy, public IPv4 DNS pinning, no redirects or credentials, bounded GET transport, atomic grant-reservation interface, and hash-bound HTTP/x402 observations. Fixture-only validation; authoritative grant service not wired.
+- **M2b — protocol/runtime collectors:** separately authorized MCP POST discovery/tools-list, AgentZ runtime evidence and marketplace-specific read-only adapters.
+- **M2c — evidence lifecycle:** durable storage, reproducible replay, delivery records and independent custody/acceptance evidence; still no buyer charge or public activation.
 - **M3 — independent evidence:** exact-byte external custody, independent reproduction/falsification, attributable receipt, and separate delivery/acceptance workflow tests.
 - **M4 — commercial activation:** only after explicit owner approval, customer scope/authorization, security/review gates, tax/product review, successful non-test settlement, delivery and acceptance evidence. Until then keep Stripe objects inactive and checkout unavailable.
 
 ## M1 tests
 
-The package test suite uses fixtures to cover valid stateless MCP/x402 v2 appraisal, legacy initialize profile compatibility, missing x402, body-only x402 rejection, adapter errors, missing-plus-error combinations, duplicate observation ambiguity, malformed JSON-RPC IDs and per-request metadata, invalid/duplicate tool schemas, unsafe URL locator rejection, report digest stability, and cross-surface AgentZ/marketplace adapter interoperability. Passing fixture tests establish deterministic behavior of the engine only.
+The package test suite covers stateless MCP/x402 v2 appraisal, legacy initialize compatibility, missing/error/ambiguous evidence, malformed JSON-RPC IDs and per-request metadata, invalid/duplicate tool schemas, report digest stability, cross-surface AgentZ/marketplace adapter interoperability, and M2a egress-policy/collector tests. Collector tests inject DNS and transport; they do not contact live services. Passing tests prove deterministic behavior against fakes, not safe production egress or an operational authorization backend.
 
 ## Protocol reference baseline
 
@@ -84,3 +86,27 @@ The package test suite uses fixtures to cover valid stateless MCP/x402 v2 apprai
 - x402 v2 HTTP transport: https://github.com/x402-foundation/x402/blob/main/specs/transports-v2/http.md; core `PaymentRequired` schema: https://github.com/x402-foundation/x402/blob/main/specs/x402-specification-v2.md.
 
 Profiles are deliberately version-pinned. When a specification changes, add a new profile version and tests; do not silently mutate the meaning of an existing profile ID/version.
+
+## M2a collector boundary
+
+The M2a collector is GET-only. It requires an injected `authorizeAndConsume` grant adapter that atomically binds owner/customer subject, exact canonical URL, method, purpose, expiry and quota and returns a durable reservation receipt. The package contains this contract, not the authoritative grant service. If that backend is absent, the collector cannot be used; do not substitute the test verifier in production. Failed attempts after a reservation may consume quota.
+
+DNS is resolved through A records. Any non-public answer rejects the full set; one validated public IPv4 is pinned for the TCP connection and the original hostname is used for TLS SNI and certificate-name checking. IPv6 is rejected. No redirect is followed; caller credentials, cookies and custom headers are not sent. Response headers are allowlisted, the body is bounded and SHA-256 hashed, and a 402 yields an unpaid x402 observation only.
+
+Defaults are a 5-second deadline, 64 KiB body, two concurrent requests per collector instance, one per host, and four requests per host per rolling minute. Rate/concurrency counters are in-process; they are not distributed egress controls. A production deployment must share one collector instance per worker and enforce global egress/rate policy separately.
+
+M2a does not implement MCP POST requests, AgentZ runtime acquisition, marketplace API adapters, durable report storage, independent custody or customer delivery. Tests inject DNS and transport; no live endpoint was contacted. Keep public activation and Stripe inactive.
+
+The IPv4 special-purpose denylist is checked against the [IANA IPv4 Special-Purpose Address Registry](https://www.iana.org/assignments/iana-ipv4-special-registry). Registered special-purpose entries marked globally reachable (including AS112/AMT and `192.175.48.0/24`) are not rejected solely for being special-purpose; `192.0.0.0/24` is conservatively blocked as a whole. IANA cautions that registry entries do not guarantee routability in every local or global context.
+
+## M2a collector boundary
+
+The M2a collector is GET-only. It requires an injected `authorizeAndConsume` grant adapter that atomically binds owner/customer subject, exact canonical URL, method, purpose, expiry and quota and returns a durable reservation receipt. The package contains this contract, not the authoritative grant service. If that backend is absent, the collector cannot be used; do not substitute the test verifier in production. Failed attempts after a reservation may consume quota.
+
+DNS is resolved through A records. Any non-public answer rejects the full set; one validated public IPv4 is pinned for the TCP connection and the original hostname is used for TLS SNI and certificate-name checking. IPv6 is rejected. No redirect is followed; caller credentials, cookies and custom headers are not sent. Response headers are allowlisted, body size is capped, and SHA-256 is recorded. A 402 yields an unpaid x402 challenge observation only.
+
+Defaults are a 5-second deadline, 64 KiB body, two concurrent requests per collector instance, one per host, and four requests per host per rolling minute. Rate/concurrency counters are in-process; they are not distributed egress controls. A production deployment must separately enforce global egress/rate policy.
+
+M2a does not implement MCP POST requests, AgentZ runtime acquisition, marketplace API adapters, durable report storage, independent custody or customer delivery. Tests inject DNS and transport; no live endpoint was contacted. Keep public activation and Stripe inactive.
+
+The IPv4 denylist is checked against the [IANA IPv4 Special-Purpose Address Registry](https://www.iana.org/assignments/iana-ipv4-special-registry). Entries marked globally reachable (including AS112/AMT and `192.175.48.0/24`) are not rejected solely for being special-purpose; `192.0.0.0/24` is conservatively blocked as a whole. The registry does not guarantee routability in every local or global context.
