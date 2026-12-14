@@ -1,0 +1,54 @@
+name: Verification runner M1
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/verification-runner-m1.yml"
+      - "packages/verification-runner/**"
+      - "tsconfig.json"
+      - "vitest.config.ts"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-runner-m1-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  m1:
+    name: Strict typecheck, tests, lint and format
+    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Restore full tree after sparse checkout
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+      - name: Use runner Node and pnpm
+        run: bash scripts/ci/use-runner-pnpm.sh
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+      - name: Strict package typecheck
+        run: pnpm exec tsc --noEmit -p packages/verification-runner/tsconfig.json
+      - name: Runner fixture and adversarial tests
+        run: pnpm exec vitest run packages/verification-runner/tests/runner.test.ts
+      - name: Runner ESLint (including ignored workspace files)
+        run: pnpm exec eslint --no-ignore packages/verification-runner/src packages/verification-runner/tests
+      - name: Runner formatting
+        run: pnpm exec prettier --check .github/workflows/verification-runner-m1.yml packages/verification-runner tsconfig.json vitest.config.ts docs/architecture/shared-verification-runner-m1.md
+      - name: Clean workspace
+        if: always()
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws"
+          find . -mindepth 1 -type d \( -name node_modules -o -name .next -o -name .turbo -o -name dist -o -name build -o -name test-results \) -prune -exec rm -rf -- {} +
