@@ -244,6 +244,20 @@ def test_invalid_signature_length_rejected(signed_fixture):
         verify(envelope, pins)
 
 
+@pytest.mark.parametrize("signer", [
+    "https://independent-evaluator.example/",
+    "https://independent-evaluator.example/path",
+    "https://independent-evaluator.example:443",
+    "https://INDEPENDENT-EVALUATOR.EXAMPLE",
+    "https://independent-evaluator.example.",
+])
+def test_noncanonical_signer_origins_rejected(signed_fixture, signer):
+    envelope, pins = signed_fixture
+    envelope["attestation"]["signer_id"] = signer
+    with pytest.raises(DeliveryAttestationError, match="canonical HTTPS"):
+        verify(envelope, pins)
+
+
 def test_lookalike_external_hostname_is_not_misclassified_as_authichain(signed_fixture):
     envelope, pins = signed_fixture
     envelope["attestation"]["signer_id"] = "https://authichain.com.attacker.example"
