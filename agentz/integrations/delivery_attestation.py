@@ -14,7 +14,7 @@ import json
 import math
 import re
 from datetime import datetime, timezone
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidSignature
@@ -147,7 +147,7 @@ def _validate_signer_id(value: Any) -> str:
 
 
 def verify_delivery_attestation(
-    envelope: Any,
+    raw_envelope: bytes,
     *,
     artifact: bytes,
     acceptance_evidence: bytes,
@@ -167,7 +167,8 @@ def verify_delivery_attestation(
     enforced by the stateful caller using attestation_id/delivery_id; this
     stateless verifier intentionally does not claim uniqueness or consume IDs.
     """
-    if not isinstance(envelope, dict) or set(envelope) != ENVELOPE_FIELDS:
+    envelope = parse_delivery_attestation(raw_envelope)
+    if set(envelope) != ENVELOPE_FIELDS:
         raise DeliveryAttestationError("envelope must contain exactly attestation and signature")
     claim = envelope["attestation"]
     sig_obj = envelope["signature"]
@@ -258,3 +259,57 @@ def verify_delivery_attestation(
         "payment_authorized": False,
         "future_delivery_authorized": False,
     }
+
+
+class DeliveryAttestationReplayError(DeliveryAttestationError):
+    """A receipt has already been consumed or durable replay state is unavailable."""
+
+
+def verify_and_consume_delivery_attestation(
+    raw_envelope: bytes,
+    *,
+    artifact: bytes,
+    acceptance_evidence: bytes,
+    scope: bytes,
+    trusted_signers: Mapping[str, Mapping[str, str]],
+    expected_delivery_id: str,
+    expected_recipient_id: str,
+    replay_rpc: Callable[[str, dict[str, Any]], Any],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify bytes, then atomically consume both receipt and delivery IDs in Postgres.
+
+    replay_rpc must invoke the restricted Postgres RPC
+    consume_delivery_attestation against the primary durable database.
+    Any RPC error, ambiguous response, or duplicate returns HOLD by raising.
+    This helper does not fall back to memory, local disk, or a cache.
+    """
+    verified = verify_delivery_attestation(
+        raw_envelope,
+        artifact=artifact,
+        acceptance_evidence=acceptance_evidence,
+        scope=scope,
+        trusted_signers=trusted_signers,
+        expected_delivery_id=expected_delivery_id,
+        expected_recipient_id=expected_recipient_id,
+        now=now,
+    )
+    params = {
+        "p_attestation_id": verified["attestation_id"],
+        "p_delivery_id": verified["delivery_id"],
+        "p_recipient_id": verified["recipient_id"],
+        "p_signer_id": verified["signer_id"],
+        "p_key_id": verified["key_id"],
+        "p_receipt_sha256": hashlib.sha256(raw_envelope).hexdigest(),
+    }
+    try:
+        consumed = replay_rpc("consume_delivery_attestation", params)
+    except Exception as exc:
+        raise DeliveryAttestationReplayError(
+            f"durable replay store unavailable: {type(exc).__name__}"
+        ) from None
+    if consumed is not True:
+        raise DeliveryAttestationReplayError(
+            "receipt or delivery ID was already consumed, or replay RPC response was ambiguous"
+        )
+    return {**verified, "replay_status": "first_use_durably_consumed"}
