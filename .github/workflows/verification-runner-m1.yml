@@ -69,11 +69,11 @@ jobs:
           storage_conf="$HOME/.config/containers/storage.conf"
           cat > "$storage_conf" <<EOF
           [storage]
-          driver = "overlay"
+          driver = "vfs"
           runroot = "$storage_root/runroot"
           graphroot = "$storage_root/graphroot"
 
-          [storage.options.overlay]
+          [storage.options.vfs]
           ignore_chown_errors = "true"
           EOF
           chmod 600 "$storage_conf"
