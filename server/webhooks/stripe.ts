@@ -157,6 +157,8 @@ function serviceOrderSessionFromCheckout(session: Stripe.Checkout.Session) {
     mode: session.mode,
     subscription: session.subscription,
     amount_total: session.amount_total,
+    amount_subtotal: session.amount_subtotal,
+    total_details: { amount_tax: session.total_details?.amount_tax ?? null },
     currency: session.currency,
   };
 }
