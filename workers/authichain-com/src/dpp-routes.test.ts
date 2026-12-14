@@ -60,6 +60,18 @@ describe("tryHandleDppRoute", () => {
     );
   });
 
+  it("keeps the return page no-store, noindex and no-referrer, and drops the body on HEAD", async () => {
+    const res = tryHandleDppRoute(req("/dpp/thanks?session_id=cs_test_1"));
+    expect(res!.headers.get("cache-control")).toBe("no-store");
+    expect(res!.headers.get("x-robots-tag")).toMatch(/noindex/);
+    expect(res!.headers.get("referrer-policy")).toBe("no-referrer");
+    const head = tryHandleDppRoute(
+      req("/dpp/thanks?session_id=cs_test_1", { method: "HEAD" })
+    );
+    expect(head!.status).toBe(200);
+    expect(await head!.text()).toBe("");
+  });
+
   it("keeps the DPP copy when plan is absent or dpp_readiness", async () => {
     for (const path of [
       "/dpp/thanks?session_id=cs_test_1&visit_id=dpp_abc",
