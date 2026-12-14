@@ -32,9 +32,14 @@ an external delivery, buyer, signer, or custody contribution.
 ## Signed envelope
 
 The envelope has exactly two keys: `attestation` and `signature`.
-The signature object has exactly `key_id` and `value`. The Ed25519 signature
+The signature object has exactly `value`. The attestation object itself includes
+`key_id`, so key identity is covered by the Ed25519 signature. The signature
 covers UTF-8 canonical JSON of the complete attestation object, with sorted
 keys, compact separators, Unicode preserved, and no floating-point values.
+The verifier exposes `parse_delivery_attestation()` for strict UTF-8 JSON
+parsing with duplicate-object-key and non-finite-number rejection. Callers
+must use this parser at the untrusted JSON boundary rather than ordinary
+`json.loads()`.
 
 Required attestation fields:
 
@@ -53,11 +58,14 @@ Required attestation fields:
 The verifier requires the caller to supply the exact artifact bytes, exact
 acceptance evidence bytes, expected delivery ID, expected recipient ID, and
 an out-of-band trust-pin map. The pin map binds signer ID to key ID and raw
-32-byte Ed25519 public key. A key embedded only in the submitted envelope is
+32-byte Ed25519 public key, with optional `valid_from` and `revoked_at`
+timestamps. Signer hostname parsing rejects the AuthiChain apex and its
+subdomains rather than relying on substring matching. A key embedded only in the submitted envelope is
 never trusted. AuthiChain's own domain is explicitly rejected as an independent
 signer. Unknown keys, mismatched digests, wrong recipients/delivery IDs,
-invalid signatures, malformed timestamps, future acceptance, and expired
-receipts all fail closed.
+invalid signatures, malformed or timezone-naive timestamps, future delivery or
+acceptance, and expired receipts all fail closed. The key-status pin rejects a
+key that was not yet valid at delivery or had already been revoked.
 
 ## Reproduction
 
@@ -74,7 +82,7 @@ AuthiChain self-attestation rejection, signature-bound claim modification,
 expiry, and invalid event ordering. The fixture key is not a production key
 and must never be installed as a trust pin.
 
-## Independent evidence still required
+## Replay and stateful consumption\n\nThe cryptographic verifier is intentionally stateless. It does not establish\nthat an attestation ID or delivery ID has never been consumed. Any application\nthat uses a valid result must perform an atomic, durable uniqueness check for\n`attestation_id` and the applicable delivery/order key in its own protected\nstate store before recording acceptance. A repeated receipt can pass offline\nsignature verification; it must not create a second commercial acceptance.\nIf that state store or uniqueness check is unavailable, the caller must HOLD.\n\n## Independent evidence still required
 
 The profile is not operationally proven until a real independent evaluator:
 
