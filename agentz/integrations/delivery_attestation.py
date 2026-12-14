@@ -228,8 +228,8 @@ def verify_delivery_attestation(
     revoked_at = pin.get("revoked_at")
     if valid_from is not None and delivered < _timestamp(valid_from, "trusted key valid_from"):
         raise DeliveryAttestationError("trusted signer key was not yet valid at delivery")
-    if revoked_at is not None and delivered >= _timestamp(revoked_at, "trusted key revoked_at"):
-        raise DeliveryAttestationError("trusted signer key was revoked at delivery")
+    if revoked_at is not None and clock >= _timestamp(revoked_at, "trusted key revoked_at"):
+        raise DeliveryAttestationError("trusted signer key is revoked")
 
     raw_key = _b64url_decode(pin.get("public_key_b64url"), "trusted public key")
     if len(raw_key) != 32:
