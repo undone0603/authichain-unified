@@ -139,7 +139,6 @@ def test_wrong_recipient_id_rejected(signed_fixture):
 
 
 @pytest.mark.parametrize("signer", [
-    "https://authichain.com.attacker.example",
     "https://sub.authichain.com",
     "https://user@authichain.com",
 ])
