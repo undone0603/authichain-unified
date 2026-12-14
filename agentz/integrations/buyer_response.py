@@ -2,11 +2,13 @@
 
 This module classifies supplied public evidence and prepares a response draft.
 It never searches, sends messages, accepts payment, creates checkout links,
-writes to a CRM, or claims buyer acceptance.
+writes to a CRM, or claims buyer acceptance. Submitted evidence is not
+independently authenticated by this offline tool.
 """
 from __future__ import annotations
 
 import json
+import math
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -19,8 +21,9 @@ READINESS_KEYS = (
     "delivery_replay_end_to_end_tested",
 )
 EVIDENCE_KINDS = frozenset({
-    "buyer_request", "explicit_budget", "paid_activity",
-    "demand_search", "listing_activity", "response_route",
+    "buyer_request", "buyer_authority", "explicit_budget",
+    "explicit_commitment", "paid_activity", "demand_search",
+    "listing_activity", "response_route",
 })
 
 
@@ -44,11 +47,22 @@ def _valid_source(value: Any) -> bool:
     if not isinstance(value, str):
         return False
     parsed = urlparse(value)
-    return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password
+    return (
+        parsed.scheme == "https"
+        and bool(parsed.netloc)
+        and not parsed.username
+        and not parsed.password
+    )
 
 
 def delivery_ready(readiness: Any) -> bool:
-    return isinstance(readiness, dict) and all(readiness.get(key) is True for key in READINESS_KEYS)
+    """Fail closed: caller-supplied booleans cannot attest delivery readiness.
+
+    This offline classifier has no independent verifier or trusted attestation
+    key. A future release may enable paid offers only after a separately
+    implemented, independently verifiable delivery attestation is validated.
+    """
+    return False
 
 
 def prepare_buyer_response(payload: Any, *, as_of: date | None = None) -> dict[str, Any]:
@@ -86,15 +100,26 @@ def prepare_buyer_response(payload: Any, *, as_of: date | None = None) -> dict[s
 
     kinds = {item["kind"] for item in fresh}
     has_request = "buyer_request" in kinds
-    has_budget = "explicit_budget" in kinds
+    has_authority_evidence = "buyer_authority" in kinds
+    has_budget_evidence = "explicit_budget" in kinds
+    has_commitment_evidence = "explicit_commitment" in kinds
     budget = payload.get("budget_usd")
-    if budget is not None and (isinstance(budget, bool) or not isinstance(budget, (int, float)) or budget < 0):
-        raise BuyerResponseError("budget_usd must be a non-negative number or null")
-    authority = payload.get("buyer_authority_confirmed") is True
-    commitment = payload.get("explicit_commitment") is True
+    if budget is not None and (
+        isinstance(budget, bool)
+        or not isinstance(budget, (int, float))
+        or not math.isfinite(budget)
+        or budget <= 0
+    ):
+        raise BuyerResponseError("budget_usd must be a finite positive number or null")
 
-    if has_request and authority and (has_budget or budget is not None or commitment):
-        classification = "confirmed_active_buyer_signal"
+    # This is a qualified signal from supplied records, not a verified buyer
+    # or proof of consent, authority, payment, or acceptance.
+    if (
+        has_request
+        and has_authority_evidence
+        and ((has_budget_evidence and budget is not None) or has_commitment_evidence)
+    ):
+        classification = "qualified_buyer_signal_pending_independent_verification"
     elif has_request:
         classification = "actionable_buyer_request"
     elif "demand_search" in kinds:
@@ -104,7 +129,8 @@ def prepare_buyer_response(payload: Any, *, as_of: date | None = None) -> dict[s
     else:
         classification = "unqualified_or_stale"
 
-    ready = delivery_ready(payload.get("delivery_readiness"))
+    readiness_claim = payload.get("delivery_readiness")
+    ready = delivery_ready(readiness_claim)
     need = payload.get("requested_problem", "independent, reproducible verification evidence")
     if not isinstance(need, str) or len(need) > 500:
         raise BuyerResponseError("requested_problem must be text (max 500 chars)")
@@ -128,7 +154,10 @@ def prepare_buyer_response(payload: Any, *, as_of: date | None = None) -> dict[s
         )
         mode = "interest_only_no_payment_or_turnaround"
 
-    if classification in {"confirmed_active_buyer_signal", "actionable_buyer_request"}:
+    if classification in {
+        "qualified_buyer_signal_pending_independent_verification",
+        "actionable_buyer_request",
+    }:
         opening = f"Thanks for outlining the need around {need}."
     elif classification == "demand_signal_only":
         opening = f"We noticed public demand around {need}."
@@ -143,14 +172,17 @@ def prepare_buyer_response(payload: Any, *, as_of: date | None = None) -> dict[s
         "classification": classification,
         "fresh_evidence_count": len(fresh), "stale_evidence_count": len(stale),
         "fresh_evidence": fresh, "stale_evidence": stale,
+        "delivery_readiness_claimed": readiness_claim,
         "delivery_ready": ready, "can_accept_payment": ready,
         "can_promise_two_business_day_turnaround": ready,
         "response_mode": mode, "draft": draft,
         "send_enabled": False, "human_review_required": True,
         "buyer_commitment": "not_established",
+        "independent_verification": "not_performed",
         "limitations": [
-            "Searches, listings, activity, and traffic do not by themselves prove a buyer.",
-            "A confirmed active-buyer signal requires fresh explicit request, confirmed authority, and budget or commitment evidence.",
+            "Submitted HTTPS links and summaries are not independently authenticated by this offline tool.",
+            "A qualified buyer signal requires fresh buyer request, authority evidence, and budget or commitment evidence; it remains pending independent verification.",
+            "Caller-supplied delivery-readiness booleans never unlock payment or turnaround promises.",
             "This tool performs no outreach, payment, checkout, or external action.",
         ],
     }
