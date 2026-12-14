@@ -56,7 +56,7 @@ def signed_fixture():
 
 def verify(envelope, pins):
     return verify_delivery_attestation(
-        envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE,
+        envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
         trusted_signers=pins, expected_delivery_id="D-001",
         expected_recipient_id="buyer:fixture-001", now=NOW,
     )
@@ -75,7 +75,7 @@ def test_tampered_report_bytes_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="artifact digest mismatch"):
         verify_delivery_attestation(
-            envelope, artifact=ARTIFACT + b"tampered", acceptance_evidence=ACCEPTANCE,
+            envelope, artifact=ARTIFACT + b"tampered", acceptance_evidence=ACCEPTANCE, scope=SCOPE,
             trusted_signers=pins, expected_delivery_id="D-001",
             expected_recipient_id="buyer:fixture-001", now=NOW,
         )
@@ -85,7 +85,7 @@ def test_tampered_acceptance_evidence_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="acceptance evidence digest mismatch"):
         verify_delivery_attestation(
-            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE + b"tampered",
+            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE + b"tampered", scope=SCOPE,
             trusted_signers=pins, expected_delivery_id="D-001",
             expected_recipient_id="buyer:fixture-001", now=NOW,
         )
@@ -101,7 +101,7 @@ def test_wrong_delivery_or_recipient_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="delivery_id"):
         verify_delivery_attestation(
-            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE,
+            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
             trusted_signers=pins, expected_delivery_id="D-OTHER",
             expected_recipient_id="buyer:fixture-001", now=NOW,
         )
@@ -116,8 +116,8 @@ def test_authichain_cannot_self_attest(signed_fixture):
 
 def test_modified_claim_invalidates_signature(signed_fixture):
     envelope, pins = signed_fixture
-    envelope["attestation"]["recipient_id"] = "buyer:other"
-    with pytest.raises(DeliveryAttestationError, match="recipient_id"):
+    envelope["attestation"]["scope_sha256"] = hashlib.sha256(b"tampered scope").hexdigest()
+    with pytest.raises(DeliveryAttestationError, match="scope digest mismatch"):
         verify(envelope, pins)
 
 
