@@ -162,8 +162,8 @@ def test_key_id_is_covered_by_signature(signed_fixture):
     envelope["attestation"]["key_id"] = "substituted-key"
     with pytest.raises(DeliveryAttestationError, match="out-of-band trust pins"):
         verify(envelope, pins)
-    envelope["attestation"]["key_id"] = "evaluator-key-01"
-    envelope["attestation"]["attestation_id"] = "modified-after-key-check"
+    envelope["attestation"]["key_id"] = "evaluator-key-02"
+    pins["https://independent-evaluator.example"]["key_id"] = "evaluator-key-02"
     with pytest.raises(DeliveryAttestationError, match="signature is invalid"):
         verify(envelope, pins)
 
@@ -215,6 +215,13 @@ def test_revoked_key_rejected_for_delivery_after_revocation(signed_fixture):
         verify(envelope, pins)
 
 
+def test_key_revoked_before_verification_rejected_even_for_prior_delivery(signed_fixture):
+    envelope, pins = signed_fixture
+    pins["https://independent-evaluator.example"]["revoked_at"] = "2026-12-14T17:45:00Z"
+    with pytest.raises(DeliveryAttestationError, match="key is revoked"):
+        verify(envelope, pins)
+
+
 def test_key_not_yet_valid_rejected(signed_fixture):
     envelope, pins = signed_fixture
     pins["https://independent-evaluator.example"]["valid_from"] = "2026-12-14T17:00:01Z"
@@ -233,6 +240,13 @@ def test_invalid_signature_length_rejected(signed_fixture):
     envelope, pins = signed_fixture
     envelope["signature"]["value"] = b64url(b"short")
     with pytest.raises(DeliveryAttestationError, match="signature must be unpadded|signature encoding|Ed25519 signature must be 64 bytes"):
+        verify(envelope, pins)
+
+
+def test_lookalike_external_hostname_is_not_misclassified_as_authichain(signed_fixture):
+    envelope, pins = signed_fixture
+    envelope["attestation"]["signer_id"] = "https://authichain.com.attacker.example"
+    with pytest.raises(DeliveryAttestationError, match="out-of-band trust pins"):
         verify(envelope, pins)
 
 
