@@ -65,7 +65,7 @@ subdomains rather than relying on substring matching. A key embedded only in the
 signer. Unknown keys, mismatched digests, wrong recipients/delivery IDs,
 invalid signatures, malformed or timezone-naive timestamps, future delivery or
 acceptance, and expired receipts all fail closed. The key-status pin rejects a
-key that was not yet valid at delivery or is revoked at verification time.
+key that was not yet valid at delivery or is revoked at verification time; revocation is fail-closed even for a receipt predating the revocation.
 
 ## Reproduction
 
@@ -84,13 +84,20 @@ and must never be installed as a trust pin.
 
 ## Replay and stateful consumption
 
-The cryptographic verifier is intentionally stateless. It does not establish
-that an attestation ID or delivery ID has never been consumed. Any application
-that uses a valid result must perform an atomic, durable uniqueness check for
-`attestation_id` and the applicable delivery/order key in its own protected
-state store before recording acceptance. A repeated receipt can pass offline
-signature verification; it must not create a second commercial acceptance.
-If that state store or uniqueness check is unavailable, the caller must HOLD.
+The low-level cryptographic verifier is intentionally stateless. Acceptance
+must use `verify_and_consume_delivery_attestation()`, which first verifies the
+raw bytes and then invokes the restricted Postgres RPC
+`consume_delivery_attestation`. The migration
+`supabase/migrations/20261214230000_delivery_attestation_replay.sql` creates an
+append-only replay ledger with independent unique constraints on
+`attestation_id` and `delivery_id`; the insert is atomic under concurrent calls.
+Only `service_role` may execute the narrow RPC, and it has no direct table
+access. A first insert returns true; any reused ID returns false. RPC errors,
+ambiguous responses, and duplicates raise a fail-closed replay error. There is
+no in-memory, local-disk, or cache fallback. The database migration has been
+committed for review but has not been applied to production. Until the
+migration is independently applied and the primary database RPC is reachable,
+no receipt can be accepted by this combined path.
 
 ## Independent evidence still required
 
@@ -120,3 +127,13 @@ custody, revocation/replacement procedure, replay/idempotency handling,
 retention/privacy, and all runtime/release approvals. Keep
 `delivery_ready() == False`, `can_accept_payment == False`, and the
 two-business-day promise disabled until that separate approval decision.
+
+
+## Exact database reproduction
+
+The CircleCI `runtime-db-attestation-postgres` job runs
+`scripts/ci/delivery-attestation-replay-postgres-acceptance.mjs` against an
+isolated PostgreSQL 16 instance. It checks concurrent first-use claims (exactly
+one succeeds), duplicate attestation and delivery IDs, service-role-only RPC
+execution, denied direct table reads, and append-only behavior. This CI test
+does not apply the migration to production or connect to production credentials.
