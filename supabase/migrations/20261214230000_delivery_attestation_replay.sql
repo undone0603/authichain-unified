@@ -2,6 +2,7 @@
 -- The offline Ed25519 verifier is not an acceptance gate unless this RPC succeeds.
 create schema if not exists private;
 
+-- supabase-grants-exempt: public.delivery_attestation_consumptions SECURITY DEFINER RPC-only; direct table access is revoked for every role and regression-tested.
 create table if not exists public.delivery_attestation_consumptions (
   attestation_id text primary key check (length(btrim(attestation_id)) between 1 and 256),
   delivery_id text not null unique check (length(btrim(delivery_id)) between 1 and 256),
