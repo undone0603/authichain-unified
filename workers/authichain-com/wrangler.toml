@@ -263,6 +263,14 @@ simple = { limit = 10, period = 60 }
 binding = "X402_REPLAY_KV"
 id = "ab391dc529884161bd84707d7627a9f0"
 
+# Private sample passports, GET /x/<token> (src/sample-passport-route.ts).
+# Namespace authichain-sample-passports, created 2026-12-13, $0. Keys are put
+# by a human with --ttl 2592000 (30 days); see SAMPLE-PASSPORTS.md.
+# Rollback: delete this block (the route then answers only the standard 404).
+[[kv_namespaces]]
+binding = "SAMPLE_PASSPORT_KV"
+id = "eca61e8724df4dd2a3aa1122e408aae0"
+
 # Optional email opt-in from the free checks (email_optins, migrations/0001 + 0002 country/unsub).
 # Existing AuthiChain-owned D1, $0. Rollback: delete this block.
 [[d1_databases]]

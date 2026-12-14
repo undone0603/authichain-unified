@@ -104,6 +104,7 @@ import {
 } from "./microsite-routes.ts";
 import { icpSeoSitemapUrls } from "./icp-seo-sitemap.ts";
 import { withHtmlEgress } from "./apollo-tracker.ts";
+import { handleSamplePassport, type SamplePassportKv } from "./sample-passport-route.ts";
 import {
   listMilestones,
   milestoneStatus,
@@ -3257,6 +3258,8 @@ interface Env {
   FEATURE_ENABLED?: string;
   /** Replay KV for x402. Not used for readiness-sign rate limits. */
   X402_REPLAY_KV?: ReplayStore;
+  /** Private sample pages for GET /x/<token> (sample-passport-route.ts). Unbound: the route is a 404. */
+  SAMPLE_PASSPORT_KV?: SamplePassportKv;
   /** Workers Rate Limiting binding. POST /api/agentz/readiness-sign fails closed if unset. */
   READINESS_SIGN_RATE_LIMITER?: {
     limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -3492,6 +3495,11 @@ async function handleAuthichainCom(
     const appHost = tryHandleAppHost(request);
     if (appHost) return appHost;
     const p = url.pathname;
+    // Private sample passports: apex host only, answered before any other
+    // route so nothing downstream (sitemap, analytics, OG, caching) touches it.
+    if (p.startsWith('/x/') && url.hostname === 'authichain.com') {
+      return handleSamplePassport(request, env, () => notFound(p, request));
+    }
     if (isEmailOptinPath(p)) {
       const optin = await tryHandleEmailOptin(request, env);
       if (optin) return optin;
