@@ -9,13 +9,15 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agentz.integrations.delivery_attestation import (
-    DeliveryAttestationError, OFFER_ID, verify_delivery_attestation,
+    DeliveryAttestationError, OFFER_ID, parse_delivery_attestation,
+    verify_delivery_attestation,
 )
 
 ARTIFACT = b"fixture: exact delivered 25-record report\n"
 ACCEPTANCE = b"fixture: recipient accepted delivery D-001\n"
 SCOPE = b"25 public records; one report"
 NOW = datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)
+PRIVATE_BYTES = bytes(range(1, 33))
 
 
 def b64url(raw):
@@ -26,9 +28,15 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
+def resign(envelope):
+    private = Ed25519PrivateKey.from_private_bytes(PRIVATE_BYTES)
+    envelope["signature"]["value"] = b64url(private.sign(canonical(envelope["attestation"])))
+    return envelope
+
+
 @pytest.fixture
 def signed_fixture():
-    private = Ed25519PrivateKey.from_private_bytes(bytes(range(1, 33)))
+    private = Ed25519PrivateKey.from_private_bytes(PRIVATE_BYTES)
     public = private.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw,
     )
@@ -39,19 +47,20 @@ def signed_fixture():
         "offer_id": OFFER_ID,
         "offer_version": "1",
         "recipient_id": "buyer:fixture-001",
-        "scope_sha256": hashlib.sha256(b"25 public records; one report").hexdigest(),
+        "scope_sha256": hashlib.sha256(SCOPE).hexdigest(),
         "artifact_sha256": hashlib.sha256(ARTIFACT).hexdigest(),
         "delivered_at": "2026-12-14T17:00:00Z",
         "accepted_at": "2026-12-14T17:30:00Z",
         "acceptance_evidence_sha256": hashlib.sha256(ACCEPTANCE).hexdigest(),
         "signer_id": "https://independent-evaluator.example",
+        "key_id": "evaluator-key-01",
         "expires_at": "2027-01-14T17:30:00Z",
     }
-    envelope = {
-        "attestation": claim,
-        "signature": {"key_id": "evaluator-key-01", "value": b64url(private.sign(canonical(claim)))},
-    }
-    pins = {claim["signer_id"]: {"key_id": "evaluator-key-01", "public_key_b64url": b64url(public)}}
+    envelope = {"attestation": claim, "signature": {"value": b64url(private.sign(canonical(claim)))}}
+    pins = {claim["signer_id"]: {
+        "key_id": "evaluator-key-01", "public_key_b64url": b64url(public),
+        "valid_from": "2026-01-01T00:00:00Z",
+    }}
     return envelope, pins
 
 
@@ -70,6 +79,7 @@ def test_valid_external_receipt_is_reproducibly_verified(signed_fixture):
     assert result["evidence_class"] == "independently_signed_completed_delivery"
     assert result["payment_authorized"] is False
     assert result["future_delivery_authorized"] is False
+    assert result["key_id"] == "evaluator-key-01"
 
 
 def test_tampered_report_bytes_rejected(signed_fixture):
@@ -92,13 +102,23 @@ def test_tampered_acceptance_evidence_rejected(signed_fixture):
         )
 
 
+def test_tampered_scope_bytes_rejected(signed_fixture):
+    envelope, pins = signed_fixture
+    with pytest.raises(DeliveryAttestationError, match="scope digest mismatch"):
+        verify_delivery_attestation(
+            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE + b" altered",
+            trusted_signers=pins, expected_delivery_id="D-001",
+            expected_recipient_id="buyer:fixture-001", now=NOW,
+        )
+
+
 def test_unknown_or_replaced_trust_pin_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="out-of-band trust pins"):
         verify(envelope, {})
 
 
-def test_wrong_delivery_or_recipient_rejected(signed_fixture):
+def test_wrong_delivery_id_rejected(signed_fixture):
     envelope, pins = signed_fixture
     with pytest.raises(DeliveryAttestationError, match="delivery_id"):
         verify_delivery_attestation(
@@ -108,10 +128,25 @@ def test_wrong_delivery_or_recipient_rejected(signed_fixture):
         )
 
 
-def test_authichain_cannot_self_attest(signed_fixture):
+def test_wrong_recipient_id_rejected(signed_fixture):
     envelope, pins = signed_fixture
-    envelope["attestation"]["signer_id"] = "https://authichain.com"
-    with pytest.raises(DeliveryAttestationError, match="cannot act as the independent"):
+    with pytest.raises(DeliveryAttestationError, match="recipient_id"):
+        verify_delivery_attestation(
+            envelope, artifact=ARTIFACT, acceptance_evidence=ACCEPTANCE, scope=SCOPE,
+            trusted_signers=pins, expected_delivery_id="D-001",
+            expected_recipient_id="buyer:OTHER", now=NOW,
+        )
+
+
+@pytest.mark.parametrize("signer", [
+    "https://authichain.com.attacker.example",
+    "https://sub.authichain.com",
+    "https://user@authichain.com",
+])
+def test_authichain_domain_and_deceptive_hosts_rejected(signed_fixture, signer):
+    envelope, pins = signed_fixture
+    envelope["attestation"]["signer_id"] = signer
+    with pytest.raises(DeliveryAttestationError, match="AuthiChain|canonical HTTPS"):
         verify(envelope, pins)
 
 
@@ -122,12 +157,21 @@ def test_modified_claim_invalidates_signature(signed_fixture):
         verify(envelope, pins)
 
 
+def test_key_id_is_covered_by_signature(signed_fixture):
+    envelope, pins = signed_fixture
+    envelope["attestation"]["key_id"] = "substituted-key"
+    with pytest.raises(DeliveryAttestationError, match="out-of-band trust pins"):
+        verify(envelope, pins)
+    envelope["attestation"]["key_id"] = "evaluator-key-01"
+    envelope["attestation"]["attestation_id"] = "modified-after-key-check"
+    with pytest.raises(DeliveryAttestationError, match="signature is invalid"):
+        verify(envelope, pins)
+
+
 def test_expired_receipt_rejected(signed_fixture):
     envelope, pins = signed_fixture
     envelope["attestation"]["expires_at"] = "2026-12-14T17:45:00Z"
-    # Re-sign so this test reaches the expiry check rather than signature failure.
-    private = Ed25519PrivateKey.from_private_bytes(bytes(range(1, 33)))
-    envelope["signature"]["value"] = b64url(private.sign(canonical(envelope["attestation"])))
+    resign(envelope)
     with pytest.raises(DeliveryAttestationError, match="expired"):
         verify(envelope, pins)
 
@@ -135,7 +179,76 @@ def test_expired_receipt_rejected(signed_fixture):
 def test_acceptance_before_delivery_rejected(signed_fixture):
     envelope, pins = signed_fixture
     envelope["attestation"]["accepted_at"] = "2026-12-14T16:59:00Z"
-    private = Ed25519PrivateKey.from_private_bytes(bytes(range(1, 33)))
-    envelope["signature"]["value"] = b64url(private.sign(canonical(envelope["attestation"])))
+    resign(envelope)
     with pytest.raises(DeliveryAttestationError, match="cannot precede"):
         verify(envelope, pins)
+
+
+def test_future_delivery_rejected(signed_fixture):
+    envelope, pins = signed_fixture
+    envelope["attestation"]["delivered_at"] = "2026-12-14T19:00:00Z"
+    resign(envelope)
+    with pytest.raises(DeliveryAttestationError, match="delivery timestamp is in the future"):
+        verify(envelope, pins)
+
+
+def test_naive_timestamp_rejected(signed_fixture):
+    envelope, pins = signed_fixture
+    envelope["attestation"]["accepted_at"] = "2026-12-14T17:30:00"
+    resign(envelope)
+    with pytest.raises(DeliveryAttestationError, match="must include a timezone"):
+        verify(envelope, pins)
+
+
+def test_malformed_timestamp_rejected(signed_fixture):
+    envelope, pins = signed_fixture
+    envelope["attestation"]["accepted_at"] = "not-a-time"
+    resign(envelope)
+    with pytest.raises(DeliveryAttestationError, match="ISO-8601"):
+        verify(envelope, pins)
+
+
+def test_revoked_key_rejected_for_delivery_after_revocation(signed_fixture):
+    envelope, pins = signed_fixture
+    pins["https://independent-evaluator.example"]["revoked_at"] = "2026-12-14T16:59:59Z"
+    with pytest.raises(DeliveryAttestationError, match="revoked"):
+        verify(envelope, pins)
+
+
+def test_key_not_yet_valid_rejected(signed_fixture):
+    envelope, pins = signed_fixture
+    pins["https://independent-evaluator.example"]["valid_from"] = "2026-12-14T17:00:01Z"
+    with pytest.raises(DeliveryAttestationError, match="not yet valid"):
+        verify(envelope, pins)
+
+
+def test_invalid_public_key_length_rejected(signed_fixture):
+    envelope, pins = signed_fixture
+    pins["https://independent-evaluator.example"]["public_key_b64url"] = b64url(b"short")
+    with pytest.raises(DeliveryAttestationError, match="must be 32 bytes"):
+        verify(envelope, pins)
+
+
+def test_invalid_signature_length_rejected(signed_fixture):
+    envelope, pins = signed_fixture
+    envelope["signature"]["value"] = b64url(b"short")
+    with pytest.raises(DeliveryAttestationError, match="signature must be unpadded|signature encoding|signature must be"):
+        verify(envelope, pins)
+
+
+def test_duplicate_json_keys_rejected():
+    with pytest.raises(DeliveryAttestationError, match="duplicate JSON object key"):
+        parse_delivery_attestation(b'{"attestation":{},"attestation":{},"signature":{}}')
+
+
+def test_non_finite_json_constant_rejected():
+    with pytest.raises(DeliveryAttestationError, match="invalid JSON numeric constant"):
+        parse_delivery_attestation(b'{"attestation":{"x":NaN},"signature":{}}')
+
+
+def test_replay_is_explicitly_a_stateful_caller_responsibility(signed_fixture):
+    # The offline verifier is intentionally stateless; it cannot assert that
+    # an attestation_id or delivery_id has not already been consumed.
+    envelope, pins = signed_fixture
+    assert verify(envelope, pins)["valid"] is True
+    assert verify(envelope, pins)["valid"] is True
