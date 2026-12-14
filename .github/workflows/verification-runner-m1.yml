@@ -53,20 +53,83 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
-      - name: Validate autonomy workflow manifest
+
+      # Dependency acquisition stays in the workflow runner. All appraisal,
+      # tests, typechecking, lint, and formatting execute inside an ephemeral
+      # rootless container with no network and no inherited host credentials.
+      - name: Pull pinned Node validation image (self-hosted)
+        if: runner.environment == 'self-hosted'
+        env:
+          VALIDATION_IMAGE: docker.io/library/node:22.23.4-bookworm-slim
+        run: |
+          set -eu
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = "true"
+          podman pull "$VALIDATION_IMAGE"
+          podman image inspect "$VALIDATION_IMAGE" >/dev/null
+
+      - name: Rootless Podman M1 + M2a validation (network disabled)
+        if: runner.environment == 'self-hosted'
+        env:
+          VALIDATION_IMAGE: docker.io/library/node:22.23.4-bookworm-slim
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in
+            /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1 ;;
+          esac
+          podman run --rm --pull=never \
+            --network=none \
+            --userns=keep-id \
+            --user "$(id -u):$(id -g)" \
+            --read-only \
+            --cap-drop=all \
+            --security-opt=no-new-privileges \
+            --pids-limit=256 \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \
+            --volume "$ws:/workspace:rw" \
+            --workdir /workspace \
+            --env CI=true \
+            --env HOME=/tmp \
+            --env TMPDIR=/tmp \
+            "$VALIDATION_IMAGE" \
+            sh -eu -c '
+              node --version
+              node -e "if (Number(process.versions.node.split(\".\")[0]) !== 22) process.exit(1)"
+              node scripts/autonomy/reconcile.mjs --check
+              ./node_modules/.bin/vitest run scripts/__tests__/autonomy.test.ts
+              node --test scripts/autonomy/reconcile-manifest.test.mjs
+              ./node_modules/.bin/tsc --noEmit -p packages/verification-runner/tsconfig.json
+              ./node_modules/.bin/vitest run packages/verification-runner/tests
+              ./node_modules/.bin/eslint --no-ignore packages/verification-runner/src packages/verification-runner/tests
+              ./node_modules/.bin/prettier --check .github/workflows/verification-runner-m1.yml .github/autonomy.json packages/verification-runner tsconfig.json vitest.config.ts docs/architecture/shared-verification-runner-m1.md
+            '
+
+      # Fork PRs continue to use GitHub-hosted Node; they do not need access
+      # to the self-hosted Podman image or the laptop runner.
+      - name: Validate autonomy workflow manifest (hosted forks)
+        if: runner.environment != 'self-hosted'
         run: node scripts/autonomy/reconcile.mjs --check
-      - name: Autonomy manifest regression tests
+      - name: Autonomy manifest regression tests (hosted forks)
+        if: runner.environment != 'self-hosted'
         run: |
           pnpm exec vitest run scripts/__tests__/autonomy.test.ts
           node --test scripts/autonomy/reconcile-manifest.test.mjs
-      - name: Strict package typecheck
+      - name: Strict package typecheck (hosted forks)
+        if: runner.environment != 'self-hosted'
         run: pnpm exec tsc --noEmit -p packages/verification-runner/tsconfig.json
-      - name: Runner fixture and adversarial tests
+      - name: Runner fixture and adversarial tests (hosted forks)
+        if: runner.environment != 'self-hosted'
         run: pnpm exec vitest run packages/verification-runner/tests
-      - name: Runner ESLint (including ignored workspace files)
+      - name: Runner ESLint (hosted forks)
+        if: runner.environment != 'self-hosted'
         run: pnpm exec eslint --no-ignore packages/verification-runner/src packages/verification-runner/tests
-      - name: Runner formatting
+      - name: Runner formatting (hosted forks)
+        if: runner.environment != 'self-hosted'
         run: pnpm exec prettier --check .github/workflows/verification-runner-m1.yml .github/autonomy.json packages/verification-runner tsconfig.json vitest.config.ts docs/architecture/shared-verification-runner-m1.md
+
+      - name: Verify Podman tests did not modify tracked source
+        if: runner.environment == 'self-hosted'
+        run: git diff --exit-code && git diff --cached --exit-code
       - name: Clean workspace
         if: always()
         run: |
