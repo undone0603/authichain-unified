@@ -139,6 +139,7 @@ def test_wrong_recipient_id_rejected(signed_fixture):
 
 
 @pytest.mark.parametrize("signer", [
+    "https://authichain.com",
     "https://sub.authichain.com",
     "https://user@authichain.com",
 ])
@@ -231,7 +232,7 @@ def test_invalid_public_key_length_rejected(signed_fixture):
 def test_invalid_signature_length_rejected(signed_fixture):
     envelope, pins = signed_fixture
     envelope["signature"]["value"] = b64url(b"short")
-    with pytest.raises(DeliveryAttestationError, match="signature must be unpadded|signature encoding|signature must be"):
+    with pytest.raises(DeliveryAttestationError, match="signature must be unpadded|signature encoding|Ed25519 signature must be 64 bytes"):
         verify(envelope, pins)
 
 
