@@ -65,7 +65,7 @@ subdomains rather than relying on substring matching. A key embedded only in the
 signer. Unknown keys, mismatched digests, wrong recipients/delivery IDs,
 invalid signatures, malformed or timezone-naive timestamps, future delivery or
 acceptance, and expired receipts all fail closed. The key-status pin rejects a
-key that was not yet valid at delivery or had already been revoked.
+key that was not yet valid at delivery or is revoked at verification time.
 
 ## Reproduction
 
@@ -82,7 +82,17 @@ AuthiChain self-attestation rejection, signature-bound claim modification,
 expiry, and invalid event ordering. The fixture key is not a production key
 and must never be installed as a trust pin.
 
-## Replay and stateful consumption\n\nThe cryptographic verifier is intentionally stateless. It does not establish\nthat an attestation ID or delivery ID has never been consumed. Any application\nthat uses a valid result must perform an atomic, durable uniqueness check for\n`attestation_id` and the applicable delivery/order key in its own protected\nstate store before recording acceptance. A repeated receipt can pass offline\nsignature verification; it must not create a second commercial acceptance.\nIf that state store or uniqueness check is unavailable, the caller must HOLD.\n\n## Independent evidence still required
+## Replay and stateful consumption
+
+The cryptographic verifier is intentionally stateless. It does not establish
+that an attestation ID or delivery ID has never been consumed. Any application
+that uses a valid result must perform an atomic, durable uniqueness check for
+`attestation_id` and the applicable delivery/order key in its own protected
+state store before recording acceptance. A repeated receipt can pass offline
+signature verification; it must not create a second commercial acceptance.
+If that state store or uniqueness check is unavailable, the caller must HOLD.
+
+## Independent evidence still required
 
 The profile is not operationally proven until a real independent evaluator:
 
