@@ -676,6 +676,7 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
 
     response_errors: list[dict[str, Any]] = []
     successful = 0
+    quality_issue_count = 0
     expected_package_paths = {
         "manifest.json", "scope.json", "delivery-report.json", "records.jsonl",
         "exceptions.json", "acceptance-request.json", "README.md",
@@ -742,12 +743,11 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
             )
         if row.get("source_facts") != expected_facts or row.get("quality_findings") != expected_findings:
             raise PublicRecordReviewError("record profile findings do not reproduce from exact response bytes")
+        quality_issue_count += len(expected_findings)
         if expected_findings and code != "schema_validation_error":
             raise PublicRecordReviewError("schema validation findings were not raised as an exception")
         if code == "schema_validation_error" and not expected_findings:
             raise PublicRecordReviewError("schema validation exception has no reproducible findings")
-        elif body_digest is not None or body_bytes is not None:
-            raise PublicRecordReviewError("record response byte metadata is incomplete")
 
         if code is None and isinstance(status, int) and not isinstance(status, bool) and 200 <= status < 300:
             if row.get("outcome") != "http_2xx":
