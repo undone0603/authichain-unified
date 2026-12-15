@@ -35,7 +35,7 @@ Translate between agents, A2A, MCP, APIs, technical teams, buyers, procurement, 
 
 ## Runtime integration
 
-The shared prompt is defined in agentz/core/persona.py. BaseAgent.run() applies it to the first system message while preserving each specialist's task prompt. The Architect planner also receives the same persona context; its JSON output contract remains unchanged.
+The shared prompt is defined in agentz/core/persona.py. BaseAgent.run() applies it to the first system message while preserving each specialist's task prompt. The Architect and Launch Governor planners receive the same persona context while retaining their JSON output contracts. The internal test-generation and refactoring agents also receive the persona without losing their code-only output requirements. The shared prompt composer marks identity, evidence, and authority boundaries as non-overridable by task-specific instructions.
 
 This integration is prompt-level only. It does not alter protocol schemas, identity attestations, capability grants, transport gates, runtime configuration, deployment state, or production switches.
 
