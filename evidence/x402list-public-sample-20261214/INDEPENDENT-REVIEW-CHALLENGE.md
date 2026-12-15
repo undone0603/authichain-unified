@@ -40,6 +40,18 @@ The retained report records:
 
 These are claims in the retained evidence package to be independently checked, not acceptance criteria to assume true. The directory's uptime and service-status fields are source-reported values, not independent uptime measurements.
 
+## Prior independent cryptographic review already completed on a separate scope
+
+AuthiChain has already participated in a documented external cryptographic interoperability review. It must not be described as though no external cryptographic review has occurred:
+
+- [AMEP PR #166](https://github.com/stafordtituss/amep/pull/166) was merged at `d1cfc55517d263b304f13f2a2acfc01bc529dc33`.
+- Brennan Zambo (`zambodotdev`, AER-1) performed a cold run and an independent standard-library reimplementation of the linkage logic from the profile documents alone, reporting 9/9 cases matched with byte-identical digests: [review comment](https://github.com/stafordtituss/amep/pull/166#issuecomment-7634903267).
+- Reviewer `01ehex` subsequently reran the revised linkage check and approved the PR after reporting 24/24 AMEP cases and 9/9 Sanction Gate A5 cases, with separately checked Ed25519 signatures on three TEST-key receipts: [approval review](https://github.com/stafordtituss/amep/pull/166#pullrequestreview-6321187224).
+
+**Scope boundary:** that completed review concerns the Sanction Gate ↔ AMEP receipt-linkage profile at AMEP commit `51e42b333668e0c72f215f6272df963915584704). It is valid external review evidence for that profile. Its own record says the AMEP core verdict is outside scope and that the Sanction Gate receipts used TEST keys. It is not an independent review of this separate x402 List 25-record archive, nor a custody receipt for the TRUST custody-k2 package.
+
+This challenge therefore requests only the additional, artifact-specific examination of the x402 List archive. It does not reset, replace, or diminish the completed AMEP review.
+
 ## Independence and scope
 
 A qualifying reviewer must:
