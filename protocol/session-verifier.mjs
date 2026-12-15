@@ -74,6 +74,8 @@ function sameKey(a, b) {
  * }
  *
  * opts.ownerJwk and opts.revocationJwk are independent, pinned trust anchors.
+ * opts.expectedChallenge is the exact challenge previously issued and retained
+ * by this verifier; an untrusted bundle cannot mint its own challenge.
  * opts.expectedAudience and opts.expectedAndroidPackage are verifier policy.
  * opts.now is injectable for deterministic tests. Persist and supply
  * opts.replayState MUST contain usedChallengeIds (array),
@@ -95,6 +97,9 @@ export function verifyOwnerSessionBundle(bundle, opts = {}) {
     }
     if (!opts.ownerJwk) return fail('owner_key_not_independently_pinned');
     if (!opts.revocationJwk) return fail('revocation_custodian_key_not_independently_pinned');
+    if (!opts.expectedChallenge || typeof opts.expectedChallenge !== 'object') {
+      return fail('verifier_issued_challenge_not_supplied');
+    }
     const replayState = opts.replayState;
     if (!replayState || !Array.isArray(replayState.usedChallengeIds) ||
         !(replayState.lastAcceptedHeartbeatSequence === null ||
@@ -108,6 +113,9 @@ export function verifyOwnerSessionBundle(bundle, opts = {}) {
     }
 
     // Challenge: verifier-issued, short-lived, high-entropy, and audience-bound.
+    if (canonicalize(challenge) !== canonicalize(opts.expectedChallenge)) {
+      reasons.push('challenge_not_issued_by_this_verifier');
+    }
     const nonce = Buffer.from(String(challenge.nonce ?? ''), 'base64url');
     if (nonce.length < 32 || nonce.toString('base64url') !== challenge.nonce) {
       reasons.push('challenge_nonce_invalid');
