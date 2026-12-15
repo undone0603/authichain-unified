@@ -36,6 +36,24 @@ def write_manifest(path, value):
     return path
 
 
+def rebuild_package_hashes(root):
+    inventory = review._file_inventory(root, exclude={"evidence_manifest.json", "SHA256SUMS"})
+    review._write_json(root / "evidence_manifest.json", {
+        "schema_version": "1",
+        "batch_id": "test-batch-001",
+        "observed_at": "2026-12-14T18:00:00Z",
+        "file_count": len(inventory),
+        "files": inventory,
+        "integrity": "SHA-256 inventory over every listed file",
+        "independent_acceptance": "not_performed",
+    })
+    all_files = review._file_inventory(root, exclude={"SHA256SUMS"})
+    (root / "SHA256SUMS").write_text(
+        "".join(f"{row['sha256']}  {row['path']}\\n" for row in all_files),
+        encoding="utf-8",
+    )
+
+
 def fake_fetcher(record, _hosts, _timeout, _limit):
     ordinal = int(record["record_id"].rsplit("-", 1)[1])
     if ordinal in (3, 17):
@@ -434,3 +452,42 @@ def test_real_x402_list_sample_manifest_is_exactly_25_allowlisted_public_lookups
     )
     for row in manifest["records"]:
         review.validate_public_url(row["url"], frozenset({"x402-list.com"}))
+
+
+def test_package_verifier_rejects_incomplete_report_even_if_hashes_are_recomputed(tmp_path):
+    out = tmp_path / "sample-package"
+    review.run_review(
+        make_manifest(), out, allowed_hosts=["records.example"],
+        fetcher=fake_fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    report = json.loads((out / "delivery-report.json").read_text(encoding="utf-8"))
+    report["record_count"] = 24
+    (out / "delivery-report.json").write_bytes(review._json_bytes(report))
+    rebuild_package_hashes(out)
+    with pytest.raises(review.PublicRecordReviewError, match="complete 25-record batch"):
+        review.verify_package(out)
+
+
+def test_package_verifier_rejects_report_url_outside_manifest_allowlist_after_rehash(tmp_path):
+    out = tmp_path / "sample-package"
+    review.run_review(
+        make_manifest(), out, allowed_hosts=["records.example"],
+        fetcher=fake_fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    report = json.loads((out / "delivery-report.json").read_text(encoding="utf-8"))
+    report["records"][0]["requested_url"] = "https://attacker.example/replace"
+    (out / "delivery-report.json").write_bytes(review._json_bytes(report))
+    rebuild_package_hashes(out)
+    with pytest.raises(review.PublicRecordReviewError, match="URL or label"):
+        review.verify_package(out)
+
+
+def test_package_verifier_rejects_symlinks(tmp_path):
+    out = tmp_path / "sample-package"
+    review.run_review(
+        make_manifest(), out, allowed_hosts=["records.example"],
+        fetcher=fake_fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    (out / "linked-body").symlink_to(out / "responses/record-00.body")
+    with pytest.raises(review.PublicRecordReviewError, match="symlinks"):
+        review.verify_package(out)
