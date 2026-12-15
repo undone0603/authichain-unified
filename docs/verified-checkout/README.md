@@ -27,7 +27,19 @@ Even `merchant_authenticated` does **not** establish payment settlement, physica
 ```sh
 pnpm test:verified-checkout
 pnpm demo:verified-checkout
+pnpm dev:verified-checkout
 ```
+
+## Local HTTP demonstration
+
+Run `pnpm dev:verified-checkout` and use `http://127.0.0.1:8787` only on the local machine:
+
+- `GET /health` — confirms synthetic demo mode.
+- `POST /v1/checkout/receipts` — issues a signed receipt for a completed synthetic POS order.
+- `GET /v1/receipts/{receiptId}` — retrieves the in-memory receipt.
+- `GET /v1/receipts/{receiptId}/verify` — checks digest, signature and the ephemeral demo merchant key.
+
+The server binds only to loopback, keeps data in memory, generates an ephemeral key on startup, and accepts only the hard-coded demo merchant. It is not reachable as a hosted checkout service and does not process payment.
 
 ## Integration contract
 
