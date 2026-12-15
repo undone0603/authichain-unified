@@ -62,6 +62,7 @@ function fixture() {
     opts: {
       ownerJwk: owner.jwk,
       revocationJwk: custodian.jwk,
+      expectedChallenge: challenge,
       expectedAudience: challenge.audience,
       expectedAndroidPackage: 'com.authichain.remotecomputer',
       replayState: { usedChallengeIds: [], lastAcceptedHeartbeatSequence: null, lastAcceptedRevocationSequence: null },
@@ -153,6 +154,20 @@ describe('verifyOwnerSessionBundle', () => {
     f.opts.now = Date.parse(f.bundle.challenge.expiresAt);
     expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
       .toContain('challenge_expired');
+  });
+
+  it('rejects a challenge that was not retained as verifier-issued state', () => {
+    const f = fixture();
+    f.opts.expectedChallenge = { ...f.bundle.challenge, nonce: b64(Buffer.alloc(32, 8)) };
+    expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
+      .toContain('challenge_not_issued_by_this_verifier');
+  });
+
+  it('fails closed when the verifier-issued challenge record is unavailable', () => {
+    const f = fixture();
+    delete f.opts.expectedChallenge;
+    expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
+      .toContain('verifier_issued_challenge_not_supplied');
   });
 
   it('fails closed when durable replay state is omitted', () => {
