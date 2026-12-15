@@ -32,6 +32,8 @@ A stateless offline verifier cannot know whether a nonce was used before or whet
 - `lastAcceptedHeartbeatSequence`: the last accepted heartbeat sequence for this session;
 - `lastAcceptedRevocationSequence`: the highest accepted revocation sequence.
 
+The verifier requires this replay-state object; omitting it returns `not-proven`. After successful verification, the caller must atomically record the challenge ID and advance both sequence watermarks before accepting the session. The module does not implement durable storage, locking, or rollback-resistant persistence.
+
 The verifier rejects a consumed challenge ID, a heartbeat sequence at or below the saved high-water mark, and a revocation sequence lower than the saved high-water mark. State updates must be atomic with acceptance and protected against rollback. This module does not provide that storage layer.
 
 ## Usage
@@ -44,9 +46,11 @@ const result = verifyOwnerSessionBundle(bundle, {
   revocationJwk: independentlyProvisionedCustodianPublicJwk,
   expectedAudience: 'authichain-session-verifier:v1',
   expectedAndroidPackage: 'com.authichain.remotecomputer',
-  usedChallengeIds: persistedConsumedChallengeIds,
-  lastAcceptedHeartbeatSequence: persistedHeartbeatSequence,
-  lastAcceptedRevocationSequence: persistedRevocationSequence,
+  replayState: {
+    usedChallengeIds: persistedConsumedChallengeIds,
+    lastAcceptedHeartbeatSequence: persistedHeartbeatSequence ?? null,
+    lastAcceptedRevocationSequence: persistedRevocationSequence ?? null,
+  },
 });
 
 if (result.verdict !== 'proven') {
