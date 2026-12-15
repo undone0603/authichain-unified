@@ -507,3 +507,21 @@ def test_package_verifier_requires_captured_bytes_for_every_successful_record(tm
     rebuild_package_hashes(out)
     with pytest.raises(review.PublicRecordReviewError, match="missing exact captured bytes"):
         review.verify_package(out)
+
+
+@pytest.mark.parametrize("observed_at, message", [
+    ("2026-12-14T18:00:00", "must include a timezone"),
+    ("not-a-timestamp", "timezone-aware ISO-8601"),
+    ("2999-01-01T00:00:00Z", "cannot be in the future"),
+])
+def test_runner_rejects_invalid_or_future_capture_timestamps(tmp_path, observed_at, message):
+    out = tmp_path / "package"
+    with pytest.raises(review.PublicRecordReviewError, match=message):
+        review.run_review(
+            make_manifest(),
+            out,
+            allowed_hosts=["records.example"],
+            fetcher=fake_fetcher,
+            observed_at=observed_at,
+        )
+    assert not out.exists()
