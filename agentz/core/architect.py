@@ -309,7 +309,7 @@ class ArchitectAgent:
 
     def _build_system_prompt(self) -> str:
         return (
-            f"{OPERATING_PERSONA_PROMPT}\\n\\nPersona policy identifier: {OPERATING_PERSONA_ID}.\\n\\n"
+            f"{OPERATING_PERSONA_PROMPT}\n\nPersona policy identifier: {OPERATING_PERSONA_ID}.\n\n"
             "You are the Unified Architect, the top-level meta-agent for the "
             "AuthiChain AgentZ fleet. You receive a fleet health report and a "
             "goal from the operator. You produce a JSON action plan.\n\n"
