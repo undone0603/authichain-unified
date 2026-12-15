@@ -620,14 +620,17 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
         raise PublicRecordReviewError("package metadata files must contain JSON objects")
     batch_id = manifest.get("batch_id")
     manifest_rows = manifest.get("records")
+    profile = manifest.get("profile", HTTP_CAPTURE_PROFILE)
     if (
-        manifest.get("schema_version") != "1"
+        set(manifest) != {"schema_version", "batch_id", "profile", "records"}
+        or profile not in SUPPORTED_PROFILES
+        or manifest.get("schema_version") != "1"
         or not isinstance(batch_id, str)
         or not RECORD_ID.fullmatch(batch_id)
         or not isinstance(manifest_rows, list)
         or len(manifest_rows) != RECORD_COUNT
     ):
-        raise PublicRecordReviewError("manifest does not prove an exact 25-record batch")
+        raise PublicRecordReviewError("manifest does not prove a supported exact 25-record batch")
     manifest_ids: list[str] = []
     for row in manifest_rows:
         if (
@@ -651,7 +654,9 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
         or len(set(allowed_hosts_value)) != len(allowed_hosts_value)
     ):
         raise PublicRecordReviewError("scope does not contain a unique explicit host allowlist")
-    allowed_hosts = frozenset(host.lower() for host in allowed_hosts_value)
+    allowed_hosts = _normalise_hosts(allowed_hosts_value)
+    if list(allowed_hosts_value) != sorted(allowed_hosts):
+        raise PublicRecordReviewError("scope allowlist is not canonical and sorted")
 
     report_rows = report.get("records")
     if (
@@ -659,6 +664,7 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
         or report.get("offer_id") != OFFER_ID
         or report.get("offer_version") != OFFER_VERSION
         or report.get("batch_id") != batch_id
+        or report.get("validation_profile") != profile
         or report.get("record_count") != RECORD_COUNT
         or report.get("completed_all_records") is not True
         or not isinstance(report_rows, list)
@@ -717,6 +723,29 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
                 or _sha256(body_file.read_bytes()) != body_digest
             ):
                 raise PublicRecordReviewError(f"record response bytes do not match report: {row['record_id']}")
+            response_body = body_file.read_bytes()
+        else:
+            response_body = None
+        if body_path is None and (body_digest is not None or body_bytes is not None):
+            raise PublicRecordReviewError("record response byte metadata is incomplete")
+        expected_facts = None
+        expected_findings: list[dict[str, str]] = []
+        if (
+            profile == X402_LIST_PROFILE
+            and response_body is not None
+            and isinstance(status, int)
+            and not isinstance(status, bool)
+            and 200 <= status < 300
+        ):
+            expected_facts, expected_findings = _validate_x402_list_service_detail(
+                row["record_id"], response_body,
+            )
+        if row.get("source_facts") != expected_facts or row.get("quality_findings") != expected_findings:
+            raise PublicRecordReviewError("record profile findings do not reproduce from exact response bytes")
+        if expected_findings and code != "schema_validation_error":
+            raise PublicRecordReviewError("schema validation findings were not raised as an exception")
+        if code == "schema_validation_error" and not expected_findings:
+            raise PublicRecordReviewError("schema validation exception has no reproducible findings")
         elif body_digest is not None or body_bytes is not None:
             raise PublicRecordReviewError("record response byte metadata is incomplete")
 
