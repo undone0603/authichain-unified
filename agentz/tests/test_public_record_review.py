@@ -1,0 +1,232 @@
+"""Tests for the read-only 25-record runner and reproducible evidence package."""
+import hashlib
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from agentz.integrations import public_record_review as review
+
+
+def make_manifest(count=25):
+    return {
+        "schema_version": "1",
+        "batch_id": "test-batch-001",
+        "records": [
+            {
+                "record_id": f"record-{i:02d}",
+                "label": f"Public listing {i:02d}",
+                "url": f"https://records.example/listing/{i:02d}",
+            }
+            for i in range(count)
+        ],
+    }
+
+
+def write_manifest(path, value):
+    path.write_text(json.dumps(value), encoding="utf-8")
+    return path
+
+
+def fake_fetcher(record, _hosts, _timeout, _limit):
+    ordinal = int(record["record_id"].rsplit("-", 1)[1])
+    if ordinal in (3, 17):
+        return {
+            "status": 404,
+            "final_url": record["url"],
+            "headers": {"content_type": "text/html"},
+            "body": b"not found",
+            "error_code": None,
+        }
+    return {
+        "status": 200,
+        "final_url": record["url"],
+        "headers": {"content_type": "application/json"},
+        "body": json.dumps({"id": record["record_id"], "ok": True}).encode(),
+        "error_code": None,
+    }
+
+
+def test_manifest_requires_exactly_25_unique_records(tmp_path):
+    valid_path = write_manifest(tmp_path / "valid.json", make_manifest())
+    assert len(review.load_manifest(valid_path)["records"]) == 25
+
+    too_few = write_manifest(tmp_path / "short.json", make_manifest(24))
+    with pytest.raises(review.PublicRecordReviewError, match="exactly 25"):
+        review.load_manifest(too_few)
+
+    duplicate = make_manifest()
+    duplicate["records"][1]["record_id"] = duplicate["records"][0]["record_id"]
+    duplicate_path = write_manifest(tmp_path / "duplicate.json", duplicate)
+    with pytest.raises(review.PublicRecordReviewError, match="duplicate record_id"):
+        review.load_manifest(duplicate_path)
+
+
+def test_manifest_rejects_duplicate_json_keys(tmp_path):
+    path = tmp_path / "duplicate-keys.json"
+    path.write_text(
+        '{"schema_version":"1","schema_version":"1","batch_id":"batch-1","records":[]}',
+        encoding="utf-8",
+    )
+    with pytest.raises(review.PublicRecordReviewError, match="duplicate JSON key"):
+        review.load_manifest(path)
+
+
+def test_url_policy_rejects_cleartext_credentials_fragments_and_unlisted_hosts(monkeypatch):
+    monkeypatch.setattr(review, "_assert_public_dns", lambda _host: None)
+    allowed = frozenset({"records.example"})
+    assert review.validate_public_url(
+        "https://records.example/path", allowed,
+    ) == "https://records.example/path"
+    for url in (
+        "http://records.example/path",
+        "https://user:pass@records.example/path",
+        "https://records.example/path#frag",
+        "https://other.example/path",
+        "https://records.example/path?token=secret",
+        "https://records.example:8443/path",
+    ):
+        with pytest.raises(review.PublicRecordReviewError):
+            review.validate_public_url(url, allowed)
+
+
+def test_public_dns_policy_rejects_private_resolution(monkeypatch):
+    monkeypatch.setattr(
+        review.socket, "getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("10.0.0.5", 443))],
+    )
+    with pytest.raises(review.PublicRecordReviewError, match="non-public"):
+        review._assert_public_dns("records.example")
+
+
+def test_redirect_handler_rejects_unlisted_host(monkeypatch):
+    monkeypatch.setattr(review, "_assert_public_dns", lambda _host: None)
+    handler = review._AllowlistedRedirect(frozenset({"records.example"}))
+    with pytest.raises(review.PublicRecordReviewError, match="explicit allowlist"):
+        handler.redirect_request(
+            None, None, 302, "Found", {}, "https://elsewhere.example/redirected",
+        )
+
+
+def test_complete_25_record_run_emits_exception_report_and_hash_bound_package(tmp_path):
+    manifest = make_manifest()
+    out = tmp_path / "sample-package"
+    result = review.run_review(
+        manifest,
+        out,
+        allowed_hosts=["records.example"],
+        fetcher=fake_fetcher,
+        observed_at="2026-12-14T18:00:00Z",
+    )
+
+    assert result["record_count"] == 25
+    assert result["success_count"] == 23
+    assert result["exception_count"] == 2
+    assert result["payment_authorized"] is False
+    assert result["package_verification"]["valid"] is True
+
+    report = json.loads((out / "delivery-report.json").read_text(encoding="utf-8"))
+    exceptions = json.loads((out / "exceptions.json").read_text(encoding="utf-8"))
+    assert len(report["records"]) == 25
+    assert [item["record_id"] for item in exceptions["exceptions"]] == [
+        "record-03", "record-17",
+    ]
+    assert exceptions["all_exceptions_reported"] is True
+    assert report["commercial_state"]["checkout_enabled"] is False
+    assert report["commercial_state"]["payment_authorized"] is False
+
+    lines = (out / "records.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 25
+    first = json.loads(lines[0])
+    assert first["response_path"] == "responses/record-00.body"
+    assert first["response_sha256"] == hashlib.sha256(
+        (out / first["response_path"]).read_bytes()
+    ).hexdigest()
+
+    acceptance = json.loads((out / "acceptance-request.json").read_text(encoding="utf-8"))
+    assert acceptance["artifact_sha256"] == hashlib.sha256(
+        (out / "delivery-report.json").read_bytes()
+    ).hexdigest()
+    assert acceptance["scope_sha256"] == hashlib.sha256(
+        (out / "scope.json").read_bytes()
+    ).hexdigest()
+    assert acceptance["independent_evaluator_required"] is True
+    assert acceptance["payment_authorized"] is False
+
+    assert Path(result["archive_path"]).is_file()
+    with zipfile.ZipFile(result["archive_path"]) as archive:
+        assert "delivery-report.json" in archive.namelist()
+        assert "SHA256SUMS" in archive.namelist()
+        assert len([name for name in archive.namelist() if name.endswith(".body")]) == 25
+
+
+def test_package_integrity_detects_a_tampered_body(tmp_path):
+    out = tmp_path / "sample-package"
+    review.run_review(
+        make_manifest(), out, allowed_hosts=["records.example"],
+        fetcher=fake_fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    (out / "responses/record-00.body").write_bytes(b"tampered")
+    with pytest.raises(review.PublicRecordReviewError, match="digest mismatch"):
+        review.verify_package(out)
+
+
+def test_runner_refuses_to_overwrite_existing_output(tmp_path):
+    out = tmp_path / "package"
+    out.mkdir()
+    with pytest.raises(review.PublicRecordReviewError, match="refusing to overwrite"):
+        review.run_review(
+            make_manifest(), out, allowed_hosts=["records.example"],
+            fetcher=fake_fetcher,
+        )
+
+
+def test_runner_refuses_unapproved_host_before_creating_package(tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "_assert_public_dns", lambda _host: None)
+    out = tmp_path / "package"
+    with pytest.raises(review.PublicRecordReviewError, match="explicit allowlist"):
+        review.run_review(
+            make_manifest(), out, allowed_hosts=["other.example"],
+            fetcher=fake_fetcher,
+        )
+    assert not out.exists()
+
+
+def test_acceptance_bridge_supplies_exact_package_bytes_and_requires_durable_replay(
+    tmp_path, monkeypatch,
+):
+    out = tmp_path / "sample-package"
+    review.run_review(
+        make_manifest(), out, allowed_hosts=["records.example"],
+        fetcher=fake_fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    acceptance = tmp_path / "recipient-acceptance.bin"
+    receipt = tmp_path / "external-receipt.json"
+    acceptance.write_bytes(b"acceptance artifact bytes")
+    receipt.write_bytes(b"externally signed receipt bytes")
+    captured = {}
+
+    def fake_consume(raw, **kwargs):
+        captured["raw"] = raw
+        captured.update(kwargs)
+        assert kwargs["replay_rpc"]("consume_delivery_attestation", {"p_delivery_id": "D-1"}) is True
+        return {"valid": True, "replay_status": "first_use_durably_consumed"}
+
+    monkeypatch.setattr(review, "verify_and_consume_delivery_attestation", fake_consume)
+    result = review.verify_package_delivery(
+        out,
+        acceptance_evidence_path=acceptance,
+        receipt_path=receipt,
+        trusted_signers={"https://independent.example": {"key_id": "k1"}},
+        expected_delivery_id="D-1",
+        expected_recipient_id="recipient-1",
+        replay_rpc=lambda _name, _params: True,
+    )
+    assert captured["artifact"] == (out / "delivery-report.json").read_bytes()
+    assert captured["scope"] == (out / "scope.json").read_bytes()
+    assert captured["acceptance_evidence"] == b"acceptance artifact bytes"
+    assert captured["raw"] == b"externally signed receipt bytes"
+    assert result["receipt"]["replay_status"] == "first_use_durably_consumed"
+    assert result["payment_authorized"] is False
+    assert result["offer_activation_authorized"] is False

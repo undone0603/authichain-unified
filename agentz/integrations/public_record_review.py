@@ -1,0 +1,686 @@
+"""Bounded, reproducible runner for the fixed 25-public-record review.
+
+The runner performs read-only HTTPS GETs to explicitly allowlisted public hosts.
+It never logs in, submits forms, sends messages, pays, or changes remote state.
+A completed package is not a payment authorization or an independent acceptance.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import hashlib
+import ipaddress
+import json
+import re
+import socket
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any, Callable, Mapping
+
+from agentz.integrations.delivery_attestation import (
+    verify_and_consume_delivery_attestation,
+)
+
+OFFER_ID = "agentz-buyer-review-25-records-75-usd"
+OFFER_VERSION = "1"
+RECORD_COUNT = 25
+MAX_BODY_BYTES = 2 * 1024 * 1024
+MAX_TOTAL_BODY_BYTES = RECORD_COUNT * MAX_BODY_BYTES
+SENSITIVE_QUERY_NAMES = frozenset({
+    "access_token", "api_key", "apikey", "auth", "authorization", "key",
+    "password", "secret", "signature", "token",
+})
+RECORD_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+
+
+class PublicRecordReviewError(ValueError):
+    """Invalid batch, unsafe URL, incomplete package, or failed verification."""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _json_bytes(value: Any) -> bytes:
+    return (json.dumps(
+        value, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False,
+    ) + "\n").encode("utf-8")
+
+
+def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise PublicRecordReviewError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def load_manifest(path: str | Path) -> dict[str, Any]:
+    """Load and strictly validate one manifest with exactly 25 unique records."""
+    try:
+        raw = Path(path).read_bytes()
+        value = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_pairs,
+            parse_constant=lambda token: (_ for _ in ()).throw(
+                PublicRecordReviewError(f"non-finite JSON number: {token}")
+            ),
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PublicRecordReviewError("manifest must be readable UTF-8 JSON") from exc
+    if not isinstance(value, dict) or set(value) != {"schema_version", "batch_id", "records"}:
+        raise PublicRecordReviewError(
+            "manifest must contain exactly schema_version, batch_id, and records"
+        )
+    if value["schema_version"] != "1":
+        raise PublicRecordReviewError("unsupported manifest schema_version")
+    batch_id = value["batch_id"]
+    if not isinstance(batch_id, str) or not RECORD_ID.fullmatch(batch_id):
+        raise PublicRecordReviewError("batch_id must be a safe identifier")
+    records = value["records"]
+    if not isinstance(records, list) or len(records) != RECORD_COUNT:
+        raise PublicRecordReviewError("manifest must contain exactly 25 records")
+    normalized: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in records:
+        if not isinstance(item, dict) or set(item) != {"record_id", "label", "url"}:
+            raise PublicRecordReviewError(
+                "each record must contain exactly record_id, label, and url"
+            )
+        record_id, label, url = item["record_id"], item["label"], item["url"]
+        if not isinstance(record_id, str) or not RECORD_ID.fullmatch(record_id):
+            raise PublicRecordReviewError("record_id must be a safe identifier")
+        if record_id in seen:
+            raise PublicRecordReviewError(f"duplicate record_id: {record_id}")
+        seen.add(record_id)
+        if not isinstance(label, str) or not label.strip() or len(label) > 160:
+            raise PublicRecordReviewError("record label must be non-empty text (max 160)")
+        if not isinstance(url, str) or len(url) > 2048:
+            raise PublicRecordReviewError("record URL must be text (max 2048)")
+        normalized.append({"record_id": record_id, "label": label.strip(), "url": url})
+    return {"schema_version": "1", "batch_id": batch_id, "records": normalized}
+
+
+def _normalise_hosts(allowed_hosts: list[str] | tuple[str, ...]) -> frozenset[str]:
+    hosts: set[str] = set()
+    for value in allowed_hosts:
+        if not isinstance(value, str) or not value.strip():
+            raise PublicRecordReviewError("each --allow-host value must be a hostname")
+        host = value.strip().lower()
+        if host.endswith(".") or "/" in host or ":" in host or "@" in host:
+            raise PublicRecordReviewError("allowlisted host must be a bare DNS hostname")
+        try:
+            ascii_host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise PublicRecordReviewError("allowlisted hostname is invalid") from None
+        if not ascii_host or ascii_host != host or "." not in ascii_host:
+            raise PublicRecordReviewError("allowlisted host must be a canonical FQDN")
+        hosts.add(ascii_host)
+    if not hosts:
+        raise PublicRecordReviewError("at least one explicit --allow-host is required")
+    return frozenset(hosts)
+
+
+def _assert_public_dns(host: str) -> None:
+    """Reject literal/private/reserved addresses and any DNS answer that is not global."""
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not literal.is_global:
+            raise PublicRecordReviewError("URL host is not a globally routable address")
+        return
+    try:
+        answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError:
+        raise PublicRecordReviewError("allowlisted host did not resolve") from None
+    addresses = {answer[4][0].split("%", 1)[0] for answer in answers}
+    if not addresses:
+        raise PublicRecordReviewError("allowlisted host returned no addresses")
+    try:
+        if any(not ipaddress.ip_address(address).is_global for address in addresses):
+            raise PublicRecordReviewError("allowlisted host resolves to a non-public address")
+    except ValueError:
+        raise PublicRecordReviewError("allowlisted host returned an invalid IP address") from None
+
+
+def validate_public_url(url: str, allowed_hosts: frozenset[str]) -> str:
+    """Require HTTPS, default port, exact allowlisted host, and public DNS."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        hostname = parsed.hostname
+        port = parsed.port
+        query_names = {key.lower() for key, _ in urllib.parse.parse_qsl(
+            parsed.query, keep_blank_values=True,
+        )}
+    except ValueError:
+        raise PublicRecordReviewError("URL is malformed") from None
+    if (
+        parsed.scheme.lower() != "https" or not hostname
+        or parsed.username is not None or parsed.password is not None
+        or parsed.fragment or port not in (None, 443)
+    ):
+        raise PublicRecordReviewError("URL must be HTTPS without credentials, fragment, or nonstandard port")
+    host = hostname.lower()
+    if host not in allowed_hosts:
+        raise PublicRecordReviewError("URL host is not in the explicit allowlist")
+    if query_names & SENSITIVE_QUERY_NAMES:
+        raise PublicRecordReviewError("URL query contains a credential-like parameter")
+    _assert_public_dns(host)
+    return urllib.parse.urlunsplit(("https", host, parsed.path or "/", parsed.query, ""))
+
+
+class _AllowlistedRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allowed_hosts: frozenset[str]) -> None:
+        super().__init__()
+        self.allowed_hosts = allowed_hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_public_url(newurl, self.allowed_hosts)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _selected_headers(headers: Any) -> dict[str, str]:
+    selected: dict[str, str] = {}
+    for name in ("Content-Type", "ETag", "Last-Modified"):
+        value = headers.get(name) if headers is not None else None
+        if value:
+            selected[name.lower().replace("-", "_")] = str(value)[:512]
+    return selected
+
+
+def _fetch_one(
+    record: Mapping[str, str],
+    allowed_hosts: frozenset[str],
+    timeout_seconds: int,
+    max_body_bytes: int,
+) -> dict[str, Any]:
+    requested_url = validate_public_url(record["url"], allowed_hosts)
+    handler = _AllowlistedRedirect(allowed_hosts)
+    opener = urllib.request.build_opener(handler)
+    request = urllib.request.Request(
+        requested_url,
+        headers={
+            "Accept": "text/html,application/json,application/ld+json,text/plain,*/*;q=0.1",
+            "User-Agent": "AuthiChain-Public-Record-Review/1.0 (read-only evidence collection)",
+        },
+        method="GET",
+    )
+    try:
+        response = opener.open(request, timeout=timeout_seconds)
+    except urllib.error.HTTPError as exc:
+        response = exc
+    except PublicRecordReviewError:
+        return {
+            "status": None, "final_url": requested_url, "headers": {},
+            "body": None, "error_code": "unsafe_redirect",
+        }
+    except (TimeoutError, socket.timeout):
+        return {
+            "status": None, "final_url": requested_url, "headers": {},
+            "body": None, "error_code": "timeout",
+        }
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", None)
+        code = "timeout" if isinstance(reason, (TimeoutError, socket.timeout)) else "network_error"
+        return {
+            "status": None, "final_url": requested_url, "headers": {},
+            "body": None, "error_code": code,
+        }
+    except OSError:
+        return {
+            "status": None, "final_url": requested_url, "headers": {},
+            "body": None, "error_code": "network_error",
+        }
+    try:
+        final_url = validate_public_url(response.geturl(), allowed_hosts)
+        status = int(response.getcode())
+        headers = _selected_headers(response.headers)
+        body = response.read(max_body_bytes + 1)
+    except PublicRecordReviewError:
+        return {
+            "status": None, "final_url": requested_url, "headers": {},
+            "body": None, "error_code": "unsafe_redirect",
+        }
+    except (OSError, TimeoutError, socket.timeout):
+        return {
+            "status": None, "final_url": requested_url, "headers": {},
+            "body": None, "error_code": "network_error",
+        }
+    finally:
+        try:
+            response.close()
+        except Exception:
+            pass
+    if len(body) > max_body_bytes:
+        return {
+            "status": status, "final_url": final_url, "headers": headers,
+            "body": None, "error_code": "body_too_large",
+        }
+    return {
+        "status": status, "final_url": final_url, "headers": headers,
+        "body": body, "error_code": None,
+    }
+
+
+def _exception_message(code: str, status: int | None) -> str:
+    messages = {
+        "unsafe_redirect": "A redirect left the explicitly allowlisted public HTTPS scope.",
+        "timeout": "The public endpoint did not respond within the configured timeout.",
+        "network_error": "The public endpoint could not be fetched.",
+        "body_too_large": "The response exceeded the configured per-record byte limit.",
+        "http_status_error": "The endpoint returned a non-2xx HTTP status.",
+        "runner_error": "The record could not be processed by the runner.",
+    }
+    if code == "http_status_error" and status is not None:
+        return f"{messages[code]} HTTP {status}."
+    return messages.get(code, "The record could not be verified.")
+
+
+def _write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_json_bytes(value))
+
+
+def _sha256(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _file_inventory(package_dir: Path, *, exclude: set[str]) -> list[dict[str, Any]]:
+    inventory: list[dict[str, Any]] = []
+    for path in sorted(p for p in package_dir.rglob("*") if p.is_file()):
+        relative = path.relative_to(package_dir).as_posix()
+        if relative in exclude:
+            continue
+        raw = path.read_bytes()
+        inventory.append({"path": relative, "bytes": len(raw), "sha256": _sha256(raw)})
+    return inventory
+
+
+def verify_package(package_dir: str | Path) -> dict[str, Any]:
+    """Verify every package file against SHA256SUMS and the internal inventory."""
+    root = Path(package_dir)
+    if not root.is_dir():
+        raise PublicRecordReviewError("evidence package directory does not exist")
+    sums_path = root / "SHA256SUMS"
+    manifest_path = root / "evidence_manifest.json"
+    if not sums_path.is_file() or not manifest_path.is_file():
+        raise PublicRecordReviewError("package is missing SHA256SUMS or evidence_manifest.json")
+    expected: dict[str, str] = {}
+    try:
+        for line in sums_path.read_text(encoding="utf-8").splitlines():
+            digest, separator, relative = line.partition("  ")
+            rel = PurePosixPath(relative)
+            if not separator or not re.fullmatch(r"[a-f0-9]{64}", digest):
+                raise PublicRecordReviewError("SHA256SUMS contains a malformed row")
+            if rel.is_absolute() or ".." in rel.parts or "\\" in relative or relative in expected:
+                raise PublicRecordReviewError("SHA256SUMS contains an unsafe or duplicate path")
+            expected[relative] = digest
+        evidence_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise PublicRecordReviewError("package hash metadata is unreadable") from None
+    actual_paths = {
+        p.relative_to(root).as_posix() for p in root.rglob("*")
+        if p.is_file() and p.name != "SHA256SUMS"
+    }
+    if actual_paths != set(expected):
+        raise PublicRecordReviewError("SHA256SUMS does not cover exactly the package files")
+    for relative, digest in expected.items():
+        target = root / Path(relative)
+        if not target.is_file() or _sha256(target.read_bytes()) != digest:
+            raise PublicRecordReviewError(f"package digest mismatch: {relative}")
+    listed = evidence_manifest.get("files")
+    actual_inventory = _file_inventory(root, exclude={"evidence_manifest.json", "SHA256SUMS"})
+    if listed != actual_inventory:
+        raise PublicRecordReviewError("evidence_manifest.json inventory mismatch")
+    return {
+        "valid": True,
+        "batch_id": evidence_manifest.get("batch_id"),
+        "file_count": len(expected),
+        "package_class": "hash_verified_public_record_evidence_package",
+        "independent_acceptance": "not_performed",
+        "payment_authorized": False,
+    }
+
+
+def run_review(
+    manifest: dict[str, Any],
+    output_dir: str | Path,
+    *,
+    allowed_hosts: list[str] | tuple[str, ...],
+    timeout_seconds: int = 15,
+    max_body_bytes: int = MAX_BODY_BYTES,
+    concurrency: int = 4,
+    fetcher: Callable[..., dict[str, Any]] | None = None,
+    observed_at: str | None = None,
+) -> dict[str, Any]:
+    """Execute and package one bounded, exactly-25-record public read-only run."""
+    if not isinstance(manifest, dict) or set(manifest) != {"schema_version", "batch_id", "records"}:
+        raise PublicRecordReviewError("manifest must be loaded through load_manifest()")
+    if len(manifest.get("records", [])) != RECORD_COUNT:
+        raise PublicRecordReviewError("runner requires exactly 25 records")
+    if not 1 <= timeout_seconds <= 60 or not 1024 <= max_body_bytes <= MAX_BODY_BYTES:
+        raise PublicRecordReviewError("timeout or per-record response limit is outside policy")
+    if not 1 <= concurrency <= 5:
+        raise PublicRecordReviewError("concurrency must be between 1 and 5")
+    hosts = _normalise_hosts(allowed_hosts)
+    for row in manifest["records"]:
+        validate_public_url(row["url"], hosts)
+    out = Path(output_dir)
+    if out.exists():
+        raise PublicRecordReviewError("output path already exists; refusing to overwrite evidence")
+    out.mkdir(parents=True, exist_ok=False)
+    captured_at = observed_at or _utc_now()
+    fetch = fetcher or _fetch_one
+    results: dict[str, dict[str, Any]] = {}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
+        future_to_record = {
+            pool.submit(fetch, row, hosts, timeout_seconds, max_body_bytes): row
+            for row in manifest["records"]
+        }
+        for future in concurrent.futures.as_completed(future_to_record):
+            source = future_to_record[future]
+            try:
+                fetched = future.result()
+                if not isinstance(fetched, dict):
+                    raise TypeError("fetcher returned a non-object")
+            except Exception:
+                fetched = {
+                    "status": None, "final_url": source["url"], "headers": {},
+                    "body": None, "error_code": "runner_error",
+                }
+            results[source["record_id"]] = fetched
+
+    package_records: list[dict[str, Any]] = []
+    exceptions: list[dict[str, Any]] = []
+    response_total = 0
+    for ordinal, source in enumerate(manifest["records"], start=1):
+        fetched = results[source["record_id"]]
+        status = fetched.get("status")
+        body = fetched.get("body")
+        error_code = fetched.get("error_code")
+        if body is not None and not isinstance(body, bytes):
+            body = None
+            error_code = "runner_error"
+        if body is not None and len(body) > max_body_bytes:
+            body = None
+            error_code = "body_too_large"
+        if body is not None:
+            response_total += len(body)
+            if response_total > MAX_TOTAL_BODY_BYTES:
+                body = None
+                error_code = "body_too_large"
+                response_total -= len(fetched.get("body", b""))
+        if not error_code and (not isinstance(status, int) or not 200 <= status < 300):
+            error_code = "http_status_error"
+        body_path = None
+        body_digest = None
+        body_bytes = None
+        if body is not None:
+            body_path = f"responses/{source['record_id']}.body"
+            body_digest = _sha256(body)
+            body_bytes = len(body)
+            (out / body_path).parent.mkdir(parents=True, exist_ok=True)
+            (out / body_path).write_bytes(body)
+        outcome = "http_2xx" if error_code is None else "exception"
+        item = {
+            "ordinal": ordinal,
+            "record_id": source["record_id"],
+            "label": source["label"],
+            "requested_url": source["url"],
+            "final_url": fetched.get("final_url", source["url"]),
+            "observed_at": captured_at,
+            "outcome": outcome,
+            "http_status": status,
+            "response_headers": fetched.get("headers") if isinstance(fetched.get("headers"), dict) else {},
+            "response_bytes": body_bytes,
+            "response_path": body_path,
+            "response_sha256": body_digest,
+            "exception_code": error_code,
+        }
+        package_records.append(item)
+        if error_code:
+            exceptions.append({
+                "ordinal": ordinal,
+                "record_id": source["record_id"],
+                "requested_url": source["url"],
+                "code": error_code,
+                "http_status": status,
+                "message": _exception_message(error_code, status),
+            })
+
+    scope = {
+        "offer_id": OFFER_ID,
+        "offer_version": OFFER_VERSION,
+        "batch_id": manifest["batch_id"],
+        "record_count": RECORD_COUNT,
+        "allowed_hosts": sorted(hosts),
+        "method": "read-only HTTPS GET",
+        "per_record_timeout_seconds": timeout_seconds,
+        "per_record_response_limit_bytes": max_body_bytes,
+        "concurrency_limit": concurrency,
+        "inclusions": [
+            "Exactly 25 public records supplied in the manifest.",
+            "Requested and final URLs, selected response headers, HTTP status, observed time, and exact response-byte digests.",
+            "A per-record exception report for non-2xx responses and fetch/validation failures.",
+        ],
+        "exclusions": [
+            "No authentication, account access, private URLs, form submissions, API mutations, messages, purchases, or payments.",
+            "No claim that a source statement is true merely because its HTTP response was captured.",
+            "No independent signer, recipient authority, delivery, acceptance, or payment attestation is created by this runner.",
+        ],
+    }
+    scope_bytes = _json_bytes(scope)
+    report = {
+        "schema_version": "1",
+        "offer_id": OFFER_ID,
+        "offer_version": OFFER_VERSION,
+        "batch_id": manifest["batch_id"],
+        "observed_at": captured_at,
+        "record_count": RECORD_COUNT,
+        "success_count": sum(row["outcome"] == "http_2xx" for row in package_records),
+        "exception_count": len(exceptions),
+        "completed_all_records": len(package_records) == RECORD_COUNT,
+        "delivery_report_artifact": "delivery-report.json",
+        "records": package_records,
+        "exceptions": exceptions,
+        "commercial_state": {
+            "buyer_commitment": "not_established_by_runner",
+            "recipient_acceptance": "not_provided",
+            "independent_verification": "not_performed",
+            "payment_authorized": False,
+            "checkout_enabled": False,
+            "offer_activation_authorized": False,
+        },
+    }
+    report_bytes = _json_bytes(report)
+    _write_json(out / "manifest.json", manifest)
+    (out / "scope.json").write_bytes(scope_bytes)
+    (out / "delivery-report.json").write_bytes(report_bytes)
+    (out / "records.jsonl").write_text(
+        "".join(json.dumps(row, sort_keys=True, ensure_ascii=False, allow_nan=False) + "\n"
+                for row in package_records),
+        encoding="utf-8",
+    )
+    _write_json(out / "exceptions.json", {
+        "schema_version": "1",
+        "batch_id": manifest["batch_id"],
+        "record_count": RECORD_COUNT,
+        "exception_count": len(exceptions),
+        "exceptions": exceptions,
+        "all_exceptions_reported": len(exceptions) == sum(
+            row["outcome"] == "exception" for row in package_records
+        ),
+    })
+    _write_json(out / "acceptance-request.json", {
+        "schema_version": "1",
+        "offer_id": OFFER_ID,
+        "offer_version": OFFER_VERSION,
+        "batch_id": manifest["batch_id"],
+        "scope_sha256": _sha256(scope_bytes),
+        "artifact_path": "delivery-report.json",
+        "artifact_sha256": _sha256(report_bytes),
+        "recipient_acceptance_required": True,
+        "independent_evaluator_required": True,
+        "trust_pin_source": "out-of-band, separately authenticated; never this package",
+        "receipt_profile": "docs/agentz/independent-delivery-attestation-v1.md",
+        "durable_replay_required": True,
+        "payment_authorized": False,
+        "instructions": [
+            "Confirm recipient identity and authority independently.",
+            "Deliver the exact delivery-report.json bytes to the intended recipient.",
+            "Obtain a distinct recipient acceptance artifact; do not infer acceptance from delivery or silence.",
+            "An independent evaluator must consent, inspect the exact report and acceptance evidence, and sign a receipt using its own key.",
+            "Verify the signed receipt against out-of-band trust pins and consume it through the restricted primary-database replay RPC.",
+        ],
+    })
+    (out / "README.md").write_text(
+        "# Public-record review evidence package\n\n"
+        f"Batch: {manifest['batch_id']}\n\n"
+        "This package records one bounded, read-only run against exactly 25 "
+        "manifest-supplied public HTTPS records. delivery-report.json is the "
+        "exact report artifact to be delivered and attested; the complete package "
+        "contains its source response bytes, exception report, scope, and hashes.\n\n"
+        "## Reproduce\n\n"
+        "From the repository root, run python -m agentz.integrations.public_record_review "
+        "verify-package --package-dir PATH. To execute a new batch, supply a new "
+        "25-record manifest and explicitly allowlist every DNS hostname with "
+        "--allow-host. The runner refuses overwrites and non-public destinations.\n\n"
+        "## Acceptance boundary\n\n"
+        "HTTP capture is not independent appraisal or buyer acceptance. See "
+        "acceptance-request.json and the independent delivery-attestation profile. "
+        "No evaluator key is included, no receipt is fabricated, and payment remains disabled.\n",
+        encoding="utf-8",
+    )
+    inventory = _file_inventory(out, exclude={"evidence_manifest.json", "SHA256SUMS"})
+    _write_json(out / "evidence_manifest.json", {
+        "schema_version": "1",
+        "batch_id": manifest["batch_id"],
+        "observed_at": captured_at,
+        "file_count": len(inventory),
+        "files": inventory,
+        "integrity": "SHA-256 inventory over every listed file",
+        "independent_acceptance": "not_performed",
+    })
+    all_files = _file_inventory(out, exclude={"SHA256SUMS"})
+    (out / "SHA256SUMS").write_text(
+        "".join(f"{row['sha256']}  {row['path']}\n" for row in all_files),
+        encoding="utf-8",
+    )
+    archive = out.with_suffix(".zip")
+    if archive.exists():
+        raise PublicRecordReviewError("archive path already exists; refusing to overwrite")
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for path in sorted(p for p in out.rglob("*") if p.is_file()):
+            relative = path.relative_to(out).as_posix()
+            info = zipfile.ZipInfo(relative, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            zf.writestr(info, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+    verification = verify_package(out)
+    return {
+        "batch_id": manifest["batch_id"],
+        "package_dir": str(out),
+        "archive_path": str(archive),
+        "archive_sha256": _sha256(archive.read_bytes()),
+        "record_count": RECORD_COUNT,
+        "success_count": report["success_count"],
+        "exception_count": len(exceptions),
+        "package_verification": verification,
+        "payment_authorized": False,
+    }
+
+
+def verify_package_delivery(
+    package_dir: str | Path,
+    *,
+    acceptance_evidence_path: str | Path,
+    receipt_path: str | Path,
+    trusted_signers: Mapping[str, Mapping[str, str]],
+    expected_delivery_id: str,
+    expected_recipient_id: str,
+    replay_rpc: Callable[[str, dict[str, Any]], Any],
+    now=None,
+) -> dict[str, Any]:
+    """Verify package integrity, then verify and durably consume an external receipt.
+
+    The supplied trust pins must come from an independently authenticated channel.
+    replay_rpc must call the restricted primary-database consume_delivery_attestation
+    RPC; no local-memory or file-based replay fallback is permitted.
+    """
+    root = Path(package_dir)
+    package_check = verify_package(root)
+    try:
+        scope = (root / "scope.json").read_bytes()
+        artifact = (root / "delivery-report.json").read_bytes()
+        acceptance = Path(acceptance_evidence_path).read_bytes()
+        receipt = Path(receipt_path).read_bytes()
+    except OSError:
+        raise PublicRecordReviewError("receipt, acceptance evidence, or package bytes are unavailable") from None
+    result = verify_and_consume_delivery_attestation(
+        receipt,
+        artifact=artifact,
+        acceptance_evidence=acceptance,
+        scope=scope,
+        trusted_signers=trusted_signers,
+        expected_delivery_id=expected_delivery_id,
+        expected_recipient_id=expected_recipient_id,
+        replay_rpc=replay_rpc,
+        now=now,
+    )
+    return {
+        "package": package_check,
+        "receipt": result,
+        "payment_authorized": False,
+        "offer_activation_authorized": False,
+    }
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Bounded 25-public-record review runner")
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run", help="fetch and package exactly 25 public records")
+    run.add_argument("--manifest", required=True)
+    run.add_argument("--output-dir", required=True)
+    run.add_argument("--allow-host", action="append", required=True)
+    run.add_argument("--timeout-seconds", type=int, default=15)
+    run.add_argument("--max-body-bytes", type=int, default=MAX_BODY_BYTES)
+    run.add_argument("--concurrency", type=int, default=4)
+    verify = sub.add_parser("verify-package", help="verify every evidence-package digest")
+    verify.add_argument("--package-dir", required=True)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    try:
+        if args.command == "verify-package":
+            result = verify_package(args.package_dir)
+        else:
+            manifest = load_manifest(args.manifest)
+            result = run_review(
+                manifest,
+                args.output_dir,
+                allowed_hosts=args.allow_host,
+                timeout_seconds=args.timeout_seconds,
+                max_body_bytes=args.max_body_bytes,
+                concurrency=args.concurrency,
+            )
+    except PublicRecordReviewError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+        return 2
+    print(json.dumps({"ok": True, **result}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
