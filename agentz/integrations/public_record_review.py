@@ -307,51 +307,230 @@ def _file_inventory(package_dir: Path, *, exclude: set[str]) -> list[dict[str, A
     return inventory
 
 
+def _load_strict_json(raw: bytes, label: str) -> Any:
+    try:
+        return json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_pairs,
+            parse_constant=lambda token: (_ for _ in ()).throw(
+                PublicRecordReviewError(f"{label} contains non-finite JSON number: {token}")
+            ),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise PublicRecordReviewError(f"{label} is not valid UTF-8 JSON") from None
+
+
 def verify_package(package_dir: str | Path) -> dict[str, Any]:
-    """Verify every package file against SHA256SUMS and the internal inventory."""
+    """Verify hashes, exact 25-row completeness, and cross-file report consistency."""
     root = Path(package_dir)
-    if not root.is_dir():
-        raise PublicRecordReviewError("evidence package directory does not exist")
+    if root.is_symlink() or not root.is_dir():
+        raise PublicRecordReviewError("evidence package directory does not exist or is a symlink")
+    files = [path for path in root.rglob("*") if path.is_file() or path.is_symlink()]
+    if any(path.is_symlink() for path in files):
+        raise PublicRecordReviewError("evidence package must not contain symlinks")
     sums_path = root / "SHA256SUMS"
-    manifest_path = root / "evidence_manifest.json"
-    if not sums_path.is_file() or not manifest_path.is_file():
+    inventory_path = root / "evidence_manifest.json"
+    if not sums_path.is_file() or not inventory_path.is_file():
         raise PublicRecordReviewError("package is missing SHA256SUMS or evidence_manifest.json")
+
     expected: dict[str, str] = {}
     try:
         for line in sums_path.read_text(encoding="utf-8").splitlines():
             digest, separator, relative = line.partition("  ")
             rel = PurePosixPath(relative)
-            if not separator or not re.fullmatch(r"[a-f0-9]{64}", digest):
-                raise PublicRecordReviewError("SHA256SUMS contains a malformed row")
-            if rel.is_absolute() or ".." in rel.parts or "\\" in relative or relative in expected:
-                raise PublicRecordReviewError("SHA256SUMS contains an unsafe or duplicate path")
+            if (
+                not separator
+                or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or rel.is_absolute()
+                or ".." in rel.parts
+                or "\\" in relative
+                or not relative
+                or rel.as_posix() != relative
+                or relative in expected
+            ):
+                raise PublicRecordReviewError("SHA256SUMS contains a malformed, unsafe, or duplicate path")
             expected[relative] = digest
-        evidence_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        raise PublicRecordReviewError("package hash metadata is unreadable") from None
+    except (OSError, UnicodeDecodeError):
+        raise PublicRecordReviewError("SHA256SUMS is unreadable") from None
+
     actual_paths = {
-        p.relative_to(root).as_posix() for p in root.rglob("*")
-        if p.is_file() and p.name != "SHA256SUMS"
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*")
+        if path.is_file() and path.name != "SHA256SUMS"
     }
     if actual_paths != set(expected):
         raise PublicRecordReviewError("SHA256SUMS does not cover exactly the package files")
     for relative, digest in expected.items():
         target = root / Path(relative)
-        if not target.is_file() or _sha256(target.read_bytes()) != digest:
+        if target.is_symlink() or not target.is_file() or _sha256(target.read_bytes()) != digest:
             raise PublicRecordReviewError(f"package digest mismatch: {relative}")
-    listed = evidence_manifest.get("files")
+
+    inventory = _load_strict_json(inventory_path.read_bytes(), "evidence_manifest.json")
+    manifest = _load_strict_json((root / "manifest.json").read_bytes(), "manifest.json")
+    scope = _load_strict_json((root / "scope.json").read_bytes(), "scope.json")
+    report = _load_strict_json((root / "delivery-report.json").read_bytes(), "delivery-report.json")
+    exceptions = _load_strict_json((root / "exceptions.json").read_bytes(), "exceptions.json")
+    acceptance = _load_strict_json((root / "acceptance-request.json").read_bytes(), "acceptance-request.json")
+
+    if not all(isinstance(value, dict) for value in (inventory, manifest, scope, report, exceptions, acceptance)):
+        raise PublicRecordReviewError("package metadata files must contain JSON objects")
+    batch_id = manifest.get("batch_id")
+    manifest_rows = manifest.get("records")
+    if (
+        manifest.get("schema_version") != "1"
+        or not isinstance(batch_id, str)
+        or not RECORD_ID.fullmatch(batch_id)
+        or not isinstance(manifest_rows, list)
+        or len(manifest_rows) != RECORD_COUNT
+    ):
+        raise PublicRecordReviewError("manifest does not prove an exact 25-record batch")
+    manifest_ids: list[str] = []
+    for row in manifest_rows:
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"record_id", "label", "url"}
+            or not isinstance(row.get("record_id"), str)
+            or not RECORD_ID.fullmatch(row["record_id"])
+            or not isinstance(row.get("label"), str)
+            or not isinstance(row.get("url"), str)
+        ):
+            raise PublicRecordReviewError("manifest record schema is invalid")
+        manifest_ids.append(row["record_id"])
+    if len(set(manifest_ids)) != RECORD_COUNT:
+        raise PublicRecordReviewError("manifest record IDs are not unique")
+
+    report_rows = report.get("records")
+    if (
+        report.get("schema_version") != "1"
+        or report.get("offer_id") != OFFER_ID
+        or report.get("offer_version") != OFFER_VERSION
+        or report.get("batch_id") != batch_id
+        or report.get("record_count") != RECORD_COUNT
+        or report.get("completed_all_records") is not True
+        or not isinstance(report_rows, list)
+        or len(report_rows) != RECORD_COUNT
+    ):
+        raise PublicRecordReviewError("delivery report does not prove a complete 25-record batch")
+    if [row.get("record_id") if isinstance(row, dict) else None for row in report_rows] != manifest_ids:
+        raise PublicRecordReviewError("delivery report record order or IDs do not match the manifest")
+
+    response_errors: list[dict[str, Any]] = []
+    successful = 0
+    for ordinal, row in enumerate(report_rows, start=1):
+        if not isinstance(row, dict) or row.get("ordinal") != ordinal:
+            raise PublicRecordReviewError("delivery report ordinals are missing or out of order")
+        code = row.get("exception_code")
+        status = row.get("http_status")
+        body_path = row.get("response_path")
+        body_digest = row.get("response_sha256")
+        body_bytes = row.get("response_bytes")
+        if body_path is not None:
+            rel = PurePosixPath(body_path) if isinstance(body_path, str) else None
+            if (
+                rel is None or rel.is_absolute() or ".." in rel.parts
+                or "\\" in body_path or rel.as_posix() != body_path
+                or body_path != f"responses/{row['record_id']}.body"
+            ):
+                raise PublicRecordReviewError("delivery report contains an unsafe response path")
+            body_file = root / Path(body_path)
+            if (
+                body_file.is_symlink() or not body_file.is_file()
+                or not isinstance(body_bytes, int) or isinstance(body_bytes, bool)
+                or body_file.stat().st_size != body_bytes
+                or not isinstance(body_digest, str)
+                or _sha256(body_file.read_bytes()) != body_digest
+            ):
+                raise PublicRecordReviewError(f"record response bytes do not match report: {row['record_id']}")
+        elif body_digest is not None or body_bytes is not None:
+            raise PublicRecordReviewError("record response byte metadata is incomplete")
+
+        if code is None and isinstance(status, int) and not isinstance(status, bool) and 200 <= status < 300:
+            if row.get("outcome") != "http_2xx":
+                raise PublicRecordReviewError("successful HTTP response has an incorrect outcome")
+            successful += 1
+        else:
+            if row.get("outcome") != "exception" or not isinstance(code, str) or not code:
+                raise PublicRecordReviewError("failed record is missing an explicit exception")
+            response_errors.append({
+                "ordinal": ordinal,
+                "record_id": row["record_id"],
+                "requested_url": row.get("requested_url"),
+                "code": code,
+                "http_status": status,
+                "message": _exception_message(code, status),
+            })
+
+    if report.get("success_count") != successful or report.get("exception_count") != len(response_errors):
+        raise PublicRecordReviewError("delivery report success/exception counts are inconsistent")
+    if report.get("exceptions") != response_errors:
+        raise PublicRecordReviewError("delivery report exception details do not match record outcomes")
+    if exceptions.get("schema_version") != "1" or exceptions.get("batch_id") != batch_id:
+        raise PublicRecordReviewError("exception report batch metadata is inconsistent")
+    if (
+        exceptions.get("record_count") != RECORD_COUNT
+        or exceptions.get("exception_count") != len(response_errors)
+        or exceptions.get("exceptions") != response_errors
+        or exceptions.get("all_exceptions_reported") is not True
+    ):
+        raise PublicRecordReviewError("exception report does not enumerate every failed record")
+
+    scope_bytes = (root / "scope.json").read_bytes()
+    report_bytes = (root / "delivery-report.json").read_bytes()
+    if scope.get("batch_id") != batch_id or scope.get("record_count") != RECORD_COUNT:
+        raise PublicRecordReviewError("scope metadata does not match the batch")
+    if (
+        acceptance.get("batch_id") != batch_id
+        or acceptance.get("offer_id") != OFFER_ID
+        or acceptance.get("offer_version") != OFFER_VERSION
+        or acceptance.get("scope_sha256") != _sha256(scope_bytes)
+        or acceptance.get("artifact_path") != "delivery-report.json"
+        or acceptance.get("artifact_sha256") != _sha256(report_bytes)
+        or acceptance.get("payment_authorized") is not False
+        or acceptance.get("independent_evaluator_required") is not True
+        or acceptance.get("durable_replay_required") is not True
+    ):
+        raise PublicRecordReviewError("acceptance request does not bind the exact report and scope")
+    commercial = report.get("commercial_state")
+    if (
+        not isinstance(commercial, dict)
+        or commercial.get("payment_authorized") is not False
+        or commercial.get("checkout_enabled") is not False
+        or commercial.get("offer_activation_authorized") is not False
+    ):
+        raise PublicRecordReviewError("commercial gate is not explicitly fail-closed")
+
+    jsonl_path = root / "records.jsonl"
+    try:
+        jsonl_rows = [
+            _load_strict_json(line.encode("utf-8"), "records.jsonl row")
+            for line in jsonl_path.read_text(encoding="utf-8").splitlines()
+        ]
+    except (OSError, UnicodeDecodeError):
+        raise PublicRecordReviewError("records.jsonl is unreadable") from None
+    if jsonl_rows != report_rows:
+        raise PublicRecordReviewError("records.jsonl does not reproduce delivery-report.json")
+
     actual_inventory = _file_inventory(root, exclude={"evidence_manifest.json", "SHA256SUMS"})
-    if listed != actual_inventory:
-        raise PublicRecordReviewError("evidence_manifest.json inventory mismatch")
+    if (
+        inventory.get("schema_version") != "1"
+        or inventory.get("batch_id") != batch_id
+        or inventory.get("file_count") != len(actual_inventory)
+        or inventory.get("files") != actual_inventory
+        or inventory.get("independent_acceptance") != "not_performed"
+    ):
+        raise PublicRecordReviewError("evidence_manifest.json inventory is inconsistent")
+
     return {
         "valid": True,
-        "batch_id": evidence_manifest.get("batch_id"),
+        "batch_id": batch_id,
+        "record_count": RECORD_COUNT,
+        "success_count": successful,
+        "exception_count": len(response_errors),
         "file_count": len(expected),
         "package_class": "hash_verified_public_record_evidence_package",
         "independent_acceptance": "not_performed",
         "payment_authorized": False,
     }
-
 
 def run_review(
     manifest: dict[str, Any],
