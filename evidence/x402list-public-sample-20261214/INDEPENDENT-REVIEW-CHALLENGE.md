@@ -75,7 +75,7 @@ find extracted -type f -print | sort
 Locate the directory containing evidence_manifest.json and run the following commands from that directory. The package's SHA256SUMS list, when present, can also be checked directly.
 
 ~~~sh
-sha256sum --check SHA256SUMS
+if [ -f SHA256SUMS ]; then sha256sum --check SHA256SUMS; fi
 jq -r '.files[] | "\(.sha256)  \(.path)"' evidence_manifest.json | sha256sum --check -
 ~~~
 
