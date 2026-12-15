@@ -15,7 +15,7 @@ A public key included inside the submitted bundle is untrusted input. It MUST NO
 
 ## Evidence bundle
 
-The verifier consumes four signed/issued objects:
+The verifier consumes four signed/issued objects. It also requires the exact challenge object previously generated and retained by that verifier as `expectedChallenge`; the challenge copied into the submitted bundle is compared byte-for-byte after canonicalization. A bundle cannot create its own trustable challenge.
 
 - **Challenge:** a verifier-generated unpredictable nonce (at least 32 bytes), unique challenge ID, audience, issue time, and expiry. The challenge lifetime is at most five minutes.
 - **Owner claim:** the owner's signature over the exact canonical claim, binding the challenge ID/nonce/audience to a session ID, device ID, runtime identity, Android package name, Android window identifier, session public key, and bounded validity period.
@@ -44,6 +44,7 @@ import { verifyOwnerSessionBundle } from './session-verifier.mjs';
 const result = verifyOwnerSessionBundle(bundle, {
   ownerJwk: independentlyProvisionedOwnerPublicJwk,
   revocationJwk: independentlyProvisionedCustodianPublicJwk,
+  expectedChallenge: challengePreviouslyIssuedAndStoredByThisVerifier,
   expectedAudience: 'authichain-session-verifier:v1',
   expectedAndroidPackage: 'com.authichain.remotecomputer',
   replayState: {
