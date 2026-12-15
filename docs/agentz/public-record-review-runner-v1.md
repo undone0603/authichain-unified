@@ -24,6 +24,35 @@ UTF-8 JSON with exactly these top-level keys and exactly 25 records:
 
 The example shows one row; the actual manifest must contain 25 unique, safe record IDs. Pass each DNS hostname separately using --allow-host. Do not include private/customer URLs or credentials.
 
+## Public x402 List sample cohort
+
+A concrete 25-record sample manifest is committed at
+`agentz/fixtures/public-record-review/x402-list-25-manifest.json`.
+It contains the first 25 listings from the public directory results page
+(`https://x402-list.com/services`), with one API detail URL per service at
+`https://x402-list.com/api/v1/services/{slug}`. The API reference documents
+unauthenticated GET access and the individual service endpoint. The manifest
+stores only the public slugs and URLs; source bodies are collected at run time
+and are not checked into the repository.
+
+The directory documentation states that public reads are free up to 2,000 GET
+requests per IP per UTC day. This cohort uses 25 detail reads, plus no API
+write/payment calls. The operator must still respect the published rate limits
+and the provider's reuse terms.
+
+Run the real sample with:
+
+```bash
+python -m agentz.integrations.public_record_review run \
+  --manifest agentz/fixtures/public-record-review/x402-list-25-manifest.json \
+  --output-dir ./evidence/x402list-public-sample-20261215 \
+  --allow-host x402-list.com
+```
+
+This cohort is a public-data collection smoke test, not an audit conclusion about
+x402 List or its listed operators. A successful HTTP 2xx only confirms that the
+directory API returned a response for that slug at capture time.
+
 ## Run and reproduce
 
     python -m agentz.integrations.public_record_review run \
