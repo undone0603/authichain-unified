@@ -340,3 +340,64 @@ def test_direct_api_rejects_path_traversal_record_id_before_writing(tmp_path, mo
             manifest, out, allowed_hosts=["records.example"], fetcher=fake_fetcher,
         )
     assert not out.exists()
+
+
+def test_http_adapter_performs_public_get_and_captures_response_bytes(monkeypatch):
+    monkeypatch.setattr(review, "_assert_public_dns", lambda _host: None)
+    class Response:
+        headers = {"Content-Type": "application/json", "ETag": '"fixture-etag"'}
+        closed = False
+        def geturl(self):
+            return "https://records.example/listing/1"
+        def getcode(self):
+            return 200
+        def read(self, limit):
+            assert limit == 1025
+            return b'{"listing":"public"}'
+        def close(self):
+            self.closed = True
+    response = Response()
+    class Opener:
+        def open(self, request, timeout):
+            assert request.get_method() == "GET"
+            assert request.full_url == "https://records.example/listing/1"
+            assert request.headers["User-agent"].startswith("AuthiChain-Public-Record-Review/")
+            assert timeout == 7
+            return response
+    monkeypatch.setattr(review.urllib.request, "build_opener", lambda *_args: Opener())
+    fetched = review._fetch_one(
+        {"record_id": "record-01", "label": "Public record",
+         "url": "https://records.example/listing/1"},
+        frozenset({"records.example"}), 7, 1024,
+    )
+    assert fetched["status"] == 200
+    assert fetched["body"] == b'{"listing":"public"}'
+    assert fetched["headers"]["content_type"] == "application/json"
+    assert fetched["error_code"] is None
+    assert response.closed is True
+
+
+def test_http_adapter_flags_oversized_response_without_packaging_truncated_body(monkeypatch):
+    monkeypatch.setattr(review, "_assert_public_dns", lambda _host: None)
+    class Response:
+        headers = {"Content-Type": "text/html"}
+        def geturl(self):
+            return "https://records.example/large"
+        def getcode(self):
+            return 200
+        def read(self, limit):
+            return b"x" * limit
+        def close(self):
+            pass
+    class Opener:
+        def open(self, _request, timeout):
+            return Response()
+    monkeypatch.setattr(review.urllib.request, "build_opener", lambda *_args: Opener())
+    fetched = review._fetch_one(
+        {"record_id": "record-02", "label": "Large response",
+         "url": "https://records.example/large"},
+        frozenset({"records.example"}), 7, 1024,
+    )
+    assert fetched["status"] == 200
+    assert fetched["body"] is None
+    assert fetched["error_code"] == "body_too_large"
