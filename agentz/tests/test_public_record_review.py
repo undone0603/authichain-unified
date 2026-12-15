@@ -401,3 +401,18 @@ def test_http_adapter_flags_oversized_response_without_packaging_truncated_body(
     assert fetched["status"] == 200
     assert fetched["body"] is None
     assert fetched["error_code"] == "body_too_large"
+
+
+def test_identical_fixture_run_reproduces_identical_archive_bytes(tmp_path):
+    manifest = make_manifest()
+    first = tmp_path / "first-package"
+    second = tmp_path / "second-package"
+    kwargs = {
+        "allowed_hosts": ["records.example"],
+        "fetcher": fake_fetcher,
+        "observed_at": "2026-12-14T18:00:00Z",
+    }
+    one = review.run_review(manifest, first, **kwargs)
+    two = review.run_review(manifest, second, **kwargs)
+    assert one["archive_sha256"] == two["archive_sha256"]
+    assert Path(one["archive_path"]).read_bytes() == Path(two["archive_path"]).read_bytes()
