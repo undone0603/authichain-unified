@@ -1018,6 +1018,7 @@ def run_review(
             "No authentication, account access, private URLs, form submissions, API mutations, messages, purchases, or payments.",
             "No claim that a source statement is true merely because its HTTP response was captured.",
             "No independent signer, recipient authority, delivery, acceptance, or payment attestation is created by this runner.",
+            "Profile validation checks documented response structure and provenance; it does not certify the truth of listed service claims or perform a live paid x402 probe.",
         ],
     }
     scope_bytes = _json_bytes(scope)
@@ -1027,8 +1028,19 @@ def run_review(
         "offer_version": OFFER_VERSION,
         "batch_id": manifest["batch_id"],
         "observed_at": captured_at,
+        "validation_profile": profile,
+        "source_attribution": (
+            {
+                "license": "CC-BY-4.0",
+                "attribution_required": True,
+                "attribution": "Data: x402-list.com (CC BY 4.0)",
+                "api_specification": "https://x402-list.com/api/v1/openapi.json",
+            }
+            if profile == X402_LIST_PROFILE else None
+        ),
         "record_count": RECORD_COUNT,
         "success_count": sum(row["outcome"] == "http_2xx" for row in package_records),
+        "quality_issue_count": sum(len(row["quality_findings"]) for row in package_records),
         "exception_count": len(exceptions),
         "completed_all_records": len(package_records) == RECORD_COUNT,
         "delivery_report_artifact": "delivery-report.json",
