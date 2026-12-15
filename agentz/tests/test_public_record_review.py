@@ -49,7 +49,7 @@ def rebuild_package_hashes(root):
     })
     all_files = review._file_inventory(root, exclude={"SHA256SUMS"})
     (root / "SHA256SUMS").write_text(
-        "".join(f"{row['sha256']}  {row['path']}\\n" for row in all_files),
+        "".join(f"{row['sha256']}  {row['path']}\n" for row in all_files),
         encoding="utf-8",
     )
 
