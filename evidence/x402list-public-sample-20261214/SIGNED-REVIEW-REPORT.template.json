@@ -1,0 +1,112 @@
+{
+  "schema_version": "1",
+  "challenge_id": "x402list-public-sample-independent-review",
+  "batch_id": "x402list-public-sample-20261214",
+  "reviewed_artifact": {
+    "repository": "undone0603/authichain-unified",
+    "evidence_branch": "evidence/x402list-public-sample-20261214-run-49435646580",
+    "archive_url": "https://github.com/undone0603/authichain-unified/raw/refs/heads/evidence/x402list-public-sample-20261214-run-49435646580/evidence/x402list-public-sample-20261214/package.zip",
+    "expected_archive_sha256": "465574d68dc95c8b2f843baad9eb611618003119a5f899fc53e199a237638c20",
+    "source_commit_sha": "9f90bc2ea10799d4390cde68cbfe16befd65a4b9",
+    "workflow_run_url": "https://github.com/undone0603/authichain-unified/actions/runs/49435646580"
+  },
+  "reviewer": {
+    "name_or_public_pseudonym": "REPLACE",
+    "organization_or_affiliation": "REPLACE_OR_NONE",
+    "public_identity_or_profile_url": "REPLACE_OR_NONE",
+    "identity_attestation_method": "REPLACE",
+    "independence_declaration": "REPLACE_WITH_EXPLICIT_STATEMENT",
+    "relationships_or_conflicts": [],
+    "compensation_or_benefit": "NONE_OR_DISCLOSE"
+  },
+  "review_execution": {
+    "review_started_utc": "REPLACE",
+    "review_completed_utc": "REPLACE",
+    "operating_system_and_version": "REPLACE",
+    "tools_and_versions": [],
+    "archive_download_source": "REPLACE",
+    "commands_and_outputs_location": "REPLACE",
+    "reviewer_controlled_retrieval": false
+  },
+  "checks": [
+    {
+      "id": "archive_sha256",
+      "result": "not_run",
+      "expected": "465574d68dc95c8b2f843baad9eb611618003119a5f899fc53e199a237638c20",
+      "observed": "",
+      "evidence": "",
+      "notes": ""
+    },
+    {
+      "id": "inventory_and_file_hashes",
+      "result": "not_run",
+      "expected": "all listed paths, byte counts, and SHA-256 values reconcile",
+      "observed": "",
+      "evidence": "",
+      "notes": ""
+    },
+    {
+      "id": "manifest_report_jsonl_parity",
+      "result": "not_run",
+      "expected": "25 identical ordered unique record IDs",
+      "observed": "",
+      "evidence": "",
+      "notes": ""
+    },
+    {
+      "id": "response_body_hashes",
+      "result": "not_run",
+      "expected": "25 response files match the per-record report SHA-256 and byte counts",
+      "observed": "",
+      "evidence": "",
+      "notes": ""
+    },
+    {
+      "id": "raw_body_to_report_fields",
+      "result": "not_run",
+      "expected": "reported fields reconcile with raw response bodies",
+      "observed": "",
+      "evidence": "",
+      "notes": ""
+    },
+    {
+      "id": "scope_exceptions_and_outcomes",
+      "result": "not_run",
+      "expected": "25 scoped HTTPS GET rows, 25 HTTP 200 outcomes, zero exceptions, zero profile findings",
+      "observed": "",
+      "evidence": "",
+      "notes": ""
+    },
+    {
+      "id": "interpretation_and_attribution",
+      "result": "not_run",
+      "expected": "payment_ready and verified remain distinct; source attribution and limitations are accurate",
+      "observed": "",
+      "evidence": "",
+      "notes": ""
+    },
+    {
+      "id": "reviewer_independence",
+      "result": "not_run",
+      "expected": "reviewer is external and all relevant conflicts are disclosed",
+      "observed": "",
+      "evidence": "",
+      "notes": ""
+    }
+  ],
+  "conclusion": "INCONCLUSIVE",
+  "summary": "REPLACE_WITH_INDEPENDENT_CONCLUSION",
+  "findings": [],
+  "limitations": [],
+  "recommendations": [],
+  "signature": {
+    "algorithm": "Ed25519",
+    "signed_payload_filename": "signed-review-report.json",
+    "signed_payload_sha256": "REPLACE",
+    "detached_signature_filename": "signed-review-report.sig",
+    "public_key_filename": "reviewer-public.pem",
+    "public_key_sha256_fingerprint": "REPLACE",
+    "detached_signature_verification_command": "REPLACE",
+    "detached_signature_verification_result": "NOT_VERIFIED"
+  }
+}
