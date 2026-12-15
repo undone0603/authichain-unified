@@ -451,6 +451,10 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
 
     response_errors: list[dict[str, Any]] = []
     successful = 0
+    expected_package_paths = {
+        "manifest.json", "scope.json", "delivery-report.json", "records.jsonl",
+        "exceptions.json", "acceptance-request.json", "README.md",
+    }
     for ordinal, row in enumerate(report_rows, start=1):
         source = manifest_rows[ordinal - 1]
         if not isinstance(row, dict) or row.get("ordinal") != ordinal:
@@ -477,6 +481,7 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
                 or body_path != f"responses/{row['record_id']}.body"
             ):
                 raise PublicRecordReviewError("delivery report contains an unsafe response path")
+            expected_package_paths.add(body_path)
             body_file = root / Path(body_path)
             if (
                 body_file.is_symlink() or not body_file.is_file()
@@ -560,6 +565,9 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
         raise PublicRecordReviewError("records.jsonl does not reproduce delivery-report.json")
 
     actual_inventory = _file_inventory(root, exclude={"evidence_manifest.json", "SHA256SUMS"})
+    actual_package_paths = {row["path"] for row in actual_inventory}
+    if actual_package_paths != expected_package_paths:
+        raise PublicRecordReviewError("evidence package contains missing or unreferenced files")
     if (
         inventory.get("schema_version") != "1"
         or inventory.get("batch_id") != batch_id
