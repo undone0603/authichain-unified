@@ -223,7 +223,69 @@
             "minLength": 1,
             "description": "Relative path in the controlled evidence package; do not publish private source artifacts."
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "class": {
+                  "const": "agentz_generated"
+                }
+              },
+              "required": [
+                "class"
+              ]
+            },
+            "then": {
+              "required": [
+                "agentzRecord"
+              ],
+              "properties": {
+                "collectedBy": {
+                  "const": "agentz"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "class": {
+                  "const": "merchant_platform_confirmed"
+                }
+              },
+              "required": [
+                "class"
+              ]
+            },
+            "then": {
+              "required": [
+                "merchantVerification"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "class": {
+                  "not": {
+                    "const": "merchant_platform_confirmed"
+                  }
+                }
+              },
+              "required": [
+                "class"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "merchantVerification"
+                ]
+              }
+            }
+          }
+        ]
       }
     },
     "resolutionStatus": {
@@ -275,7 +337,40 @@
             "type": "string"
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "accepted"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "reviewerType",
+              "reviewerId",
+              "decisionAt",
+              "reviewedEvidenceRefs"
+            ],
+            "properties": {
+              "reviewerType": {
+                "enum": [
+                  "authichain_appraiser",
+                  "independent_reviewer"
+                ]
+              },
+              "reviewedEvidenceRefs": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }
