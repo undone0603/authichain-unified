@@ -9,6 +9,7 @@ from typing import Any
 from ..lm_studio import LMStudioClient
 from ..controllers.agentz_controller import AgentzController
 from ..models import AgentOutput
+from ..core.persona import apply_operating_persona
 
 
 @dataclass
