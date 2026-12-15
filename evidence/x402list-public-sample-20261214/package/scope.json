@@ -1,0 +1,25 @@
+{
+  "allowed_hosts": [
+    "x402-list.com"
+  ],
+  "batch_id": "x402list-public-sample-20261214",
+  "concurrency_limit": 4,
+  "exclusions": [
+    "No authentication, account access, private URLs, form submissions, API mutations, messages, purchases, or payments.",
+    "No claim that a source statement is true merely because its HTTP response was captured.",
+    "No independent signer, recipient authority, delivery, acceptance, or payment attestation is created by this runner.",
+    "Profile validation checks documented response structure and provenance; it does not certify the truth of listed service claims or perform a live paid x402 probe."
+  ],
+  "inclusions": [
+    "Exactly 25 public records supplied in the manifest.",
+    "Requested and final URLs, selected response headers, HTTP status, observed time, and exact response-byte digests.",
+    "A per-record exception report for non-2xx responses and fetch/validation failures."
+  ],
+  "method": "read-only HTTPS GET",
+  "offer_id": "agentz-buyer-review-25-records-75-usd",
+  "offer_version": "1",
+  "per_record_response_limit_bytes": 262144,
+  "per_record_timeout_seconds": 20,
+  "profile": "x402-list-service-detail-v1",
+  "record_count": 25
+}

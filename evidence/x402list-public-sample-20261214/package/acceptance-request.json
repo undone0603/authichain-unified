@@ -1,0 +1,22 @@
+{
+  "artifact_path": "delivery-report.json",
+  "artifact_sha256": "b0437d77e6adb935e8aad1c41cc64002b2900a1b53bc555574916d596021f909",
+  "batch_id": "x402list-public-sample-20261214",
+  "durable_replay_required": true,
+  "independent_evaluator_required": true,
+  "instructions": [
+    "Confirm recipient identity and authority independently.",
+    "Deliver the exact delivery-report.json bytes to the intended recipient.",
+    "Obtain a distinct recipient acceptance artifact; do not infer acceptance from delivery or silence.",
+    "An independent evaluator must consent, inspect the exact report and acceptance evidence, and sign a receipt using its own key.",
+    "Verify the signed receipt against out-of-band trust pins and consume it through the restricted primary-database replay RPC."
+  ],
+  "offer_id": "agentz-buyer-review-25-records-75-usd",
+  "offer_version": "1",
+  "payment_authorized": false,
+  "receipt_profile": "docs/agentz/independent-delivery-attestation-v1.md",
+  "recipient_acceptance_required": true,
+  "schema_version": "1",
+  "scope_sha256": "3a0fc20c8061fa277f76eb493cecc7702610052399c00e010c1b93744a432858",
+  "trust_pin_source": "out-of-band, separately authenticated; never this package"
+}

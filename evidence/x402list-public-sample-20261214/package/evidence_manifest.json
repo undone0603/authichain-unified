@@ -1,0 +1,170 @@
+{
+  "batch_id": "x402list-public-sample-20261214",
+  "file_count": 32,
+  "files": [
+    {
+      "bytes": 1196,
+      "path": "README.md",
+      "sha256": "55f3cfcf100864e38669edc6be4ab056b97ade58616e3822c669d7897279b6bf"
+    },
+    {
+      "bytes": 1218,
+      "path": "acceptance-request.json",
+      "sha256": "2d782cf17625ceda4c19abe19a7b76c4bd53fe8f3e5da1bbad63e41a2cb344a1"
+    },
+    {
+      "bytes": 47084,
+      "path": "delivery-report.json",
+      "sha256": "b0437d77e6adb935e8aad1c41cc64002b2900a1b53bc555574916d596021f909"
+    },
+    {
+      "bytes": 178,
+      "path": "exceptions.json",
+      "sha256": "6560d036072c8337dc91073fd010bd5d7753a4c69a83654a94ebc7e110ddad7b"
+    },
+    {
+      "bytes": 3833,
+      "path": "manifest.json",
+      "sha256": "86a879a944c101cd8e89598617aae9cc17e333eb9e45686c71b9551c3729beed"
+    },
+    {
+      "bytes": 34338,
+      "path": "records.jsonl",
+      "sha256": "2d7974a892d8ff7d17ce5866f001fd61ec7aac529936e64d9e72f4d4473e8fe9"
+    },
+    {
+      "bytes": 32215,
+      "path": "responses/agent-data-tools.body",
+      "sha256": "4823bc76e0cba829dde770af1fac19c47fbf50234e16f565b9cb7c614bc08839"
+    },
+    {
+      "bytes": 8787,
+      "path": "responses/agentic-reservations.body",
+      "sha256": "571fdbf08e9fc8a8304bc1aa92685ac252eedbbb906e7ebc8a8c233ad89e4b21"
+    },
+    {
+      "bytes": 11713,
+      "path": "responses/artillerist-wallet-test.body",
+      "sha256": "5ba2193efcbcabcfb4feec81621617fb1597a3a1ce912b6efa97a5135d4e13aa"
+    },
+    {
+      "bytes": 14850,
+      "path": "responses/asin402.body",
+      "sha256": "a4b4d8f218d3c79784bb2a7c113aa6ca463541b22b7b8170d52a9359d290342f"
+    },
+    {
+      "bytes": 5608,
+      "path": "responses/ax1-console.body",
+      "sha256": "5ad53432ed7a31195bd4ec62ac48958d5033d1451d1e11cbaf700560a1b568f5"
+    },
+    {
+      "bytes": 5913,
+      "path": "responses/base-gas-price.body",
+      "sha256": "9bc4a5b8d337aaae822a479218fa14377ecf64e728e3e4f5ebe073393d39089d"
+    },
+    {
+      "bytes": 28591,
+      "path": "responses/bitrefill.body",
+      "sha256": "68dc4ccf2b52b35ad92a8236527612e637edd4f1462d6f54c3c6aeb8de03ae10"
+    },
+    {
+      "bytes": 102184,
+      "path": "responses/blockchain-iq.body",
+      "sha256": "483bb225cb32f208cbb20ae167eeb9eaf1013d8ad3f4b313fc74cf560ce44157"
+    },
+    {
+      "bytes": 5611,
+      "path": "responses/cheaptokens.body",
+      "sha256": "f58a548f0734d19922cc26ff83e1d9cbe20d94b88ccb706622a30f56f0ed8a1f"
+    },
+    {
+      "bytes": 6428,
+      "path": "responses/clash-of-coins-checkout.body",
+      "sha256": "1b5d471ddc726b1caf10e05f39e68cdaafa7ec0470fd2b5dcf95b41288433182"
+    },
+    {
+      "bytes": 12081,
+      "path": "responses/claw402.body",
+      "sha256": "5915990929c2105279288a00527b640fe2b3da8e2abe528afed830f5bbd28672"
+    },
+    {
+      "bytes": 6877,
+      "path": "responses/crypto-data-agent.body",
+      "sha256": "09ec32ec7d8674dc324692e15d1b7080d76a3d75554932ad99a55e8c2e3883e9"
+    },
+    {
+      "bytes": 7406,
+      "path": "responses/exa.body",
+      "sha256": "f69e6de8691b56c359f2504bc95df47ca35b2dd44bca88752b8e134997927f4d"
+    },
+    {
+      "bytes": 19813,
+      "path": "responses/federal-spending-trend.body",
+      "sha256": "e7da9d4cd741498fcba969c1a711f851c33596e625964e8eba12681560fa1e2e"
+    },
+    {
+      "bytes": 22737,
+      "path": "responses/glim-sh.body",
+      "sha256": "6cff5195a78e258f70e5ce936a61e74ddf7aaa75daf9843db2a91430230a342d"
+    },
+    {
+      "bytes": 16117,
+      "path": "responses/hyperextend.body",
+      "sha256": "15921afbada38d09711dfa76c72713688f4a0b6da2b993bf2393e307d524710a"
+    },
+    {
+      "bytes": 9049,
+      "path": "responses/keyring-agent.body",
+      "sha256": "fb9ec114373031834f76e7981c7881c331a4775b4c922a38e9c1bc3c992b8244"
+    },
+    {
+      "bytes": 14501,
+      "path": "responses/nansen.body",
+      "sha256": "6d66ac6d449235508a68426544804851d9ab7502878178cf52641ab2e666649c"
+    },
+    {
+      "bytes": 8934,
+      "path": "responses/oblique-markets.body",
+      "sha256": "2583a5e958d505904680412b157da313594e8776da095a3e7031417e7acd8e8f"
+    },
+    {
+      "bytes": 16271,
+      "path": "responses/onesource.body",
+      "sha256": "cce4b7745651d7ba7b7db4262ab5abb4a925c65a8824ce7cac86bfc0e1993064"
+    },
+    {
+      "bytes": 18706,
+      "path": "responses/sift-web-tools.body",
+      "sha256": "f2fdac006f1073015b9cbce33bc06dc66c7256d262cc6c67088fdadc9e3729b4"
+    },
+    {
+      "bytes": 5777,
+      "path": "responses/tbs-weather-climate-api.body",
+      "sha256": "958ae8907432a53dc76dde585e2940fa624a1ee90d4618333cf0de26e2c32f74"
+    },
+    {
+      "bytes": 5744,
+      "path": "responses/venice-ai.body",
+      "sha256": "7b802736b66dd48b727e55c48b4e609aae6f7097dc93fb5c289429a363ccd90f"
+    },
+    {
+      "bytes": 14816,
+      "path": "responses/x-pay.body",
+      "sha256": "1d85e5c6f61c8048c7de723fc90b66e56100f4fc93a15edc97dc0afa81e88cdb"
+    },
+    {
+      "bytes": 19346,
+      "path": "responses/x4o2-fomo-data.body",
+      "sha256": "7031cf5b163c38dba04922c79d386a7842d53664f014c98fe3a0b81667d356bf"
+    },
+    {
+      "bytes": 1209,
+      "path": "scope.json",
+      "sha256": "3a0fc20c8061fa277f76eb493cecc7702610052399c00e010c1b93744a432858"
+    }
+  ],
+  "independent_acceptance": "not_performed",
+  "integrity": "SHA-256 inventory over every listed file",
+  "observed_at": "2026-12-15T01:09:35Z",
+  "schema_version": "1"
+}

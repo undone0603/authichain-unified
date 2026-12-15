@@ -1,0 +1,19 @@
+{
+  "archive_sha256": "465574d68dc95c8b2f843baad9eb611618003119a5f899fc53e199a237638c20",
+  "batch_id": "x402list-public-sample-20261214",
+  "checkout_enabled": false,
+  "exception_count": 0,
+  "independent_acceptance": "not_performed",
+  "package_verification": "valid",
+  "payment_authorized": false,
+  "record_count": 25,
+  "schema_version": "1",
+  "source_branch": "feat/independent-delivery-attestation-20261214",
+  "source_commit_sha": "9f90bc2ea10799d4390cde68cbfe16befd65a4b9",
+  "source_repository": "undone0603/authichain-unified",
+  "success_count": 25,
+  "workflow": "AgentZ MCP focused verification",
+  "workflow_run_attempt": "1",
+  "workflow_run_id": "49435646580",
+  "workflow_run_url": "https://github.com/undone0603/authichain-unified/actions/runs/49435646580"
+}
