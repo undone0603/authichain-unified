@@ -335,6 +335,208 @@ def _load_strict_json(raw: bytes, label: str) -> Any:
         raise PublicRecordReviewError(f"{label} is not valid UTF-8 JSON") from None
 
 
+def _validate_x402_list_service_detail(record_id: str, raw: bytes) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+    """Check a captured x402 List detail response against its published API profile.
+
+    This validates response shape and internal consistency only. It does not
+    establish the truth of operator claims, live paid-route delivery, or safety.
+    """
+    findings: list[dict[str, str]] = []
+
+    def issue(code: str, path: str, message: str) -> None:
+        findings.append({"code": code, "path": path, "message": message})
+
+    try:
+        envelope = _load_strict_json(raw, "x402 List service response")
+    except PublicRecordReviewError:
+        return None, [{
+            "code": "invalid_json",
+            "path": "$",
+            "message": "The HTTP 2xx response was not strict UTF-8 JSON.",
+        }]
+    if not isinstance(envelope, dict):
+        return None, [{
+            "code": "invalid_envelope",
+            "path": "$",
+            "message": "The API response root must be a JSON object.",
+        }]
+
+    data = envelope.get("data")
+    provenance = envelope.get("provenance")
+    if not isinstance(data, dict):
+        issue("missing_data_object", "data", "The response envelope must contain a data object.")
+        return None, findings
+
+    required_text = ("slug", "name", "description", "base_url", "category")
+    for field in required_text:
+        value = data.get(field)
+        if not isinstance(value, str) or not value.strip():
+            issue("invalid_text_field", f"data.{field}", f"{field} must be non-empty text.")
+
+    if data.get("slug") != record_id:
+        issue("slug_mismatch", "data.slug", "The returned service slug does not match the requested record ID.")
+
+    source = data.get("source")
+    if source not in {"submitted", "imported:bazaar", "imported:x402scan"}:
+        issue("invalid_listing_source", "data.source", "Listing source is outside the API's documented source enum.")
+
+    status = data.get("status")
+    if status not in {"online", "degraded", "offline", "unknown"}:
+        issue("invalid_service_status", "data.status", "Service status is outside the documented status enum.")
+
+    for field in ("verified", "payment_ready"):
+        if not isinstance(data.get(field), bool):
+            issue("invalid_boolean_field", f"data.{field}", f"{field} must be a boolean.")
+    if isinstance(data.get("verified"), bool) and isinstance(data.get("payment_ready"), bool):
+        # Preserve these as distinct directory signals; neither implies the other.
+        pass
+
+    endpoint_count = data.get("endpoint_count")
+    if (
+        isinstance(endpoint_count, bool)
+        or not isinstance(endpoint_count, int)
+        or endpoint_count < 0
+    ):
+        issue("invalid_endpoint_count", "data.endpoint_count", "endpoint_count must be a non-negative integer.")
+
+    endpoints = data.get("endpoints")
+    active_endpoint_count = 0
+    if not isinstance(endpoints, list):
+        issue("invalid_endpoints", "data.endpoints", "endpoints must be an array.")
+        endpoints = []
+    else:
+        for index, endpoint in enumerate(endpoints):
+            prefix = f"data.endpoints[{index}]"
+            if not isinstance(endpoint, dict):
+                issue("invalid_endpoint", prefix, "Each endpoint must be an object.")
+                continue
+            for field in ("method", "path"):
+                value = endpoint.get(field)
+                if not isinstance(value, str) or not value.strip():
+                    issue("invalid_endpoint_field", f"{prefix}.{field}", f"Endpoint {field} must be non-empty text.")
+            endpoint_path = endpoint.get("path")
+            if isinstance(endpoint_path, str) and (not endpoint_path.startswith("/") or endpoint_path.startswith("//")):
+                issue("invalid_endpoint_path", f"{prefix}.path", "Endpoint paths must be origin-relative paths beginning with one slash.")
+            is_active = endpoint.get("is_active")
+            if not isinstance(is_active, bool):
+                issue("invalid_endpoint_active_flag", f"{prefix}.is_active", "Endpoint is_active must be a boolean.")
+            elif is_active:
+                active_endpoint_count += 1
+            for field in ("networks", "network_names", "pricing"):
+                if not isinstance(endpoint.get(field), list):
+                    issue("invalid_endpoint_array", f"{prefix}.{field}", f"Endpoint {field} must be an array.")
+            networks = endpoint.get("networks")
+            names = endpoint.get("network_names")
+            if isinstance(networks, list) and isinstance(names, list) and len(networks) != len(names):
+                issue("endpoint_network_alignment", prefix, "Endpoint networks and network_names arrays must be index-aligned.")
+        if isinstance(endpoint_count, int) and not isinstance(endpoint_count, bool) and active_endpoint_count != endpoint_count:
+            issue(
+                "endpoint_count_mismatch",
+                "data.endpoint_count",
+                f"endpoint_count is {endpoint_count}, but the payload contains {active_endpoint_count} active endpoints.",
+            )
+
+    network_arrays = ("networks", "networks_caip2", "network_names")
+    parsed_network_arrays: dict[str, list[Any]] = {}
+    for field in network_arrays:
+        value = data.get(field)
+        if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+            issue("invalid_network_array", f"data.{field}", f"{field} must be an array of strings.")
+        else:
+            parsed_network_arrays[field] = value
+    if len(parsed_network_arrays) == 3:
+        lengths = {len(parsed_network_arrays[field]) for field in network_arrays}
+        if len(lengths) != 1:
+            issue("network_alignment", "data.networks", "networks, networks_caip2, and network_names must be index-aligned.")
+
+    min_price = data.get("min_price_usd")
+    if min_price is not None and (
+        isinstance(min_price, bool)
+        or not isinstance(min_price, (int, float))
+        or not math.isfinite(min_price)
+        or min_price < 0
+    ):
+        issue("invalid_min_price", "data.min_price_usd", "min_price_usd must be a finite non-negative number or null.")
+
+    base_url = data.get("base_url")
+    if isinstance(base_url, str):
+        try:
+            parsed_base = urllib.parse.urlsplit(base_url)
+            if parsed_base.scheme.lower() != "https" or not parsed_base.hostname or parsed_base.username or parsed_base.password:
+                issue("invalid_base_url", "data.base_url", "base_url must be an HTTPS URL without credentials.")
+        except ValueError:
+            issue("invalid_base_url", "data.base_url", "base_url is malformed.")
+
+    uptime = data.get("uptime")
+    uptime_facts: dict[str, Any] | None = None
+    if uptime is not None:
+        if not isinstance(uptime, dict):
+            issue("invalid_uptime", "data.uptime", "uptime must be an object or null.")
+        else:
+            uptime_facts = {}
+            for window in ("24h", "7d", "30d", "90d"):
+                value = uptime.get(window)
+                if value is not None and (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    or not 0 <= value <= 100
+                ):
+                    issue("invalid_uptime_value", f"data.uptime.{window}", "Uptime must be between 0 and 100, or null.")
+                uptime_facts[window] = value
+
+    if provenance is not None and not isinstance(provenance, dict):
+        issue("invalid_provenance", "provenance", "provenance must be an object.")
+        provenance = None
+    if not isinstance(provenance, dict):
+        issue("missing_provenance", "provenance", "The API response must include its source and license provenance.")
+        provenance_facts = None
+    else:
+        if provenance.get("license") != "CC-BY-4.0":
+            issue("unexpected_data_license", "provenance.license", "The source response did not declare CC-BY-4.0.")
+        if provenance.get("attribution_required") is not True:
+            issue("missing_attribution_requirement", "provenance.attribution_required", "The source must explicitly declare attribution as required.")
+        if provenance.get("attribution") != "Data: x402-list.com (CC BY 4.0)":
+            issue("unexpected_attribution", "provenance.attribution", "The source attribution text is missing or differs from the documented value.")
+        if provenance.get("source") != "https://x402-list.com":
+            issue("unexpected_provenance_source", "provenance.source", "The provenance source does not match x402-list.com.")
+        expected_cite_as = f"https://x402-list.com/services/{record_id}"
+        if provenance.get("cite_as") != expected_cite_as:
+            issue("unexpected_canonical_citation", "provenance.cite_as", "The canonical citation does not match the requested service page.")
+        provenance_facts = {
+            "license": provenance.get("license"),
+            "attribution_required": provenance.get("attribution_required"),
+            "attribution": provenance.get("attribution"),
+            "cite_as": provenance.get("cite_as"),
+            "source": provenance.get("source"),
+        }
+
+    assessment = data.get("assessment")
+    if assessment is not None and not isinstance(assessment, dict):
+        issue("invalid_assessment", "data.assessment", "assessment must be an object or null.")
+    assessment_updated_at = assessment.get("updated_at") if isinstance(assessment, dict) else None
+    facts = {
+        "slug": data.get("slug") if isinstance(data.get("slug"), str) else None,
+        "name": data.get("name") if isinstance(data.get("name"), str) else None,
+        "category": data.get("category") if isinstance(data.get("category"), str) else None,
+        "source": source if isinstance(source, str) else None,
+        "status": status if isinstance(status, str) else None,
+        "verified": data.get("verified") if isinstance(data.get("verified"), bool) else None,
+        "payment_ready": data.get("payment_ready") if isinstance(data.get("payment_ready"), bool) else None,
+        "endpoint_count": endpoint_count if isinstance(endpoint_count, int) and not isinstance(endpoint_count, bool) else None,
+        "active_endpoint_count": active_endpoint_count,
+        "min_price_usd": min_price if min_price is None or (isinstance(min_price, (int, float)) and not isinstance(min_price, bool) and math.isfinite(min_price)) else None,
+        "networks": parsed_network_arrays.get("networks"),
+        "networks_caip2": parsed_network_arrays.get("networks_caip2"),
+        "network_names": parsed_network_arrays.get("network_names"),
+        "uptime": uptime_facts,
+        "assessment_present": isinstance(assessment, dict),
+        "assessment_updated_at": assessment_updated_at if isinstance(assessment_updated_at, str) else None,
+        "provenance": provenance_facts,
+    }
+    return facts, findings
+
+
 def _package_url_allowed(url: Any, allowed_hosts: frozenset[str]) -> bool:
     if not isinstance(url, str):
         return False
