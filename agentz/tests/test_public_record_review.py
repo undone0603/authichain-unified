@@ -16,6 +16,14 @@ from agentz.integrations.delivery_attestation import (
 )
 
 
+@pytest.fixture(autouse=True)
+def disable_fixture_dns_lookups(request, monkeypatch):
+    # Synthetic .example fixtures must never depend on runner DNS/network access.
+    # Keep the dedicated private-resolution policy test on the real validation code.
+    if request.node.name != "test_public_dns_policy_rejects_private_resolution":
+        monkeypatch.setattr(review, "_assert_public_dns", lambda _host: None)
+
+
 def make_manifest(count=25):
     return {
         "schema_version": "1",
