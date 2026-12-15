@@ -1,12 +1,19 @@
 """Tests for the read-only 25-record runner and reproducible evidence package."""
+import base64
 import hashlib
 import json
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agentz.integrations import public_record_review as review
+from agentz.integrations.delivery_attestation import (
+    DeliveryAttestationReplayError, OFFER_ID,
+)
 
 
 def make_manifest(count=25):
@@ -230,3 +237,106 @@ def test_acceptance_bridge_supplies_exact_package_bytes_and_requires_durable_rep
     assert result["receipt"]["replay_status"] == "first_use_durably_consumed"
     assert result["payment_authorized"] is False
     assert result["offer_activation_authorized"] is False
+
+
+def test_real_external_signature_and_durable_replay_bridge_end_to_end(tmp_path):
+    out = tmp_path / "sample-package"
+    review.run_review(
+        make_manifest(), out, allowed_hosts=["records.example"],
+        fetcher=lambda record, *_args: {
+            "status": 200, "final_url": record["url"], "headers": {},
+            "body": record["record_id"].encode(), "error_code": None,
+        },
+        observed_at="2026-12-14T18:00:00Z",
+    )
+    acceptance = tmp_path / "recipient-acceptance.bin"
+    acceptance.write_bytes(b"recipient independently accepted delivery D-25")
+    artifact = (out / "delivery-report.json").read_bytes()
+    scope = (out / "scope.json").read_bytes()
+    private = Ed25519PrivateKey.from_private_bytes(bytes(range(1, 33)))
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    def b64url(raw):
+        return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    claim = {
+        "version": "1",
+        "attestation_id": "attestation-test-001",
+        "delivery_id": "delivery-test-001",
+        "offer_id": OFFER_ID,
+        "offer_version": "1",
+        "recipient_id": "buyer:test-recipient",
+        "scope_sha256": hashlib.sha256(scope).hexdigest(),
+        "artifact_sha256": hashlib.sha256(artifact).hexdigest(),
+        "delivered_at": "2026-12-14T18:00:00Z",
+        "accepted_at": "2026-12-14T18:15:00Z",
+        "acceptance_evidence_sha256": hashlib.sha256(acceptance.read_bytes()).hexdigest(),
+        "signer_id": "https://independent-evaluator.example",
+        "key_id": "fixture-key-001",
+        "expires_at": "2027-01-14T18:15:00Z",
+    }
+    canonical = lambda value: json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")
+    envelope = {
+        "attestation": claim,
+        "signature": {"value": b64url(private.sign(canonical(claim)))},
+    }
+    receipt = tmp_path / "independent-receipt.json"
+    receipt.write_bytes(canonical(envelope))
+    pins = {
+        claim["signer_id"]: {
+            "key_id": claim["key_id"],
+            "public_key_b64url": b64url(public),
+            "valid_from": "2026-01-01T00:00:00Z",
+        }
+    }
+    consumed = set()
+    def replay_rpc(name, params):
+        assert name == "consume_delivery_attestation"
+        key = (params["p_attestation_id"], params["p_delivery_id"])
+        if key in consumed:
+            return False
+        consumed.add(key)
+        return True
+
+    now = datetime(2026, 12, 14, 18, 30, tzinfo=timezone.utc)
+    result = review.verify_package_delivery(
+        out,
+        acceptance_evidence_path=acceptance,
+        receipt_path=receipt,
+        trusted_signers=pins,
+        expected_delivery_id="delivery-test-001",
+        expected_recipient_id="buyer:test-recipient",
+        replay_rpc=replay_rpc,
+        now=now,
+    )
+    assert result["receipt"]["valid"] is True
+    assert result["receipt"]["replay_status"] == "first_use_durably_consumed"
+    assert result["receipt"]["payment_authorized"] is False
+    assert result["payment_authorized"] is False
+    assert result["offer_activation_authorized"] is False
+
+    with pytest.raises(DeliveryAttestationReplayError, match="already consumed"):
+        review.verify_package_delivery(
+            out,
+            acceptance_evidence_path=acceptance,
+            receipt_path=receipt,
+            trusted_signers=pins,
+            expected_delivery_id="delivery-test-001",
+            expected_recipient_id="buyer:test-recipient",
+            replay_rpc=replay_rpc,
+            now=now,
+        )
+
+
+def test_direct_api_rejects_path_traversal_record_id_before_writing(tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "_assert_public_dns", lambda _host: None)
+    manifest = make_manifest()
+    manifest["records"][0]["record_id"] = "../escape"
+    out = tmp_path / "package"
+    with pytest.raises(review.PublicRecordReviewError, match="safe identifier"):
+        review.run_review(
+            manifest, out, allowed_hosts=["records.example"], fetcher=fake_fetcher,
+        )
+    assert not out.exists()
