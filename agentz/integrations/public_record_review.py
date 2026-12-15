@@ -675,6 +675,8 @@ def run_review(
                 fetched = future.result()
                 if not isinstance(fetched, dict):
                     raise TypeError("fetcher returned a non-object")
+                fetched = dict(fetched)
+                fetched["observed_at"] = captured_at if observed_at is not None else _utc_now()
             except Exception:
                 fetched = {
                     "status": None, "final_url": source["url"], "headers": {},
@@ -722,7 +724,7 @@ def run_review(
             "label": source["label"],
             "requested_url": source["url"],
             "final_url": fetched.get("final_url", source["url"]),
-            "observed_at": captured_at,
+            "observed_at": fetched.get("observed_at", captured_at),
             "outcome": outcome,
             "http_status": status,
             "response_headers": fetched.get("headers") if isinstance(fetched.get("headers"), dict) else {},
