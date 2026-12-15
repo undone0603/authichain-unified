@@ -154,6 +154,27 @@ describe('verifyOwnerSessionBundle', () => {
       .toContain('challenge_expired');
   });
 
+  it('rejects a previously consumed verifier challenge ID', () => {
+    const f = fixture();
+    f.opts.usedChallengeIds = [f.bundle.challenge.challengeId];
+    expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
+      .toContain('challenge_replayed');
+  });
+
+  it('rejects a heartbeat sequence at or below the persisted high-water mark', () => {
+    const f = fixture();
+    f.opts.lastAcceptedHeartbeatSequence = 1;
+    expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
+      .toContain('heartbeat_sequence_replayed');
+  });
+
+  it('rejects rollback of the independent revocation sequence', () => {
+    const f = fixture();
+    f.opts.lastAcceptedRevocationSequence = 5;
+    expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
+      .toContain('revocation_sequence_rollback');
+  });
+
   it('rejects missing independent revocation evidence', () => {
     const f = fixture();
     delete f.bundle.revocation;
