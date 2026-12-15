@@ -45,7 +45,8 @@
     "test:accountability-identities": "node scripts/validate-accountability-identities.mjs",
     "test:living-identities": "node scripts/validate-living-identities.mjs",
     "test:service-recovery": "node --test scripts/service-recovery/validate-case.test.mjs",
-    "test:verified-checkout": "node --test scripts/verified-checkout/receipt-core.test.mjs"
+    "test:verified-checkout": "node --test scripts/verified-checkout/receipt-core.test.mjs",
+    "demo:verified-checkout": "node scripts/verified-checkout/demo.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.83",
