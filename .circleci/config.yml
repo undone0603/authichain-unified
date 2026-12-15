@@ -108,6 +108,9 @@ jobs:
           seconds: 1500
       - store_test_results:
           path: /tmp/pytest-results
+      - store_artifacts:
+          path: /tmp/agentz-public-record-review-sample
+          destination: agentz-public-record-review-sample
 
   # Fast, dependency-light feedback for AgentZ buyer-response changes.
   # Runs beside the complete AgentZ suite; it does not replace the full gate.
