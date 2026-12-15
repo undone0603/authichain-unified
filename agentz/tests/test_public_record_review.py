@@ -416,3 +416,20 @@ def test_identical_fixture_run_reproduces_identical_archive_bytes(tmp_path):
     two = review.run_review(manifest, second, **kwargs)
     assert one["archive_sha256"] == two["archive_sha256"]
     assert Path(one["archive_path"]).read_bytes() == Path(two["archive_path"]).read_bytes()
+
+
+def test_real_x402_list_sample_manifest_is_exactly_25_allowlisted_public_lookups():
+    manifest_path = (
+        Path(__file__).resolve().parents[1]
+        / "fixtures" / "public-record-review" / "x402-list-25-manifest.json"
+    )
+    manifest = review.load_manifest(manifest_path)
+    assert manifest["batch_id"] == "x402list-public-sample-20261215"
+    assert len(manifest["records"]) == 25
+    assert len({row["record_id"] for row in manifest["records"]}) == 25
+    assert all(
+        row["url"].startswith("https://x402-list.com/api/v1/services/")
+        for row in manifest["records"]
+    )
+    for row in manifest["records"]:
+        review.validate_public_url(row["url"], frozenset({"x402-list.com"}))
