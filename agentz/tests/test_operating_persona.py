@@ -9,6 +9,11 @@ from agentz.core.persona import (
 )
 
 
+class _FakeClient:
+    def chat(self, messages):
+        return "unused"
+
+
 class _FakeController:
     def __init__(self):
         self.messages = None
@@ -57,7 +62,7 @@ def test_apply_operating_persona_adds_system_message_when_missing():
 
 
 def test_base_agent_run_applies_persona_before_model_call():
-    agent = _ExampleAgent(client=object())
+    agent = _ExampleAgent(client=_FakeClient())
     controller = _FakeController()
     agent.controller = controller
 
@@ -69,3 +74,14 @@ def test_base_agent_run_applies_persona_before_model_call():
     assert controller.messages is not None
     assert OPERATING_PERSONA_ID in controller.messages[0]["content"]
     assert "Specialist system instructions." in controller.messages[0]["content"]
+
+
+def test_architect_system_prompt_includes_persona_and_json_contract():
+    from agentz.core.architect import ArchitectAgent
+
+    prompt = ArchitectAgent()._build_system_prompt()
+
+    assert OPERATING_PERSONA_ID in prompt
+    assert OPERATING_PERSONA_PROMPT in prompt
+    assert "Output ONLY valid JSON" in prompt
+    assert '"actions"' in prompt
