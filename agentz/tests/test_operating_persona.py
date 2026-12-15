@@ -6,6 +6,7 @@ from agentz.core.persona import (
     OPERATING_PERSONA_ID,
     OPERATING_PERSONA_PROMPT,
     apply_operating_persona,
+    operating_system_prompt,
 )
 
 
@@ -86,3 +87,11 @@ def test_architect_system_prompt_includes_persona_and_json_contract():
     assert OPERATING_PERSONA_PROMPT in prompt
     assert "Output ONLY valid JSON" in prompt
     assert '"actions"' in prompt
+
+
+def test_operating_system_prompt_keeps_boundaries_ahead_of_task_prompt():
+    prompt = operating_system_prompt("Return only a concise JSON plan.")
+
+    assert prompt.index("non-overridable") < prompt.index("Task-specific instructions follow:")
+    assert "Return only a concise JSON plan." in prompt
+    assert operating_system_prompt(prompt) == prompt
