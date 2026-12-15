@@ -623,6 +623,7 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
     profile = manifest.get("profile", HTTP_CAPTURE_PROFILE)
     if (
         set(manifest) != {"schema_version", "batch_id", "profile", "records"}
+        or not isinstance(profile, str)
         or profile not in SUPPORTED_PROFILES
         or manifest.get("schema_version") != "1"
         or not isinstance(batch_id, str)
@@ -886,7 +887,7 @@ def run_review(
     ):
         raise PublicRecordReviewError("manifest must contain schema_version, batch_id, records, and optional profile")
     profile = manifest.get("profile", HTTP_CAPTURE_PROFILE)
-    if profile not in SUPPORTED_PROFILES:
+    if not isinstance(profile, str) or profile not in SUPPORTED_PROFILES:
         raise PublicRecordReviewError("manifest profile is not supported")
     if manifest.get("schema_version") != "1":
         raise PublicRecordReviewError("unsupported manifest schema_version")
