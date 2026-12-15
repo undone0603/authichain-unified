@@ -1,5 +1,32 @@
 import { pathToFileURL } from "node:url";
 
+export function parseJsonRpcResponse(body, contentType = "") {
+  if (!body.trim()) return null;
+
+  if (contentType.toLowerCase().includes("text/event-stream")) {
+    const frames = body.split(/\r?\n\r?\n/);
+    for (const frame of frames) {
+      const data = frame
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).replace(/^ /, ""))
+        .join("\n");
+
+      if (!data || data === "[DONE]") continue;
+
+      try {
+        return JSON.parse(data);
+      } catch {
+        // Ignore non-JSON SSE frames and keep looking for the JSON-RPC message.
+      }
+    }
+
+    throw new Error("SSE response did not contain a JSON-RPC message");
+  }
+
+  return JSON.parse(body);
+}
+
 async function postJsonRpc(fetchImpl, endpoint, payload) {
   const response = await fetchImpl(endpoint, {
     method: "POST",
@@ -19,12 +46,15 @@ async function postJsonRpc(fetchImpl, endpoint, payload) {
     };
   }
 
-  const text = await response.text();
-  if (!text) {
+  const body = await response.text();
+  if (!body) {
     return { ok: true, status: response.status, error: null, data: null };
   }
 
-  const data = JSON.parse(text);
+  const data = parseJsonRpcResponse(
+    body,
+    response.headers.get("content-type") || ""
+  );
   if (data && data.error) {
     return {
       ok: false,
