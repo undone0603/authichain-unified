@@ -320,6 +320,31 @@ def _load_strict_json(raw: bytes, label: str) -> Any:
         raise PublicRecordReviewError(f"{label} is not valid UTF-8 JSON") from None
 
 
+def _package_url_allowed(url: Any, allowed_hosts: frozenset[str]) -> bool:
+    if not isinstance(url, str):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        hostname = parsed.hostname
+        port = parsed.port
+        query_names = {
+            key.lower()
+            for key, _ in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        }
+    except ValueError:
+        return False
+    return (
+        parsed.scheme.lower() == "https"
+        and hostname is not None
+        and hostname.lower() in allowed_hosts
+        and parsed.username is None
+        and parsed.password is None
+        and parsed.fragment == ""
+        and port in (None, 443)
+        and not (query_names & SENSITIVE_QUERY_NAMES)
+    )
+
+
 def verify_package(package_dir: str | Path) -> dict[str, Any]:
     """Verify hashes, exact 25-row completeness, and cross-file report consistency."""
     root = Path(package_dir)
@@ -399,6 +424,16 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
     if len(set(manifest_ids)) != RECORD_COUNT:
         raise PublicRecordReviewError("manifest record IDs are not unique")
 
+    allowed_hosts_value = scope.get("allowed_hosts")
+    if (
+        not isinstance(allowed_hosts_value, list)
+        or not allowed_hosts_value
+        or any(not isinstance(host, str) or not host for host in allowed_hosts_value)
+        or len(set(allowed_hosts_value)) != len(allowed_hosts_value)
+    ):
+        raise PublicRecordReviewError("scope does not contain a unique explicit host allowlist")
+    allowed_hosts = frozenset(host.lower() for host in allowed_hosts_value)
+
     report_rows = report.get("records")
     if (
         report.get("schema_version") != "1"
@@ -417,8 +452,18 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
     response_errors: list[dict[str, Any]] = []
     successful = 0
     for ordinal, row in enumerate(report_rows, start=1):
+        source = manifest_rows[ordinal - 1]
         if not isinstance(row, dict) or row.get("ordinal") != ordinal:
             raise PublicRecordReviewError("delivery report ordinals are missing or out of order")
+        if (
+            row.get("label") != source["label"]
+            or row.get("requested_url") != source["url"]
+            or not _package_url_allowed(row.get("requested_url"), allowed_hosts)
+            or not _package_url_allowed(row.get("final_url"), allowed_hosts)
+        ):
+            raise PublicRecordReviewError(
+                f"record URL or label does not match manifest/allowlist: {source['record_id']}"
+            )
         code = row.get("exception_code")
         status = row.get("http_status")
         body_path = row.get("response_path")
