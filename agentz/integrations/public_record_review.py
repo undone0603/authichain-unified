@@ -660,7 +660,8 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
 
     report_rows = report.get("records")
     if (
-        report.get("schema_version") != "1"
+        scope.get("profile") != profile
+        or report.get("schema_version") != "1"
         or report.get("offer_id") != OFFER_ID
         or report.get("offer_version") != OFFER_VERSION
         or report.get("batch_id") != batch_id
@@ -771,6 +772,19 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
 
     if report.get("success_count") != successful or report.get("exception_count") != len(response_errors):
         raise PublicRecordReviewError("delivery report success/exception counts are inconsistent")
+    if report.get("quality_issue_count") != quality_issue_count:
+        raise PublicRecordReviewError("delivery report quality issue count is inconsistent")
+    expected_attribution = (
+        {
+            "license": "CC-BY-4.0",
+            "attribution_required": True,
+            "attribution": "Data: x402-list.com (CC BY 4.0)",
+            "api_specification": "https://x402-list.com/api/v1/openapi.json",
+        }
+        if profile == X402_LIST_PROFILE else None
+    )
+    if report.get("source_attribution") != expected_attribution:
+        raise PublicRecordReviewError("delivery report source attribution is inconsistent with the selected profile")
     if report.get("exceptions") != response_errors:
         raise PublicRecordReviewError("delivery report exception details do not match record outcomes")
     if exceptions.get("schema_version") != "1" or exceptions.get("batch_id") != batch_id:
@@ -785,7 +799,11 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
 
     scope_bytes = (root / "scope.json").read_bytes()
     report_bytes = (root / "delivery-report.json").read_bytes()
-    if scope.get("batch_id") != batch_id or scope.get("record_count") != RECORD_COUNT:
+    if (
+        scope.get("batch_id") != batch_id
+        or scope.get("record_count") != RECORD_COUNT
+        or scope.get("profile") != profile
+    ):
         raise PublicRecordReviewError("scope metadata does not match the batch")
     if (
         acceptance.get("batch_id") != batch_id
@@ -818,6 +836,9 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
         raise PublicRecordReviewError("records.jsonl is unreadable") from None
     if jsonl_rows != report_rows:
         raise PublicRecordReviewError("records.jsonl does not reproduce delivery-report.json")
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    if profile == X402_LIST_PROFILE and "Data: x402-list.com (CC BY 4.0)" not in readme:
+        raise PublicRecordReviewError("README is missing required x402 List CC BY 4.0 attribution")
 
     actual_inventory = _file_inventory(root, exclude={"evidence_manifest.json", "SHA256SUMS"})
     actual_package_paths = {row["path"] for row in actual_inventory}
