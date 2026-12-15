@@ -491,3 +491,19 @@ def test_package_verifier_rejects_symlinks(tmp_path):
     (out / "linked-body").symlink_to(out / "responses/record-00.body")
     with pytest.raises(review.PublicRecordReviewError, match="symlinks"):
         review.verify_package(out)
+
+
+def test_package_verifier_requires_captured_bytes_for_every_successful_record(tmp_path):
+    out = tmp_path / "sample-package"
+    review.run_review(
+        make_manifest(), out, allowed_hosts=["records.example"],
+        fetcher=fake_fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    report = json.loads((out / "delivery-report.json").read_text(encoding="utf-8"))
+    report["records"][0]["response_path"] = None
+    report["records"][0]["response_sha256"] = None
+    report["records"][0]["response_bytes"] = None
+    (out / "delivery-report.json").write_bytes(review._json_bytes(report))
+    rebuild_package_hashes(out)
+    with pytest.raises(review.PublicRecordReviewError, match="missing exact captured bytes"):
+        review.verify_package(out)
