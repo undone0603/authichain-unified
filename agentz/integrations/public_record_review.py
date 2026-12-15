@@ -11,6 +11,7 @@ import concurrent.futures
 import hashlib
 import ipaddress
 import json
+import math
 import re
 import socket
 import sys
@@ -825,8 +826,17 @@ def run_review(
     observed_at: str | None = None,
 ) -> dict[str, Any]:
     """Execute and package one bounded, exactly-25-record public read-only run."""
-    if not isinstance(manifest, dict) or set(manifest) != {"schema_version", "batch_id", "records"}:
-        raise PublicRecordReviewError("manifest must contain exactly schema_version, batch_id, and records")
+    if (
+        not isinstance(manifest, dict)
+        or set(manifest) not in (
+            {"schema_version", "batch_id", "records"},
+            {"schema_version", "batch_id", "records", "profile"},
+        )
+    ):
+        raise PublicRecordReviewError("manifest must contain schema_version, batch_id, records, and optional profile")
+    profile = manifest.get("profile", HTTP_CAPTURE_PROFILE)
+    if profile not in SUPPORTED_PROFILES:
+        raise PublicRecordReviewError("manifest profile is not supported")
     if manifest.get("schema_version") != "1":
         raise PublicRecordReviewError("unsupported manifest schema_version")
     batch_id = manifest.get("batch_id")
@@ -851,7 +861,10 @@ def run_review(
         if not isinstance(url, str) or len(url) > 2048:
             raise PublicRecordReviewError("record URL must be text (max 2048)")
         safe_rows.append({"record_id": record_id, "label": label.strip(), "url": url})
-    manifest = {"schema_version": "1", "batch_id": batch_id, "records": safe_rows}
+    manifest = {
+        "schema_version": "1", "batch_id": batch_id,
+        "profile": profile, "records": safe_rows,
+    }
     if (
         isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int)
         or not 1 <= timeout_seconds <= 60
@@ -973,6 +986,7 @@ def run_review(
         "offer_version": OFFER_VERSION,
         "batch_id": manifest["batch_id"],
         "record_count": RECORD_COUNT,
+        "profile": profile,
         "allowed_hosts": sorted(hosts),
         "method": "read-only HTTPS GET",
         "per_record_timeout_seconds": timeout_seconds,
