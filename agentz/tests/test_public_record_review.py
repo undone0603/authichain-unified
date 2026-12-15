@@ -3,7 +3,7 @@ import base64
 import hashlib
 import json
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -537,3 +537,27 @@ def test_package_verifier_rejects_unreferenced_files_even_if_hashes_are_recomput
     rebuild_package_hashes(out)
     with pytest.raises(review.PublicRecordReviewError, match="unreferenced files"):
         review.verify_package(out)
+
+
+def test_live_capture_uses_per_record_observation_times(tmp_path, monkeypatch):
+    base = datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)
+    counter = {"value": 0}
+    def fake_now():
+        value = base + timedelta(seconds=counter["value"])
+        counter["value"] += 1
+        return value.isoformat(timespec="seconds").replace("+00:00", "Z")
+    monkeypatch.setattr(review, "_utc_now", fake_now)
+
+    out = tmp_path / "sample-package"
+    review.run_review(
+        make_manifest(),
+        out,
+        allowed_hosts=["records.example"],
+        fetcher=fake_fetcher,
+    )
+    report = json.loads((out / "delivery-report.json").read_text(encoding="utf-8"))
+    observed = [row["observed_at"] for row in report["records"]]
+    assert len(observed) == 25
+    assert len(set(observed)) == 25
+    assert all(value.endswith("Z") for value in observed)
+    assert report["observed_at"] == "2026-12-14T18:00:00Z"
