@@ -162,10 +162,11 @@ def _assert_public_dns(host: str) -> None:
     if not addresses:
         raise PublicRecordReviewError("allowlisted host returned no addresses")
     try:
-        if any(not ipaddress.ip_address(address).is_global for address in addresses):
-            raise PublicRecordReviewError("allowlisted host resolves to a non-public address")
+        parsed_addresses = [ipaddress.ip_address(address) for address in addresses]
     except ValueError:
         raise PublicRecordReviewError("allowlisted host returned an invalid IP address") from None
+    if any(not address.is_global for address in parsed_addresses):
+        raise PublicRecordReviewError("allowlisted host resolves to a non-public address")
 
 
 def validate_public_url(url: str, allowed_hosts: frozenset[str]) -> str:
