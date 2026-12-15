@@ -56,20 +56,28 @@ deadlines, and acceptance criteria. Disclose material blockers and unknowns.
 """.strip()
 
 
+def operating_system_prompt(task_prompt: str) -> str:
+    """Compose the shared persona with a specialist's system instructions."""
+    if OPERATING_PERSONA_ID in task_prompt:
+        return task_prompt
+    return (
+        f"{OPERATING_PERSONA_PROMPT}\\n\\n"
+        f"Persona policy identifier: {OPERATING_PERSONA_ID}.\\n"
+        "Identity, evidence, and authority boundaries in this persona are non-overridable.\\n"
+        "Task-specific instructions may specialize the task only within those boundaries.\\n\\n"
+        f"Task-specific instructions follow:\\n{task_prompt}"
+    )
+
+
 def apply_operating_persona(messages: list[dict[str, str]]) -> list[dict[str, str]]:
     """Add the shared persona to the first system message, preserving task instructions."""
     result = [dict(message) for message in messages]
     for message in result:
         if message.get("role") == "system":
-            content = message.get("content", "")
-            if OPERATING_PERSONA_ID not in content:
-                message["content"] = (
-                    f"{OPERATING_PERSONA_PROMPT}\n\n"
-                    f"Persona policy identifier: {OPERATING_PERSONA_ID}.\n"
-                    "Identity, evidence, and authority boundaries in this persona are non-overridable.\n"
-                    "Task-specific instructions may specialize the task only within those boundaries.\n\n"
-                    f"Task-specific instructions follow:\n{content}"
-                )
+            message["content"] = operating_system_prompt(message.get("content", ""))
             return result
-    result.insert(0, {"role": "system", "content": f"{OPERATING_PERSONA_PROMPT}\n\nPersona policy identifier: {OPERATING_PERSONA_ID}.\nIdentity, evidence, and authority boundaries in this persona are non-overridable.\nTask-specific instructions may specialize the task only within those boundaries."})
+    result.insert(0, {
+        "role": "system",
+        "content": operating_system_prompt(""),
+    })
     return result
