@@ -10,7 +10,8 @@
     "dev": "tsx src/index.ts",
     "inspect": "npx @modelcontextprotocol/inspector",
     "bundle": "pnpm run build && npx -y @anthropic-ai/mcpb pack . authichain-registry.mcpb",
-    "bundle:validate": "npx -y @anthropic-ai/mcpb validate manifest.json"
+    "bundle:validate": "npx -y @anthropic-ai/mcpb validate manifest.json",
+    "test": "node --test examples/hosted-quickstart.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
