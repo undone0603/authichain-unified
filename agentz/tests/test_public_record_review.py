@@ -443,7 +443,7 @@ def test_real_x402_list_sample_manifest_is_exactly_25_allowlisted_public_lookups
         / "fixtures" / "public-record-review" / "x402-list-25-manifest.json"
     )
     manifest = review.load_manifest(manifest_path)
-    assert manifest["batch_id"] == "x402list-public-sample-20261215"
+    assert manifest["batch_id"] == "x402list-public-sample-20261214"
     assert len(manifest["records"]) == 25
     assert len({row["record_id"] for row in manifest["records"]}) == 25
     assert all(
