@@ -1,0 +1,131 @@
+{
+  "schema_version": "1",
+  "batch_id": "x402list-public-sample-20261215",
+  "records": [
+    {
+      "record_id": "tbs-weather-climate-api",
+      "label": "TBS Weather & Climate API",
+      "url": "https://x402-list.com/api/v1/services/tbs-weather-climate-api"
+    },
+    {
+      "record_id": "agent-data-tools",
+      "label": "Agent Data Tools",
+      "url": "https://x402-list.com/api/v1/services/agent-data-tools"
+    },
+    {
+      "record_id": "keyring-agent",
+      "label": "keyring-agent",
+      "url": "https://x402-list.com/api/v1/services/keyring-agent"
+    },
+    {
+      "record_id": "x-pay",
+      "label": "X Pay",
+      "url": "https://x402-list.com/api/v1/services/x-pay"
+    },
+    {
+      "record_id": "ax1-console",
+      "label": "AX1 Console",
+      "url": "https://x402-list.com/api/v1/services/ax1-console"
+    },
+    {
+      "record_id": "cheaptokens",
+      "label": "CheapTokens",
+      "url": "https://x402-list.com/api/v1/services/cheaptokens"
+    },
+    {
+      "record_id": "claw402",
+      "label": "claw402",
+      "url": "https://x402-list.com/api/v1/services/claw402"
+    },
+    {
+      "record_id": "blockchain-iq",
+      "label": "Blockchain IQ",
+      "url": "https://x402-list.com/api/v1/services/blockchain-iq"
+    },
+    {
+      "record_id": "oblique-markets",
+      "label": "Oblique Markets",
+      "url": "https://x402-list.com/api/v1/services/oblique-markets"
+    },
+    {
+      "record_id": "bitrefill",
+      "label": "Bitrefill",
+      "url": "https://x402-list.com/api/v1/services/bitrefill"
+    },
+    {
+      "record_id": "glim-sh",
+      "label": "glim.sh",
+      "url": "https://x402-list.com/api/v1/services/glim-sh"
+    },
+    {
+      "record_id": "clash-of-coins-checkout",
+      "label": "Clash of Coins Checkout",
+      "url": "https://x402-list.com/api/v1/services/clash-of-coins-checkout"
+    },
+    {
+      "record_id": "onesource",
+      "label": "OneSource",
+      "url": "https://x402-list.com/api/v1/services/onesource"
+    },
+    {
+      "record_id": "venice-ai",
+      "label": "Venice AI",
+      "url": "https://x402-list.com/api/v1/services/venice-ai"
+    },
+    {
+      "record_id": "nansen",
+      "label": "Nansen",
+      "url": "https://x402-list.com/api/v1/services/nansen"
+    },
+    {
+      "record_id": "exa",
+      "label": "Exa",
+      "url": "https://x402-list.com/api/v1/services/exa"
+    },
+    {
+      "record_id": "federal-spending-trend",
+      "label": "Federal Spending Trend",
+      "url": "https://x402-list.com/api/v1/services/federal-spending-trend"
+    },
+    {
+      "record_id": "sift-web-tools",
+      "label": "Sift Web Tools",
+      "url": "https://x402-list.com/api/v1/services/sift-web-tools"
+    },
+    {
+      "record_id": "x4o2-fomo-data",
+      "label": "x4o2 FOMO Data",
+      "url": "https://x402-list.com/api/v1/services/x4o2-fomo-data"
+    },
+    {
+      "record_id": "agentic-reservations",
+      "label": "Agentic Reservations",
+      "url": "https://x402-list.com/api/v1/services/agentic-reservations"
+    },
+    {
+      "record_id": "artillerist-wallet-test",
+      "label": "Artillerist Wallet Test",
+      "url": "https://x402-list.com/api/v1/services/artillerist-wallet-test"
+    },
+    {
+      "record_id": "base-gas-price",
+      "label": "Base gas price",
+      "url": "https://x402-list.com/api/v1/services/base-gas-price"
+    },
+    {
+      "record_id": "hyperextend",
+      "label": "hyperextend",
+      "url": "https://x402-list.com/api/v1/services/hyperextend"
+    },
+    {
+      "record_id": "asin402",
+      "label": "ASIN402",
+      "url": "https://x402-list.com/api/v1/services/asin402"
+    },
+    {
+      "record_id": "crypto-data-agent",
+      "label": "Crypto Data Agent",
+      "url": "https://x402-list.com/api/v1/services/crypto-data-agent"
+    }
+  ]
+}
