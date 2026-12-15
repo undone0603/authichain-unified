@@ -363,9 +363,32 @@ def run_review(
 ) -> dict[str, Any]:
     """Execute and package one bounded, exactly-25-record public read-only run."""
     if not isinstance(manifest, dict) or set(manifest) != {"schema_version", "batch_id", "records"}:
-        raise PublicRecordReviewError("manifest must be loaded through load_manifest()")
-    if len(manifest.get("records", [])) != RECORD_COUNT:
+        raise PublicRecordReviewError("manifest must contain exactly schema_version, batch_id, and records")
+    if manifest.get("schema_version") != "1":
+        raise PublicRecordReviewError("unsupported manifest schema_version")
+    batch_id = manifest.get("batch_id")
+    if not isinstance(batch_id, str) or not RECORD_ID.fullmatch(batch_id):
+        raise PublicRecordReviewError("batch_id must be a safe identifier")
+    rows = manifest.get("records")
+    if not isinstance(rows, list) or len(rows) != RECORD_COUNT:
         raise PublicRecordReviewError("runner requires exactly 25 records")
+    safe_rows: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"record_id", "label", "url"}:
+            raise PublicRecordReviewError("each record must contain exactly record_id, label, and url")
+        record_id, label, url = row["record_id"], row["label"], row["url"]
+        if not isinstance(record_id, str) or not RECORD_ID.fullmatch(record_id):
+            raise PublicRecordReviewError("record_id must be a safe identifier")
+        if record_id in seen_ids:
+            raise PublicRecordReviewError(f"duplicate record_id: {record_id}")
+        seen_ids.add(record_id)
+        if not isinstance(label, str) or not label.strip() or len(label) > 160:
+            raise PublicRecordReviewError("record label must be non-empty text (max 160)")
+        if not isinstance(url, str) or len(url) > 2048:
+            raise PublicRecordReviewError("record URL must be text (max 2048)")
+        safe_rows.append({"record_id": record_id, "label": label.strip(), "url": url})
+    manifest = {"schema_version": "1", "batch_id": batch_id, "records": safe_rows}
     if not 1 <= timeout_seconds <= 60 or not 1024 <= max_body_bytes <= MAX_BODY_BYTES:
         raise PublicRecordReviewError("timeout or per-record response limit is outside policy")
     if not 1 <= concurrency <= 5:
@@ -374,8 +397,9 @@ def run_review(
     for row in manifest["records"]:
         validate_public_url(row["url"], hosts)
     out = Path(output_dir)
-    if out.exists():
-        raise PublicRecordReviewError("output path already exists; refusing to overwrite evidence")
+    archive = out.with_suffix(".zip")
+    if out.exists() or archive.exists():
+        raise PublicRecordReviewError("output path or archive already exists; refusing to overwrite evidence")
     out.mkdir(parents=True, exist_ok=False)
     captured_at = observed_at or _utc_now()
     fetch = fetcher or _fetch_one
@@ -575,9 +599,6 @@ def run_review(
         "".join(f"{row['sha256']}  {row['path']}\n" for row in all_files),
         encoding="utf-8",
     )
-    archive = out.with_suffix(".zip")
-    if archive.exists():
-        raise PublicRecordReviewError("archive path already exists; refusing to overwrite")
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for path in sorted(p for p in out.rglob("*") if p.is_file()):
             relative = path.relative_to(out).as_posix()
