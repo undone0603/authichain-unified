@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authichain.com/schemas/service-recovery-case.v1.schema.json",
+  "title": "AuthiChain Service Recovery Case v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "caseId",
+    "caseType",
+    "createdAt",
+    "subject",
+    "events",
+    "evidence",
+    "resolutionStatus",
+    "appraisal"
+  ],
+  "properties": {
+    "schema": {
+      "const": "authichain-service-recovery-case/v1"
+    },
+    "caseId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$"
+    },
+    "caseType": {
+      "const": "receiptless_service_recovery"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "merchant",
+        "product"
+      ],
+      "properties": {
+        "merchant": {
+          "type": "string",
+          "minLength": 1
+        },
+        "product": {
+          "type": "string",
+          "minLength": 1
+        },
+        "orderReference": {
+          "type": "string"
+        },
+        "orderDateTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "eventType",
+          "occurredAt",
+          "actor",
+          "description",
+          "evidenceRefs"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eventType": {
+            "enum": [
+              "order_placed",
+              "product_received",
+              "quality_issue_reported",
+              "receipt_unavailable_reported",
+              "replacement_provided",
+              "loyalty_reconciliation_pending",
+              "other"
+            ]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "enum": [
+              "customer",
+              "merchant",
+              "platform",
+              "agentz",
+              "authichain",
+              "unknown"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "class",
+          "mediaType",
+          "sha256",
+          "observedAt",
+          "collectedBy",
+          "sourceDescription"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "class": {
+            "enum": [
+              "customer_submitted",
+              "agentz_generated",
+              "merchant_platform_confirmed",
+              "independent_third_party"
+            ]
+          },
+          "mediaType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "collectedBy": {
+            "enum": [
+              "customer",
+              "agentz",
+              "authichain",
+              "independent_third_party"
+            ]
+          },
+          "sourceDescription": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceUri": {
+            "type": "string",
+            "format": "uri"
+          },
+          "agentzRecord": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "recordUri",
+              "issuerDid",
+              "signatureStatus"
+            ],
+            "properties": {
+              "recordUri": {
+                "type": "string",
+                "format": "uri"
+              },
+              "issuerDid": {
+                "type": "string",
+                "minLength": 1
+              },
+              "signatureStatus": {
+                "enum": [
+                  "absent",
+                  "valid_unanchored",
+                  "invalid",
+                  "not_checked"
+                ]
+              }
+            }
+          },
+          "merchantVerification": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sourceUri",
+              "verifiedAt",
+              "verifier"
+            ],
+            "properties": {
+              "sourceUri": {
+                "type": "string",
+                "format": "uri"
+              },
+              "verifiedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "verifier": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "resolutionStatus": {
+      "enum": [
+        "open",
+        "resolved_customer_reported",
+        "merchant_confirmed",
+        "inconclusive"
+      ]
+    },
+    "appraisal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "pending",
+            "accepted",
+            "rejected",
+            "inconclusive"
+          ]
+        },
+        "reviewerType": {
+          "enum": [
+            "authichain_appraiser",
+            "independent_reviewer"
+          ]
+        },
+        "reviewerId": {
+          "type": "string"
+        },
+        "decisionAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewedEvidenceRefs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
