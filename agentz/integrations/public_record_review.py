@@ -632,12 +632,27 @@ def run_review(
     hosts = _normalise_hosts(allowed_hosts)
     for row in manifest["records"]:
         validate_public_url(row["url"], hosts)
+    if observed_at is None:
+        captured_at = _utc_now()
+    else:
+        if not isinstance(observed_at, str):
+            raise PublicRecordReviewError("observed_at must be a timezone-aware ISO-8601 timestamp")
+        try:
+            parsed_observed_at = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+        except ValueError:
+            raise PublicRecordReviewError("observed_at must be a timezone-aware ISO-8601 timestamp") from None
+        if parsed_observed_at.tzinfo is None or parsed_observed_at.utcoffset() is None:
+            raise PublicRecordReviewError("observed_at must include a timezone")
+        parsed_observed_at = parsed_observed_at.astimezone(timezone.utc)
+        if parsed_observed_at > datetime.now(timezone.utc):
+            raise PublicRecordReviewError("observed_at cannot be in the future")
+        captured_at = parsed_observed_at.isoformat(timespec="seconds").replace("+00:00", "Z")
+
     out = Path(output_dir)
     archive = out.with_suffix(".zip")
     if out.exists() or archive.exists():
         raise PublicRecordReviewError("output path or archive already exists; refusing to overwrite evidence")
     out.mkdir(parents=True, exist_ok=False)
-    captured_at = observed_at or _utc_now()
     fetch = fetcher or _fetch_one
     results: dict[str, dict[str, Any]] = {}
 
