@@ -459,6 +459,13 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
         source = manifest_rows[ordinal - 1]
         if not isinstance(row, dict) or row.get("ordinal") != ordinal:
             raise PublicRecordReviewError("delivery report ordinals are missing or out of order")
+        observed = row.get("observed_at")
+        try:
+            observed_at = datetime.fromisoformat(observed.replace("Z", "+00:00")) if isinstance(observed, str) else None
+        except ValueError:
+            observed_at = None
+        if observed_at is None or observed_at.tzinfo is None or observed_at.utcoffset() is None:
+            raise PublicRecordReviewError("record observation timestamp must be valid ISO-8601 with a timezone")
         if (
             row.get("label") != source["label"]
             or row.get("requested_url") != source["url"]
