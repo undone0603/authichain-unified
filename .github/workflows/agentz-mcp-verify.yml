@@ -61,6 +61,33 @@ jobs:
           assert mcp is not None
           print('MCP server imports successfully')
           PY
+      - name: One-off x402 List 25-record public read sample
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/independent-delivery-attestation-20261214'
+        timeout-minutes: 5
+        run: |
+          set -eu
+          sample_root="${RUNNER_TEMP:?}/agentz-public-record-review-sample"
+          rm -rf -- "$sample_root"
+          mkdir -p "$sample_root"
+          .venv/bin/python -m agentz.integrations.public_record_review run \
+            --manifest agentz/fixtures/public-record-review/x402-list-25-manifest.json \
+            --output-dir "$sample_root/package" \
+            --allow-host x402-list.com \
+            --timeout-seconds 20 \
+            --max-body-bytes 262144 \
+            --concurrency 4
+          .venv/bin/python -m agentz.integrations.public_record_review verify-package \
+            --package-dir "$sample_root/package"
+          sha256sum "$sample_root/package.zip" > "$sample_root/archive.sha256"
+          printf '%s\n' "Live 25-record public read and package verification passed." > "$sample_root/LIVE-RUN-PASSED.txt"
+      - name: Retain x402 List sample evidence
+        if: success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/independent-delivery-attestation-20261214'
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentz-public-record-review-sample
+          path: ${{ runner.temp }}/agentz-public-record-review-sample/
+          if-no-files-found: error
+          retention-days: 7
       - name: Clean workspace (self-hosted)
         if: always()
         run: |
