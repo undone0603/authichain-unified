@@ -64,6 +64,7 @@ function fixture() {
       revocationJwk: custodian.jwk,
       expectedAudience: challenge.audience,
       expectedAndroidPackage: 'com.authichain.remotecomputer',
+      replayState: { usedChallengeIds: [], lastAcceptedHeartbeatSequence: null, lastAcceptedRevocationSequence: null },
       now: NOW,
     },
     keys: { owner, session, custodian },
@@ -154,23 +155,30 @@ describe('verifyOwnerSessionBundle', () => {
       .toContain('challenge_expired');
   });
 
+  it('fails closed when durable replay state is omitted', () => {
+    const f = fixture();
+    delete f.opts.replayState;
+    expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
+      .toContain('replay_state_not_provided');
+  });
+
   it('rejects a previously consumed verifier challenge ID', () => {
     const f = fixture();
-    f.opts.usedChallengeIds = [f.bundle.challenge.challengeId];
+    f.opts.replayState.usedChallengeIds = [f.bundle.challenge.challengeId];
     expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
       .toContain('challenge_replayed');
   });
 
   it('rejects a heartbeat sequence at or below the persisted high-water mark', () => {
     const f = fixture();
-    f.opts.lastAcceptedHeartbeatSequence = 1;
+    f.opts.replayState.lastAcceptedHeartbeatSequence = 1;
     expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
       .toContain('heartbeat_sequence_replayed');
   });
 
   it('rejects rollback of the independent revocation sequence', () => {
     const f = fixture();
-    f.opts.lastAcceptedRevocationSequence = 5;
+    f.opts.replayState.lastAcceptedRevocationSequence = 5;
     expect(verifyOwnerSessionBundle(f.bundle, f.opts).reasons)
       .toContain('revocation_sequence_rollback');
   });
