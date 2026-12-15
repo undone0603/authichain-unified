@@ -37,6 +37,9 @@ SENSITIVE_QUERY_NAMES = frozenset({
     "password", "secret", "signature", "token",
 })
 RECORD_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+HTTP_CAPTURE_PROFILE = "http-capture-v1"
+X402_LIST_PROFILE = "x402-list-service-detail-v1"
+SUPPORTED_PROFILES = frozenset({HTTP_CAPTURE_PROFILE, X402_LIST_PROFILE})
 
 
 class PublicRecordReviewError(ValueError):
@@ -75,10 +78,19 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
         )
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise PublicRecordReviewError("manifest must be readable UTF-8 JSON") from exc
-    if not isinstance(value, dict) or set(value) != {"schema_version", "batch_id", "records"}:
-        raise PublicRecordReviewError(
-            "manifest must contain exactly schema_version, batch_id, and records"
+    if (
+        not isinstance(value, dict)
+        or set(value) not in (
+            {"schema_version", "batch_id", "records"},
+            {"schema_version", "batch_id", "records", "profile"},
         )
+    ):
+        raise PublicRecordReviewError(
+            "manifest must contain schema_version, batch_id, records, and optional profile"
+        )
+    profile = value.get("profile", HTTP_CAPTURE_PROFILE)
+    if profile not in SUPPORTED_PROFILES:
+        raise PublicRecordReviewError("manifest profile is not supported")
     if value["schema_version"] != "1":
         raise PublicRecordReviewError("unsupported manifest schema_version")
     batch_id = value["batch_id"]
@@ -105,7 +117,10 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
         if not isinstance(url, str) or len(url) > 2048:
             raise PublicRecordReviewError("record URL must be text (max 2048)")
         normalized.append({"record_id": record_id, "label": label.strip(), "url": url})
-    return {"schema_version": "1", "batch_id": batch_id, "records": normalized}
+    return {
+        "schema_version": "1", "batch_id": batch_id,
+        "profile": profile, "records": normalized,
+    }
 
 
 def _normalise_hosts(allowed_hosts: list[str] | tuple[str, ...]) -> frozenset[str]:
