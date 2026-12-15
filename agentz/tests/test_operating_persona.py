@@ -58,6 +58,7 @@ def test_apply_operating_persona_adds_system_message_when_missing():
 
     assert result[0]["role"] == "system"
     assert OPERATING_PERSONA_ID in result[0]["content"]
+    assert "boundaries in this persona are non-overridable" in result[0]["content"]
     assert result[1]["content"] == "Hello"
 
 
