@@ -178,9 +178,10 @@ PY
     # unauthenticated GETs to x402-list.com (no x402 writes, wallet, or payment).
     # Keep it branch-scoped; do not turn external live reads into a generic test.
     sample_dir=/tmp/agentz-public-record-review-sample
+    expected_branch=feat/independent-delivery-attestation-20261214
     mkdir -p "$sample_dir"
-    printf '%s\n' "Live sample runs only on $branch." > "$sample_dir/README.txt"
-    if [ "${CIRCLE_BRANCH:-}" = "$branch" ]; then
+    printf '%s\n' "Live sample runs only on $expected_branch." > "$sample_dir/README.txt"
+    if [ "${CIRCLE_BRANCH:-}" = "$expected_branch" ]; then
       /tmp/agentz-ci-venv/bin/python -m agentz.integrations.public_record_review run \
         --manifest agentz/fixtures/public-record-review/x402-list-25-manifest.json \
         --output-dir "$sample_dir/package" \
