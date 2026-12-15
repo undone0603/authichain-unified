@@ -90,7 +90,7 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
             "manifest must contain schema_version, batch_id, records, and optional profile"
         )
     profile = value.get("profile", HTTP_CAPTURE_PROFILE)
-    if profile not in SUPPORTED_PROFILES:
+    if not isinstance(profile, str) or profile not in SUPPORTED_PROFILES:
         raise PublicRecordReviewError("manifest profile is not supported")
     if value["schema_version"] != "1":
         raise PublicRecordReviewError("unsupported manifest schema_version")
@@ -379,11 +379,11 @@ def _validate_x402_list_service_detail(record_id: str, raw: bytes) -> tuple[dict
         issue("slug_mismatch", "data.slug", "The returned service slug does not match the requested record ID.")
 
     source = data.get("source")
-    if source not in {"submitted", "imported:bazaar", "imported:x402scan"}:
+    if not isinstance(source, str) or source not in {"submitted", "imported:bazaar", "imported:x402scan"}:
         issue("invalid_listing_source", "data.source", "Listing source is outside the API's documented source enum.")
 
     status = data.get("status")
-    if status not in {"online", "degraded", "offline", "unknown"}:
+    if not isinstance(status, str) or status not in {"online", "degraded", "offline", "unknown"}:
         issue("invalid_service_status", "data.status", "Service status is outside the documented status enum.")
 
     for field in ("verified", "payment_ready"):
