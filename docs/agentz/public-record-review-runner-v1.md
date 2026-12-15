@@ -40,6 +40,26 @@ requests per IP per UTC day. This cohort uses 25 detail reads, plus no API
 write/payment calls. The operator must still respect the published rate limits
 and the provider's reuse terms.
 
+The manifest selects the `x402-list-service-detail-v1` validation profile. In
+addition to capturing exact bytes, it checks the documented `data` and
+`provenance` envelope; requested-versus-returned slug; required service fields;
+source and status enums; separate `verified` and `payment_ready` booleans;
+active endpoint count; aligned network arrays; and the API's CC BY 4.0
+attribution block. Each field-level finding is included with a stable code and
+path in the delivery report and exception report. The raw response remains in
+the package for reproduction.
+
+The source's API specification defines `verified` as evidence of a settled and
+delivered paid probe, while `payment_ready` is a separate, time-decaying valid
+402/readiness signal. The profile preserves these as separate facts; it does
+not infer either from the other. A listing marked `imported:bazaar` or
+`imported:x402scan` is identified as imported, not treated as an operator
+endorsement. The API requires the attribution `Data: x402-list.com (CC BY 4.0)`;
+the package README and report retain that attribution and each record's
+canonical citation URL.
+
+API schema and semantics: `https://x402-list.com/api/v1/openapi.json`.
+
 Run the real sample with:
 
 ```bash
