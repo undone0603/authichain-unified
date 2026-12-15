@@ -58,7 +58,7 @@ class BaseAgent:
     def run(self) -> AgentResult:
         start = time.monotonic()
         try:
-            messages = self.build_prompt()
+            messages = apply_operating_persona(self.build_prompt())
             # Use the controller to call the LLM and normalize the output
             parsed = self.controller.run_llm(messages)
             duration_ms = int((time.monotonic() - start) * 1000)
