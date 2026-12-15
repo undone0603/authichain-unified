@@ -54,6 +54,48 @@ def rebuild_package_hashes(root):
     )
 
 
+def x402_detail_body(slug, overrides=None, provenance_overrides=None):
+    data = {
+        "slug": slug,
+        "name": "Example Service",
+        "description": "A public x402 service detail fixture.",
+        "base_url": "https://service.example",
+        "category": "Data",
+        "source": "submitted",
+        "status": "online",
+        "verified": False,
+        "payment_ready": True,
+        "endpoint_count": 1,
+        "min_price_usd": 0.001,
+        "networks": ["BSE"],
+        "networks_caip2": ["eip155:8453"],
+        "network_names": ["Base"],
+        "uptime": {"24h": 99.0, "7d": 99.1, "30d": 99.2, "90d": 99.3},
+        "endpoints": [{
+            "id": "endpoint-001",
+            "method": "GET",
+            "path": "/v1/query",
+            "is_active": True,
+            "networks": ["BSE"],
+            "network_names": ["Base"],
+            "pricing": [],
+        }],
+        "assessment": None,
+    }
+    if overrides:
+        data.update(overrides)
+    provenance = {
+        "license": "CC-BY-4.0",
+        "attribution_required": True,
+        "attribution": "Data: x402-list.com (CC BY 4.0)",
+        "cite_as": f"https://x402-list.com/services/{slug}",
+        "source": "https://x402-list.com",
+    }
+    if provenance_overrides:
+        provenance.update(provenance_overrides)
+    return json.dumps({"data": data, "provenance": provenance}).encode("utf-8")
+
+
 def fake_fetcher(record, _hosts, _timeout, _limit):
     ordinal = int(record["record_id"].rsplit("-", 1)[1])
     if ordinal in (3, 17):
@@ -444,6 +486,7 @@ def test_real_x402_list_sample_manifest_is_exactly_25_allowlisted_public_lookups
     )
     manifest = review.load_manifest(manifest_path)
     assert manifest["batch_id"] == "x402list-public-sample-20261214"
+    assert manifest["profile"] == review.X402_LIST_PROFILE
     assert len(manifest["records"]) == 25
     assert len({row["record_id"] for row in manifest["records"]}) == 25
     assert all(
@@ -561,3 +604,103 @@ def test_live_capture_uses_per_record_observation_times(tmp_path, monkeypatch):
     assert len(set(observed)) == 25
     assert all(value.endswith("Z") for value in observed)
     assert report["observed_at"] == "2026-12-14T18:00:00Z"
+
+
+def test_x402_profile_emits_source_facts_and_cc_by_attribution(tmp_path):
+    manifest = make_manifest()
+    manifest["profile"] = review.X402_LIST_PROFILE
+    out = tmp_path / "x402-package"
+
+    def fetcher(record, *_args):
+        return {
+            "status": 200,
+            "final_url": record["url"],
+            "headers": {"content_type": "application/json"},
+            "body": x402_detail_body(record["record_id"]),
+            "error_code": None,
+        }
+
+    result = review.run_review(
+        manifest, out, allowed_hosts=["records.example"],
+        fetcher=fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    report = json.loads((out / "delivery-report.json").read_text(encoding="utf-8"))
+    first = report["records"][0]
+    assert result["success_count"] == 25
+    assert result["exception_count"] == 0
+    assert report["quality_issue_count"] == 0
+    assert report["validation_profile"] == review.X402_LIST_PROFILE
+    assert report["source_attribution"]["license"] == "CC-BY-4.0"
+    assert first["source_facts"]["slug"] == "record-00"
+    assert first["source_facts"]["verified"] is False
+    assert first["source_facts"]["payment_ready"] is True
+    assert first["source_facts"]["provenance"]["attribution_required"] is True
+    assert first["source_facts"]["provenance"]["cite_as"] == (
+        "https://x402-list.com/services/record-00"
+    )
+    assert first["quality_findings"] == []
+    assert "Data: x402-list.com (CC BY 4.0)" in (
+        out / "README.md"
+    ).read_text(encoding="utf-8")
+    assert review.verify_package(out)["valid"] is True
+
+
+def test_x402_profile_surfaces_slug_mismatch_as_exception_and_reproducible_finding(tmp_path):
+    manifest = make_manifest()
+    manifest["profile"] = review.X402_LIST_PROFILE
+    out = tmp_path / "x402-package"
+
+    def fetcher(record, *_args):
+        slug = "wrong-slug" if record["record_id"] == "record-00" else record["record_id"]
+        return {
+            "status": 200,
+            "final_url": record["url"],
+            "headers": {"content_type": "application/json"},
+            "body": x402_detail_body(slug),
+            "error_code": None,
+        }
+
+    result = review.run_review(
+        manifest, out, allowed_hosts=["records.example"],
+        fetcher=fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    report = json.loads((out / "delivery-report.json").read_text(encoding="utf-8"))
+    exceptions = json.loads((out / "exceptions.json").read_text(encoding="utf-8"))
+    first = report["records"][0]
+    assert result["success_count"] == 24
+    assert result["exception_count"] == 1
+    assert first["exception_code"] == "schema_validation_error"
+    assert [finding["code"] for finding in first["quality_findings"]] == ["slug_mismatch"]
+    assert exceptions["all_exceptions_reported"] is True
+    assert review.verify_package(out)["valid"] is True
+
+
+def test_x402_profile_surfaces_missing_cc_by_attribution(tmp_path):
+    manifest = make_manifest()
+    manifest["profile"] = review.X402_LIST_PROFILE
+    out = tmp_path / "x402-package"
+
+    def fetcher(record, *_args):
+        return {
+            "status": 200,
+            "final_url": record["url"],
+            "headers": {"content_type": "application/json"},
+            "body": x402_detail_body(
+                record["record_id"],
+                provenance_overrides={"attribution_required": False},
+            ),
+            "error_code": None,
+        }
+
+    result = review.run_review(
+        manifest, out, allowed_hosts=["records.example"],
+        fetcher=fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    report = json.loads((out / "delivery-report.json").read_text(encoding="utf-8"))
+    assert result["success_count"] == 0
+    assert result["exception_count"] == 25
+    assert report["quality_issue_count"] == 25
+    assert "missing_attribution_requirement" in [
+        finding["code"] for finding in report["records"][0]["quality_findings"]
+    ]
+    assert review.verify_package(out)["valid"] is True
