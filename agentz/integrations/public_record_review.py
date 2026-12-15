@@ -31,6 +31,7 @@ OFFER_VERSION = "1"
 RECORD_COUNT = 25
 MAX_BODY_BYTES = 2 * 1024 * 1024
 MAX_TOTAL_BODY_BYTES = RECORD_COUNT * MAX_BODY_BYTES
+MAX_REDIRECTS = 3
 SENSITIVE_QUERY_NAMES = frozenset({
     "access_token", "api_key", "apikey", "auth", "authorization", "key",
     "password", "secret", "signature", "token",
@@ -181,6 +182,8 @@ class _AllowlistedRedirect(urllib.request.HTTPRedirectHandler):
     def __init__(self, allowed_hosts: frozenset[str]) -> None:
         super().__init__()
         self.allowed_hosts = allowed_hosts
+        self.max_redirections = MAX_REDIRECTS
+        self.max_repeats = MAX_REDIRECTS
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         validate_public_url(newurl, self.allowed_hosts)
@@ -389,10 +392,15 @@ def run_review(
             raise PublicRecordReviewError("record URL must be text (max 2048)")
         safe_rows.append({"record_id": record_id, "label": label.strip(), "url": url})
     manifest = {"schema_version": "1", "batch_id": batch_id, "records": safe_rows}
-    if not 1 <= timeout_seconds <= 60 or not 1024 <= max_body_bytes <= MAX_BODY_BYTES:
+    if (
+        isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int)
+        or not 1 <= timeout_seconds <= 60
+        or isinstance(max_body_bytes, bool) or not isinstance(max_body_bytes, int)
+        or not 1024 <= max_body_bytes <= MAX_BODY_BYTES
+    ):
         raise PublicRecordReviewError("timeout or per-record response limit is outside policy")
-    if not 1 <= concurrency <= 5:
-        raise PublicRecordReviewError("concurrency must be between 1 and 5")
+    if isinstance(concurrency, bool) or not isinstance(concurrency, int) or not 1 <= concurrency <= 5:
+        raise PublicRecordReviewError("concurrency must be an integer between 1 and 5")
     hosts = _normalise_hosts(allowed_hosts)
     for row in manifest["records"]:
         validate_public_url(row["url"], hosts)
@@ -433,6 +441,8 @@ def run_review(
         error_code = fetched.get("error_code")
         if body is not None and not isinstance(body, bytes):
             body = None
+            error_code = "runner_error"
+        if body is None and error_code is None:
             error_code = "runner_error"
         if body is not None and len(body) > max_body_bytes:
             body = None
