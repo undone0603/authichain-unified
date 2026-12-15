@@ -89,6 +89,8 @@ jq -r '.records[].record_id' delivery-report.json > /tmp/report-ids.txt
 jq -r '.record_id' records.jsonl > /tmp/jsonl-ids.txt
 cmp /tmp/manifest-ids.txt /tmp/report-ids.txt
 cmp /tmp/report-ids.txt /tmp/jsonl-ids.txt
+jq -e '([.records[].record_id] | unique | length) == 25' manifest.json
+jq -e 'all(.records[]; .url == ("https://x402-list.com/api/v1/services/" + .record_id))' manifest.json
 wc -l /tmp/manifest-ids.txt /tmp/report-ids.txt /tmp/jsonl-ids.txt
 ~~~
 
@@ -100,7 +102,7 @@ All three ordered ID lists should match and contain 25 unique IDs. Independently
 jq -r '.records[] | "\(.response_sha256)  \(.response_path)"' delivery-report.json | sha256sum --check -
 ~~~
 
-Every response digest should report OK. Check the byte count and response path for each record. Inspect the raw response JSON, rather than relying only on the flattened report. In particular, compare each row's reported slug, name, source, status, verified, payment_ready, endpoint_count, active endpoint count, and network fields with the original response body.
+Every response digest should report OK. Independently compare each report response_bytes value with the actual byte length of its response_path file (for example, using wc -c), and confirm the response path resolves to the expected record. Inspect the raw response JSON, rather than relying only on the flattened report. In particular, compare each row's reported slug, name, source, status, verified, payment_ready, endpoint_count, active endpoint count, and network fields with the original response body.
 
 For a compact independent view of the report's extracted fields:
 
