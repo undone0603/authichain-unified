@@ -50,6 +50,7 @@ jobs:
           .venv/bin/python -m pytest -q agentz/tests/test_agentz_mcp_readiness.py
           .venv/bin/python -m pytest -q agentz/tests/test_ping_claw_agentz.py
           .venv/bin/python -m pytest -q agentz/tests/test_delivery_attestation.py
+          .venv/bin/python -m pytest -q agentz/tests/test_public_record_review.py
       - name: AgentZ edge and scheduler Node integration tests
         run: |
           node --test agentz/cloudflare-mcp/worker-runtime.test.mjs agentz/cloudflare-mcp/automation-integration.test.mjs
