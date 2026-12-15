@@ -218,6 +218,21 @@ function html(body: string): Response {
   return new Response(body, { headers: HTML_HEADERS });
 }
 
+/**
+ * Checkout-return pages carry the buyer's session_id in links, so they are
+ * never cached or indexed and never leak it through the Referer header.
+ */
+function returnHtml(request: Request, body: string): Response {
+  return new Response(request.method === "HEAD" ? null : body, {
+    headers: {
+      ...HTML_HEADERS,
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
 /** Thanks/activate HTML, or null so the worker's existing dispatcher continues. */
 export function tryHandleDppRoute(request: Request): Response | null {
   const url = new URL(request.url);
@@ -231,7 +246,8 @@ export function tryHandleDppRoute(request: Request): Response | null {
     p === "/success" ||
     p.startsWith("/success/")
   ) {
-    return html(
+    return returnHtml(
+      request,
       thanksHtml(
         url.searchParams.get("session_id") || "",
         url.searchParams.get("visit_id") || "",
