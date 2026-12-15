@@ -34,7 +34,7 @@ function validatePayload(p) {
       add(!!item && Number.isSafeInteger(item.quantity) && item.quantity > 0, "item_quantity_invalid");
       add(!!item && Number.isSafeInteger(item.unitPriceMinor) && item.unitPriceMinor >= 0, "unit_price_invalid");
       add(!!item && Number.isSafeInteger(item.lineTotalMinor) && item.lineTotalMinor >= 0, "line_total_invalid");
-      if (item && Number.isSafeInteger(item.lineTotalMinor) && item.lineTotalMinor >= 0) subtotal += item.lineTotalMinor;
+      if (item && Number.isSafeInteger(item.lineTotalMinor) && item.lineTotalMinor >= 0) subtotal += item.lineTotalMinor;\n      if (item && typeof item === "object") add(Object.keys(item).every(k => ["name","quantity","unitPriceMinor","lineTotalMinor"].includes(k)), "unexpected_item_field");
       if (item && Number.isSafeInteger(item.quantity) && Number.isSafeInteger(item.unitPriceMinor) && Number.isSafeInteger(item.lineTotalMinor)) {
         add(item.quantity * item.unitPriceMinor === item.lineTotalMinor, "item_arithmetic_mismatch");
       }
