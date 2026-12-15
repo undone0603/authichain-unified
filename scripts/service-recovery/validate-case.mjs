@@ -61,6 +61,9 @@ export function validateCase(c) {
       add(!!event && typeof event.eventId === 'string' && !!event.eventId.trim() && !ids.has(event.eventId), 'event_id_missing_or_duplicate');
       if (event && typeof event.eventId === 'string') ids.add(event.eventId);
       add(!!event && DATE(event.occurredAt), 'event_timestamp_required');
+      add(!!event && ['order_placed','product_received','quality_issue_reported','receipt_unavailable_reported','replacement_provided','loyalty_reconciliation_pending','other'].includes(event.eventType), 'invalid_event_type');
+      add(!!event && ['customer','merchant','platform','agentz','authichain','unknown'].includes(event.actor), 'invalid_event_actor');
+      add(!!event && typeof event.description === 'string' && !!event.description.trim(), 'event_description_required');
       add(!!event && Array.isArray(event.evidenceRefs), 'event_evidence_refs_required');
       if (event && Array.isArray(event.evidenceRefs)) for (const ref of event.evidenceRefs) add(evidenceIds.has(ref) || (Array.isArray(c.evidence) && c.evidence.some(x=>x?.id===ref)), 'event_references_unknown_evidence');
     }
