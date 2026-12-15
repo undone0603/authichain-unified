@@ -142,12 +142,12 @@ jobs:
               "checkout_enabled": False,
           }
           target = Path(os.environ["DESTINATION_DIR"]) / "run-provenance.json"
-          target.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+          target.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
           PY
           git -C "$publisher" add "$destination"
           git -C "$publisher" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "evidence: capture x402 List public 25-record sample"
           git -C "$publisher" push origin "HEAD:refs/heads/$evidence_branch"
-          printf 'Evidence branch: %s\\n' "$evidence_branch" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Evidence branch: %s\n' "$evidence_branch" >> "$GITHUB_STEP_SUMMARY"
       - name: Clean workspace (self-hosted)
         if: always()
         run: |
