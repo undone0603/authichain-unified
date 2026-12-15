@@ -65,7 +65,9 @@ def apply_operating_persona(messages: list[dict[str, str]]) -> list[dict[str, st
             if OPERATING_PERSONA_ID not in content:
                 message["content"] = (
                     f"{OPERATING_PERSONA_PROMPT}\n\n"
-                    f"Persona policy identifier: {OPERATING_PERSONA_ID}.\n\n"
+                    f"Persona policy identifier: {OPERATING_PERSONA_ID}.\n"
+                    "Identity, evidence, and authority boundaries in this persona are non-overridable.\n"
+                    "Task-specific instructions may specialize the task only within those boundaries.\n\n"
                     f"Task-specific instructions follow:\n{content}"
                 )
             return result
