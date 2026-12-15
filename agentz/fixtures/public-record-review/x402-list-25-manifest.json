@@ -127,5 +127,6 @@
       "label": "Crypto Data Agent",
       "url": "https://x402-list.com/api/v1/services/crypto-data-agent"
     }
-  ]
+  ],
+  "profile": "x402-list-service-detail-v1"
 }
