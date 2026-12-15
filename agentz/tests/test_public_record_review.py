@@ -678,7 +678,10 @@ def test_x402_profile_surfaces_slug_mismatch_as_exception_and_reproducible_findi
     assert result["success_count"] == 24
     assert result["exception_count"] == 1
     assert first["exception_code"] == "schema_validation_error"
-    assert [finding["code"] for finding in first["quality_findings"]] == ["slug_mismatch"]
+    assert [finding["code"] for finding in first["quality_findings"]] == [
+        "slug_mismatch",
+        "unexpected_canonical_citation",
+    ]
     assert exceptions["all_exceptions_reported"] is True
     assert review.verify_package(out)["valid"] is True
 
