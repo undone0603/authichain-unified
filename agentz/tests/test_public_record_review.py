@@ -418,7 +418,8 @@ def test_identical_fixture_run_reproduces_identical_archive_bytes(tmp_path):
     assert Path(one["archive_path"]).read_bytes() == Path(two["archive_path"]).read_bytes()
 
 
-def test_real_x402_list_sample_manifest_is_exactly_25_allowlisted_public_lookups():
+def test_real_x402_list_sample_manifest_is_exactly_25_allowlisted_public_lookups(monkeypatch):
+    monkeypatch.setattr(review, "_assert_public_dns", lambda _host: None)
     manifest_path = (
         Path(__file__).resolve().parents[1]
         / "fixtures" / "public-record-review" / "x402-list-25-manifest.json"
