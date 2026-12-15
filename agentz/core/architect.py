@@ -46,6 +46,7 @@ from agentz.core.runner import (
     DEFAULT_AUDIT_LOG,
 )
 from agentz.core.supervisor import Supervisor
+from agentz.core.persona import OPERATING_PERSONA_PROMPT, OPERATING_PERSONA_ID
 
 PLAYBOOK_PATH = Path(__file__).resolve().parents[1] / "knowledge" / "OPERATIONS_PLAYBOOK.md"
 PLAYBOOK_MAX_CHARS = 12_000
@@ -308,6 +309,7 @@ class ArchitectAgent:
 
     def _build_system_prompt(self) -> str:
         return (
+            f"{OPERATING_PERSONA_PROMPT}\\n\\nPersona policy identifier: {OPERATING_PERSONA_ID}.\\n\\n"
             "You are the Unified Architect, the top-level meta-agent for the "
             "AuthiChain AgentZ fleet. You receive a fleet health report and a "
             "goal from the operator. You produce a JSON action plan.\n\n"
