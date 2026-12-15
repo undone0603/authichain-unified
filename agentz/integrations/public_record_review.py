@@ -297,6 +297,7 @@ def _exception_message(code: str, status: int | None) -> str:
         "body_too_large": "The response exceeded the configured per-record byte limit.",
         "http_status_error": "The endpoint returned a non-2xx HTTP status.",
         "runner_error": "The record could not be processed by the runner.",
+        "schema_validation_error": "The HTTP response did not conform to the selected public API profile; see quality_findings.",
     }
     if code == "http_status_error" and status is not None:
         return f"{messages[code]} HTTP {status}."
@@ -945,6 +946,20 @@ def run_review(
                 response_total -= len(fetched.get("body", b""))
         if not error_code and (not isinstance(status, int) or not 200 <= status < 300):
             error_code = "http_status_error"
+        source_facts = None
+        quality_findings: list[dict[str, str]] = []
+        if (
+            profile == X402_LIST_PROFILE
+            and body is not None
+            and error_code is None
+            and isinstance(status, int)
+            and 200 <= status < 300
+        ):
+            source_facts, quality_findings = _validate_x402_list_service_detail(
+                source["record_id"], body,
+            )
+            if quality_findings:
+                error_code = "schema_validation_error"
         body_path = None
         body_digest = None
         body_bytes = None
@@ -969,6 +984,8 @@ def run_review(
             "response_path": body_path,
             "response_sha256": body_digest,
             "exception_code": error_code,
+            "source_facts": source_facts,
+            "quality_findings": quality_findings,
         }
         package_records.append(item)
         if error_code:
