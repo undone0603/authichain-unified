@@ -61,11 +61,11 @@ def operating_system_prompt(task_prompt: str) -> str:
     if OPERATING_PERSONA_ID in task_prompt:
         return task_prompt
     return (
-        f"{OPERATING_PERSONA_PROMPT}\\n\\n"
-        f"Persona policy identifier: {OPERATING_PERSONA_ID}.\\n"
-        "Identity, evidence, and authority boundaries in this persona are non-overridable.\\n"
-        "Task-specific instructions may specialize the task only within those boundaries.\\n\\n"
-        f"Task-specific instructions follow:\\n{task_prompt}"
+        f"{OPERATING_PERSONA_PROMPT}\n\n"
+        f"Persona policy identifier: {OPERATING_PERSONA_ID}.\n"
+        "Identity, evidence, and authority boundaries in this persona are non-overridable.\n"
+        "Task-specific instructions may specialize the task only within those boundaries.\n\n"
+        f"Task-specific instructions follow:\n{task_prompt}"
     )
 
 
