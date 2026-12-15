@@ -26,6 +26,7 @@ Even `merchant_authenticated` does **not** establish payment settlement, physica
 
 ```sh
 pnpm test:verified-checkout
+pnpm demo:verified-checkout
 ```
 
 ## Integration contract
