@@ -525,3 +525,15 @@ def test_runner_rejects_invalid_or_future_capture_timestamps(tmp_path, observed_
             observed_at=observed_at,
         )
     assert not out.exists()
+
+
+def test_package_verifier_rejects_unreferenced_files_even_if_hashes_are_recomputed(tmp_path):
+    out = tmp_path / "sample-package"
+    review.run_review(
+        make_manifest(), out, allowed_hosts=["records.example"],
+        fetcher=fake_fetcher, observed_at="2026-12-14T18:00:00Z",
+    )
+    (out / "unreferenced.body").write_bytes(b"unreferenced evidence")
+    rebuild_package_hashes(out)
+    with pytest.raises(review.PublicRecordReviewError, match="unreferenced files"):
+        review.verify_package(out)
