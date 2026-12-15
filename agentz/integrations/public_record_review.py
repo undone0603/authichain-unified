@@ -492,6 +492,10 @@ def verify_package(package_dir: str | Path) -> dict[str, Any]:
         if code is None and isinstance(status, int) and not isinstance(status, bool) and 200 <= status < 300:
             if row.get("outcome") != "http_2xx":
                 raise PublicRecordReviewError("successful HTTP response has an incorrect outcome")
+            if body_path is None or body_bytes is None or body_digest is None:
+                raise PublicRecordReviewError("successful HTTP response is missing exact captured bytes")
+            if not isinstance(row.get("response_headers"), dict):
+                raise PublicRecordReviewError("successful HTTP response headers must be an object")
             successful += 1
         else:
             if row.get("outcome") != "exception" or not isinstance(code, str) or not code:
