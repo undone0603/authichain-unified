@@ -45,7 +45,7 @@ Run the real sample with:
 ```bash
 python -m agentz.integrations.public_record_review run \
   --manifest agentz/fixtures/public-record-review/x402-list-25-manifest.json \
-  --output-dir ./evidence/x402list-public-sample-20261215 \
+  --output-dir ./evidence/x402list-public-sample-20261214 \
   --allow-host x402-list.com
 ```
 
