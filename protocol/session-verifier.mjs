@@ -76,9 +76,10 @@ function sameKey(a, b) {
  * opts.ownerJwk and opts.revocationJwk are independent, pinned trust anchors.
  * opts.expectedAudience and opts.expectedAndroidPackage are verifier policy.
  * opts.now is injectable for deterministic tests. Persist and supply
- * opts.usedChallengeIds, opts.lastAcceptedHeartbeatSequence, and
- * opts.lastAcceptedRevocationSequence to enforce replay/high-water state
- * across verifier restarts; a stateless offline check cannot do that alone.
+ * opts.replayState MUST contain usedChallengeIds (array),
+ * lastAcceptedHeartbeatSequence (integer or null), and
+ * lastAcceptedRevocationSequence (integer or null). A stateless offline
+ * check cannot enforce replay/high-water state by itself.
  */
 export function verifyOwnerSessionBundle(bundle, opts = {}) {
   const reasons = [];
@@ -94,6 +95,14 @@ export function verifyOwnerSessionBundle(bundle, opts = {}) {
     }
     if (!opts.ownerJwk) return fail('owner_key_not_independently_pinned');
     if (!opts.revocationJwk) return fail('revocation_custodian_key_not_independently_pinned');
+    const replayState = opts.replayState;
+    if (!replayState || !Array.isArray(replayState.usedChallengeIds) ||
+        !(replayState.lastAcceptedHeartbeatSequence === null ||
+          Number.isSafeInteger(replayState.lastAcceptedHeartbeatSequence)) ||
+        !(replayState.lastAcceptedRevocationSequence === null ||
+          Number.isSafeInteger(replayState.lastAcceptedRevocationSequence))) {
+      return fail('replay_state_not_provided');
+    }
     if (sameKey(opts.ownerJwk, opts.revocationJwk)) {
       return fail('owner_and_revocation_keys_not_independent');
     }
@@ -115,7 +124,7 @@ export function verifyOwnerSessionBundle(bundle, opts = {}) {
         (opts.expectedAudience && challenge.audience !== opts.expectedAudience)) {
       reasons.push('challenge_audience_or_id_mismatch');
     }
-    if (Array.isArray(opts.usedChallengeIds) && opts.usedChallengeIds.includes(challenge.challengeId)) {
+    if (replayState.usedChallengeIds.includes(challenge.challengeId)) {
       reasons.push('challenge_replayed');
     }
     checks.challengeFresh = reasons.length === 0;
@@ -158,8 +167,8 @@ export function verifyOwnerSessionBundle(bundle, opts = {}) {
     // Heartbeat is signed by the session key that the owner authorized.
     if (heartbeat.sessionId !== claim.sessionId) reasons.push('heartbeat_session_mismatch');
     if (!Number.isSafeInteger(heartbeat.sequence) || heartbeat.sequence < 1) reasons.push('heartbeat_sequence_invalid');
-    if (Number.isSafeInteger(opts.lastAcceptedHeartbeatSequence) &&
-        heartbeat.sequence <= opts.lastAcceptedHeartbeatSequence) reasons.push('heartbeat_sequence_replayed');
+    if (Number.isSafeInteger(replayState.lastAcceptedHeartbeatSequence) &&
+        heartbeat.sequence <= replayState.lastAcceptedHeartbeatSequence) reasons.push('heartbeat_sequence_replayed');
     if (typeof heartbeat.nonce !== 'string' || heartbeat.nonce.length < 16 ||
         heartbeat.nonce === challenge.nonce) reasons.push('heartbeat_nonce_invalid');
     const heartbeatIssued = parseTime(heartbeat.issuedAt, 'heartbeat_issuedAt');
@@ -178,8 +187,8 @@ export function verifyOwnerSessionBundle(bundle, opts = {}) {
     if (revocation.sessionId !== claim.sessionId) reasons.push('revocation_session_mismatch');
     if (revocation.status !== 'active') reasons.push('session_not_active');
     if (!Number.isSafeInteger(revocation.sequence) || revocation.sequence < 1) reasons.push('revocation_sequence_invalid');
-    if (Number.isSafeInteger(opts.lastAcceptedRevocationSequence) &&
-        revocation.sequence < opts.lastAcceptedRevocationSequence) reasons.push('revocation_sequence_rollback');
+    if (Number.isSafeInteger(replayState.lastAcceptedRevocationSequence) &&
+        revocation.sequence < replayState.lastAcceptedRevocationSequence) reasons.push('revocation_sequence_rollback');
     const checkedAt = parseTime(revocation.checkedAt, 'revocation_checkedAt');
     const revocationExpires = parseTime(revocation.expiresAt, 'revocation_expiresAt');
     if (checkedAt > now + MAX_CLOCK_SKEW_MS || now - checkedAt > MAX_REVOCATION_AGE_MS) {
