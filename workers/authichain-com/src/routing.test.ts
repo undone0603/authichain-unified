@@ -15,6 +15,7 @@ import { X402_PUBLISHED_PAY_TO } from "../../../src/lib/x402.ts";
 import { LEGAL_EFFECTIVE, TERMS_EFFECTIVE } from "./legal-pages.ts";
 import worker from "./index.ts";
 import { VS_PAGES } from "./vs-pages.ts";
+import { renderContactPage } from "./contact-page.ts";
 
 type Env = Parameters<typeof worker.fetch>[1];
 
@@ -2158,4 +2159,20 @@ test("GET /coffee/jwks.json and sample-receipt.json answer 200", async () => {
   assert.equal(jwks.status, 200);
   const sample = await get("/coffee/sample-receipt.json");
   assert.equal(sample.status, 200);
+});
+
+
+test("contact page routes buyer intent without submitting email automatically", () => {
+  const html = renderContactPage();
+  assert.match(html, /What are you trying to get done/);
+  assert.match(html, /View self-serve plans &amp; prices/);
+  assert.match(html, /scoped pilot inquiry/);
+  assert.match(html, /technical support/);
+  assert.match(html, /government inquiry/);
+  assert.match(html, /mailto:hello@authichain.com/);
+  assert.match(html, /mailto:support@authichain.com/);
+  assert.match(html, /mailto:proposals@authichain.com/);
+  assert.match(html, /nothing is submitted automatically/);
+  assert.match(html, /do not email passwords, API secrets, or private keys/);
+  assert.match(html, /public demo verifier/);
 });
