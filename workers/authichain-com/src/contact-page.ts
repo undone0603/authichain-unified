@@ -102,7 +102,7 @@ footer{border-top:1px solid #e2e8f0;padding:3rem 1.5rem;text-align:left;color:#6
   <p style="color:${ACCENT};font-size:.75rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:.75rem">Talk to the right team</p>
   <h1>What are you trying to get done?</h1>
   <p class="lede">Choose the route that matches your request. Each link opens an email draft for you to review and send; nothing is submitted automatically.</p>
-  <p style="margin-top:1.25rem"><a class="contact-action" href="/pricing">View self-serve plans & prices</a></p>
+  <p style="margin-top:1.25rem"><a class="contact-action" href="/pricing">View self-serve plans &amp; prices</a></p>
 </section>
 <div class="grid">${cards}</div>
 <div class="note"><strong>Just need to verify a record?</strong> No sales conversation or account is required. Use the <a href="/verify?id=polygon-anchor-1">public demo verifier</a> or read the <a href="/protocol">open protocol</a>. A valid digital signature does not by itself establish that a physical item matches its claim.</div>

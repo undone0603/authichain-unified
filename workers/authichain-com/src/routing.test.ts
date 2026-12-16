@@ -2166,9 +2166,11 @@ test("contact page routes buyer intent without submitting email automatically", 
   const html = renderContactPage();
   assert.match(html, /What are you trying to get done/);
   assert.match(html, /View self-serve plans &amp; prices/);
-  assert.match(html, /scoped pilot inquiry/);
+  assert.match(html, /Discuss a scoped pilot/);
+  assert.match(html, /subject=AuthiChain%20%E2%80%94%20scoped%20pilot%20inquiry/);
   assert.match(html, /technical support/);
-  assert.match(html, /government inquiry/);
+  assert.match(html, /Discuss a government opportunity/);
+  assert.match(html, /subject=AuthiChain%20%E2%80%94%20government%20inquiry/);
   assert.match(html, /mailto:hello@authichain.com/);
   assert.match(html, /mailto:support@authichain.com/);
   assert.match(html, /mailto:proposals@authichain.com/);
