@@ -242,6 +242,7 @@ test("qron /pricing HTML does not advertise the AuthiChain Starter Payment Link"
 
 test("qron /pricing HTML cites catalogue prices and generate", () => {
   const html = renderEstatePricingPage("qron");
+  assert.doesNotMatch(html, /Choose the right starting point/);
   assert.match(html, /<title>Pricing — QRON<\/title>/);
   assert.match(html, /href="\/generate"/);
   // LOOP-03: nav/footer lead Starter/Launch; DPP remains as a secondary link.
