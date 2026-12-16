@@ -179,7 +179,7 @@ test("authichain /pricing HTML cites catalogue prices and money paths", () => {
   assert.match(html, /EU DPP readiness/);
   assert.match(html, /not an audit, certification, filing, or legal opinion/);
   assert.match(html, /Need a scoped evaluation/);
-  assert.match(html, /href="\\/contact\\?intent=pilot"/);
+  assert.ok(html.includes('href="/contact?intent=pilot"'));
   assert.ok(
     html.includes(
       'content="Start with the Starter Pack: $29 one-time for 100 generations."'
