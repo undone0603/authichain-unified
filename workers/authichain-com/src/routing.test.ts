@@ -294,12 +294,12 @@ test("the apex still renders the homepage", async () => {
   );
   assert.doesNotMatch(html, /QRON Launch \$190\/yr/);
   assert.match(html, /Start DPP checkout/);
-  assert.match(html, /Signed QR seals for real products\./);
+  assert.match(html, /Make product identity scannable\. Make claims verifiable\./);
   assert.doesNotMatch(html, /Agent consensus/);
-  assert.match(html, /Public certificate registry: in development\./);
+  assert.match(html, /Try the open verifier/);\n  assert.match(html, /Read the open protocol/);\n  assert.match(html, /View raw result/);
   assert.match(html, /not a customer product/);
   assert.match(html, /not a physical inspection/);
-  assert.match(html, /does not itself read the anchor transaction/);
+  assert.match(html, /does not inspect a physical item/);\n  assert.match(html, /not a physical inspection/);
   assert.ok(html.includes('href="/api/verify?id=polygon-anchor-1"'));
   assert.ok(html.includes('href="/verify?id=polygon-anchor-1"'));
   assert.equal(html.includes("polygonscan.com"), false);
