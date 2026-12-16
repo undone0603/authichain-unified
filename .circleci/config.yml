@@ -219,7 +219,7 @@ workflows:
           filters: &quality-branches
             branches:
               ignore:
-                - /dependabot\\/.*/
+                - /dependabot\/.*/
       - quality:
           requires: [test-workers]
           filters: *quality-branches
