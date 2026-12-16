@@ -479,7 +479,7 @@ ${estateHero({
 })}
 <section class="estate-section" id="pricing">
   <div class="wrap">
-    <h2>Choose the right starting point</h2>
+    ${origin === "authichain" ? `    <h2>Choose the right starting point</h2>
     <div class="pricing-grid" style="margin-bottom:2rem">
       <article class="price-card">
         <h3>QRON generation</h3>
@@ -496,7 +496,7 @@ ${estateHero({
         <p class="section-sub">For integrations, interoperability testing, or a buyer-specific pilot. Agree on deliverables, access, evidence, timing, and price before any work begins.</p>
         <a class="btn btn-outline" style="width:100%;text-align:center" href="/contact?intent=pilot">Discuss a scoped pilot</a>
       </article>
-    </div>
+    </div>` : ""}
     <h2>Published plans and prices</h2>
     <p class="section-sub">${esc(page.plansNote)}</p>
     ${estatePricingGrid(origin)}
