@@ -28,6 +28,24 @@ The pilot is diagnostic and evidence-producing. It does not promise that the buy
 
 No production credentials, personal data, regulated records, payment authority, deployment authority, or production signing keys are required or accepted.
 
+## Reproducible pilot runner
+
+The branch includes a Node.js runner at `scripts/pilot/remote-interoperability-assurance.mjs`. It is dry-run-only by default. A dry run produces a BLOCKED report and makes no network calls.
+
+The plan file contains the exact non-secret request cases and buyer-authored expected results. The separate buyer authorization file must identify the nonproduction environment, exact origin, allowed paths, expiry, authorizing representative, authorization reference, and request cap. The runner rejects origin/path mismatches, expired authorization, destructive methods, secrets in the plan, and more than 50 requests or record entries. The API credential is read only from the `PILOT_API_TOKEN` environment variable and is never included in outputs.
+
+Example commands:
+
+    node scripts/pilot/remote-interoperability-assurance.mjs --plan pilot-plan.json --out ./pilot-output
+
+    PILOT_API_TOKEN="$PILOT_API_TOKEN" node scripts/pilot/remote-interoperability-assurance.mjs --plan pilot-plan.json --approval buyer-authorization.json --execute --out ./pilot-output
+
+Execution is allowed only after the buyer has supplied written authorization for the exact nonproduction target. The tool never follows redirects. The output includes the plan snapshot, request digests and payloads, redacted responses, per-case PASS/FAIL/BLOCKED results, a Markdown report, and SHA256SUMS.txt. The buyer can recompute all artifact hashes.
+
+Runner tests:
+
+    node --test scripts/pilot/remote-interoperability-assurance.test.mjs
+
 ## Delivery package
 
 The buyer receives:
