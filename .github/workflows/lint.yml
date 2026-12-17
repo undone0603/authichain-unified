@@ -31,9 +31,9 @@ permissions:
   contents: read
 jobs:
   lint:
-    # Pull requests use standard GitHub-hosted runners. Main pushes retain the
-    # authichain-ops ARM64 runner; untrusted fork code never runs on self-hosted.
-    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-latest' }}
+    # Same-repository PRs and main pushes use the verified authichain-ops
+    # ARM64 runner. Untrusted fork PRs stay on a GitHub-hosted runner.
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
