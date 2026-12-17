@@ -364,17 +364,21 @@ async function verifyAppraisal(
       : Array.isArray(aud) && aud.includes(issuerId(env));
     const subjectHash = await sha256(canonicalize(expectedSubject));
     const evidenceHash = await sha256(canonicalize(expectedEvidence));
-    if (payload.iss !== appraiser.issuer ||
-        !audienceMatches ||
-        payload.sub !== expectedSubject.object_id ||
-        payload.subject_sha256 !== subjectHash ||
-        payload.evidence_sha256 !== evidenceHash ||
-        !["verified", "warning", "blocked"].includes(String(payload.decision)) ||
-        typeof payload.iat !== "number" || typeof payload.exp !== "number" ||
+    if (payload.iss !== appraiser.issuer) return { ok: false, reason: "appraisal_issuer_mismatch" };
+    if (!audienceMatches) return { ok: false, reason: "appraisal_audience_mismatch" };
+    if (payload.sub !== expectedSubject.object_id) return { ok: false, reason: "appraisal_subject_mismatch" };
+    if (payload.subject_sha256 !== subjectHash) return { ok: false, reason: "appraisal_subject_digest_mismatch" };
+    if (payload.evidence_sha256 !== evidenceHash) return { ok: false, reason: "appraisal_evidence_digest_mismatch" };
+    if (!["verified", "warning", "blocked"].includes(String(payload.decision))) {
+      return { ok: false, reason: "appraisal_decision_invalid" };
+    }
+    if (typeof payload.iat !== "number" || typeof payload.exp !== "number" ||
         payload.iat > now + 60 || payload.iat < now - 24 * 60 * 60 ||
-        payload.exp <= now || payload.exp - payload.iat > 60 * 60 ||
-        typeof payload.jti !== "string" || payload.jti.length < 8) {
-      return { ok: false, reason: "appraisal_claims_invalid_or_expired" };
+        payload.exp <= now || payload.exp - payload.iat > 60 * 60) {
+      return { ok: false, reason: "appraisal_time_window_invalid" };
+    }
+    if (typeof payload.jti !== "string" || payload.jti.length < 8) {
+      return { ok: false, reason: "appraisal_jti_missing" };
     }
     return { ok: true, payload, kid: appraiser.kid, issuer: appraiser.issuer };
   } catch {
