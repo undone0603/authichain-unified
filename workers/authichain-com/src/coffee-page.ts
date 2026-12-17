@@ -7,10 +7,10 @@
  * POST /api/coffee/checkout → Stripe Checkout (fails closed if unavailable)
  * GET  /coffee/jwks.json, /coffee/sample-receipt.json
  *
- * "Thanks for the coffee" hero/CTA flips ONLY after a verified paid Stripe
- * session (payment_status === "paid", status === "complete",
- * metadata.kind === "coffee_support") — never on a bare ?thanks=1.
- * Live JWS minting requires COFFEE_RECEIPT_PRIVATE_JWK; unset still thanks.
+ * "Thanks for the coffee" and a receipt are shown only after the edge Worker
+ * has verified a paid Stripe Checkout session and persisted a signed or
+ * paid_unbound record in its transactional receipt Durable Object. A bare
+ * ?thanks=1 or session_id never proves payment.
  */
 import {
   ESTATE_BASE_CSS,
@@ -431,7 +431,6 @@ export function renderCoffeePage(
 
 async function coffeeThanksView(
   request: Request,
-  env: CoffeeEnv,
   fetchImpl: typeof fetch
 ): Promise<{ view: CoffeePageView; setCookie?: string }> {
   const url = new URL(request.url);
@@ -616,7 +615,7 @@ export async function tryHandleCoffee(
     );
   }
 
-  const { view, setCookie } = await coffeeThanksView(request, env, fetchImpl);
+  const { view, setCookie } = await coffeeThanksView(request, fetchImpl);
   const headers: Record<string, string> = {
     ...HTML_SECURITY_HEADERS,
     "Content-Type": "text/html; charset=utf-8",
