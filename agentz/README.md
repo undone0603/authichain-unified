@@ -237,3 +237,57 @@ a real checkout and payment record.
 The parked Cloudflare Containers Worker is not deployed by this feature.
 No paid Workers plan, new service, merchant account, or payment credential is
 required for the public research and proposal workflow.
+
+
+### Self-building budget from independently settled external receipts
+
+The owner can optionally configure POST /gifts/budget-builder using the
+dedicated gift-owner token. This defines a finite allocation rule; it does not
+create money or authorize access to the owner's personal bank or card.
+
+Required controls include:
+- A specific Base USDC receiving address and an allowlist of external payer
+  wallets. The receiver cannot fund itself; owner/internal wallets should be
+  excluded and must not be added to the approved external payer list.
+- The percentage of each independently verified incoming settlement to
+  allocate (1-25%), a hard total ceiling (maximum $5,000), a per-gift ceiling
+  (maximum $1,000), a maximum count of gifts, and an expiry no more than 30
+  days out.
+- Exact merchant domains and hashes of return policies already captured and
+  owner-reviewed for those merchants.
+- A minimum 64-confirmation Base finality threshold by default.
+
+AgentZ cannot submit an arbitrary proof object to the public API. The RUN-scoped
+POST /gifts/budget/credit-settlement accepts only a Base transaction hash.
+AgentZ independently fetches its transaction receipt and block using the
+read-only Base RPC verifier, and credits the allocation only if the proof
+confirms the Base USDC contract, successful receipt, one transfer to the
+owner-configured receiver, EIP-3009 AuthorizationUsed by an allowlisted
+external payer, matching block hash, and the configured finality threshold.
+A transaction hash can be credited only once. Internal/self-funded transfers,
+unlisted payer wallets, other chains, other tokens, and caller-supplied proof
+JSON are rejected.
+
+AgentZ can reserve a reviewed proposal within this balance at
+POST /gifts/intents/{id}/authorize-from-earned-budget. The ledger counts
+approved/purchasing/purchased reservations against the total cap and gift
+count. The owner can pause the accumulator at
+POST /gifts/budget-builder/disable.
+
+The owner-only GET /gifts/budget-builder/evidence returns every credited
+settlement's retained proof summary, transaction/block references and SHA-256.
+The standard gift evidence packet also retains the exact private digital
+merchant order-receipt snapshot and its SHA-256 when a future approved checkout
+adapter is active. That receipt stays out of the delivered gift package.
+
+Synthetic funds are test fixtures only. They test allocation arithmetic,
+duplicate rejection, payer allowlists and budget enforcement in local tests.
+They are not placed on-chain, are not accepted by the live transaction-hash
+endpoint, and are not reported as revenue. No real checkout or transfer occurs
+in the current feature branch.
+
+Before any production checkout is enabled, an independently reviewed adapter
+must use a separate tokenized payment vault, enforce the exact approved total
+and idempotency, save the digital receipt privately, retain an order/payment
+reference and return deadline, and reconcile unknown outcomes without retrying
+a possibly charged transaction.
