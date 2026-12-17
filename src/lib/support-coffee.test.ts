@@ -230,7 +230,7 @@ describe("negotiateSupportRail", () => {
 });
 
 describe("buildStripeCheckoutPayload", () => {
-  it("builds mode:payment payload with APMs, pay submit, and disclosure", () => {
+  it("builds mode:payment Checkout payload and disclosure", () => {
     const r = buildStripeCheckoutPayload({
       units: 3,
       handle: "@zac",
@@ -243,7 +243,6 @@ describe("buildStripeCheckoutPayload", () => {
     const session = r.session as {
       mode: string;
       submit_type: string;
-      automatic_payment_methods: { enabled: boolean };
       line_items: Array<{
         price_data: {
           unit_amount: number;
@@ -257,7 +256,6 @@ describe("buildStripeCheckoutPayload", () => {
     };
     expect(session.mode).toBe("payment");
     expect(session.submit_type).toBe("pay");
-    expect(session.automatic_payment_methods.enabled).toBe(true);
     expect(session.line_items[0].price_data.unit_amount).toBe(1500);
     expect(session.line_items[0].price_data.currency).toBe("usd");
     expect(session.metadata.sku).toBe(SUPPORT_SKU);
@@ -377,7 +375,7 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
     expect(wrongKid.ok).toBe(false);
   });
 
-  it("persists one signed receipt per verified paid Stripe session in the existing KV store", async () => {
+  it("persists one signed receipt per verified paid Stripe session in the existing transactional receipt store", async () => {
     const keys = await generateSupportReceiptKeypair();
     const { namespace: COFFEE_RECEIPTS, records } = createCoffeeReceiptNamespace();
     const session = {
