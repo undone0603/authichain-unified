@@ -380,8 +380,11 @@ class GiftIntentStore:
         _, policy_host = validate_public_https_url(return_policy_url)
         if merchant != policy_host:
             raise GiftError("product and return-policy pages must use the same hostname")
-        product_snapshot = _clean_text(product_snapshot, "product_snapshot", MAX_SNAPSHOT_CHARS)
-        policy_snapshot = _clean_text(return_policy_snapshot, "return_policy_snapshot", MAX_SNAPSHOT_CHARS)
+        if not isinstance(product_snapshot, str) or not product_snapshot.strip() or len(product_snapshot) > MAX_SNAPSHOT_CHARS:
+            raise GiftError("product_snapshot must be non-empty captured text within the size limit")
+        policy_snapshot = return_policy_snapshot
+        if not isinstance(policy_snapshot, str) or not policy_snapshot.strip() or len(policy_snapshot) > MAX_SNAPSHOT_CHARS:
+            raise GiftError("return_policy_snapshot must be non-empty captured text within the size limit")
         if _sha256(product_snapshot) != str(product_snapshot_sha256).lower():
             raise GiftError("product snapshot SHA-256 mismatch")
         if _sha256(policy_snapshot) != str(return_policy_sha256).lower():
