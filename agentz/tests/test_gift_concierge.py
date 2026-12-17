@@ -282,6 +282,16 @@ if __name__ == "__main__":
         summary = self.store._credit_verified_settlement_evidence(synthetic_proof)
         self.assertEqual(summary["earned_budget_usd"], "10.00")
         self.assertEqual(summary["available_usd"], "10.00")
+        private_budget_evidence = self.store.get_private_budget_evidence()
+        self.assertEqual(len(private_budget_evidence["settlements"]), 1)
+        self.assertEqual(
+            private_budget_evidence["settlements"][0]["proof"]["tx_hash"],
+            synthetic_proof["tx_hash"],
+        )
+        self.assertEqual(
+            private_budget_evidence["settlements"][0]["proof_sha256"],
+            _sha256(__import__("json").dumps(synthetic_proof, sort_keys=True, separators=(",", ":"))),
+        )
         reserved = self.store.authorize_from_earned_budget(intent.intent_id)
         self.assertEqual(reserved.state, "approved")
         self.assertEqual(reserved.approval_mode, "earned_budget")
