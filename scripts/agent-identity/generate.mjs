@@ -21,7 +21,7 @@ import { generateKeyPairSync, createPrivateKey, createPublicKey, createHash } fr
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDataIntegrityProof, verifyRecord } from '../../protocol/verifier.mjs';
+import { createDataIntegrityProof, DATA_INTEGRITY_CONTEXT, verifyRecord } from '../../protocol/verifier.mjs';
 import { BOTS, ISSUER_SLUG, VALID_FROM, VALID_UNTIL } from './bots.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -67,6 +67,11 @@ function loadKey(slug, keyDir) {
 function signRecord(record, key) {
   const unsigned = { ...record };
   delete unsigned.proof;
+  const contexts = Array.isArray(unsigned['@context']) ? unsigned['@context'] : [];
+  unsigned['@context'] = [
+    ...contexts.filter(value => value !== DATA_INTEGRITY_CONTEXT),
+    DATA_INTEGRITY_CONTEXT,
+  ];
   return createDataIntegrityProof(unsigned, key.privateKey, {
     created: VALID_FROM,
     verificationMethod: `${key.didKey}#${key.multibase}`,
