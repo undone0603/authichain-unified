@@ -250,6 +250,17 @@ def cmd_openclaw(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_a2a(args: argparse.Namespace) -> int:
+    """Guarded A2A Agent Card discovery or one explicitly confirmed message."""
+    from agentz.integrations.a2a_client import cli_probe, cli_send
+
+    if args.a2a_action == "probe":
+        return cli_probe(args)
+    if args.a2a_action == "send":
+        return cli_send(args)
+    return 2
+
+
 def cmd_ard_search(args: argparse.Namespace) -> int:
     """Search preconfigured public ARD finders; never invoke returned agents/tools."""
     from agentz.integrations.ard_discovery import cli_search
@@ -376,6 +387,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write run results to a JSON file",
     )
 
+    a2a = sub.add_parser(
+        "a2a",
+        help="Discover and communicate with a verified A2A agent (send requires one-message confirmation)",
+    )
+    a2a_sub = a2a.add_subparsers(dest="a2a_action", required=True)
+    a2a_probe = a2a_sub.add_parser(
+        "probe", help="Fetch and validate a public Agent Card; does not execute a skill",
+    )
+    a2a_probe.add_argument("agent_base_url", help="Canonical HTTPS origin only")
+    a2a_send = a2a_sub.add_parser(
+        "send", help="Send exactly one message to an advertised and allowlisted A2A skill",
+    )
+    a2a_send.add_argument("agent_base_url", help="Canonical HTTPS origin only")
+    a2a_send.add_argument("--skill-id", required=True, help="Exact skill ID advertised by the current Agent Card")
+    a2a_send.add_argument("--message", required=True, help="Exact message text (max 4000 characters)")
+    a2a_send.add_argument(
+        "--send", action="store_true",
+        help="Confirm this one external message; host and host:skill allowlists are also required",
+    )
+    a2a_send.add_argument(
+        "--confirmation", default=None,
+        help="Must equal SEND_ONE_A2A_MESSAGE for this one send",
+    )
+
     ard = sub.add_parser(
         "ard",
         help="Search public ARD finders (read-only discovery; no endpoint invocation)",
@@ -498,6 +533,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.all and not args.workflow_id:
             parser.error("run requires a workflow id or --all")
         return cmd_run(args)
+    if args.command == "a2a":
+        return cmd_a2a(args)
     if args.command == "ard":
         if args.ard_action == "search":
             return cmd_ard_search(args)
