@@ -414,7 +414,7 @@ async function main() {
   const digests = [];
   for (const [name, value] of Object.entries(files)) {
     writeFileSync(resolve(outDir, name), value, { mode: 0o600 });
-    digests.push(sha256(Buffer.from(value, "utf8")) + "  " + name);
+    digests.push(sha256(Buffer.from(value, "utf8")).replace(/^sha256:/, "") + "  " + name);
   }
   writeFileSync(resolve(outDir, "SHA256SUMS.txt"), digests.join("\n") + "\n", { mode: 0o600 });
   process.stdout.write(JSON.stringify({
