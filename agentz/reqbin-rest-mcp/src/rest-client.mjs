@@ -69,7 +69,7 @@ export function validateMcpProbeTargetUrl(rawUrl, env = {}) {
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error("MCP probe URL must not contain credentials, query parameters, or a fragment");
   }
-  if (parsed.port && parsed.port !== "443") {
+  if (parsed.protocol === "https:" && parsed.port && parsed.port !== "443") {
     throw new Error("MCP probe URL must use the default HTTPS port");
   }
   if (Object.prototype.hasOwnProperty.call(env, "MCP_PROBE_ALLOWED_HOSTS")) {

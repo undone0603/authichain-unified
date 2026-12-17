@@ -125,7 +125,7 @@ export async function executeMcpReadOnlyEvidence(env = {}, fetchImpl = globalThi
   steps.push({ name: "initialize", ...initialize });
   const initRpc = initialize.parsed;
   if (!initialize.response.ok || initialize.response.status >= 300 || !initRpc || initRpc.error || !initRpc.result) {
-    return { target, outcome: "BLOCKED", reason: "MCP initialize did not return a successful JSON-RPC result", toolCalls: 0, steps };
+    return { target, outcome: "BLOCKED", reason: "MCP initialize did not return a successful JSON-RPC result", toolCalls: 0, externalTaskSent: false, independentAcceptance: false, steps };
   }
 
   const sessionId = initialize.response.headers["mcp-session-id"];

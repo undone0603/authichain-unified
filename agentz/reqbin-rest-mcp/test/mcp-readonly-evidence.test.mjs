@@ -63,12 +63,18 @@ test("isolated evidence requires a fixed target inside the exact MCP allowlist",
   assert.equal(called, false);
 });
 
-test("isolated evidence blocks redirects and does not follow them", async () => {
+test("isolated evidence reports redirects as BLOCKED and does not follow them", async () => {
   const calls = [];
-  await assert.rejects(executeMcpReadOnlyEvidence(env, async (url, init) => {
+  const evidence = await executeMcpReadOnlyEvidence(env, async (url, init) => {
     calls.push({ url, init });
     return new Response("redirect", { status: 302, headers: { Location: "https://attacker.example/mcp" } });
-  }), /initialize did not return/);
+  });
+  assert.equal(evidence.outcome, "BLOCKED");
+  assert.equal(evidence.reason, "MCP initialize did not return a successful JSON-RPC result");
+  assert.equal(evidence.steps[0].response.status, 302);
+  assert.equal(evidence.toolCalls, 0);
+  assert.equal(evidence.externalTaskSent, false);
+  assert.equal(evidence.independentAcceptance, false);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].init.redirect, "manual");
 });
