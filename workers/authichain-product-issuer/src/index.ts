@@ -189,7 +189,7 @@ async function readiness(env: Env): Promise<Readiness> {
         const publicKey = await importJWK(publicJwk as JWK, "EdDSA");
         const challenge = crypto.getRandomValues(new Uint8Array(32));
         const signature = await crypto.subtle.sign({ name: "Ed25519" }, key, challenge);
-        const matches = await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature, challenge);
+        const matches = await crypto.subtle.verify({ name: "Ed25519" }, publicKey as CryptoKey, signature, challenge);
         if (!matches) reasons.push("issuer_public_private_key_mismatch");
       }
     } catch {
@@ -592,4 +592,4 @@ export default {
   },
 };
 
-export const __test = { canonicalize, sha256, readiness, verifyAppraisal, issuerId, issuerDid, didKeyX };
+export const __test = { canonicalize, sha256, readiness, verifyAppraisal, issuerId, issuerDid, didKeyX, decodeEvidence };
