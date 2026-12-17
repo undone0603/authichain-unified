@@ -123,3 +123,18 @@ def test_multi_finder_search_reports_results_without_claiming_acceptance(tmp_pat
     assert output["successful_finders"] == ["github", "ora"]
     assert output["total_results"] == 2
     assert output["commercial_acceptance"] == "NOT_ASSERTED"
+
+
+def test_cli_exposes_read_only_ard_search_without_arbitrary_registry_url():
+    from agentz.cli import build_parser
+    args = build_parser().parse_args([
+        "ard", "search", "find evidence verification",
+        "--providers", "github", "ora",
+        "--page-size", "8",
+    ])
+    assert args.command == "ard"
+    assert args.ard_action == "search"
+    assert args.query == "find evidence verification"
+    assert args.providers == ["github", "ora"]
+    assert args.page_size == 8
+    assert not hasattr(args, "registry_url")
