@@ -328,7 +328,8 @@ def discover_agent(
         card = _checked_response(status, headers, raw, MAX_CARD_BYTES)
         validated = _validate_card(card, origin)
     except A2AClientError as exc:
-        error = {"code": exc.code, "message": str(exc)}
+        code = "auth_required" if status in (401, 403) else exc.code
+        error = {"code": code, "message": str(exc)}
     received_at = _now()
     duration_ms = round((time.monotonic() - started) * 1000)
     skill_ids = [item["id"] for item in validated["skills"]] if validated else []
