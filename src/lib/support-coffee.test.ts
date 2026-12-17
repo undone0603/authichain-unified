@@ -218,7 +218,7 @@ describe("buildStripeCheckoutPayload", () => {
     expect(session.metadata.kind).toBe(SUPPORT_KIND);
     expect(session.metadata.non_tax_deductible).toBe("true");
     expect(session.metadata.supporter_handle).toBe("@zac");
-    expect(session.success_url).toContain("/coffee?thanks=1&session_id=");
+    expect(session.success_url).toContain("/api/coffee/return?session_id=");
     expect(session.line_items[0].price_data.product_data.description).toMatch(
       /not tax-deductible/i
     );
