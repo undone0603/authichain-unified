@@ -101,6 +101,7 @@ class GiftMandate:
 
 @dataclass(frozen=True)
 class GiftBudgetBuilderPolicy:
+    policy_fingerprint: str
     pay_to: str
     allocation_bps: int
     max_total_minor: int
@@ -355,6 +356,7 @@ class GiftIntentStore:
                     ON gift_intents(mandate_id, state);
                 CREATE TABLE IF NOT EXISTS gift_budget_builder_policy (
                     policy_id INTEGER PRIMARY KEY CHECK (policy_id = 1),
+                    policy_fingerprint TEXT NOT NULL,
                     pay_to TEXT NOT NULL,
                     allocation_bps INTEGER NOT NULL,
                     max_total_minor INTEGER NOT NULL,
@@ -370,6 +372,7 @@ class GiftIntentStore:
                 );
                 CREATE TABLE IF NOT EXISTS gift_budget_credits (
                     tx_hash TEXT PRIMARY KEY,
+                    policy_fingerprint TEXT NOT NULL,
                     payer TEXT NOT NULL,
                     pay_to TEXT NOT NULL,
                     amount_usdc TEXT NOT NULL,
