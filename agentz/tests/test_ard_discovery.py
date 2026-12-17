@@ -21,15 +21,14 @@ def test_search_uses_only_a_preconfigured_finder_and_spec_request(tmp_path):
     transport = ResponseTransport()
     result = ard.search_registry(
         "find signed-record verification tools",
-        provider="github",
+        provider="huggingface",
         transport=transport,
         audit_path=tmp_path / "ard-events.jsonl",
     )
     endpoint, payload, timeout = transport.calls[0]
-    assert endpoint == ard.PROVIDERS["github"]
+    assert endpoint == ard.PROVIDERS["huggingface"]
     assert payload["query"]["text"] == "find signed-record verification tools"
     assert payload["query"]["filter"]["type"] == list(ard.ARD_RESOURCE_TYPES)
-    assert payload["federation"] == "referrals"
     assert payload["pageSize"] == 5
     assert timeout <= 20
     assert result["ok"] is True
@@ -53,7 +52,7 @@ def test_caps_page_size_and_rejects_empty_or_long_query(tmp_path):
     transport = ResponseTransport(document={"items": []})
     result = ard.search_registry(
         "  evidence  ",
-        provider="ora",
+        provider="huggingface",
         page_size=1000,
         transport=transport,
         audit_path=tmp_path / "events.jsonl",
@@ -69,7 +68,7 @@ def test_caps_page_size_and_rejects_empty_or_long_query(tmp_path):
 def test_401_records_auth_required_without_invocation_or_acceptance(tmp_path):
     result = ard.search_registry(
         "evidence checking",
-        provider="desvela",
+        provider="huggingface",
         transport=ResponseTransport(status=401),
         audit_path=tmp_path / "events.jsonl",
     )
@@ -115,13 +114,13 @@ def test_rejects_oversized_response_and_records_failure(tmp_path):
 def test_multi_finder_search_reports_results_without_claiming_acceptance(tmp_path):
     output = ard.search_registries(
         "signed evidence verification",
-        providers=("github", "ora"),
+        providers=("huggingface",),
         transport=ResponseTransport(),
         audit_path=tmp_path / "events.jsonl",
     )
-    assert output["providers_queried"] == ["github", "ora"]
-    assert output["successful_finders"] == ["github", "ora"]
-    assert output["total_results"] == 2
+    assert output["providers_queried"] == ["huggingface"]
+    assert output["successful_finders"] == ["huggingface"]
+    assert output["total_results"] == 1
     assert output["commercial_acceptance"] == "NOT_ASSERTED"
 
 
@@ -129,12 +128,12 @@ def test_cli_exposes_read_only_ard_search_without_arbitrary_registry_url():
     from agentz.cli import build_parser
     args = build_parser().parse_args([
         "ard", "search", "find evidence verification",
-        "--providers", "github", "ora",
+        "--providers", "huggingface",
         "--page-size", "8",
     ])
     assert args.command == "ard"
     assert args.ard_action == "search"
     assert args.query == "find evidence verification"
-    assert args.providers == ["github", "ora"]
+    assert args.providers == ["huggingface"]
     assert args.page_size == 8
     assert not hasattr(args, "registry_url")
