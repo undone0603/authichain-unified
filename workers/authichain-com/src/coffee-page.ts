@@ -178,6 +178,28 @@ const THANKS_WIDGET_SCRIPT = `(function(){
   if(another)another.hidden=false;
 })();`;
 
+const COFFEE_IDEMPOTENCY_STORAGE_KEY = "ac_coffee_checkout_idempotency_v1";
+const COFFEE_IDEMPOTENCY_SCRIPT = `(function(){
+  try {
+    var key=${JSON.stringify(COFFEE_IDEMPOTENCY_STORAGE_KEY)};
+    var state=document.body&&document.body.getAttribute("data-coffee-state");
+    if(state==="paid_thanks"||state==="returning_thanks"){
+      sessionStorage.removeItem(key);
+      return;
+    }
+    var form=document.querySelector('form[action="/api/coffee/checkout"]');
+    var input=form&&form.querySelector('input[name="idempotencyKey"]');
+    if(!form||!input)return;
+    var saved=sessionStorage.getItem(key);
+    if(saved&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved)){
+      input.value=saved;
+    }
+    form.addEventListener("submit",function(){
+      sessionStorage.setItem(key,input.value);
+    });
+  } catch(e) {}
+})();`;
+
 const COFFEE_THANKS_COOKIE_PREFIX = "ac_coffee_thanks=";
 
 function persistThanksScript(receiptId: string, ts: number): string {
@@ -377,6 +399,7 @@ export function renderCoffeePage(
   </section>
 </main>
   ${coffeeFooter()}
+  <script>${COFFEE_IDEMPOTENCY_SCRIPT}</script>
   <script>${THANKS_WIDGET_SCRIPT}</script>
   ${persist}
 </body>
