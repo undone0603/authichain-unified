@@ -237,7 +237,7 @@ describe("GET /api/coffee/return", () => {
 });
 
 describe("GET /api/coffee/receipt", () => {
-  it("does not issue a receipt when the existing KV binding is unavailable", async () => {
+  it("does not issue a receipt when the receipt Durable Object is unavailable", async () => {
     const res = await app.request(
       `/api/coffee/receipt?receipt_id=poc_${"a".repeat(64)}`
     );
