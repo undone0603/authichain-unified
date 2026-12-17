@@ -933,12 +933,15 @@ async def api_disable_gift_budget_builder():
 async def api_credit_gift_budget_settlement(data: GiftSettlementCreditInput):
     """Verify a real Base receipt independently from a tx hash before crediting budget."""
     from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    from agentz.integrations.x402_revenue import RevenueError
     try:
         with GiftIntentStore() as store:
             summary = await run_in_threadpool(store.credit_settled_transaction, data.tx_hash)
             return summary
     except GiftError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    except RevenueError as exc:
+        raise HTTPException(status_code=503, detail="Independent settlement proof unavailable; no budget credited.") from exc
     except (RuntimeError, OSError, TimeoutError) as exc:
         raise HTTPException(status_code=503, detail="Settlement verification unavailable; no budget credited.") from exc
 
