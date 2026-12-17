@@ -201,7 +201,7 @@ def discover_mcp_server(
 ) -> dict[str, Any]:
     settings = env if env is not None else os.environ
     host, origin, _path = _card_url_parts(server_card_url)
-    parsed_origin, pinned_ip = _validate_origin(origin, settings)
+    parsed_origin, pinned_ip = _validate_origin(origin, {**settings, "A2A_ALLOWED_HOSTS": settings.get("MCP_ALLOWED_HOSTS", "")})
     if parsed_origin.hostname.lower().rstrip(".") != host:
         raise MCPClientError("origin_mismatch", "Card URL hostname and validated origin do not match")
 
@@ -219,7 +219,7 @@ def discover_mcp_server(
     evidence_steps: list[dict[str, Any]] = []
 
     try:
-        status, headers, card_body, card_json, card_request_hash = _http_transport(
+        status, headers, card_body = _http_transport(
             "GET",
             server_card_url,
             {"Accept": "application/mcp-server-card+json, application/json", "User-Agent": "AuthiChain-AgentZ-MCP/1.0"},
@@ -260,8 +260,9 @@ def discover_mcp_server(
         server_info = init_result.get("serverInfo") if isinstance(init_result, dict) else None
         if not isinstance(init_result, dict) or init_result.get("protocolVersion") != server["protocol_version"]:
             raise MCPClientError("initialize_version_mismatch", "MCP initialize did not select the advertised protocol version")
-        if not isinstance(server_info, dict) or server_info.get("version") != server["version"]:
-            raise MCPClientError("server_version_mismatch", "Live MCP serverInfo version does not match the published Server Card")
+        expected_short_name = server["name"].split("/", 1)[1]
+        if not isinstance(server_info, dict) or server_info.get("version") != server["version"] or server_info.get("name") != expected_short_name:
+            raise MCPClientError("server_identity_mismatch", "Live MCP serverInfo name/version does not match the published Server Card")
         handshake = {
             "protocol_version": init_result["protocolVersion"],
             "server_info": server_info,
@@ -423,6 +424,8 @@ def call_mcp_tool(
             "Non-read-only MCP tool calls require --call and confirmation CALL_ONE_MCP_TOOL",
         )
 
+    if not isinstance(arguments, dict):
+        raise MCPClientError("invalid_arguments", "MCP tool arguments must be a JSON object")
     try:
         import jsonschema
         jsonschema.validate(arguments, tool.get("inputSchema") or {"type": "object"})
