@@ -225,6 +225,28 @@ capabilities:
     status: INTEGRATION_READY
     agentz_executable: false
     missing: Exposed as an explicit CLI/integration function; has not yet been wired as a registry-invocable MCP capability or independently validated against a live result.
+  - id: agentz.mcp.external_server_discovery
+    name: Guarded external MCP server discovery
+    purpose: Fetch a canonical MCP Server Card, pin its public HTTPS origin, initialize the protocol, and inspect live tools/list without invoking a tool.
+    source: agentz/integrations/mcp_client.py
+    entrypoint: {adapter: internal, cli: "python -m agentz.cli mcp discover <server-card-url>"}
+    auth: public Server Card and MCP handshake; no credentials forwarded
+    risk: read_only
+    policy_capability: research
+    status: INTEGRATION_READY
+    agentz_executable: false
+    missing: Requires an operator-configured exact MCP_ALLOWED_HOSTS entry and a verified Server Card URL; no live external server has yet been qualified.
+  - id: agentz.mcp.one_tool_call
+    name: One-tool guarded external MCP invocation
+    purpose: Invoke one currently advertised MCP tool after live schema validation and exact host:tool authorization.
+    source: agentz/integrations/mcp_client.py
+    entrypoint: {adapter: internal, cli: "python -m agentz.cli mcp call <server-card-url> --tool <name> --arguments <json>"}
+    auth: endpoint authentication is not bypassed; credentials are never forwarded automatically
+    risk: external_tool_call
+    policy_capability: external_message
+    status: BLOCKED
+    agentz_executable: false
+    blocker: MCP_ALLOWED_HOSTS and MCP_TOOL_ALLOWLIST are empty by default; non-read-only tools additionally require a fresh one-call confirmation.
   - id: agentz.a2a.agent_card_probe
     name: Guarded outbound A2A Agent Card discovery
     purpose: Fetch and validate a public A2A 1.0 Agent Card from an exact allowlisted HTTPS origin without invoking a remote skill.
