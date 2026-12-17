@@ -14,14 +14,22 @@ LOGC2 publicly documents:
 
 This is a relevant capture-team prospect because the new GovChain skill addresses regional context around energy-related federal notices, not generic procurement scraping. However, past performance and vehicle position do **not** establish current interest, a subcontract need, or willingness to pay.
 
+## Price ladder and recommended ask
+
+| Offer | Price | Scope |
+|---|---:|---|
+| First paid entry | **$99** | One notice, one named location, 2–3 page regional evidence triage |
+| Expanded | $149 | One notice, up to three sites |
+| Full six-site | $249 | One notice, up to six sites, PDF + spreadsheet + evidence manifest |
+
+Start with the $99 entry only if the prospect wants to test a small deliverable. For a capture-team use case covering multiple installations, quote $249 for the full six-site snapshot. These prices are proposed, not approved, active, or buyer-accepted.
+
 ## Specific paid-pilot wedge
 
-**Product:** one-notice / up-to-six-site regional energy procurement snapshot.  
 **Illustrative notice:** Army Commercial Power Generation and Data Center Land Lease, notice ID `d4c1443bd3ee463b9ec3be936b9af805`.  
-**Potential buyer use:** compare the six named installations' petroleum-region context and separately identify what must be verified for electricity-market, serving-utility and interconnection context.
+**Potential buyer use:** compare named installations' petroleum-region context and separately identify what must be verified for electricity-market, serving-utility and interconnection context.
 
-**Proposed entry price:** $250 fixed fee, paid in full and settled before work. This price is proposed, not active or approved for a quote.  
-**Deliverable:** PDF + CSV/XLSX + source manifest.  
+**Deliverable:** PDF; spreadsheet and source manifest for multi-site packages.  
 **Acceptance:** all in-scope named locations listed; each PADD assignment supported by the EIA crosswalk; electricity region left unknown until site-specific evidence is found; all sources and gaps disclosed; one factual correction round.  
 **Exclusions:** engineering, grid capacity/interconnection studies, legal review, financial models, controlled data, proposal writing, bid submission, agency contact, or award guarantees.
 
@@ -29,7 +37,7 @@ This is a relevant capture-team prospect because the new GovChain skill addresse
 
 Only after the user authorizes contact:
 1. Is LOGC2 evaluating either current Army EUL commercial power-generation solicitations, or another energy procurement where site-level regional context would help?
-2. Would a six-site public-source region and evidence brief be useful to its capture team?
+2. Would a single-location $99 triage or a six-site $249 snapshot be useful to its capture team?
 3. Is there a specific site, technology, fuel, or electricity-market question that is not adequately covered by the solicitation package?
 4. Who should approve the scope and receive the invoice if there is interest?
 
