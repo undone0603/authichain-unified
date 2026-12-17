@@ -205,7 +205,10 @@ def discover_mcp_server(
 ) -> dict[str, Any]:
     settings = env if env is not None else os.environ
     host, origin, _path = _card_url_parts(server_card_url)
-    parsed_origin, pinned_ip = _validate_origin(origin, {**settings, "A2A_ALLOWED_HOSTS": settings.get("MCP_ALLOWED_HOSTS", "")})
+    try:
+        parsed_origin, pinned_ip = _validate_origin(origin, {**settings, "A2A_ALLOWED_HOSTS": settings.get("MCP_ALLOWED_HOSTS", "")})
+    except A2AClientError as exc:
+        raise MCPClientError(exc.code, str(exc)) from None
     if parsed_origin.hostname.lower().rstrip(".") != host:
         raise MCPClientError("origin_mismatch", "Card URL hostname and validated origin do not match")
 
@@ -451,31 +454,40 @@ def call_mcp_tool(
     }
     request_bytes = json.dumps(request_body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     request_hash = _sha256(request_bytes)
+    status: int | None = None
+    response_hash: str | None = None
+    raw = b""
+    result: Any = None
+    invocation_error: dict[str, str] | None = None
     try:
+        call_headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": protocol_version,
+            "User-Agent": "AuthiChain-AgentZ-MCP/1.0",
+        }
+        if session_id:
+            call_headers["Mcp-Session-Id"] = session_id
         status, headers, raw = _http_transport(
             "POST",
             endpoint,
-            {
-                "Content-Type": "application/json",
-                "Accept": "application/json, text/event-stream",
-                "MCP-Protocol-Version": protocol_version,
-                "Mcp-Session-Id": session_id or "",
-                "User-Agent": "AuthiChain-AgentZ-MCP/1.0",
-            },
+            call_headers,
             request_bytes,
             min(max(timeout_seconds, 1), 20),
             pinned_ip,
         )
         response_hash = _sha256(raw)
         result = _checked_response(status, headers, raw, 262_144)
+        if not isinstance(result, dict) or result.get("jsonrpc") != "2.0" or result.get("id") != request_id:
+            raise MCPClientError("rpc_response_mismatch", "MCP tools/call response has an invalid JSON-RPC version or request id")
     except A2AClientError as exc:
-        raise MCPClientError(exc.code, str(exc)) from None
-    if not isinstance(result, dict) or result.get("jsonrpc") != "2.0" or result.get("id") != request_id:
-        raise MCPClientError("rpc_response_mismatch", "MCP tools/call response has an invalid JSON-RPC version or request id")
-    rpc_result = result.get("result") if isinstance(result.get("result"), dict) else None
-    rpc_error = result.get("error")
+        invocation_error = {"code": exc.code, "message": str(exc)}
+    except MCPClientError as exc:
+        invocation_error = {"code": exc.code, "message": str(exc)}
+    rpc_result = result.get("result") if isinstance(result, dict) and isinstance(result.get("result"), dict) else None
+    rpc_error = result.get("error") if isinstance(result, dict) else None
     tool_error = bool(rpc_result and rpc_result.get("isError"))
-    ok = bool(rpc_result is not None and not rpc_error and not tool_error)
+    ok = bool(invocation_error is None and rpc_result is not None and not rpc_error and not tool_error)
     _record(audit_path, [
         _make_event("authorization", "MCP_TOOL_CALL_AUTHORIZED", host, request_hash, response_hash, {
             "scope": "one exact MCP tool on one exact HTTPS host",
@@ -492,6 +504,7 @@ def call_mcp_tool(
             "request_body": request_body,
             "response_body_utf8": raw.decode("utf-8", errors="replace"),
             "response_body": result,
+            "error": invocation_error,
         }),
         _make_event("commercial_acceptance", "NOT_ASSERTED", host, request_hash, response_hash, {
             "reason": "MCP tool output is not buyer acceptance, contract, settlement, or delivery acceptance",
@@ -507,6 +520,7 @@ def call_mcp_tool(
         "response": rpc_result,
         "rpc_error": rpc_error,
         "tool_error": tool_error,
+        "error": invocation_error,
         "commercial_acceptance": "NOT_ASSERTED",
         "audit_path": str(audit_path),
     }
