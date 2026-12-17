@@ -31,9 +31,9 @@ permissions:
   contents: read
 jobs:
   lint:
-    # Same-repo jobs use the authichain-ops ARM64 runners. Fork PR stays on
-    # ubuntu-24.04 so untrusted code never lands on the self-hosted machine.
-    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    # Pull requests use standard GitHub-hosted runners. Main pushes retain the
+    # authichain-ops ARM64 runner; untrusted fork code never runs on self-hosted.
+    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -104,10 +104,11 @@ jobs:
 
   test:
     needs: lint
-    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
+      SKIP_HARDHAT_ON_SELF_HOSTED: ${{ runner.environment == 'self-hosted' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
