@@ -63,13 +63,13 @@ Deno.serve(async(req:Request)=>{
     const tid=url.searchParams.get('id')||(req.method==='POST'?((await req.json().catch(()=>({}))).truemark_id):null);
     if(!tid)return new Response(JSON.stringify({error:'truemark_id required via ?id= or POST body'}),{status:400,headers:h});
     const scanCtx={country:req.headers.get('cf-ipcountry')||'unknown',user_agent:req.headers.get('user-agent')||'',ip:req.headers.get('cf-connecting-ip')||'unknown',scanned_at:new Date().toISOString()};
-    const[products,certs]=await Promise.all([
-      db(`products?truemark_id=eq.${tid}&select=*`),
-      db(`authichain_certificates?select=*&limit=1`),
-    ]);
+    const products=await db(`products?truemark_id=eq.${tid}&select=*`);
     const product=Array.isArray(products)?products[0]:null;
     if(!product){return new Response(JSON.stringify({verdict:'not_found',trust_score:0,message:`No product registered with ID: ${tid}`,scan_id:crypto.randomUUID()}),{status:404,headers:h});}
-    const cert=Array.isArray(certs)?certs.find((c:Record<string,unknown>)=>c.brand===product.brand)||certs[0]:null;
+    const certs=typeof product.brand==='string' && product.brand.trim()
+      ? await db(`authichain_certificates?brand=eq.${encodeURIComponent(product.brand)}&select=*&limit=1`)
+      : [];
+    const cert=Array.isArray(certs)?certs[0]||null:null;
     product.authichain_cert=cert;
     const eventsRes=await db('rpc/ac_get_published_product_provenance','POST',{p_product_id:product.id,p_cert_id:typeof cert?.cert_id==='string'?cert.cert_id:null});
     product.events=Array.isArray(eventsRes)?eventsRes:[];
