@@ -60,7 +60,7 @@ def test_caps_page_size_and_rejects_empty_or_long_query(tmp_path):
     assert transport.calls[0][1]["pageSize"] == ard.MAX_PAGE_SIZE
     assert result["query"] == "evidence"
     with pytest.raises(ard.ArDDiscoveryError):
-        ard.search_registry(" ", provider="ora", transport=transport, audit_path=tmp_path / "events.jsonl")
+        ard.search_registry(" ", provider="huggingface", transport=transport, audit_path=tmp_path / "events.jsonl")
     with pytest.raises(ard.ArDDiscoveryError):
         ard.search_registry("x" * 1001, provider="ora", transport=transport, audit_path=tmp_path / "events.jsonl")
 
@@ -103,7 +103,7 @@ def test_rejects_oversized_response_and_records_failure(tmp_path):
         return 200, b" " * (ard.MAX_RESPONSE_BYTES + 1), {}
     result = ard.search_registry(
         "test",
-        provider="github",
+        provider="huggingface",
         transport=huge,
         audit_path=tmp_path / "events.jsonl",
     )
