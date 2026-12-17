@@ -167,6 +167,41 @@ export function publicKeyFromDidKey(did) {
   return createPublicKey({ key: spki, format: 'der', type: 'spki' });
 }
 
+/**
+ * Resolve an Ed25519 verification method from an already-resolved DID document.
+ * The caller is responsible for authenticating the DID document itself.
+ */
+export function publicKeyFromDidDocument(didDocument, verificationMethod) {
+  if (!didDocument || typeof didDocument.id !== 'string' ||
+      typeof verificationMethod !== 'string' ||
+      verificationMethod.split('#')[0] !== didDocument.id) {
+    throw new Error('did_document_mismatch');
+  }
+  const methods = Array.isArray(didDocument.verificationMethod)
+    ? didDocument.verificationMethod
+    : [];
+  const method = methods.find((entry) => entry && entry.id === verificationMethod);
+  if (!method) throw new Error('verification_method_not_found');
+  if (method.publicKeyMultibase) {
+    const encoded = String(method.publicKeyMultibase);
+    if (!encoded.startsWith('z')) throw new Error('verification_key_multibase_unsupported');
+    const decoded = base58Decode(encoded.slice(1));
+    if (decoded.length !== 34 || decoded[0] !== 0xed || decoded[1] !== 0x01) {
+      throw new Error('verification_key_not_ed25519');
+    }
+    const spki = Buffer.concat([
+      Buffer.from('302a300506032b6570032100', 'hex'),
+      decoded.subarray(2),
+    ]);
+    return createPublicKey({ key: spki, format: 'der', type: 'spki' });
+  }
+  const jwk = method.publicKeyJwk;
+  if (jwk?.kty === 'OKP' && jwk?.crv === 'Ed25519' && typeof jwk?.x === 'string') {
+    return createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, format: 'jwk' });
+  }
+  throw new Error('verification_key_unsupported');
+}
+
 /** base58btc encode (inverse of base58Decode). */
 export function base58Encode(bytes) {
   const buf = Buffer.from(bytes);
@@ -243,7 +278,10 @@ export function verifyRecord(record, anchor = null, opts = {}) {
       checks.proofPurposeAuthorized = false;
       throw new Error('verification_relationship_unavailable');
     }
-    const key = publicKeyFromDidKey(verificationMethod);
+    const signerDid = verificationMethod.split('#')[0];
+    const key = signerDid.startsWith('did:key:')
+      ? publicKeyFromDidKey(verificationMethod)
+      : publicKeyFromDidDocument(opts.didDocument, verificationMethod);
     const sigStr = String(proof.proofValue ?? '');
     if (!sigStr.startsWith('z')) throw new Error('proofValue must be base58btc (z-prefixed)');
     const signature = base58Decode(sigStr.slice(1));
