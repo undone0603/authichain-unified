@@ -1281,7 +1281,6 @@ export async function coffeeCheckoutResponse(
   const result = await createCoffeeCheckoutSession({
     request,
     stripeSecretKey: env.STRIPE_SECRET_KEY,
-    paymentLinkUrl: coffeePaymentLinkUrl(env),
     units: fields.units,
     customUsd: fields.customUsd,
     customCents: fields.customCents ?? fields.amount_cents,
