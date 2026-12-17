@@ -315,7 +315,6 @@ export function buildStripeCheckoutPayload(
     mode: "payment" as const,
     submit_type: "pay" as const,
     billing_address_collection: "auto" as const,
-    automatic_payment_methods: { enabled: true },
     ...recovery,
     line_items: [
       {
@@ -1276,7 +1275,6 @@ function checkoutBodyFromPayload(
   body.set("mode", session.mode);
   body.set("submit_type", session.submit_type);
   body.set("billing_address_collection", session.billing_address_collection);
-  body.set("automatic_payment_methods[enabled]", "true");
   body.set("line_items[0][quantity]", String(session.line_items[0].quantity));
   body.set(
     "line_items[0][price_data][currency]",
