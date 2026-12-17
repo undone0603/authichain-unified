@@ -182,6 +182,10 @@ export function publicKeyFromDidDocument(didDocument, verificationMethod) {
     : [];
   const method = methods.find((entry) => entry && entry.id === verificationMethod);
   if (!method) throw new Error('verification_method_not_found');
+  const allowedControllers = new Set([didDocument.id, didDocument.controller].filter(Boolean));
+  if (method.controller && !allowedControllers.has(method.controller)) {
+    throw new Error('verification_method_controller_mismatch');
+  }
   if (method.publicKeyMultibase) {
     const encoded = String(method.publicKeyMultibase);
     if (!encoded.startsWith('z')) throw new Error('verification_key_multibase_unsupported');
