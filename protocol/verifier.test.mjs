@@ -90,6 +90,47 @@ function makeDataIntegrityRecord(proofPurpose = 'assertionMethod') {
   return { record, verificationMethod };
 }
 
+function makeWebDataIntegrityRecord() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const multibase = 'z' + base58Encode(Buffer.concat([Buffer.from([0xed, 0x01]), raw]));
+  const did = 'did:web:authichain.com:owners:root';
+  const verificationMethod = `${did}#owner-root-2026`;
+  const didDocument = {
+    '@context': ['https://www.w3.org/ns/did/v1', 'https://w3id.org/security/multikey/v1'],
+    id: did,
+    controller: did,
+    verificationMethod: [{
+      id: verificationMethod,
+      type: 'Multikey',
+      controller: did,
+      publicKeyMultibase: multibase,
+    }],
+    capabilityDelegation: [verificationMethod],
+  };
+  const record = createDataIntegrityProof({
+    '@context': [
+      'https://www.w3.org/ns/credentials/v2',
+      'https://w3id.org/security/data-integrity/v2',
+    ],
+    type: ['VerifiableCredential', 'AuthiChainAgentIssuerAuthority'],
+    issuer: did,
+    validFrom: '2026-01-01T00:00:00Z',
+    validUntil: '2027-01-01T00:00:00Z',
+    credentialSubject: {
+      id: 'did:key:z6MkOrganizationIssuer',
+      organizationDid: 'did:web:authichain.com',
+      capabilities: ['issueAgentIdentity'],
+      productAttestation: false,
+    },
+  }, privateKey, {
+    created: '2026-01-01T00:00:00Z',
+    verificationMethod,
+    proofPurpose: 'capabilityDelegation',
+  });
+  return { record, didDocument, verificationMethod };
+}
+
 const NOW = '2026-06-01T00:00:00Z';
 
 describe('canonicalize', () => {
@@ -231,6 +272,31 @@ describe('W3C Data Integrity — eddsa-jcs-2022', () => {
     });
     expect(result.verdict).toBe('valid-unanchored');
     expect(result.checks.signature).toBe(true);
+  });
+
+
+  it('verifies a did:web owner-root delegation only via its capabilityDelegation relationship', () => {
+    const { record, didDocument } = makeWebDataIntegrityRecord();
+    const good = verifyRecord(record, null, {
+      now: NOW,
+      expectedProofPurpose: 'capabilityDelegation',
+      didDocument,
+      requireVerificationRelationship: true,
+    });
+    expect(good.verdict).toBe('valid-unanchored');
+    expect(good.checks.signature).toBe(true);
+    expect(good.checks.proofPurposeAuthorized).toBe(true);
+
+    const missingRelationship = structuredClone(didDocument);
+    delete missingRelationship.capabilityDelegation;
+    const bad = verifyRecord(record, null, {
+      now: NOW,
+      expectedProofPurpose: 'capabilityDelegation',
+      didDocument: missingRelationship,
+      requireVerificationRelationship: true,
+    });
+    expect(bad.verdict).toBe('invalid');
+    expect(bad.reasons.join(',')).toContain('verification_relationship_missing');
   });
 
   it('checks the DID verification relationship when a DID document is supplied', () => {
