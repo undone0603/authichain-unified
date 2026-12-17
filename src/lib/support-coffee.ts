@@ -3,19 +3,17 @@
  *
  * Dual path on https://authichain.com/coffee:
  *   GET  Accept: text/html  → HTML 1-tap fiat
- *   GET  Accept: application/json | ?rail=x402 → HTTP 402 Base USDC
- *     challenge (eip155:8453 to the published payTo). Automated x402
- *     facilitator settlement / receipt minting is not wired on /coffee yet.
+ *   GET  Accept: application/json | ?rail=x402 → HTTP 503 until agent
+ *     settlement and receipt issuance are implemented and independently tested.
  *   POST /api/coffee/checkout → Stripe Checkout Session only.
  *     Missing credentials or Stripe errors fail closed; no static-price fallback.
  *
  * Compliance: AuthiChain is an operating brand of Zachary Kietzman, sole
  * proprietor. Never an Inc. corporate entity. Never 501(c)(3) / tax-deductible.
- * Ed25519 Proof-of-Coffee JWS receipts and the "Thanks for the coffee" state
- * mint only after Stripe payment_status === "paid" && status === "complete"
- * && metadata.kind === "coffee_support". Live signing requires a valid
- * COFFEE_RECEIPT_PRIVATE_JWK — never fall back to the sample key. Unset or
- * invalid key still flips Thanks for the coffee (fail closed on JWS).
+ * Ed25519 Proof-of-Coffee JWS receipts are persisted only after a verified,
+ * completed Stripe payment with the matching support SKU. Live signing
+ * requires COFFEE_RECEIPT_PRIVATE_JWK; without it, the record is paid_unbound.
+ * The sample key is never used for live payments.
  *
  * protocol/samples/coffee-receipt-demo.jwks.json is the SAMPLE public key
  * only. The matching private scalar was discarded after pre-signing
