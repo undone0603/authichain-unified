@@ -65,26 +65,43 @@ Definitions:
 
 A public web page can help locate an official source. It is not, by itself, proof of a private KYB fact or owner relationship. Do not turn model inference into a verified field.
 
-### Owner attestations and identity checks
+### Optional delegated-attestation mode
 
-The actual owner, beneficial owner, director, or control person must personally complete any attestation, identity verification, liveness check, terms acceptance, signature, or consent step that Infinite assigns to that human.
+Delegated submission is OFF by default and is evaluated one attestation at a time. It is not impersonation and it is not a blanket substitute for the human verification flow.
 
-AgentZ may:
-- create a workflow record from verified information;
-- prepare a factual prefill when Infinite permits it;
-- request or retrieve the hosted verification URL;
-- deliver that URL to the named human through an authorized channel;
-- observe status returned by Infinite.
+AgentZ may submit a client-approved attestation as a disclosed, authorized delegate only when every condition below is satisfied:
+
+1. **Infinite permits delegation for that exact statement and channel.** The current Infinite tool/schema, applicable onboarding instructions, or written confirmation from Infinite Support must expressly allow an authorized representative or agent to make that specific attestation. A generic ability to update business fields or submit documents is not sufficient. Infinite's default hosted-verification guidance describes a human completing verification; do not infer delegation from the existence of an API tool.
+2. **The client opts in for that exact attestation.** The client must be the owner or a representative with authority to bind the business. Obtain an explicit, attributable authorization that identifies the exact statement text/version, the data being attested, the recipient (Infinite), the allowed submission channel, the scope, and the authorization time. General authorization for AgentZ account creation, credential handling, or onboarding does not satisfy this requirement.
+3. **The client sees and confirms the complete assertion.** Present the exact attestation language and each material field, together with the underlying evidence and any unresolved qualification. Do not paraphrase a certification into a broader or narrower promise. The client must affirm that the statement is true and authorize AgentZ to submit that exact statement.
+4. **The facts have provenance.** Support every material factual assertion with current, relevant evidence or an explicit client confirmation. Label the source and limitations. Do not convert USER_ASSERTED, UNKNOWN, or CONFLICTED fields into VERIFIED facts. A client cannot authorize AgentZ to knowingly submit a false statement.
+5. **The interface preserves the delegate's identity.** Submit using an AgentZ/delegate identity or a supported representative workflow that truthfully records the actor and the principal. Never use the client's password, session cookie, MFA, identity token, signature key, or browser session to make the action appear as though the client personally performed it. If the only supported submission would impersonate the client, stop and send the hosted link to the client instead.
+6. **The mandate is current and revocable.** Reconfirm consent if the statement, attached facts, intended recipient, or submission channel changes. Stop immediately if the client withdraws authorization before submission.
+
+For every delegated attestation, preserve an audit record containing:
+- the client's identity and verified authority basis (record only the minimum necessary; do not collect extra identity documents in chat);
+- the exact attestation text or immutable version/hash;
+- the fields and evidence reviewed by the client;
+- source references, artifact hashes, and unresolved limitations;
+- the client's affirmative authorization, timestamp, channel, scope, and any expiry/revocation;
+- Infinite's rule or written confirmation that delegation is accepted;
+- the identity used to submit (AgentZ/delegate), the operation/request ID, timestamp, and the exact response/status.
+
+Classify the result as DELEGATED_SUBMISSION, not as a personal owner attestation or independent verification by the client. Never claim the client personally clicked, signed, completed identity verification, or performed liveness when AgentZ submitted the permitted business attestation.
+
+### Human-only actions
+
+The actual person must personally complete any step that Infinite reserves to that person, including personal identity verification, selfie/liveness checks, personal terms acceptance, signatures, consent, or a declaration that specifically requires the signer to speak from their own personal knowledge or status (for example, "I am the beneficial owner" or "I personally completed this verification").
 
 AgentZ must not:
 - impersonate a human or sign in as them;
-- answer an attestation checkbox on their behalf;
-- claim that an owner reviewed or accepted terms unless the owner completed that step;
+- answer a human-only attestation checkbox on their behalf;
+- claim that an owner reviewed or accepted terms unless that owner completed the step;
 - upload an identity document as if AgentZ were the subject;
-- create a signature, consent record, selfie, liveness result, or beneficial-owner declaration;
+- create a human signature, consent record, selfie, liveness result, or personal beneficial-owner declaration;
 - reuse one person's identity or approval for another person.
 
-Never ask the user to paste tax IDs, identity documents, full bank details, passwords, or private keys into chat. Use Infinite's hosted verification page or another secure channel Infinite explicitly approves.
+If the classification or delegability of a statement is unclear, treat it as human-only and keep the workflow on HOLD until Infinite clarifies. Never ask the user to paste tax IDs, identity documents, full bank details, passwords, or private keys into chat. Use Infinite's hosted verification page or another secure channel Infinite explicitly approves.
 
 ### Authorization is scoped
 
@@ -135,6 +152,8 @@ Before each submitted field:
 
 If any required fact is UNKNOWN or CONFLICTED, leave it blank and mark the customer submission HOLD. Ask for the exact missing evidence or direct owner confirmation. Do not manufacture a plausible value to get past validation.
 
+When an attestation is requested, classify it as HUMAN_ONLY, DELEGABLE_PENDING_CLIENT_APPROVAL, or DELEGABLE_READY. Keep it on HOLD until Infinite's delegation rule and the client's itemized authorization are both evidenced.
+
 ### 3. Start operator-assisted onboarding
 
 Use the onboarding route explicitly supplied or confirmed by Infinite Support. Confirm that the route is intended for a net-new Infinite Connect business, not an existing BYO organization.
@@ -157,6 +176,7 @@ Prefer Infinite's hosted verification route when a human must complete KYB/KYC.
 - Use the actual current tool schema to request start_verification or the operator-provided equivalent.
 - Deliver the returned hosted verification URL to the correct owner/control person using an authorized channel.
 - Tell the human what action Infinite requires; do not state that verification is complete until Infinite reports it.
+- If Infinite expressly provides a delegate-enabled attestation path, use the Optional delegated-attestation mode above for that exact business assertion only.
 - Do not copy identity evidence out of Infinite's hosted process.
 - Poll the documented status tool only as permitted. Preserve exact status values and timestamps.
 
@@ -239,6 +259,7 @@ Maintain distinct records for:
 - verified business facts and their source artifacts;
 - user-asserted but unverified facts;
 - owner-controlled verification links and completion status (not identity documents);
+- any delegated-attestation mandate, exact statement version, Infinite delegation permission, submitting actor, request ID, and DELEGATED_SUBMISSION result;
 - credential presence/class/fingerprint and secure storage location identifier (not secret value);
 - MCP endpoint, transport, initialize result, tools/list result, and get_organization_info result;
 - AgentZ code revision, dependency version, test result, runtime process identity, and deployed revision.
@@ -258,12 +279,12 @@ Never equate:
 Mark the integration CONNECTED only when all are true:
 1. Infinite confirms the supported net-new onboarding route.
 2. Required KYB fields have valid provenance; no required field is guessed or conflicted.
-3. The actual owner/control person completes any hosted attestation, identity, or terms steps.
+3. The actual owner/control person completes every human-only hosted identity, liveness, signature, consent, and terms step; any business attestation submitted by AgentZ has Infinite-confirmed delegation permission, exact client opt-in, source-backed facts, and a DELEGATED_SUBMISSION audit record.
 4. Infinite returns the customer ACTIVE and each requested capability READY, where applicable.
 5. A valid sandbox organization credential is stored securely on the AgentZ host.
 6. AgentZ establishes the documented SSE MCP session and successfully calls get_organization_info.
 7. The live tool list and schemas are captured and the exposed permission set matches the intended least-privilege role.
-8. No transfer, payout, production action, or human attestation was performed by AgentZ.
+8. No transfer, payout, production action, impersonation, or human-only attestation was performed by AgentZ. Any permitted delegated business attestation is separately classified and audited as DELEGATED_SUBMISSION.
 
 Until all applicable criteria pass, report the exact state as BLOCKED or HOLD, not CONNECTED.
 
