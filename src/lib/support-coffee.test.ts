@@ -44,6 +44,7 @@ import {
   serializeCoffeeThanksCookie,
   stripUrls,
   verifyProofOfCoffeeReceipt,
+  coffeeReceiptIdForSession,
 } from "./support-coffee";
 import { X402_PUBLISHED_PAY_TO } from "./x402";
 
@@ -298,6 +299,19 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
     const verified = await verifyProofOfCoffeeReceipt(minted.jws, minted.jwks);
     expect(verified.ok).toBe(true);
     if (verified.ok) expect(verified.record.receiptId).toBe("poc_test_fiat_1");
+    const wrongKid = await verifyProofOfCoffeeReceipt(minted.jws, {
+      keys: [{ ...keys.publicJwk, kid: "not-the-signed-kid" }],
+    });
+    expect(wrongKid.ok).toBe(false);
+  });
+
+  it("derives a stable receipt ID from a Stripe session reference", async () => {
+    const first = await coffeeReceiptIdForSession("cs_test_receiptstable123");
+    const second = await coffeeReceiptIdForSession("cs_test_receiptstable123");
+    const other = await coffeeReceiptIdForSession("cs_test_receiptstable124");
+    expect(first).toBe(second);
+    expect(first).not.toBe(other);
+    expect(first).toMatch(/^poc_[a-f0-9]{64}$/);
   });
 
   it("mints x402 settled receipt", async () => {
@@ -573,13 +587,13 @@ describe("paid session gate & thanks state", () => {
 });
 
 describe("Stripe checkout create / retrieve fail closed", () => {
-  it("falls back to the Payment Link when Stripe secret is absent", async () => {
-    const r = await createCoffeeCheckoutSession({ units: 1 });
-    expect(r).toEqual({
-      ok: true,
-      url: COFFEE_PAYMENT_LINK_URL,
-      via: "payment_link",
+  it("fails closed without Stripe credentials instead of changing the selected amount", async () => {
+    const r = await createCoffeeCheckoutSession({
+      units: 1,
+      idempotencyKey: "123e4567-e89b-42d3-a456-426614174000",
     });
+    expect(r).toMatchObject({ ok: false, status: 503 });
+    if (!r.ok) expect(r.error).toMatch(/no payment link fallback/i);
   });
 
   it("returns the Checkout URL when Stripe succeeds", async () => {
@@ -595,6 +609,7 @@ describe("Stripe checkout create / retrieve fail closed", () => {
     const r = await createCoffeeCheckoutSession({
       units: 5,
       stripeSecretKey: "sk_test_x",
+      idempotencyKey: "123e4567-e89b-42d3-a456-426614174000",
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     expect(r).toMatchObject({
@@ -603,7 +618,8 @@ describe("Stripe checkout create / retrieve fail closed", () => {
       via: "stripe",
       amountCents: 2500,
     });
-    const init = fetchImpl.mock.calls[0][1] as { body: URLSearchParams };
+    const init = fetchImpl.mock.calls[0][1] as { body: URLSearchParams; headers: Record<string, string> };
+    expect(init.headers["Idempotency-Key"]).toBe("123e4567-e89b-42d3-a456-426614174000");
     const body = decodeURIComponent(String(init.body));
     expect(body).toContain("metadata[kind]=coffee_support");
     expect(body).toContain("submit_type=pay");
@@ -614,20 +630,17 @@ describe("Stripe checkout create / retrieve fail closed", () => {
     expect(body).not.toContain("/coffee/coffee");
   });
 
-  it("falls back to the Payment Link on Stripe errors instead of 500", async () => {
+  it("returns 503 on Stripe network errors without opening a different payment link", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new Error("network");
     }) as unknown as typeof fetch;
     const r = await createCoffeeCheckoutSession({
       units: 1,
       stripeSecretKey: "sk_test_x",
+      idempotencyKey: "123e4567-e89b-42d3-a456-426614174000",
       fetchImpl,
     });
-    expect(r).toEqual({
-      ok: true,
-      url: COFFEE_PAYMENT_LINK_URL,
-      via: "payment_link",
-    });
+    expect(r).toMatchObject({ ok: false, status: 503 });
   });
 
   it("GET checkout health never creates a session", async () => {
@@ -643,16 +656,17 @@ describe("Stripe checkout create / retrieve fail closed", () => {
     expect(body.methods).toContain("POST");
   });
 
-  it("POST form 303s; JSON returns { url }", async () => {
+  it("form and JSON checkout both fail closed when Stripe is unavailable", async () => {
+    const idempotencyKey = "123e4567-e89b-42d3-a456-426614174000";
     const resForm = await coffeeCheckoutResponse(
-      new Request("https://authichain.com/coffee", {
+      new Request("https://authichain.com/api/coffee/checkout", {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: "units=1",
+        body: new URLSearchParams({ units: "1", idempotencyKey }).toString(),
       })
     );
-    expect(resForm.status).toBe(303);
-    expect(resForm.headers.get("location")).toBe(COFFEE_PAYMENT_LINK_URL);
+    expect(resForm.status).toBe(503);
+    expect(resForm.headers.get("location")).toBeNull();
 
     const resJson = await coffeeCheckoutResponse(
       new Request("https://authichain.com/api/coffee/checkout", {
@@ -661,14 +675,11 @@ describe("Stripe checkout create / retrieve fail closed", () => {
           accept: "application/json",
           "content-type": "application/json",
         },
-        body: JSON.stringify({ units: 1 }),
+        body: JSON.stringify({ units: 1, idempotencyKey }),
       })
     );
-    expect(resJson.status).toBe(200);
-    expect(await resJson.json()).toEqual({
-      url: COFFEE_PAYMENT_LINK_URL,
-      via: "payment_link",
-    });
+    expect(resJson.status).toBe(503);
+    expect(await resJson.json()).toMatchObject({ error: expect.stringMatching(/checkout is temporarily unavailable/i) });
   });
 
   it("POST invalid amount is 400 not 500", async () => {
