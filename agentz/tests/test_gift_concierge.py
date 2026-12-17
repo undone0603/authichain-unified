@@ -202,7 +202,11 @@ class GiftConciergeTests(unittest.TestCase):
                     "order_receipt_snapshot": "<order><id>private-order-ref</id><total>8.00</total></order>",
                 }
 
-        purchased = execute_gift_purchase(self.store, intent.intent_id, adapter=Adapter())
+        current_policy = self.store.get_private_evidence(intent.intent_id)["return_policy_source"]["snapshot"]
+        purchased = execute_gift_purchase(
+            self.store, intent.intent_id, adapter=Adapter(),
+            current_policy_snapshot=current_policy,
+        )
         self.assertEqual(purchased.state, "purchased")
         self.assertFalse(captured["include_gift_receipt"])
         self.assertEqual(captured["idempotency_key"], "agentz-gift-" + intent.intent_id)
@@ -219,6 +223,21 @@ class GiftConciergeTests(unittest.TestCase):
             packet["merchant_order_receipt"]["sha256"],
             _sha256("<order><id>private-order-ref</id><total>8.00</total></order>"),
         )
+
+    def test_changed_return_policy_revokes_prior_purchase_approval(self):
+        intent = self.create_intent()
+        self.review(intent)
+        self.store.approve_one(intent.intent_id, approved_total_usd="8.00")
+        with self.assertRaises(GiftPurchaseBlocked):
+            execute_gift_purchase(
+                self.store,
+                intent.intent_id,
+                adapter=object(),
+                current_policy_snapshot="<h1>Changed return policy</h1>",
+            )
+        updated = self.store.get(intent.intent_id)
+        self.assertEqual(updated.state, "proposed")
+        self.assertEqual(updated.returnability_state, "unreviewed")
 
     def test_browser_subprocess_never_receives_owner_or_payment_secrets(self):
         with patch.dict(os.environ, {
