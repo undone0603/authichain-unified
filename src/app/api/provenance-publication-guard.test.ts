@@ -13,61 +13,64 @@ type QueryResult = {
   error: null;
 };
 
-const queryLog = vi.hoisted(() => ({
-  calls: [] as QueryCall[],
-}));
+const queryLog = vi.hoisted(() => {
+  class FakeQuery implements PromiseLike<QueryResult> {
+    constructor(private readonly call: QueryCall) {}
 
-class FakeQuery implements PromiseLike<QueryResult> {
-  constructor(private readonly call: QueryCall) {}
+    select(): this {
+      return this;
+    }
 
-  select(): this {
-    return this;
+    eq(column: string, value: unknown): this {
+      this.call.equals.push([column, value]);
+      return this;
+    }
+
+    in(column: string, values: unknown[]): this {
+      this.call.in.push([column, values]);
+      return this;
+    }
+
+    order(): this {
+      return this;
+    }
+
+    range(): this {
+      return this;
+    }
+
+    limit(): this {
+      return this;
+    }
+
+    maybeSingle(): this {
+      return this;
+    }
+
+    then<TResult1 = QueryResult, TResult2 = never>(
+      onfulfilled?: ((value: QueryResult) => TResult1 | PromiseLike<TResult1>) | null,
+      onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+    ): PromiseLike<TResult1 | TResult2> {
+      return Promise.resolve({
+        data: [],
+        count: 0,
+        error: null,
+      }).then(onfulfilled, onrejected);
+    }
   }
 
-  eq(column: string, value: unknown): this {
-    this.call.equals.push([column, value]);
-    return this;
-  }
-
-  in(column: string, values: unknown[]): this {
-    this.call.in.push([column, values]);
-    return this;
-  }
-
-  order(): this {
-    return this;
-  }
-
-  range(): this {
-    return this;
-  }
-
-  limit(): this {
-    return this;
-  }
-
-  maybeSingle(): this {
-    return this;
-  }
-
-  then<TResult1 = QueryResult, TResult2 = never>(
-    onfulfilled?: ((value: QueryResult) => TResult1 | PromiseLike<TResult1>) | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ): PromiseLike<TResult1 | TResult2> {
-    return Promise.resolve({
-      data: [],
-      count: 0,
-      error: null,
-    }).then(onfulfilled, onrejected);
-  }
-}
+  return {
+    calls: [] as QueryCall[],
+    FakeQuery,
+  };
+});
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     from: (table: string) => {
       const call: QueryCall = { table, equals: [], in: [] };
       queryLog.calls.push(call);
-      return new FakeQuery(call);
+      return new queryLog.FakeQuery(call);
     },
   }),
 }));
