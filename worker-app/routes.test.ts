@@ -222,6 +222,32 @@ describe("GET /api/coffee/checkout", () => {
   });
 });
 
+describe("GET /api/coffee/return", () => {
+  it("fails closed when Stripe verification credentials are not bound", async () => {
+    delete process.env.STRIPE_SECRET_KEY;
+    const res = await app.request(
+      "/api/coffee/return?session_id=cs_test_unverified123"
+    );
+    expect(res.status).toBe(503);
+    expect(res.headers.get("location")).toBeNull();
+    await expect(res.json()).resolves.toMatchObject({
+      error: "stripe_verification_unavailable",
+    });
+  });
+});
+
+describe("GET /api/coffee/receipt", () => {
+  it("does not issue a receipt when the existing KV binding is unavailable", async () => {
+    const res = await app.request(
+      `/api/coffee/receipt?receipt_id=poc_${"a".repeat(64)}`
+    );
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "coffee_receipt_store_unavailable",
+    });
+  });
+});
+
 describe("POST /api/coffee/checkout", () => {
   it("fails closed without STRIPE_SECRET_KEY and never switches to a static amount", async () => {
     delete process.env.STRIPE_SECRET_KEY;
