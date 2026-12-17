@@ -152,7 +152,7 @@ Only step 6 supports a settled-payment claim. Only step 8 supports an accepted-d
 - Public solicitation/document index (secondary; use for discovery only): https://console.sweetspotgov.com/federal-contracts/d5535d4d-8604-546e-8330-a794c30bec6a
 - Army public explanation of conditional EUL awards and lifecycle responsibilities: https://www.army.mil/article/295486/army_announces_conditional_lease_solicitation_awards_for_commercial_power_generation_securing_installation_power_resilience
 - FERC interconnection process explainer: https://ferc.gov/explainer-interconnection-notice-proposed-rulemaking
-- 10 U.S.C. § 2667: https://uscode.house.gov/uscode-cgi/fastweb.exe?getdoc+uscview+t09t12+1206+1++%2810%29%20%20AND%20%28%2810%29%20%29%20%20%20%20%20%20%20%20%20
+- 10 U.S.C. § 2667: https://uscode.house.gov/us/usc/t10/s2667/
 - EPA CWA Section 404: https://www.epa.gov/cwa-404/section-404-permit-program
 - USFWS ESA Section 7: https://www.fws.gov/laws/endangered-species-act/section-7
 - FAR Buy American construction materials: https://www.acquisition.gov/far/25.201
