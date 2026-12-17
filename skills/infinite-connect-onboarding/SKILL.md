@@ -30,8 +30,8 @@ Official references:
 - https://docs.infinite.net/guides/mcp
 - https://console.infinite.dev
 - https://verify.infinite.dev
-- https://support@infinite.dev (support contact; verify the address in official docs before use)
-- https://founders@infinite.dev (commercial/onboarding contact when directed by Infinite)
+- https://docs.infinite.net/guides/mcp (lists support@infinite.dev in its Need Help section)
+- https://docs.infinite.net/coverage/overview (lists founders@infinite.dev for coverage and pricing inquiries)
 
 A request for the operator-assisted onboarding route was sent to support@infinite.dev on 2026-12-17. Check the existing sent thread before creating another request. Do not send duplicate follow-ups while a response is outstanding.
 
