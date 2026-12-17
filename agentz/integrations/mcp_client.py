@@ -213,6 +213,7 @@ def discover_mcp_server(
         raise MCPClientError("origin_mismatch", "Card URL hostname and validated origin do not match")
 
     request_hash = _sha256(server_card_url.encode("utf-8"))
+    card_request_hash = request_hash
     started = time.monotonic()
     requested_at = _now()
     status: int | None = None
@@ -328,7 +329,7 @@ def discover_mcp_server(
     duration_ms = round((time.monotonic() - started) * 1000)
     auth_status = (
         "AUTH_REQUIRED"
-        if error and error["code"] in ("auth_required", "http_error")
+        if error and error["code"] == "auth_required"
         else "AUTH_REQUIREMENTS_ADVERTISED"
         if server and (server.get("remote_headers") or server.get("remote_variables"))
         else "NO_AUTH_SCHEME_ADVERTISED"
