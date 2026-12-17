@@ -139,6 +139,7 @@ beforeAll(async () => {
     PRODUCT_ISSUER_ENABLED: "true",
     PRODUCT_ISSUER_API_TOKEN: API_TOKEN,
     PRODUCT_ISSUER_PRIVATE_KEY_B64: btoa(issuerPem),
+    PRODUCT_ISSUER_PUBLIC_JWK: JSON.stringify(issuerPublicJwk),
     PRODUCT_ISSUER_KEY_ID: issuerKid,
     PRODUCT_ISSUER_OWNER_ROOT_DID: OWNER_DID,
     PRODUCT_ISSUER_OWNER_ROOT_PUBLIC_JWK: JSON.stringify(ownerJwk),
@@ -187,13 +188,15 @@ function request(body: Record<string, unknown>, token = API_TOKEN) {
 }
 
 describe("remote independent product issuer", () => {
-  it("loads the ephemeral issuer PKCS8 key using the Worker import path", async () => {
+  it("loads a non-extractable issuer key and verifies it against the separate public JWK", async () => {
     const pem = atob(String(env.PRODUCT_ISSUER_PRIVATE_KEY_B64));
     expect(pem.startsWith("-----BEGIN PRIVATE KEY-----")).toBe(true);
     const imported = await importPKCS8(pem, "EdDSA");
-    const jwk = await exportJWK(imported);
-    expect(jwk.kty).toBe("OKP");
-    expect(jwk.crv).toBe("Ed25519");
+    expect(imported.extractable).toBe(false);
+    const publicKey = await importJWK(JSON.parse(String(env.PRODUCT_ISSUER_PUBLIC_JWK)), "EdDSA");
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const signature = await crypto.subtle.sign({ name: "Ed25519" }, imported, challenge);
+    expect(await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature, challenge)).toBe(true);
   });
 
   it("accepts the valid isolated owner grant and distinct key set", async () => {
