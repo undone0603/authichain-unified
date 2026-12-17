@@ -423,7 +423,7 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
   });
 
   it("stores a paid-but-unbound status without minting a sample or false live signature", async () => {
-    const { namespace: COFFEE_RECEIPTS, records } = createCoffeeReceiptNamespace();
+    const { namespace: COFFEE_RECEIPTS } = createCoffeeReceiptNamespace();
     const session = {
       id: "cs_test_paidunbound123",
       mode: "payment",
@@ -449,6 +449,23 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
       status: "paid_unbound",
       receiptId: stored.receiptId,
     });
+
+    const keys = await generateSupportReceiptKeypair();
+    const upgraded = await persistCoffeeReceiptForPaidSession(session, {
+      COFFEE_RECEIPTS,
+      COFFEE_RECEIPT_PRIVATE_JWK: JSON.stringify(keys.privateJwk),
+    });
+    expect(upgraded.status).toBe("signed");
+    expect(upgraded.receiptId).toBe(stored.receiptId);
+
+    const upgradedResponse = await coffeeReceiptResponse(
+      new Request(`https://authichain.com/api/coffee/receipt?receipt_id=${stored.receiptId}`),
+      { COFFEE_RECEIPTS }
+    );
+    expect(upgradedResponse.status).toBe(200);
+    const upgradedBody = await upgradedResponse.json() as { status: string; receipt?: { jws: string; jwks: { keys: unknown[] } } };
+    expect(upgradedBody.status).toBe("signed");
+    expect(upgradedBody.receipt?.jws).toBeTruthy();
   });
 
   it("verifies Stripe at the return endpoint before storing and redirecting", async () => {
