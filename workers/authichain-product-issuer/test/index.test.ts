@@ -6,6 +6,7 @@ import {
   exportPKCS8,
   generateKeyPair,
   importPKCS8,
+  importJWK,
   SignJWT,
 } from "jose";
 import worker, { __test } from "../src/index";
@@ -196,7 +197,7 @@ describe("remote independent product issuer", () => {
     const publicKey = await importJWK(JSON.parse(String(env.PRODUCT_ISSUER_PUBLIC_JWK)), "EdDSA");
     const challenge = crypto.getRandomValues(new Uint8Array(32));
     const signature = await crypto.subtle.sign({ name: "Ed25519" }, imported, challenge);
-    expect(await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature, challenge)).toBe(true);
+    expect(await crypto.subtle.verify({ name: "Ed25519" }, publicKey as CryptoKey, signature, challenge)).toBe(true);
   });
 
   it("accepts the valid isolated owner grant and distinct key set", async () => {
@@ -221,8 +222,8 @@ describe("remote independent product issuer", () => {
 
   it("issues a signed warning-free claim only when subject and uploaded bytes match the independent appraisal", async () => {
     const response = await worker.fetch(request(requestBody), env as never);
-    expect(response.status).toBe(201);
-    const body = await response.json() as Record<string, unknown>;
+    const body = await response.clone().json() as Record<string, unknown>;
+    expect(response.status, String(body.error || "no error returned")).toBe(201);
     expect(body.decision).toBe("verified");
     expect(body.status).toBe("issued");
     expect(body.replayed).toBe(false);
@@ -251,7 +252,7 @@ describe("remote independent product issuer", () => {
     const response = await worker.fetch(request(altered), env as never);
     expect(response.status).toBe(403);
     const body = await response.json() as Record<string, unknown>;
-    expect(body.error).toBe("appraisal_claims_invalid_or_expired");
+    expect(body.error).toBe("appraisal_evidence_digest_mismatch");
     expect(db.records).toHaveLength(1);
   });
 
