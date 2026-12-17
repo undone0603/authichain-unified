@@ -43,7 +43,9 @@ type Readiness = {
 };
 
 const NO_STORE = { "Cache-Control": "no-store", "Content-Type": "application/json; charset=utf-8" };
-const MAX_BODY_BYTES = 64 * 1024;
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_EVIDENCE_BYTES = 512 * 1024;
+const MAX_TOTAL_EVIDENCE_BYTES = 4 * 1024 * 1024;
 const MAX_EVIDENCE = 50;
 const ISSUER_KEY_TYPE = "AUTHICHAIN-PRODUCT-ATTESTATION+JWT";
 const APPRAISAL_KEY_TYPE = "AC-INDEPENDENT-APPRAISAL+JWT";
@@ -257,15 +259,41 @@ function validSubject(value: unknown): value is Record<string, unknown> {
   return true;
 }
 
-function validEvidence(value: unknown): value is Array<Record<string, unknown>> {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_EVIDENCE) return false;
-  return value.every((item) =>
-    Boolean(item) && typeof item === "object" && !Array.isArray(item) &&
-    typeof item.id === "string" && item.id.length > 0 && item.id.length <= 120 &&
-    typeof item.type === "string" && item.type.length > 0 && item.type.length <= 120 &&
-    typeof item.digest === "string" && /^sha256:[a-f0-9]{64}$/i.test(item.digest) &&
-    (item.uri === undefined || (typeof item.uri === "string" && item.uri.startsWith("https://")))
-  );
+function decodeEvidence(value: unknown): Array<Record<string, unknown>> | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_EVIDENCE) return null;
+  const output: Array<Record<string, unknown>> = [];
+  let totalBytes = 0;
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const evidence = item as Record<string, unknown>;
+    if (typeof evidence.id !== "string" || evidence.id.length === 0 || evidence.id.length > 120 ||
+        typeof evidence.type !== "string" || evidence.type.length === 0 || evidence.type.length > 120 ||
+        typeof evidence.content_base64 !== "string" ||
+        (evidence.uri !== undefined && (typeof evidence.uri !== "string" || !evidence.uri.startsWith("https://")))) {
+      return null;
+    }
+    const encoded = evidence.content_base64;
+    if (encoded.length === 0 || encoded.length > Math.ceil(MAX_EVIDENCE_BYTES * 4 / 3) + 8 ||
+        encoded.length % 4 !== 0 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+      return null;
+    }
+    let binary: string;
+    try { binary = atob(encoded); } catch { return null; }
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    if (bytes.length === 0 || bytes.length > MAX_EVIDENCE_BYTES) return null;
+    totalBytes += bytes.length;
+    if (totalBytes > MAX_TOTAL_EVIDENCE_BYTES) return null;
+    output.push({
+      id: evidence.id,
+      type: evidence.type,
+      digest: "sha256:" + Array.from(new Uint8Array(bytes)).map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+      bytes: bytes.length,
+      ...(typeof evidence.uri === "string" ? { uri: evidence.uri } : {}),
+    });
+  }
+  return output;
 }
 
 async function verifyAppraisal(
@@ -329,16 +357,20 @@ async function issue(request: Request, env: Env): Promise<Response> {
   const idempotencyKey = typeof body.idempotency_key === "string" ? body.idempotency_key : "";
   if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,179}$/.test(attestationId) ||
       !/^[A-Za-z0-9._:-]{8,180}$/.test(idempotencyKey) ||
-      !validSubject(body.subject) || !validEvidence(body.evidence) ||
+      !validSubject(body.subject) ||
       typeof body.appraisal_jws !== "string" || body.appraisal_jws.length > 24000) {
     return reply({ error: "attestation_id, idempotency_key, subject, evidence, and appraisal_jws are required and must be valid" }, 400);
   }
 
+  const evidence = decodeEvidence(body.evidence);
+  if (!evidence) {
+    return reply({ error: "evidence must contain 1-50 base64 artifacts; each artifact is hashed by the issuer (512 KiB each, 4 MiB total)" }, 400);
+  }
   const appraisal = await verifyAppraisal(
     body.appraisal_jws,
     config.appraisers || [],
     body.subject,
-    body.evidence,
+    evidence,
     env,
   );
   if (!appraisal.ok) return reply({ error: appraisal.reason }, 403);
@@ -355,12 +387,12 @@ async function issue(request: Request, env: Env): Promise<Response> {
   const requestPayload = {
     attestation_id: attestationId,
     subject: body.subject,
-    evidence: body.evidence,
+    evidence,
     appraisal_jws: body.appraisal_jws,
     expires_at: body.expires_at ?? null,
   };
   const requestHash = await sha256(canonicalize(requestPayload));
-  const evidenceHash = await sha256(canonicalize(body.evidence));
+  const evidenceHash = await sha256(canonicalize(evidence));
   const appraisalDigest = await sha256(body.appraisal_jws);
   const decision = appraisal.payload.decision as "verified" | "warning" | "blocked";
   const payload = {
@@ -372,7 +404,7 @@ async function issue(request: Request, env: Env): Promise<Response> {
     status: "active",
     issued_at: issuedAt,
     expires_at: expiresAt.toISOString(),
-    evidence: body.evidence,
+    evidence,
     evidence_sha256: evidenceHash,
     appraisal: {
       issuer: appraisal.issuer,
