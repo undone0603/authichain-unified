@@ -58,18 +58,11 @@ describe("renderCoffeePage", () => {
     expect(html).toContain('id="lead-capture"');
     expect(html).toContain("estate-nav");
     expect(html).toContain("estate-footer");
-    expect(html).toContain(X402_PUBLISHED_PAY_TO);
-    expect(html).toContain("eip155:8453");
-    expect(html).toContain(
-      "automated x402 facilitator settlement is not wired"
-    );
-    expect(html).toContain("supporter_handle");
-    expect(html).toContain(COFFEE_PAYMENT_LINK_ID);
-    expect(html).toContain("buy.stripe.com");
     expect(html).toContain(`action="${COFFEE_CHECKOUT_PATH}"`);
     expect(html).toContain('name="idempotencyKey"');
     expect(html).toContain('name="publicAcknowledgement"');
     expect(html).toContain("Stripe processing fees may apply");
+    expect(html).toContain("Agent payments are not enabled");
     expect(html).not.toContain("AuthiChain, Inc.");
     expect(html).not.toContain("501(c)(3)");
     expect(html).not.toContain("50 workspace generations");
