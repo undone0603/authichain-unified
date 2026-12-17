@@ -119,8 +119,9 @@ def test_discovery_requires_mcp_host_allowlist_before_network(monkeypatch, tmp_p
 
     monkeypatch.setattr(mcp, "_validate_origin", reject)
     monkeypatch.setattr(mcp, "_http_transport", fake)
-    with pytest.raises(mcp.A2AClientError):
+    with pytest.raises(mcp.MCPClientError) as exc:
         mcp.discover_mcp_server(CARD_URL, env={}, audit_path=tmp_path / "events.jsonl")
+    assert exc.value.code == "host_not_allowlisted"
     assert fake.calls == []
 
 
