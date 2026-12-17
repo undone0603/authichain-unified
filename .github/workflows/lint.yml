@@ -33,7 +33,7 @@ jobs:
   lint:
     # Pull requests use standard GitHub-hosted runners. Main pushes retain the
     # authichain-ops ARM64 runner; untrusted fork code never runs on self-hosted.
-    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -104,7 +104,7 @@ jobs:
 
   test:
     needs: lint
-    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
