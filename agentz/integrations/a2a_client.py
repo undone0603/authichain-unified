@@ -54,6 +54,19 @@ def _allowlist(raw: str | None) -> set[str]:
     return {item.strip().lower() for item in (raw or "").split(",") if item.strip()}
 
 
+def _skill_allowlist(raw: str | None) -> set[str]:
+    permissions: set[str] = set()
+    for item in (raw or "").split(","):
+        value = item.strip()
+        if not value or ":" not in value:
+            continue
+        host, skill = value.split(":", 1)
+        if host and skill:
+            # DNS hostnames are case-insensitive; A2A skill IDs are not.
+            permissions.add(host.strip().lower() + ":" + skill.strip())
+    return permissions
+
+
 def _resolve_public_host(host: str) -> list[str]:
     try:
         return sorted({
@@ -211,6 +224,21 @@ def _validate_card(card: Any, expected_origin: str) -> dict[str, Any]:
     )
     if not candidate:
         raise A2AClientError("protocol_unsupported", "Agent Card does not advertise A2A 1.0 JSON-RPC")
+    primary_url = card.get("url")
+    if primary_url is not None:
+        try:
+            primary = urlsplit(primary_url)
+        except (TypeError, ValueError):
+            raise A2AClientError("agent_card_invalid", "Agent Card primary URL is invalid") from None
+        if (
+            primary.scheme.lower() != "https"
+            or primary.netloc.lower() != urlsplit(expected_origin).netloc.lower()
+            or primary.username
+            or primary.password
+            or primary.query
+            or primary.fragment
+        ):
+            raise A2AClientError("cross_origin_primary_url", "Agent Card primary URL must remain on the exact HTTPS origin")
     endpoint = urlsplit(candidate["url"])
     if (
         endpoint.scheme.lower() != "https"
@@ -284,6 +312,7 @@ def discover_agent(
     requested_at = _now()
     status: int | None = None
     response_hash: str | None = None
+    raw = b""
     validated: dict[str, Any] | None = None
     error: dict[str, str] | None = None
     try:
@@ -304,7 +333,7 @@ def discover_agent(
     duration_ms = round((time.monotonic() - started) * 1000)
     skill_ids = [item["id"] for item in validated["skills"]] if validated else []
     discovery_status = "CARD_VALIDATED" if validated else "FAILED"
-    auth_status = "AUTH_REQUIREMENTS_ADVERTISED" if validated and validated["authentication"] else "NO_AUTH_SCHEME_ADVERTISED" if validated else "UNKNOWN"
+    auth_status = "AUTH_REQUIRED" if status in (401, 403) else "AUTH_REQUIREMENTS_ADVERTISED" if validated and validated["authentication"] else "NO_AUTH_SCHEME_ADVERTISED" if validated else "UNKNOWN"
     events = [
         _make_event("discovery", discovery_status, host, request_hash, response_hash, {
             "card_url": card_url,
@@ -316,6 +345,7 @@ def discover_agent(
             "agent_version": validated["version"] if validated else None,
             "skills": skill_ids,
             "dns_pinned_ip": pinned_ip,
+            "response_body_utf8": raw.decode("utf-8", errors="replace"),
             "error": error,
         }),
         _make_event("authentication", auth_status, host, request_hash, response_hash, {
@@ -393,8 +423,8 @@ def send_message(
         raise A2AClientError("invalid_skill", "skill_id is required")
     if not isinstance(message, str) or not message.strip() or len(message) > MAX_MESSAGE_CHARS:
         raise A2AClientError("invalid_message", "message must contain 1 to 4000 characters")
-    permission = host + ":" + skill_id.lower()
-    if permission not in _allowlist(settings.get("A2A_SKILL_ALLOWLIST")):
+    permission = host + ":" + skill_id
+    if permission not in _skill_allowlist(settings.get("A2A_SKILL_ALLOWLIST")):
         request_hash = _sha256((skill_id + "\n" + message).encode())
         record_blocked("skill_not_allowlisted", "Exact host:skill pair is not allowlisted", request_hash)
         raise A2AClientError("skill_not_allowlisted", f"A2A skill {skill_id} for {host} is not in A2A_SKILL_ALLOWLIST")
@@ -485,6 +515,7 @@ def send_message(
             "duration_ms": duration_ms,
             "request_body": request_body,
             "response_body": parsed_response,
+            "response_body_utf8": raw.decode("utf-8", errors="replace") if "raw" in locals() else None,
             "error": error,
         }),
         _make_event("commercial_acceptance", "NOT_ASSERTED", host, request_hash, response_hash, {
