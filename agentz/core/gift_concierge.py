@@ -546,13 +546,19 @@ class GiftIntentStore:
         if expiry <= now or expiry > now + timedelta(days=MAX_MANDATE_DAYS):
             raise GiftError(f"mandate expiry must be within the next {MAX_MANDATE_DAYS} days")
         with self._lock:
-            for policy_hash in hashes:
-                exists = self._db.execute(
-                    "SELECT 1 FROM gift_intents WHERE return_policy_sha256=? AND returnability_state='approved' LIMIT 1",
-                    (policy_hash,),
-                ).fetchone()
-                if not exists:
-                    raise GiftError("every allowed return policy hash must have an owner-reviewed approval")
+            approved_pairs = self._db.execute(
+                "SELECT merchant,return_policy_sha256 FROM gift_intents WHERE returnability_state='approved'"
+            ).fetchall()
+            for merchant in merchants:
+                for policy_hash in hashes:
+                    matched = any(
+                        row["return_policy_sha256"] == policy_hash
+                        and _merchant_domain_allowed(row["merchant"], frozenset({merchant}))
+                        for row in approved_pairs
+                    )
+                    if not matched:
+                        raise GiftError("each allowed merchant/policy hash pair must have an owner-reviewed approval")
+            self._db.execute("BEGIN IMMEDIATE")
             self._db.execute("UPDATE gift_mandates SET active=0 WHERE active=1")
             mandate_id = uuid.uuid4().hex
             self._db.execute(
@@ -574,6 +580,7 @@ class GiftIntentStore:
                 "merchants": sorted(merchants), "policy_hashes": sorted(hashes),
                 "expires_at": expiry.astimezone(timezone.utc).isoformat(),
             })
+            self._db.execute("COMMIT")
         return self.get_mandate(mandate_id)
 
     def get_mandate(self, mandate_id: str | None = None) -> GiftMandate | None:
