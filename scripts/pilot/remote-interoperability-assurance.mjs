@@ -295,6 +295,14 @@ async function executeCase(testCase, plan, token, fetchImpl = fetch) {
     method: testCase.method,
     path: testCase.path,
     expected: testCase.expected,
+    request_sha256: sha256(Buffer.from(stableJson({
+      method: testCase.method,
+      path: testCase.path,
+      headers: testCase.headers,
+      body: testCase.body,
+    }), "utf8")),
+    request_body: testCase.body ?? null,
+    request_headers: testCase.headers,
     runs: cases,
     verdict: cases.every((item) => item.verdict === "PASS") ? "PASS" :
       cases.some((item) => item.verdict === "FAIL") ? "FAIL" : "BLOCKED",
@@ -394,7 +402,7 @@ async function main() {
     execute: options.execute === true,
   });
   const outDir = resolve(options.out || "./pilot-output/" + result.pilot_id);
-  mkdirSync(outDir, { recursive: true });
+  mkdirSync(outDir, { recursive: true, mode: 0o700 });
   const planSnapshot = JSON.stringify(plan, null, 2) + "\n";
   const results = JSON.stringify(result, null, 2) + "\n";
   const report = renderReport(result);
