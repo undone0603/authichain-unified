@@ -217,3 +217,25 @@ def test_cli_parser_separates_mcp_discovery_from_one_tool_call():
     assert discover.mcp_action == "discover"
     assert call.mcp_action == "call"
     assert call.call is True
+
+
+def test_mcp_server_card_401_is_reported_as_auth_required(monkeypatch, tmp_path):
+    import urllib.parse
+
+    def transport(method, url, headers, body, timeout, pinned_ip):
+        return 401, {"content-type": "application/json"}, b'{"error":"unauthorized"}'
+
+    monkeypatch.setattr(
+        mcp,
+        "_validate_origin",
+        lambda _origin, _settings: (urllib.parse.urlsplit("https://" + HOST), "93.184.216.34"),
+    )
+    monkeypatch.setattr(mcp, "_http_transport", transport)
+    result = mcp.discover_mcp_server(
+        CARD_URL,
+        env=env(),
+        audit_path=tmp_path / "auth-required.jsonl",
+    )
+    assert result["ok"] is False
+    assert result["stages"]["authentication"] == "AUTH_REQUIRED"
+    assert result["stages"]["invocation"] == "NOT_ATTEMPTED"
