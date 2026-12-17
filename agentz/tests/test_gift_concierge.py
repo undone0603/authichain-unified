@@ -198,6 +198,7 @@ class GiftConciergeTests(unittest.TestCase):
                     "payment_reference": "private-payment-ref",
                     "tracking_reference": "tracking-ref",
                     "return_by_at": "2027-02-01T00:00:00+00:00",
+                    "order_receipt_snapshot": "<order><id>private-order-ref</id><total>8.00</total></order>",
                 }
 
         purchased = execute_gift_purchase(self.store, intent.intent_id, adapter=Adapter())
@@ -207,6 +208,16 @@ class GiftConciergeTests(unittest.TestCase):
         packet = self.store.get_private_evidence(intent.intent_id)
         self.assertTrue(packet["evidence_complete_for_order"])
         self.assertFalse(packet["gift_receipt_included_with_package"])
+        self.assertFalse(packet["merchant_order_receipt"]["included_with_gift"])
+        self.assertTrue(packet["merchant_order_receipt"]["retained_privately"])
+        self.assertEqual(
+            packet["merchant_order_receipt"]["snapshot"],
+            "<order><id>private-order-ref</id><total>8.00</total></order>",
+        )
+        self.assertEqual(
+            packet["merchant_order_receipt"]["sha256"],
+            _sha256("<order><id>private-order-ref</id><total>8.00</total></order>"),
+        )
 
     def test_browser_subprocess_never_receives_owner_or_payment_secrets(self):
         with patch.dict(os.environ, {
