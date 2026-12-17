@@ -294,6 +294,7 @@ export function buildStripeCheckoutPayload(
     message?: unknown;
     origin?: string;
     brand?: string;
+    publicAcknowledgement?: unknown;
   } = {}
 ):
   | { ok: false; error: string }
@@ -307,7 +308,13 @@ export function buildStripeCheckoutPayload(
   const amount = resolveSupportAmount(opts);
   if (!amount.ok) return { ok: false, error: amount.error };
 
-  const fields = sanitizeSupporterFields(opts);
+  const publicAcknowledgement =
+    opts.publicAcknowledgement === true ||
+    opts.publicAcknowledgement === "true" ||
+    opts.publicAcknowledgement === "on";
+  const fields = publicAcknowledgement
+    ? sanitizeSupporterFields(opts)
+    : { handle: null, message: null };
   const origin = String(opts.origin || COFFEE_ORIGIN)
     .replace(/\/$/, "")
     .replace(/\/coffee$/i, "");
@@ -352,6 +359,7 @@ export function buildStripeCheckoutPayload(
       non_tax_deductible: "true",
       stripe_product_id: COFFEE_PRODUCT_ID,
       stripe_price_id: COFFEE_PRICE_ID,
+      supporter_details_consent: publicAcknowledgement ? "true" : "false",
       ...(fields.handle ? { supporter_handle: fields.handle } : {}),
       ...(fields.message ? { supporter_message: fields.message } : {}),
       disclosure: "commercial_tip_not_charity",
@@ -819,6 +827,9 @@ export async function verifyProofOfCoffeeReceipt(
     return { ok: false, error: "invalid jws header" };
   }
   if (header.alg !== "EdDSA") return { ok: false, error: "alg must be EdDSA" };
+  if (typeof header.kid !== "string" || !header.kid) {
+    return { ok: false, error: "jws kid is required" };
+  }
 
   const payloadBytes = Buffer.from(parts[1], "base64url");
   let record: ProofOfCoffeeRecord;
@@ -830,6 +841,12 @@ export async function verifyProofOfCoffeeReceipt(
   if (record?.type !== RECEIPT_TYPE) {
     return { ok: false, error: "unexpected receipt type" };
   }
+  if (
+    record.signer?.kid !== header.kid ||
+    record.signer?.sample !== (record.signer?.kind === "bundled_sample_ed25519")
+  ) {
+    return { ok: false, error: "receipt signer metadata mismatch" };
+  }
   if (canonicalJson(record) !== payloadBytes.toString("utf8")) {
     return { ok: false, error: "payload is not canonical JSON" };
   }
@@ -837,9 +854,15 @@ export async function verifyProofOfCoffeeReceipt(
   const keys = Array.isArray((jwksOrJwk as { keys?: CoffeeJwk[] }).keys)
     ? (jwksOrJwk as { keys: CoffeeJwk[] }).keys
     : [jwksOrJwk as CoffeeJwk];
-  const jwk =
-    keys.find(k => k.kid && header.kid && k.kid === header.kid) || keys[0];
-  if (!jwk?.x) return { ok: false, error: "no verifying key" };
+  const jwk = keys.find(k => k.kid === header.kid);
+  if (!jwk?.x) return { ok: false, error: "unknown jws kid" };
+  if (
+    jwk.kty !== "OKP" ||
+    jwk.crv !== "Ed25519" ||
+    (jwk.alg && jwk.alg !== "EdDSA")
+  ) {
+    return { ok: false, error: "unsupported verifying key" };
+  }
 
   try {
     const publicKey = await crypto.subtle.importKey(
@@ -868,26 +891,50 @@ export function isStripeCheckoutSessionId(id: string): boolean {
   return /^cs_(test|live)_[A-Za-z0-9]+$/.test(id) && id.length <= 256;
 }
 
-export function isCoffeePaidSession(session: {
-  payment_status?: string | null;
-  status?: string | null;
-  metadata?: Record<string, string> | null;
-}): boolean {
+export function isCoffeePaidSession(session: StripeCoffeeSession): boolean {
+  const amountTotal = Number(session.amount_total);
   return (
     session.payment_status === "paid" &&
     session.status === "complete" &&
-    session.metadata?.kind === SUPPORT_KIND
+    session.mode === "payment" &&
+    String(session.currency || "").toLowerCase() === "usd" &&
+    session.metadata?.kind === SUPPORT_KIND &&
+    session.metadata?.sku === SUPPORT_SKU &&
+    Number.isInteger(amountTotal) &&
+    amountTotal >= MIN_SUPPORT_CENTS &&
+    amountTotal <= MAX_SUPPORT_CENTS &&
+    session.metadata?.amount_cents === String(amountTotal) &&
+    typeof session.created === "number" &&
+    Number.isInteger(session.created) &&
+    session.created > 0 &&
+    typeof session.id === "string" &&
+    /^cs_(test|live)_[A-Za-z0-9]+$/.test(session.id)
   );
 }
 
 export type StripeCoffeeSession = {
   id?: string;
+  mode?: string | null;
+  currency?: string | null;
+  created?: number | null;
+  payment_intent?: string | { id?: string } | null;
   payment_status?: string | null;
   status?: string | null;
   amount_total?: number | null;
   metadata?: Record<string, string> | null;
   error?: { message?: string };
 };
+
+export async function coffeeReceiptIdForSession(sessionId: string): Promise<string> {
+  if (!isStripeCheckoutSessionId(sessionId)) {
+    throw new Error("invalid Stripe Checkout Session id");
+  }
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(sessionId)
+  );
+  return `poc_${Buffer.from(digest).toString("hex")}`;
+}
 
 export async function retrieveCoffeeCheckoutSession(
   stripeSecretKey: string,
@@ -904,7 +951,7 @@ export async function retrieveCoffeeCheckoutSession(
       }
     );
     const data = (await res.json()) as StripeCoffeeSession;
-    if (!res.ok) return null;
+    if (!res.ok || data.id !== sessionId) return null;
     return data;
   } catch {
     return null;
@@ -1057,7 +1104,6 @@ function checkoutBodyFromPayload(
 export async function createCoffeeCheckoutSession(opts: {
   request?: Request;
   stripeSecretKey?: string;
-  paymentLinkUrl?: string;
   origin?: string;
   units?: unknown;
   customUsd?: unknown;
@@ -1065,15 +1111,12 @@ export async function createCoffeeCheckoutSession(opts: {
   amount_cents?: unknown;
   handle?: unknown;
   message?: unknown;
+  publicAcknowledgement?: unknown;
+  idempotencyKey?: unknown;
   fetchImpl?: typeof fetch;
 }): Promise<
-  | {
-      ok: true;
-      url: string;
-      via: "stripe" | "payment_link";
-      amountCents?: number;
-    }
-  | { ok: false; status: 400; error: string }
+  | { ok: true; url: string; via: "stripe"; amountCents: number }
+  | { ok: false; status: 400 | 503; error: string }
 > {
   const payload = buildStripeCheckoutPayload({
     units: opts.units,
@@ -1082,16 +1125,29 @@ export async function createCoffeeCheckoutSession(opts: {
     amount_cents: opts.amount_cents,
     handle: opts.handle,
     message: opts.message,
+    publicAcknowledgement: opts.publicAcknowledgement,
     origin:
       opts.origin ||
       (opts.request ? checkoutReturnOrigin(opts.request) : COFFEE_ORIGIN),
   });
   if (!payload.ok) return { ok: false, status: 400, error: payload.error };
 
-  const fallback = (opts.paymentLinkUrl || COFFEE_PAYMENT_LINK_URL).trim();
+  const idempotencyKey = String(opts.idempotencyKey || "").trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "A valid checkout idempotencyKey is required; reload the form and retry.",
+    };
+  }
+
   const key = (opts.stripeSecretKey || "").trim();
   if (!key) {
-    return { ok: true, url: fallback, via: "payment_link" };
+    return {
+      ok: false,
+      status: 503,
+      error: "Checkout is temporarily unavailable; no payment link fallback is offered because it could change the selected amount.",
+    };
   }
 
   try {
@@ -1103,25 +1159,40 @@ export async function createCoffeeCheckoutSession(opts: {
         headers: {
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/x-www-form-urlencoded",
+          "Idempotency-Key": idempotencyKey,
         },
         body: checkoutBodyFromPayload(payload),
       }
     );
-    const data = (await stripeRes.json()) as {
-      url?: string;
-      error?: { message?: string };
-    };
+    const data = (await stripeRes.json()) as { url?: string };
     if (!stripeRes.ok || !data.url) {
-      return { ok: true, url: fallback, via: "payment_link" };
+      return {
+        ok: false,
+        status: 503,
+        error: "Stripe could not create this checkout session. No payment was started; retry using the same form.",
+      };
+    }
+    let checkoutUrl: URL;
+    try {
+      checkoutUrl = new URL(data.url);
+    } catch {
+      return { ok: false, status: 503, error: "Stripe returned an invalid checkout URL." };
+    }
+    if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.stripe.com") {
+      return { ok: false, status: 503, error: "Stripe returned an untrusted checkout URL." };
     }
     return {
       ok: true,
-      url: data.url,
+      url: checkoutUrl.toString(),
       via: "stripe",
       amountCents: payload.amount.cents,
     };
   } catch {
-    return { ok: true, url: fallback, via: "payment_link" };
+    return {
+      ok: false,
+      status: 503,
+      error: "Stripe checkout could not be reached. No fallback payment link was opened; retry using the same form.",
+    };
   }
 }
 
@@ -1148,13 +1219,15 @@ export async function readCoffeeCheckoutFields(
       undefined,
     handle: url.searchParams.get("handle") || undefined,
     message: url.searchParams.get("message") || undefined,
+    publicAcknowledgement: url.searchParams.get("publicAcknowledgement") || undefined,
+    idempotencyKey: request.headers.get("Idempotency-Key") || undefined,
   };
   const contentType = (request.headers.get("content-type") || "").toLowerCase();
   if (request.method === "GET" || request.method === "HEAD") return fromQuery;
   try {
     if (contentType.includes("application/json")) {
       const body = (await request.json()) as Record<string, unknown>;
-      return { ...fromQuery, ...body };
+      return { ...fromQuery, ...body, idempotencyKey: request.headers.get("Idempotency-Key") || body.idempotencyKey || fromQuery.idempotencyKey };
     }
     if (
       contentType.includes("application/x-www-form-urlencoded") ||
@@ -1165,7 +1238,7 @@ export async function readCoffeeCheckoutFields(
       form.forEach((value, key) => {
         if (typeof value === "string") body[key] = value;
       });
-      return { ...fromQuery, ...body };
+      return { ...fromQuery, ...body, idempotencyKey: request.headers.get("Idempotency-Key") || body.idempotencyKey || fromQuery.idempotencyKey };
     }
   } catch {
     /* empty body */
@@ -1191,8 +1264,7 @@ export async function coffeeCheckoutResponse(
         methods: ["POST"],
         path: COFFEE_CHECKOUT_PATH,
         page: COFFEE_CANONICAL,
-        payment_link: coffeePaymentLinkUrl(env),
-        note: "GET never creates a Stripe session. POST creates one or falls back to the Payment Link.",
+        note: "GET never creates a Stripe session. POST creates a Stripe Checkout Session only; when Stripe is unavailable, checkout fails closed without switching payment amounts.",
       }),
       { status: 200, headers: JSON_HEADERS }
     );
@@ -1215,11 +1287,13 @@ export async function coffeeCheckoutResponse(
     customCents: fields.customCents ?? fields.amount_cents,
     handle: fields.handle,
     message: fields.message,
+    publicAcknowledgement: fields.publicAcknowledgement,
+    idempotencyKey: fields.idempotencyKey,
     fetchImpl,
   });
   if (!result.ok) {
     return new Response(JSON.stringify({ error: result.error }), {
-      status: 400,
+      status: result.status,
       headers: JSON_HEADERS,
     });
   }
