@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pytest
+from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 
 from agentz.api import main as api
@@ -130,6 +131,65 @@ def test_owner_returnability_review_and_exact_approval_are_required(monkeypatch,
     )
     assert purchase.status_code == 503
     assert "no approved tokenized checkout adapter" in purchase.json()["detail"]
+
+
+def test_earned_budget_policy_is_owner_only_and_requires_approved_policy(monkeypatch, client):
+    from agentz.core.gift_concierge import GiftIntentStore, _sha256
+
+    monkeypatch.setenv("AGENT_SECRET_RUN", "agent-run-token")
+    monkeypatch.setenv("AGENT_SECRET_GIFT_OWNER", "gift-owner-only-token")
+    product = "<h1>Sample gift</h1><p>Product source snapshot.</p>"
+    policy = "<h1>Returns</h1><p>Full refund of all paid amounts. Free returns. No fee. Not final sale. 30 days.</p>"
+
+    with GiftIntentStore() as store:
+        intent = store.create(
+            title="Sample gift",
+            product_url="https://shop.example/item",
+            product_snapshot=product,
+            product_snapshot_sha256=_sha256(product),
+            item_price_usd="8.00",
+            shipping_usd="0.00",
+            tax_usd="0.00",
+            return_policy_url="https://shop.example/returns",
+            return_policy_snapshot=policy,
+            return_policy_sha256=_sha256(policy),
+        )
+        store.review_returnability(
+            intent.intent_id,
+            policy_sha256=_sha256(policy),
+            full_total_refund=True,
+            free_return_shipping=True,
+            no_restocking_fee=True,
+            no_final_sale=True,
+            return_window_days=30,
+        )
+
+    payload = {
+        "pay_to": "0x" + "b" * 40,
+        "allocation_bps": 1000,
+        "max_total_usd": "25.00",
+        "max_per_gift_usd": "10.00",
+        "max_gifts": 3,
+        "merchant_allowlist": ["shop.example"],
+        "policy_hash_allowlist": [_sha256(policy)],
+        "excluded_payers": [],
+        "approved_payers": ["0x" + "c" * 40],
+        "min_confirmations": 64,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(days=5)).isoformat(),
+    }
+
+    denied = client.post("/gifts/budget-builder", headers=bearer("agent-run-token"), json=payload)
+    assert denied.status_code == 401
+
+    created = client.post("/gifts/budget-builder", headers=bearer("gift-owner-only-token"), json=payload)
+    assert created.status_code == 200
+    assert created.json()["active"] is True
+    assert created.json()["approved_payers"] == ["0x" + "c" * 40]
+
+    summary = client.get("/gifts/budget-builder", headers=bearer("gift-owner-only-token"))
+    assert summary.status_code == 200
+    assert summary.json()["earned_budget_usd"] == "0.00"
+    assert summary.json()["available_usd"] == "0.00"
 
 
 def test_run_token_cannot_create_standing_spend_mandate(monkeypatch, client):
