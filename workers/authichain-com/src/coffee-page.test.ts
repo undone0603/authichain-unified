@@ -34,13 +34,22 @@ describe("coffee page paths", () => {
     expect(isCoffeeHtmlPath(`${COFFEE_PATH}/`)).toBe(true);
     expect(isCoffeePath(COFFEE_JWKS_PATH)).toBe(true);
     expect(isCoffeePath(COFFEE_SAMPLE_RECEIPT_PATH)).toBe(true);
-    expect(isCoffeePath(COFFEE_CHECKOUT_PATH)).toBe(true);
+    expect(isCoffeePath(COFFEE_CHECKOUT_PATH)).toBe(false);
     expect(isCoffeePath("/api/support")).toBe(false);
     expect(isCoffeeHtmlPath("/pricing")).toBe(false);
   });
 });
 
 describe("renderCoffeePage", () => {
+  it("does not intercept API checkout requests on the marketing Worker", async () => {
+    const response = await tryHandleCoffee(req(COFFEE_CHECKOUT_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "units=1&idempotencyKey=123e4567-e89b-42d3-a456-426614174000",
+    }));
+    expect(response).toBeNull();
+  });
+
   it("renders presets, disclosure, FREE-PREVIEW-V1, and lead-capture", () => {
     const html = renderCoffeePage({ mode: "buy" });
     expect(html).toContain(BUY_HEADING);
