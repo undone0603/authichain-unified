@@ -302,7 +302,11 @@ function validSubject(value: unknown): value is Record<string, unknown> {
 }
 
 async function sha256Bytes(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  // Copy to an owned ArrayBuffer so TS 7 / Workers types do not widen the
+  // input to SharedArrayBuffer in the SubtleCrypto BufferSource overload.
+  const ownedBytes = new Uint8Array(bytes.byteLength);
+  ownedBytes.set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", ownedBytes.buffer);
   return "sha256:" + Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
