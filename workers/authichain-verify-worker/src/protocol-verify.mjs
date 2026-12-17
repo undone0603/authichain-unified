@@ -21,7 +21,8 @@ export function verifySubmitted(record, anchor = null) {
     reasons: result.reasons,
     checks: result.checks,
     decision: result.verdict,
-    anchored: result.verdict === "verified",
+    // This helper does not query Polygon; only the caller can confirm anchoring.
+    anchored: false,
     anchorTransactionQueried: false,
   };
 }
