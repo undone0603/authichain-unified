@@ -130,7 +130,10 @@ function jsonResponse(
 }
 
 export function tryHandleAgentDiscovery(request: Request): Response | null {
-  const path = new URL(request.url).pathname.replace(/\/$/, "") || "/";
+  const requestUrl = new URL(request.url);
+  // This publisher manifest is anchored to AuthiChain's canonical domain.
+  if (requestUrl.hostname.toLowerCase() !== "authichain.com") return null;
+  const path = requestUrl.pathname.replace(/\/$/, "") || "/";
 
   let body: unknown;
   let contentType: string;
