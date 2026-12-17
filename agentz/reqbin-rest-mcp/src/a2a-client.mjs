@@ -207,7 +207,7 @@ export async function executeA2ASendMessage(params, env = {}, fetchImpl = global
     jsonrpc: "2.0", id: requestId, method: "SendMessage",
     params: { message: { messageId: requestId, role: "ROLE_USER", parts: [{ text: text.trim() }], metadata: { skillId } } },
   };
-  const { response, cleanup } = await fetchNoRedirect(
+  const { response, signal, cleanup } = await fetchNoRedirect(
     fetchImpl,
     discovered.validated.endpoint,
     {
