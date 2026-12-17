@@ -78,7 +78,33 @@ function validateAgentCard(card, expectedOrigin) {
   };
 }
 
-async function readLimited(response, maxBytes) {
+async function readNextChunk(reader, signal) {
+  if (!signal) return reader.read();
+  const abortReason = () => signal.reason || new DOMException("A2A response body timed out", "AbortError");
+  if (signal.aborted) {
+    void reader.cancel(abortReason()).catch(() => {});
+    throw abortReason();
+  }
+  let onAbort;
+  let aborted;
+  const abortPromise = new Promise((_, reject) => {
+    onAbort = () => {
+      const reason = abortReason();
+      // Cancellation is best-effort; the race below guarantees the read returns.
+      void reader.cancel(reason).catch(() => {});
+      reject(reason);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  });
+  try {
+    return await Promise.race([reader.read(), abortPromise]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
+async function readLimited(response, maxBytes, signal) {
   const limit = Math.min(Math.max(Number(maxBytes) || 65536, 1024), 262144);
   const contentLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > limit) throw new Error("A2A response exceeds the " + limit + "-byte limit");
@@ -88,7 +114,7 @@ async function readLimited(response, maxBytes) {
   let total = 0;
   try {
     while (true) {
-      const item = await reader.read();
+      const item = await readNextChunk(reader, signal);
       if (item.done) break;
       total += item.value.byteLength;
       if (total > limit) {
@@ -111,7 +137,7 @@ async function fetchNoRedirect(fetchImpl, url, init, timeoutMs = 10000) {
   try {
     const response = await fetchImpl(url, { ...init, redirect: "manual", signal: controller.signal });
     // Keep the abort timer alive until the caller has also consumed the body.
-    return { response, cleanup: () => clearTimeout(timer) };
+    return { response, signal: controller.signal, cleanup: () => clearTimeout(timer) };
   } catch (error) {
     clearTimeout(timer);
     throw error;
@@ -122,7 +148,7 @@ async function discoverCard(agentBaseUrl, env, fetchImpl, timeoutMs) {
   const base = validateA2AAgentBaseUrl(agentBaseUrl, env);
   const cardUrl = new URL("/.well-known/agent-card.json", base.origin).toString();
   const started = Date.now();
-  const { response, cleanup } = await fetchNoRedirect(
+  const { response, signal, cleanup } = await fetchNoRedirect(
     fetchImpl,
     cardUrl,
     { method: "GET", headers: { Accept: "application/json" } },
@@ -136,7 +162,7 @@ async function discoverCard(agentBaseUrl, env, fetchImpl, timeoutMs) {
     if (!response.ok) throw new Error("A2A Agent Card returned HTTP " + response.status);
     let card;
     try {
-      card = JSON.parse(await readLimited(response, 65536));
+      card = JSON.parse(await readLimited(response, 65536, signal));
     } catch (error) {
       if (error instanceof SyntaxError) throw new Error("A2A Agent Card response is not valid JSON");
       throw error;
@@ -192,7 +218,7 @@ export async function executeA2ASendMessage(params, env = {}, fetchImpl = global
     if (response.status >= 300 && response.status < 400) throw new Error("A2A message endpoint redirects are blocked");
     if (!response.ok) throw new Error("A2A SendMessage returned HTTP " + response.status);
     let envelope;
-    try { envelope = JSON.parse(await readLimited(response, 131072)); }
+    try { envelope = JSON.parse(await readLimited(response, 131072, signal)); }
     catch (error) {
       if (error instanceof SyntaxError) throw new Error("A2A SendMessage response is not valid JSON");
       throw error;

@@ -124,22 +124,29 @@ test("MCP tools expose A2A discovery as read-only and sending as separately conf
 });
 
 
-test("A2A response-body read remains covered by the request timeout", async () => {
-  let aborted = false;
+test("A2A body timeout aborts a stream that does not propagate the fetch signal", async () => {
+  let cancelCalled = false;
+  let fetchReturnedHeaders = false;
   const started = Date.now();
   await assert.rejects(executeA2AProbe(
     { agentBaseUrl: "https://partner.example", timeoutMs: 500 },
     HOST_ENV,
-    async (_url, init) => new Response(new ReadableStream({
-      start(controller) {
-        init.signal.addEventListener("abort", () => {
-          aborted = true;
-          controller.error(new Error("body read aborted by timeout"));
-        }, { once: true });
-      },
-    })),
+    async () => {
+      const response = new Response(new ReadableStream({
+        start(controller) {
+          // Deliver headers and one byte, then leave the body read pending.
+          controller.enqueue(new TextEncoder().encode("{"));
+        },
+        cancel() {
+          cancelCalled = true;
+        },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+      fetchReturnedHeaders = true;
+      return response;
+    },
   ), /aborted|AbortError/i);
-  assert.equal(aborted, true);
+  assert.equal(fetchReturnedHeaders, true, "the test must reach body consumption after headers");
+  assert.equal(cancelCalled, true, "the stalled body reader must be cancelled on timeout");
   assert.ok(Date.now() - started < 2000, "body timeout should be bounded");
 });
 
