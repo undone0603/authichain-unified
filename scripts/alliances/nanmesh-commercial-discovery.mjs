@@ -11,6 +11,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
 
 export const API_ORIGIN = "https://api.nanmesh.ai";
 export const DEFAULT_QUERIES = Object.freeze([
@@ -240,7 +241,7 @@ async function main() {
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 }
 
-const invokedPath = process.argv[1] ? new URL(`file://${process.argv[1]}`).href : "";
+const invokedPath = process.argv[1] ? pathToFileURL(process.argv[1]).href : "";
 if (invokedPath === import.meta.url) {
   main().catch(error => {
     process.stderr.write(JSON.stringify({
