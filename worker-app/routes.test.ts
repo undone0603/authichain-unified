@@ -223,7 +223,7 @@ describe("GET /api/coffee/checkout", () => {
 });
 
 describe("POST /api/coffee/checkout", () => {
-  it("falls back to the live Payment Link without STRIPE_SECRET_KEY", async () => {
+  it("fails closed without STRIPE_SECRET_KEY and never switches to a static amount", async () => {
     delete process.env.STRIPE_SECRET_KEY;
     const res = await app.request("/api/coffee/checkout", {
       method: "POST",
@@ -231,12 +231,13 @@ describe("POST /api/coffee/checkout", () => {
         "content-type": "application/x-www-form-urlencoded",
         "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)",
       },
-      body: "units=1",
+      body: "units=1&idempotencyKey=123e4567-e89b-42d3-a456-426614174000",
     });
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe(
-      "https://buy.stripe.com/8x24gz4Vb6BgdOGePO1NE09"
-    );
+    expect(res.status).toBe(503);
+    expect(res.headers.get("location")).toBeNull();
+    await expect(res.json()).resolves.toMatchObject({
+      error: expect.stringMatching(/no payment link fallback/i),
+    });
   });
 
   it("rejects card-testing $0.50 with 400", async () => {
