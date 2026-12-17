@@ -1,4 +1,50 @@
 import { describe, expect, it, vi } from "vitest";
+function createCoffeeReceiptNamespace() {
+  const records = new Map<string, any>();
+  const namespace = {
+    idFromName: (name: string) => name,
+    get: (id: string) => ({
+      fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body || "{}")) as {
+          action?: string;
+          receiptId?: string;
+          record?: Record<string, unknown>;
+        };
+        const existing = records.get(id) ?? null;
+        if (body.action === "get") {
+          return new Response(JSON.stringify({ record: existing }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (body.action !== "put-if-absent" || !body.record || !body.receiptId) {
+          return new Response(JSON.stringify({ error: "invalid_request" }), { status: 400 });
+        }
+        if (!existing) {
+          records.set(id, body.record);
+          return new Response(JSON.stringify({ record: body.record }), { status: 200 });
+        }
+        if (
+          existing.receiptId !== body.receiptId ||
+          existing.amountCents !== body.record.amountCents ||
+          existing.issuedAt !== body.record.issuedAt
+        ) {
+          return new Response(JSON.stringify({ error: "receipt_conflict" }), { status: 409 });
+        }
+        if (existing.status === "paid_unbound" && body.record.status === "signed") {
+          records.set(id, body.record);
+          return new Response(JSON.stringify({ record: body.record }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ record: existing }), { status: 200 });
+      },
+    }),
+  };
+  return {
+    namespace: namespace as any,
+    records,
+  };
+}
+
 import {
   BUY_HEADING,
   COFFEE_PRESETS,
@@ -333,16 +379,7 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
 
   it("persists one signed receipt per verified paid Stripe session in the existing KV store", async () => {
     const keys = await generateSupportReceiptKeypair();
-    const rows = new Map<string, string>();
-    const SESSIONS = {
-      get: async (key: string, _type: "json") => {
-        const raw = rows.get(key);
-        return raw ? JSON.parse(raw) : null;
-      },
-      put: async (key: string, value: string) => {
-        rows.set(key, value);
-      },
-    };
+    const { namespace: COFFEE_RECEIPTS, records } = createCoffeeReceiptNamespace();
     const session = {
       id: "cs_test_paidcoffee123",
       mode: "payment",
@@ -360,7 +397,7 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
       },
     };
     const env = {
-      SESSIONS,
+      COFFEE_RECEIPTS,
       COFFEE_RECEIPT_PRIVATE_JWK: JSON.stringify(keys.privateJwk),
     };
     const first = await persistCoffeeReceiptForPaidSession(session, env);
@@ -370,11 +407,11 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
     if (first.status !== "signed" || repeated.status !== "signed") return;
     expect(first.receiptId).toBe(repeated.receiptId);
     expect(first.receipt.jws).toBe(repeated.receipt.jws);
-    expect(rows.size).toBe(1);
+    expect(records.size).toBe(1);
 
     const fetched = await coffeeReceiptResponse(
       new Request(`https://authichain.com/api/coffee/receipt?receipt_id=${first.receiptId}`),
-      { SESSIONS }
+      { COFFEE_RECEIPTS }
     );
     expect(fetched.status).toBe(200);
     const body = await fetched.json() as typeof first;
@@ -386,16 +423,7 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
   });
 
   it("stores a paid-but-unbound status without minting a sample or false live signature", async () => {
-    const rows = new Map<string, string>();
-    const SESSIONS = {
-      get: async (key: string, _type: "json") => {
-        const raw = rows.get(key);
-        return raw ? JSON.parse(raw) : null;
-      },
-      put: async (key: string, value: string) => {
-        rows.set(key, value);
-      },
-    };
+    const { namespace: COFFEE_RECEIPTS, records } = createCoffeeReceiptNamespace();
     const session = {
       id: "cs_test_paidunbound123",
       mode: "payment",
@@ -410,11 +438,11 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
         amount_cents: "500",
       },
     };
-    const stored = await persistCoffeeReceiptForPaidSession(session, { SESSIONS });
+    const stored = await persistCoffeeReceiptForPaidSession(session, { COFFEE_RECEIPTS });
     expect(stored.status).toBe("paid_unbound");
     const response = await coffeeReceiptResponse(
       new Request(`https://authichain.com/api/coffee/receipt?receipt_id=${stored.receiptId}`),
-      { SESSIONS }
+      { COFFEE_RECEIPTS }
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
@@ -425,16 +453,7 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
 
   it("verifies Stripe at the return endpoint before storing and redirecting", async () => {
     const keys = await generateSupportReceiptKeypair();
-    const rows = new Map<string, string>();
-    const SESSIONS = {
-      get: async (key: string, _type: "json") => {
-        const raw = rows.get(key);
-        return raw ? JSON.parse(raw) : null;
-      },
-      put: async (key: string, value: string) => {
-        rows.set(key, value);
-      },
-    };
+    const { namespace: COFFEE_RECEIPTS, records } = createCoffeeReceiptNamespace();
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
       id: "cs_test_paidreturn123",
       mode: "payment",
@@ -450,7 +469,7 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
       {
         STRIPE_SECRET_KEY: "sk_test_x",
         COFFEE_RECEIPT_PRIVATE_JWK: JSON.stringify(keys.privateJwk),
-        SESSIONS,
+        COFFEE_RECEIPTS,
       },
       fetchImpl
     );
@@ -458,7 +477,7 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
     expect(response.headers.get("location")).toContain("/coffee?thanks=1&receipt_id=poc_");
     expect(response.headers.get("location")).toMatch(/receipt_id=poc_[a-f0-9]{64}$/);
     expect(fetchImpl).toHaveBeenCalledOnce();
-    expect(rows.size).toBe(1);
+    expect(records.size).toBe(1);
   });
 
   it("derives a stable receipt ID from a Stripe session reference", async () => {
