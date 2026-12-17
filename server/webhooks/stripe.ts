@@ -709,22 +709,6 @@ export async function handleStripeWebhook(
 
   console.log(`[stripe-webhook] Received: ${event.type} (${event.id})`);
 
-  // Proof-of-Support receipts use a per-session SQLite-backed Durable Object
-  // record. Run this for first deliveries and retries; the DO transaction and
-  // deterministic session-derived receipt ID make replay safe.
-  if (
-    event.type === "checkout.session.completed" ||
-    event.type === "checkout.session.async_payment_succeeded"
-  ) {
-    const coffeeSession = event.data.object as Stripe.Checkout.Session;
-    if (
-      coffeeSession.metadata?.kind === "coffee_support" &&
-      coffeeSession.metadata?.sku === "proof_of_support_coffee"
-    ) {
-      await coffeeSupportHandler?.(coffeeSession);
-    }
-  }
-
   const supabase = await getWebhookSupabase();
   const sessionId = checkoutSessionIdFromEvent(event);
   const logDelivery = async (
@@ -819,6 +803,26 @@ export async function handleStripeWebhook(
     false
   );
   const alreadyProcessed = drizzleSeen || claim === "duplicate";
+
+  // Test verification events have already returned above. For real signed
+  // Checkout events, run the idempotent receipt operation after the event
+  // claim is available, including on duplicate deliveries (the receipt DO
+  // has its own session-derived atomic idempotency boundary).
+  // Proof-of-Support receipts use a per-session SQLite-backed Durable Object
+    // record. Run this for first deliveries and retries; the DO transaction and
+    // deterministic session-derived receipt ID make replay safe.
+    if (
+      event.type === "checkout.session.completed" ||
+      event.type === "checkout.session.async_payment_succeeded"
+    ) {
+      const coffeeSession = event.data.object as Stripe.Checkout.Session;
+      if (
+        coffeeSession.metadata?.kind === "coffee_support" &&
+        coffeeSession.metadata?.sku === "proof_of_support_coffee"
+      ) {
+        await coffeeSupportHandler?.(coffeeSession);
+      }
+    }
   if (alreadyProcessed && !isReplayableCheckoutEvent(event.type)) {
     console.log(`[stripe-webhook] Duplicate event ignored: ${event.id}`);
     await logDelivery("duplicate", { httpStatus: 200 });
