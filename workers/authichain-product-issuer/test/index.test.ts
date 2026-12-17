@@ -186,6 +186,12 @@ function request(body: Record<string, unknown>, token = API_TOKEN) {
 }
 
 describe("remote independent product issuer", () => {
+  it("accepts the valid isolated owner grant and distinct key set", async () => {
+    const result = await __test.readiness(env as never);
+    expect(result.reasons).toEqual([]);
+    expect(result.ready).toBe(true);
+  });
+
   it("fails closed when the owner grant is absent", async () => {
     const noGrant = { ...env, PRODUCT_ISSUER_AUTHORITY_JWS: undefined };
     const response = await worker.fetch(new Request(PRODUCT_ID + "/health"), noGrant as never);
