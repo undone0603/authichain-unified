@@ -291,3 +291,24 @@ must use a separate tokenized payment vault, enforce the exact approved total
 and idempotency, save the digital receipt privately, retain an order/payment
 reference and return deadline, and reconcile unknown outcomes without retrying
 a possibly charged transaction.
+
+
+### Sim.ai workflow connector package
+
+The least-privilege HTTP contract is in
+agentz/integrations/sim-gift-concierge.openapi.yaml. It contains only RUN-scoped
+operations for public research, page capture, proposal creation, aggregate
+earned-budget status, budget reservation and non-private intent status.
+
+The Sim workflow must use a dedicated AgentZ RUN token stored as a Sim secret.
+Never provide AGENT_SECRET_GIFT_OWNER to Sim. Owner-only policy review,
+budget-builder setup/revocation, exact item approval and private evidence remain
+outside the agent tool list. The API spec's intended host is a deployment
+placeholder until the live AgentZ HTTPS origin has been verified.
+
+An owner can approve a specific merchant + exact return-policy SHA-256 pair
+once, then include that pair in the earned-budget policy. Subsequent gift
+proposals at that merchant may inherit that same reviewed returnability
+decision only if the exact policy hash is unchanged and the active owner policy
+still allowlists the merchant/hash pair. Any policy change requires a new
+owner review and removes the prior per-item approval.
