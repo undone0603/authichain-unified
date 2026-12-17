@@ -1,5 +1,5 @@
 /**
- * /coffee — AuthiChain Proof-of-Support (human 1-tap fiat + agent x402).
+ * /coffee — AuthiChain Proof-of-Support (human one-time fiat support).
  *
  * GET  Accept: text/html → on-brand HTML
  * GET  Accept: application/json | ?rail=x402 → HTTP 503 until agent settlement
