@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   calculateJwkThumbprint,
-  CompactSign,
   compactVerify,
   exportJWK,
   exportPKCS8,
@@ -121,7 +120,7 @@ beforeAll(async () => {
     contract_authority: false,
     deployment_authority: false,
   })
-    .setProtectedHeader({ alg: "EdDSA", kid: ownerKid, typ: "JWT" })
+    .setProtectedHeader({ alg: "EdDSA", kid: ownerKid, typ: "AUTHICHAIN-OWNER-GRANT+JWT" })
     .setIssuer(OWNER_DID)
     .setSubject(PRODUCT_DID)
     .setAudience(PRODUCT_ID)
