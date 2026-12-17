@@ -16,6 +16,7 @@ const MCP_ENDPOINT = ORIGIN + "/mcp";
 const SERVER_VERSION = "1.4.0";
 
 const A2A_ENTRY = {
+  "@context": "https://agenticresourcediscovery.org/context/v1",
   identifier: "urn:air:authichain.com:a2a:authichain-agent",
   displayName: "AuthiChain Agent",
   type: "application/a2a-agent-card+json",
@@ -33,6 +34,7 @@ const A2A_ENTRY = {
 };
 
 const MCP_ENTRY = {
+  "@context": "https://agenticresourcediscovery.org/context/v1",
   identifier: "urn:air:authichain.com:mcp:authichain",
   displayName: "AuthiChain MCP Server",
   type: "application/mcp-server-card+json",
