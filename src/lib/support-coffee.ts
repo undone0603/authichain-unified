@@ -58,6 +58,7 @@ export const COFFEE_PATH = "/coffee";
 export const COFFEE_CHECKOUT_PATH = "/api/coffee/checkout";
 export const COFFEE_JWKS_PATH = "/coffee/jwks.json";
 export const COFFEE_SAMPLE_RECEIPT_PATH = "/coffee/sample-receipt.json";
+export const COFFEE_RECEIPT_PATH = "/api/coffee/receipt";
 export const COFFEE_ORIGIN = "https://authichain.com";
 export const COFFEE_CANONICAL = `${COFFEE_ORIGIN}${COFFEE_PATH}`;
 
@@ -128,9 +129,15 @@ export type CoffeePrivateJwk = CoffeeJwk & {
   purpose?: string;
 };
 
+export type CoffeeReceiptKv = {
+  get(key: string, type: "json"): Promise<unknown>;
+  put(key: string, value: string): Promise<void>;
+};
+
 export type CoffeeEnv = {
   STRIPE_SECRET_KEY?: string;
   COFFEE_RECEIPT_PRIVATE_JWK?: string;
+  SESSIONS?: CoffeeReceiptKv;
 };
 
 export type SupportAmount =
@@ -335,7 +342,7 @@ export function buildStripeCheckoutPayload(
         },
       },
     ],
-    success_url: `${origin}${COFFEE_PATH}?thanks=1&session_id={CHECKOUT_SESSION_ID}`,
+    success_url: `${origin}/api/coffee/return?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}${COFFEE_PATH}`,
     metadata: {
       sku: SUPPORT_SKU,
@@ -922,6 +929,203 @@ export async function coffeeReceiptIdForSession(sessionId: string): Promise<stri
     new TextEncoder().encode(sessionId)
   );
   return `poc_${Buffer.from(digest).toString("hex")}`;
+}
+
+export type StoredCoffeeReceipt =
+  | {
+      version: 1;
+      status: "signed";
+      receiptId: string;
+      amountCents: number;
+      issuedAt: string;
+      receipt: {
+        record: ProofOfCoffeeRecord;
+        jws: string;
+        jwks: { keys: CoffeeJwk[] };
+      };
+    }
+  | {
+      version: 1;
+      status: "paid_unbound";
+      receiptId: string;
+      amountCents: number;
+      issuedAt: string;
+    };
+
+export async function persistCoffeeReceiptForPaidSession(
+  session: StripeCoffeeSession,
+  env: CoffeeEnv
+): Promise<StoredCoffeeReceipt> {
+  if (!isCoffeePaidSession(session)) {
+    throw new Error("Stripe Checkout session is not a verified paid coffee support session");
+  }
+  const store = env.SESSIONS;
+  if (!store) throw new Error("coffee receipt KV binding is not available");
+
+  const sessionId = String(session.id);
+  const receiptId = await coffeeReceiptIdForSession(sessionId);
+  const key = `authichain:coffee:receipt:${receiptId}`;
+  const existing = (await store.get(key, "json")) as StoredCoffeeReceipt | null;
+  if (existing) {
+    if (
+      existing.version !== 1 ||
+      existing.receiptId !== receiptId ||
+      existing.amountCents !== session.amount_total
+    ) {
+      throw new Error("stored coffee receipt conflicts with the verified Stripe session");
+    }
+    if (existing.status === "signed") {
+      const verified = await verifyProofOfCoffeeReceipt(
+        existing.receipt.jws,
+        existing.receipt.jwks
+      );
+      if (
+        !verified.ok ||
+        verified.record.receiptId !== receiptId ||
+        verified.record.payment.reference !== sessionId ||
+        verified.record.amount.cents !== session.amount_total ||
+        verified.record.payment.status !== "paid"
+      ) {
+        throw new Error("stored coffee receipt failed independent signature or payment binding checks");
+      }
+    }
+    return existing;
+  }
+
+  const issuedAt = new Date(Number(session.created) * 1000).toISOString();
+  const privateJwk = parseCoffeeReceiptPrivateJwk(env.COFFEE_RECEIPT_PRIVATE_JWK);
+  let stored: StoredCoffeeReceipt;
+  if (!privateJwk) {
+    stored = {
+      version: 1,
+      status: "paid_unbound",
+      receiptId,
+      amountCents: Number(session.amount_total),
+      issuedAt,
+    };
+  } else {
+    const minted = await mintProofOfCoffeeReceipt(
+      {
+        rail: "fiat",
+        paymentStatus: "paid",
+        amountCents: Number(session.amount_total),
+        handle: session.metadata?.supporter_handle,
+        message: session.metadata?.supporter_message,
+        paymentReference: sessionId,
+        receiptId,
+        issuedAt,
+        privateJwk,
+      },
+      privateJwk
+    );
+    stored = {
+      version: 1,
+      status: "signed",
+      receiptId,
+      amountCents: Number(session.amount_total),
+      issuedAt,
+      receipt: {
+        record: minted.record,
+        jws: minted.jws,
+        jwks: minted.jwks,
+      },
+    };
+  }
+  await store.put(key, JSON.stringify(stored));
+  return stored;
+}
+
+export async function coffeeReturnResponse(
+  request: Request,
+  env: CoffeeEnv = {},
+  fetchImpl: typeof fetch = fetch
+): Promise<Response> {
+  const headers = {
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (request.method === "HEAD") return new Response(null, { status: 204, headers });
+  if (request.method !== "GET") {
+    return new Response(JSON.stringify({ error: "method_not_allowed" }), {
+      status: 405,
+      headers: { ...headers, "Content-Type": "application/json; charset=utf-8", Allow: "GET, HEAD" },
+    });
+  }
+  const sessionId = (new URL(request.url).searchParams.get("session_id") || "").trim();
+  if (!isStripeCheckoutSessionId(sessionId)) {
+    return new Response(JSON.stringify({ error: "invalid_checkout_session_id" }), {
+      status: 400,
+      headers: { ...headers, "Content-Type": "application/json; charset=utf-8" },
+    });
+  }
+  const key = (env.STRIPE_SECRET_KEY || "").trim();
+  if (!key) {
+    return new Response(JSON.stringify({ error: "stripe_verification_unavailable" }), {
+      status: 503,
+      headers: { ...headers, "Content-Type": "application/json; charset=utf-8" },
+    });
+  }
+  const session = await retrieveCoffeeCheckoutSession(key, sessionId, fetchImpl);
+  if (!session || !isCoffeePaidSession(session)) {
+    return new Response(JSON.stringify({ error: "payment_not_verified" }), {
+      status: 409,
+      headers: { ...headers, "Content-Type": "application/json; charset=utf-8" },
+    });
+  }
+  try {
+    const stored = await persistCoffeeReceiptForPaidSession(session, env);
+    const location = `${COFFEE_ORIGIN}${COFFEE_PATH}?thanks=1&receipt_id=${encodeURIComponent(stored.receiptId)}`;
+    return new Response(null, {
+      status: 303,
+      headers: { ...headers, Location: location },
+    });
+  } catch {
+    return new Response(JSON.stringify({ error: "coffee_receipt_persistence_failed" }), {
+      status: 503,
+      headers: { ...headers, "Content-Type": "application/json; charset=utf-8" },
+    });
+  }
+}
+
+export async function coffeeReceiptResponse(
+  request: Request,
+  env: CoffeeEnv = {}
+): Promise<Response> {
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (request.method === "HEAD") return new Response(null, { status: 204, headers });
+  if (request.method !== "GET") {
+    return new Response(JSON.stringify({ error: "method_not_allowed" }), {
+      status: 405,
+      headers: { ...headers, Allow: "GET, HEAD" },
+    });
+  }
+  const receiptId = (new URL(request.url).searchParams.get("receipt_id") || "").trim();
+  if (!/^poc_[a-f0-9]{64}$/.test(receiptId)) {
+    return new Response(JSON.stringify({ error: "invalid_receipt_id" }), { status: 400, headers });
+  }
+  if (!env.SESSIONS) {
+    return new Response(JSON.stringify({ error: "coffee_receipt_store_unavailable" }), { status: 503, headers });
+  }
+  const stored = (await env.SESSIONS.get(`authichain:coffee:receipt:${receiptId}`, "json")) as StoredCoffeeReceipt | null;
+  if (!stored || stored.version !== 1 || stored.receiptId !== receiptId) {
+    return new Response(JSON.stringify({ error: "coffee_receipt_not_found" }), { status: 404, headers });
+  }
+  if (stored.status === "signed") {
+    const verified = await verifyProofOfCoffeeReceipt(stored.receipt.jws, stored.receipt.jwks);
+    if (
+      !verified.ok ||
+      verified.record.receiptId !== receiptId ||
+      verified.record.payment.status !== "paid" ||
+      verified.record.amount.cents !== stored.amountCents
+    ) {
+      return new Response(JSON.stringify({ error: "coffee_receipt_verification_failed" }), { status: 409, headers });
+    }
+  }
+  return new Response(JSON.stringify(stored), { status: 200, headers });
 }
 
 export async function retrieveCoffeeCheckoutSession(
