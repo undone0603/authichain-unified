@@ -190,6 +190,7 @@ describe("buildStripeCheckoutPayload", () => {
       units: 3,
       handle: "@zac",
       message: "Ship it",
+      publicAcknowledgement: true,
       origin: "https://authichain.com",
     });
     expect(r.ok).toBe(true);
@@ -226,6 +227,32 @@ describe("buildStripeCheckoutPayload", () => {
     const blob = JSON.stringify(session);
     expect(blob).not.toMatch(/AuthiChain, Inc\./);
     expect(blob).not.toMatch(/501\(c\)\(3\)/);
+  });
+
+  it("excludes supporter handle and message unless explicit receipt consent is given", () => {
+    const optedOut = buildStripeCheckoutPayload({
+      units: 1,
+      handle: "@supporter",
+      message: "Private note",
+    });
+    expect(optedOut.ok).toBe(true);
+    if (optedOut.ok) {
+      expect(optedOut.fields).toEqual({ handle: null, message: null });
+      expect(JSON.stringify(optedOut.session)).not.toContain("Private note");
+      expect(JSON.stringify(optedOut.session)).not.toContain("@supporter");
+    }
+
+    const optedIn = buildStripeCheckoutPayload({
+      units: 1,
+      handle: "@supporter",
+      message: "Public note",
+      publicAcknowledgement: "true",
+    });
+    expect(optedIn.ok).toBe(true);
+    if (optedIn.ok) {
+      expect(optedIn.fields).toEqual({ handle: "@supporter", message: "Public note" });
+      expect(JSON.stringify(optedIn.session)).toContain("Public note");
+    }
   });
 
   it("rejects card-testing $0.50 amounts", () => {
