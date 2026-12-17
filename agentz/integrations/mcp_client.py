@@ -160,7 +160,11 @@ def _validate_server_card(card: Any, origin: str) -> dict[str, Any]:
         url = remote.get("url")
         if not isinstance(url, str):
             continue
-        endpoint = urlsplit(url)
+        try:
+            endpoint = urlsplit(url)
+            endpoint_port = endpoint.port
+        except ValueError:
+            continue
         if (
             endpoint.scheme.lower() == "https"
             and endpoint.netloc.lower() == urlsplit(origin).netloc.lower()
@@ -169,7 +173,7 @@ def _validate_server_card(card: Any, origin: str) -> dict[str, Any]:
             and not endpoint.query
             and not endpoint.fragment
             and endpoint.path.startswith("/")
-            and endpoint.port in (None, 443)
+            and endpoint_port in (None, 443)
         ):
             selected = remote
             break
