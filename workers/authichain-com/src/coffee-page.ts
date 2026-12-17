@@ -68,12 +68,6 @@ const HTML_SECURITY_HEADERS: Record<string, string> = {
 const SAMPLE_CORS = { "Access-Control-Allow-Origin": "*" } as const;
 
 const HTML_PATHS = new Set([COFFEE_PATH, `${COFFEE_PATH}/`]);
-const CHECKOUT_PATHS = new Set([
-  COFFEE_CHECKOUT_PATH,
-  `${COFFEE_CHECKOUT_PATH}/`,
-  COFFEE_PATH,
-  `${COFFEE_PATH}/`,
-]);
 const ARTIFACT_PATHS = new Set([
   COFFEE_JWKS_PATH,
   `${COFFEE_JWKS_PATH}/`,
@@ -85,18 +79,8 @@ export function isCoffeeHtmlPath(pathname: string): boolean {
   return HTML_PATHS.has(pathname);
 }
 
-export function isCoffeeCheckoutPath(pathname: string): boolean {
-  return (
-    pathname === COFFEE_CHECKOUT_PATH || pathname === `${COFFEE_CHECKOUT_PATH}/`
-  );
-}
-
 export function isCoffeePath(pathname: string): boolean {
-  return (
-    HTML_PATHS.has(pathname) ||
-    ARTIFACT_PATHS.has(pathname) ||
-    isCoffeeCheckoutPath(pathname)
-  );
+  return HTML_PATHS.has(pathname) || ARTIFACT_PATHS.has(pathname);
 }
 
 const esc = (s: string) =>
@@ -545,11 +529,9 @@ export async function tryHandleCoffee(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   const pathname = url.pathname;
-  if (!isCoffeePath(pathname) && !CHECKOUT_PATHS.has(pathname)) return null;
-
-  if (isCoffeeCheckoutPath(pathname)) {
-    return coffeeCheckoutResponse(request, env, fetchImpl);
-  }
+  // All /api/coffee/* endpoints belong to the API Worker. This landing Worker
+  // must never intercept /api/coffee/checkout before the shared /api proxy. 
+  if (!isCoffeePath(pathname)) return null;
 
   if (ARTIFACT_PATHS.has(pathname)) {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -580,15 +562,12 @@ export async function tryHandleCoffee(
 
   if (!HTML_PATHS.has(pathname)) return null;
 
-  if (request.method === "POST") {
-    return coffeeCheckoutResponse(request, env, fetchImpl);
-  }
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(JSON.stringify({ error: "method_not_allowed" }), {
       status: 405,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        Allow: "GET, HEAD, POST",
+        Allow: "GET, HEAD",
       },
     });
   }
