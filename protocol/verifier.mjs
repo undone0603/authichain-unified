@@ -57,6 +57,13 @@ export function signingBytes(record) {
  */
 export const DATA_INTEGRITY_PROOF_TYPE = 'DataIntegrityProof';
 export const EDDSA_JCS_2022 = 'eddsa-jcs-2022';
+export const DATA_INTEGRITY_CONTEXT = 'https://w3id.org/security/data-integrity/v2';
+export const SUPPORTED_PROOF_PURPOSES = new Set([
+  'assertionMethod',
+  'capabilityDelegation',
+  'capabilityInvocation',
+  'authentication',
+]);
 
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest();
@@ -101,10 +108,10 @@ export function createDataIntegrityProof(unsecuredDocument, privateKey, options)
     type: DATA_INTEGRITY_PROOF_TYPE,
     cryptosuite: EDDSA_JCS_2022,
   };
-  if (typeof proofConfig.created !== 'string' ||
+  if (typeof proofConfig.created !== 'string' || Number.isNaN(Date.parse(proofConfig.created)) ||
       typeof proofConfig.verificationMethod !== 'string' ||
-      proofConfig.proofPurpose !== 'assertionMethod') {
-    throw new TypeError('assertion proof requires created, verificationMethod, and assertionMethod purpose');
+      !SUPPORTED_PROOF_PURPOSES.has(proofConfig.proofPurpose)) {
+    throw new TypeError('proof requires a valid created datetime, verificationMethod, and supported proofPurpose');
   }
   const signature = edSign(null, dataIntegritySigningBytes(document, proofConfig), privateKey);
   return {
@@ -214,7 +221,29 @@ export function verifyRecord(record, anchor = null, opts = {}) {
   // algorithm from the key type or accept an unknown proof label.
   try {
     const proof = record.proof;
-    const key = publicKeyFromDidKey(proof.verificationMethod ?? record.issuer);
+    const verificationMethod = proof.verificationMethod ?? record.issuer;
+    if (typeof verificationMethod !== 'string' ||
+        typeof record.issuer !== 'string' ||
+        verificationMethod.split('#')[0] !== record.issuer.split('#')[0]) {
+      throw new Error('signer_issuer_mismatch');
+    }
+    const purpose = proof.proofPurpose;
+    const expectedPurpose = opts.expectedProofPurpose ?? 'assertionMethod';
+    if (!SUPPORTED_PROOF_PURPOSES.has(purpose) || purpose !== expectedPurpose) {
+      throw new Error('proof_purpose_mismatch');
+    }
+    if (opts.didDocument) {
+      const relationship = opts.didDocument[purpose];
+      const authorized = Array.isArray(relationship) && relationship.some((method) =>
+        (typeof method === 'string' ? method : method?.id) === verificationMethod
+      );
+      checks.proofPurposeAuthorized = authorized;
+      if (!authorized) throw new Error('verification_relationship_missing');
+    } else if (opts.requireVerificationRelationship === true) {
+      checks.proofPurposeAuthorized = false;
+      throw new Error('verification_relationship_unavailable');
+    }
+    const key = publicKeyFromDidKey(verificationMethod);
     const sigStr = String(proof.proofValue ?? '');
     if (!sigStr.startsWith('z')) throw new Error('proofValue must be base58btc (z-prefixed)');
     const signature = base58Decode(sigStr.slice(1));
@@ -223,8 +252,8 @@ export function verifyRecord(record, anchor = null, opts = {}) {
       if (proof.cryptosuite !== EDDSA_JCS_2022) {
         throw new Error('cryptosuite_unsupported');
       }
-      if (proof.proofPurpose !== 'assertionMethod') {
-        throw new Error('proof_purpose_unsupported');
+      if (typeof proof.created !== 'string' || Number.isNaN(Date.parse(proof.created))) {
+        throw new Error('proof_created_malformed');
       }
       const { proofValue: _proofValue, ...proofConfig } = proof;
       const documentContexts = record['@context'];
@@ -235,13 +264,14 @@ export function verifyRecord(record, anchor = null, opts = {}) {
         throw new Error('proof_context_mismatch');
       }
       const { proof: _proof, ...unsecuredDocument } = record;
-      // The suite verifies the document with the context carried by proofConfig.
+      // W3C eddsa-jcs-2022 verification replaces the unsecured document context
+      // with the proof configuration context after confirming it is a prefix.
       unsecuredDocument['@context'] = proofContexts;
       signedBytes = dataIntegritySigningBytes(unsecuredDocument, proofConfig);
       checks.proofSuite = EDDSA_JCS_2022;
     } else if (proof.type === 'Ed25519Signature2020') {
-      // Legacy AuthiChain direct-JCS signing. Existing signatures remain
-      // verifiable, but this profile is not the W3C Ed25519Signature2020 suite.
+      // Historical AuthiChain direct-JCS wire format. It is intentionally
+      // reported as a private legacy profile, not as W3C Ed25519Signature2020.
       signedBytes = signingBytes(record);
       checks.proofSuite = 'authichain-legacy-direct-jcs';
     } else {
