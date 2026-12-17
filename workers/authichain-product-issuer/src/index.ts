@@ -3,7 +3,6 @@ import {
   CompactSign,
   compactVerify,
   decodeProtectedHeader,
-  exportJWK,
   importJWK,
   importPKCS8,
   type JWK,
@@ -17,6 +16,7 @@ export interface Env {
   PRODUCT_ISSUER_JWKS_URL?: string;
   PRODUCT_ISSUER_ENABLED?: string;
   PRODUCT_ISSUER_PRIVATE_KEY_B64?: string;
+  PRODUCT_ISSUER_PUBLIC_JWK?: string;
   PRODUCT_ISSUER_KEY_ID?: string;
   PRODUCT_ISSUER_API_TOKEN?: string;
   PRODUCT_ISSUER_OWNER_ROOT_DID?: string;
@@ -169,18 +169,28 @@ async function readiness(env: Env): Promise<Readiness> {
   let key: CryptoKey | undefined;
   let publicJwk: Record<string, unknown> | undefined;
   let kid: string | undefined;
+  publicJwk = parsePublicJwk(env.PRODUCT_ISSUER_PUBLIC_JWK) || undefined;
+  if (!publicJwk) reasons.push("issuer_public_key_missing_or_invalid");
   if (!env.PRODUCT_ISSUER_PRIVATE_KEY_B64) {
     reasons.push("issuer_signing_key_missing");
   } else {
     try {
       const pem = decodeBase64(env.PRODUCT_ISSUER_PRIVATE_KEY_B64);
       key = await importPKCS8(pem, "EdDSA");
-      const fullJwk = await exportJWK(key);
-      const { d: _private, ...safeJwk } = fullJwk;
-      publicJwk = safeJwk as Record<string, unknown>;
-      kid = await calculateJwkThumbprint(publicJwk as JWK);
-      if (env.PRODUCT_ISSUER_KEY_ID && env.PRODUCT_ISSUER_KEY_ID !== kid) {
-        reasons.push("issuer_key_id_mismatch");
+      if (publicJwk) {
+        kid = await calculateJwkThumbprint(publicJwk as JWK);
+        if (env.PRODUCT_ISSUER_KEY_ID && env.PRODUCT_ISSUER_KEY_ID !== kid) {
+          reasons.push("issuer_key_id_mismatch");
+        }
+        // The private CryptoKey is intentionally non-extractable. Prove that
+        // it matches the separately supplied public JWK with a fresh challenge
+        // instead of exporting the private key or deriving public material
+        // from a non-extractable CryptoKey.
+        const publicKey = await importJWK(publicJwk as JWK, "EdDSA");
+        const challenge = crypto.getRandomValues(new Uint8Array(32));
+        const signature = await crypto.subtle.sign({ name: "Ed25519" }, key, challenge);
+        const matches = await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature, challenge);
+        if (!matches) reasons.push("issuer_public_private_key_mismatch");
       }
     } catch {
       reasons.push("issuer_signing_key_invalid");
