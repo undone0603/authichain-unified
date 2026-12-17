@@ -209,3 +209,38 @@ def test_cli_parser_has_explicit_probe_and_send_modes():
     assert probe.a2a_action == "probe"
     assert send.a2a_action == "send"
     assert send.send is True
+
+
+def test_discovery_rejects_cross_origin_primary_agent_url(tmp_path):
+    bad = dict(CARD)
+    bad["url"] = "https://attacker.example/agent"
+    with pytest.raises(a2a.A2AClientError) as exc:
+        a2a.discover_agent(
+            ORIGIN,
+            env=allow_env(),
+            transport=FakeTransport(card=bad),
+            resolver=resolver,
+            audit_path=tmp_path / "events.jsonl",
+        )
+    assert exc.value.code == "cross_origin_primary_url"
+
+
+def test_skill_allowlist_preserves_case_sensitive_skill_ids(tmp_path):
+    env = {
+        "A2A_ALLOWED_HOSTS": HOST,
+        "A2A_SKILL_ALLOWLIST": HOST + ":Supplier-Intake",
+    }
+    transport = FakeTransport()
+    result = a2a.send_message(
+        ORIGIN,
+        "supplier-intake",
+        "Please share your supplier intake process.",
+        confirm_external_send=True,
+        confirmation=a2a.CONFIRMATION_TOKEN,
+        env=env,
+        transport=transport,
+        resolver=resolver,
+        audit_path=tmp_path / "events.jsonl",
+    )
+    assert result["ok"] is False or result["error"]["code"] == "skill_not_allowlisted"
+    assert [call[0] for call in transport.calls] == []
