@@ -798,7 +798,7 @@ describe("Stripe checkout create / retrieve fail closed", () => {
     const body = decodeURIComponent(String(init.body));
     expect(body).toContain("metadata[kind]=coffee_support");
     expect(body).toContain("submit_type=pay");
-    expect(body).toContain("automatic_payment_methods");
+    expect(body).not.toContain("automatic_payment_methods");
     expect(body).toContain(
       "success_url=https://authichain.com/api/coffee/return?session_id={CHECKOUT_SESSION_ID}"
     );
