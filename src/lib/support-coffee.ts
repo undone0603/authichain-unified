@@ -129,15 +129,10 @@ export type CoffeePrivateJwk = CoffeeJwk & {
   purpose?: string;
 };
 
-export type CoffeeReceiptKv = {
-  get(key: string, type: "json"): Promise<unknown>;
-  put(key: string, value: string): Promise<void>;
-};
-
 export type CoffeeEnv = {
   STRIPE_SECRET_KEY?: string;
   COFFEE_RECEIPT_PRIVATE_JWK?: string;
-  SESSIONS?: CoffeeReceiptKv;
+  COFFEE_RECEIPTS?: DurableObjectNamespace;
 };
 
 export type SupportAmount =
@@ -952,6 +947,30 @@ export type StoredCoffeeReceipt =
       issuedAt: string;
     };
 
+async function coffeeReceiptDoRequest(
+  env: CoffeeEnv,
+  receiptId: string,
+  body: { action: "get" } | { action: "put-if-absent"; record: StoredCoffeeReceipt }
+): Promise<StoredCoffeeReceipt | null> {
+  const namespace = env.COFFEE_RECEIPTS;
+  if (!namespace) throw new Error("coffee receipt Durable Object binding is unavailable");
+  const id = namespace.idFromName(`coffee-receipt:${receiptId}`);
+  const stub = namespace.get(id);
+  const response = await stub.fetch("https://rate-limiter/coffee-receipt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ receiptId, ...body }),
+  });
+  const payload = (await response.json()) as {
+    record?: StoredCoffeeReceipt | null;
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(payload.error || `coffee receipt store returned HTTP ${response.status}`);
+  }
+  return payload.record || null;
+}
+
 export async function persistCoffeeReceiptForPaidSession(
   session: StripeCoffeeSession,
   env: CoffeeEnv
@@ -959,55 +978,13 @@ export async function persistCoffeeReceiptForPaidSession(
   if (!isCoffeePaidSession(session)) {
     throw new Error("Stripe Checkout session is not a verified paid coffee support session");
   }
-  const store = env.SESSIONS;
-  if (!store) throw new Error("coffee receipt KV binding is not available");
-
   const sessionId = String(session.id);
   const receiptId = await coffeeReceiptIdForSession(sessionId);
-  const key = `authichain:coffee:receipt:${receiptId}`;
-  const existing = (await store.get(key, "json")) as StoredCoffeeReceipt | null;
-  if (existing) {
-    if (
-      existing.version !== 1 ||
-      existing.receiptId !== receiptId ||
-      existing.amountCents !== session.amount_total
-    ) {
-      throw new Error("stored coffee receipt conflicts with the verified Stripe session");
-    }
-    if (existing.status === "signed") {
-      const verified = await verifyProofOfCoffeeReceipt(
-        existing.receipt.jws,
-        existing.receipt.jwks
-      );
-      if (
-        !verified.ok ||
-        verified.record.receiptId !== receiptId ||
-        verified.record.payment.reference !== sessionId ||
-        verified.record.amount.cents !== session.amount_total ||
-        verified.record.payment.status !== "paid"
-      ) {
-        throw new Error("stored coffee receipt failed independent signature or payment binding checks");
-      }
-      return existing;
-    }
-    if (
-      existing.status === "paid_unbound" &&
-      !parseCoffeeReceiptPrivateJwk(env.COFFEE_RECEIPT_PRIVATE_JWK)
-    ) {
-      return existing;
-    }
-    if (existing.status !== "paid_unbound") {
-      throw new Error("stored coffee receipt has an unsupported status");
-    }
-    // A previously verified payment may be upgraded after the owner binds a
-    // live receipt key. The same deterministic receipt ID is retained.
-  }
-
   const issuedAt = new Date(Number(session.created) * 1000).toISOString();
   const privateJwk = parseCoffeeReceiptPrivateJwk(env.COFFEE_RECEIPT_PRIVATE_JWK);
-  let stored: StoredCoffeeReceipt;
+  let candidate: StoredCoffeeReceipt;
   if (!privateJwk) {
-    stored = {
+    candidate = {
       version: 1,
       status: "paid_unbound",
       receiptId,
@@ -1029,7 +1006,7 @@ export async function persistCoffeeReceiptForPaidSession(
       },
       privateJwk
     );
-    stored = {
+    candidate = {
       version: 1,
       status: "signed",
       receiptId,
@@ -1042,7 +1019,40 @@ export async function persistCoffeeReceiptForPaidSession(
       },
     };
   }
-  await store.put(key, JSON.stringify(stored));
+
+  // The DO instance is named by the session-derived receipt ID. Its SQLite
+  // transaction serializes competing webhook/return deliveries for this
+  // payment and makes the first signed receipt immutable.
+  const stored = await coffeeReceiptDoRequest(env, receiptId, {
+    action: "put-if-absent",
+    record: candidate,
+  });
+  if (
+    !stored ||
+    stored.version !== 1 ||
+    stored.receiptId !== receiptId ||
+    stored.amountCents !== session.amount_total ||
+    stored.issuedAt !== issuedAt
+  ) {
+    throw new Error("stored coffee receipt conflicts with the verified Stripe session");
+  }
+  if (stored.status === "signed") {
+    const verified = await verifyProofOfCoffeeReceipt(
+      stored.receipt.jws,
+      stored.receipt.jwks
+    );
+    if (
+      !verified.ok ||
+      verified.record.receiptId !== receiptId ||
+      verified.record.payment.reference !== sessionId ||
+      verified.record.amount.cents !== session.amount_total ||
+      verified.record.payment.status !== "paid"
+    ) {
+      throw new Error("stored coffee receipt failed signature or payment binding checks");
+    }
+  } else if (stored.status !== "paid_unbound") {
+    throw new Error("stored coffee receipt has an unsupported status");
+  }
   return stored;
 }
 
@@ -1118,10 +1128,15 @@ export async function coffeeReceiptResponse(
   if (!/^poc_[a-f0-9]{64}$/.test(receiptId)) {
     return new Response(JSON.stringify({ error: "invalid_receipt_id" }), { status: 400, headers });
   }
-  if (!env.SESSIONS) {
+  if (!env.COFFEE_RECEIPTS) {
     return new Response(JSON.stringify({ error: "coffee_receipt_store_unavailable" }), { status: 503, headers });
   }
-  const stored = (await env.SESSIONS.get(`authichain:coffee:receipt:${receiptId}`, "json")) as StoredCoffeeReceipt | null;
+  let stored: StoredCoffeeReceipt | null;
+  try {
+    stored = await coffeeReceiptDoRequest(env, receiptId, { action: "get" });
+  } catch {
+    return new Response(JSON.stringify({ error: "coffee_receipt_store_unavailable" }), { status: 503, headers });
+  }
   if (!stored || stored.version !== 1 || stored.receiptId !== receiptId) {
     return new Response(JSON.stringify({ error: "coffee_receipt_not_found" }), { status: 404, headers });
   }
