@@ -6,9 +6,8 @@
  *   GET  Accept: application/json | ?rail=x402 → HTTP 402 Base USDC
  *     challenge (eip155:8453 to the published payTo). Automated x402
  *     facilitator settlement / receipt minting is not wired on /coffee yet.
- *   POST /coffee or /api/coffee/checkout → Stripe Checkout Session
- *     (mode: payment, metadata.kind = coffee_support) or the live Payment
- *     Link fallback when STRIPE_SECRET_KEY is absent.
+ *   POST /api/coffee/checkout → Stripe Checkout Session only.
+ *     Missing credentials or Stripe errors fail closed; no static-price fallback.
  *
  * Compliance: AuthiChain is an operating brand of Zachary Kietzman, sole
  * proprietor. Never an Inc. corporate entity. Never 501(c)(3) / tax-deductible.
@@ -55,11 +54,6 @@ export const RECEIPT_TYPE = "authichain.proof_of_coffee.v1";
 export const COFFEE_PRODUCT_ID = "prod_VZzV7sMrcp0RPu";
 /** Live custom-amount Price ($5 preset, $3–$500 bounds). */
 export const COFFEE_PRICE_ID = "price_1UYpWwGqTruSqV8Te1I5kliJ";
-/** Hosted Payment Link — fail-safe when STRIPE_SECRET_KEY is absent. */
-export const COFFEE_PAYMENT_LINK_URL =
-  "https://buy.stripe.com/8x24gz4Vb6BgdOGePO1NE09";
-export const COFFEE_PAYMENT_LINK_ID = "plink_1UYpXCGqTruSqV8Tba11G9SQ";
-
 export const COFFEE_PATH = "/coffee";
 export const COFFEE_CHECKOUT_PATH = "/api/coffee/checkout";
 export const COFFEE_JWKS_PATH = "/coffee/jwks.json";
@@ -136,7 +130,6 @@ export type CoffeePrivateJwk = CoffeeJwk & {
 
 export type CoffeeEnv = {
   STRIPE_SECRET_KEY?: string;
-  COFFEE_PAYMENT_LINK_URL?: string;
   COFFEE_RECEIPT_PRIVATE_JWK?: string;
 };
 
@@ -153,11 +146,6 @@ const JSON_HEADERS = {
   "CDN-Cache-Control": "no-store",
   "Content-Type": "application/json; charset=utf-8",
 };
-
-export function coffeePaymentLinkUrl(env?: CoffeeEnv): string {
-  const fromEnv = (env?.COFFEE_PAYMENT_LINK_URL || "").trim();
-  return fromEnv || COFFEE_PAYMENT_LINK_URL;
-}
 
 export function stripUrls(value: unknown): string {
   return String(value ?? "")
