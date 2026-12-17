@@ -594,7 +594,7 @@ grant execute on function public.ac_publish_product_event(uuid, text, text, text
 
 revoke all on function public.ac_record_scout_alert(text, numeric, uuid, text, text, text, numeric, text, jsonb)
   from public, anon, authenticated;
-grant execute on function public.ac_record_scout_alert(text, numeric, uuid, text, text, numeric, text, jsonb)
+grant execute on function public.ac_record_scout_alert(text, numeric, uuid, text, text, text, numeric, text, jsonb)
   to service_role;
 
 revoke all on function public.ac_publish_verification(uuid, text)
