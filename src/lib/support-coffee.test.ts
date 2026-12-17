@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   BUY_HEADING,
-  COFFEE_PAYMENT_LINK_URL,
   COFFEE_PRESETS,
   COFFEE_PRICE_ID,
   COFFEE_PRODUCT_ID,
@@ -59,12 +58,9 @@ describe("constants & compliance", () => {
     expect(MAX_SUPPORT_CENTS).toBe(50000);
   });
 
-  it("wires the live Stripe product, price, and Payment Link", () => {
+  it("identifies the existing Stripe account product and price references", () => {
     expect(COFFEE_PRODUCT_ID).toBe("prod_VZzV7sMrcp0RPu");
     expect(COFFEE_PRICE_ID).toBe("price_1UYpWwGqTruSqV8Te1I5kliJ");
-    expect(COFFEE_PAYMENT_LINK_URL).toBe(
-      "https://buy.stripe.com/8x24gz4Vb6BgdOGePO1NE09"
-    );
   });
 
   it("disclosure is commercial tip, not charity / not deductible", () => {
