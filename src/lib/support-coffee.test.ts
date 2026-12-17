@@ -455,7 +455,8 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
       fetchImpl
     );
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toMatch(/\\/coffee\\?thanks=1&receipt_id=poc_[a-f0-9]{64}$/);
+    expect(response.headers.get("location")).toContain("/coffee?thanks=1&receipt_id=poc_");
+    expect(response.headers.get("location")).toMatch(/receipt_id=poc_[a-f0-9]{64}$/);
     expect(fetchImpl).toHaveBeenCalledOnce();
     expect(rows.size).toBe(1);
   });
