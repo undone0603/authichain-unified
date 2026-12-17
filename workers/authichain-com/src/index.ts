@@ -3221,8 +3221,6 @@ interface Env {
   APP_WORKER_TIMEOUT_MS?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_PRICE_ID?: string;
-  /** Optional override of the live coffee Payment Link fallback. */
-  COFFEE_PAYMENT_LINK_URL?: string;
   /** Optional live Proof-of-Coffee Ed25519 private JWK. Unset fails closed on JWS minting. */
   COFFEE_RECEIPT_PRIVATE_JWK?: string;
   /** PR2 readiness signing. Must be the string "true" together with FEATURE_ENABLED. */
