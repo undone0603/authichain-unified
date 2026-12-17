@@ -732,6 +732,29 @@ async def api_list_gift_intents(limit: int = 20):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@app.get("/gifts/intents/{intent_id}/status", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_gift_intent_status(intent_id: str):
+    """Return only the non-private state and amount for a Sim workflow run."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    try:
+        with GiftIntentStore() as store:
+            intent = store.get(intent_id)
+            return {
+                "intent_id": intent.intent_id,
+                "title": intent.title,
+                "merchant": intent.merchant,
+                "total_usd": f"{intent.total_minor / 100:.2f}",
+                "returnability_state": intent.returnability_state,
+                "state": intent.state,
+                "approval_mode": intent.approval_mode,
+                "return_window_days": intent.return_window_days,
+                "return_by_at": intent.return_by_at,
+                "receipt_included_with_gift": False,
+            }
+    except GiftError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
 @app.get("/gifts/intents/{intent_id}/evidence", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
 async def api_gift_evidence(intent_id: str):
     """Owner-only, private proof packet; the package gets no paper gift receipt."""
@@ -935,6 +958,26 @@ async def api_disable_gift_budget_builder():
     with GiftIntentStore() as store:
         store.disable_budget_builder()
         return {"active": False, "available_usd": "0.00"}
+
+
+@app.get("/gifts/budget/summary", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_agentz_gift_budget_summary():
+    """Safe, non-private balance view for an approved Sim workflow tool."""
+    from agentz.core.gift_concierge import GiftIntentStore
+    with GiftIntentStore() as store:
+        summary = store.earned_budget_summary()
+        return {
+            "active": summary.get("active", False),
+            "earned_budget_usd": summary.get("earned_budget_usd", "0.00"),
+            "reserved_or_spent_usd": summary.get("reserved_or_spent_usd", "0.00"),
+            "available_usd": summary.get("available_usd", "0.00"),
+            "max_total_usd": summary.get("max_total_usd", "0.00"),
+            "max_per_gift_usd": summary.get("max_per_gift_usd", "0.00"),
+            "max_gifts": summary.get("max_gifts", 0),
+            "reserved_or_spent_gifts": summary.get("reserved_or_spent_gifts", 0),
+            "expires_at": summary.get("expires_at"),
+            "funding_source": summary.get("funding_source"),
+        }
 
 
 @app.post("/gifts/budget/credit-settlement", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
