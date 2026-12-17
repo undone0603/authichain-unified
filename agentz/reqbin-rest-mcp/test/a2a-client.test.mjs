@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateA2AAgentBaseUrl, executeA2AProbe, executeA2ASendMessage } from "../src/a2a-client.mjs";
 import { handleMcpRequest, TOOLS } from "../src/mcp-handler.mjs";
+import { executeMcpProbe, validateMcpProbeTargetUrl } from "../src/rest-client.mjs";
 
 const CARD = {
   name: "Partner Agent",
@@ -120,4 +121,59 @@ test("MCP tools expose A2A discovery as read-only and sending as separately conf
   const names = body.result.tools.map((tool) => tool.name);
   assert.ok(names.includes("a2a_probe"));
   assert.ok(names.includes("a2a_send_message"));
+});
+
+
+test("A2A response-body read remains covered by the request timeout", async () => {
+  let aborted = false;
+  const started = Date.now();
+  await assert.rejects(executeA2AProbe(
+    { agentBaseUrl: "https://partner.example", timeoutMs: 500 },
+    HOST_ENV,
+    async (_url, init) => new Response(new ReadableStream({
+      start(controller) {
+        init.signal.addEventListener("abort", () => {
+          aborted = true;
+          controller.error(new Error("body read aborted by timeout"));
+        }, { once: true });
+      },
+    })),
+  ), /aborted|AbortError/i);
+  assert.equal(aborted, true);
+  assert.ok(Date.now() - started < 2000, "body timeout should be bounded");
+});
+
+test("A2A Agent Card body size is bounded before JSON parsing", async () => {
+  await assert.rejects(executeA2AProbe(
+    { agentBaseUrl: "https://partner.example" },
+    HOST_ENV,
+    async () => new Response("{}", {
+      status: 200,
+      headers: { "Content-Type": "application/json", "Content-Length": "65537" },
+    }),
+  ), /65536-byte limit/);
+});
+
+test("MCP probe uses a separate exact hostname allowlist when configured", () => {
+  const env = { MCP_PROBE_ALLOWED_HOSTS: "yariinfotech.com" };
+  assert.equal(validateMcpProbeTargetUrl("https://yariinfotech.com/mcp", env).hostname, "yariinfotech.com");
+  assert.throws(() => validateMcpProbeTargetUrl("https://evil.example/mcp", env), /exact MCP_PROBE_ALLOWED_HOSTS/);
+  assert.throws(() => validateMcpProbeTargetUrl("https://yariinfotech.com:8443/mcp", env), /default HTTPS port/);
+  assert.throws(() => validateMcpProbeTargetUrl("https://user@yariinfotech.com/mcp", env), /credentials/);
+  assert.throws(() => validateMcpProbeTargetUrl("https://yariinfotech.com/mcp", { MCP_PROBE_ALLOWED_HOSTS: "" }), /exact MCP_PROBE_ALLOWED_HOSTS/);
+});
+
+test("MCP probe refuses redirects instead of following a remote endpoint", async () => {
+  const calls = [];
+  const result = await executeMcpProbe(
+    { url: "https://yariinfotech.com/mcp", mode: "tools/list" },
+    { MCP_PROBE_ALLOWED_HOSTS: "yariinfotech.com" },
+    async (url, init) => {
+      calls.push({ url: String(url), init });
+      return new Response("redirect", { status: 302, headers: { Location: "https://elsewhere.example/mcp" } });
+    },
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].init.redirect, "manual");
+  assert.equal(result.toolsList.status, 302);
 });

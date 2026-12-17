@@ -64,6 +64,32 @@ export function validateTargetUrl(rawUrl, env = {}) {
   return parsed;
 }
 
+export function validateMcpProbeTargetUrl(rawUrl, env = {}) {
+  const parsed = validateTargetUrl(rawUrl, env);
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("MCP probe URL must not contain credentials, query parameters, or a fragment");
+  }
+  if (parsed.port && parsed.port !== "443") {
+    throw new Error("MCP probe URL must use the default HTTPS port");
+  }
+  if (Object.prototype.hasOwnProperty.call(env, "MCP_PROBE_ALLOWED_HOSTS")) {
+    const allowed = new Set(
+      String(env.MCP_PROBE_ALLOWED_HOSTS || "")
+        .split(",")
+        .map((host) => host.trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const hostname = parsed.hostname.toLowerCase();
+    if (!allowed.has(hostname)) {
+      throw new Error("MCP probe host " + hostname + " is not in the exact MCP_PROBE_ALLOWED_HOSTS allowlist");
+    }
+    if (PRIVATE_HOST_PATTERNS.some((pattern) => pattern.test(hostname))) {
+      throw new Error("MCP probe allowlists cannot authorize private or loopback hosts");
+    }
+  }
+  return parsed;
+}
+
 export function redactHeaders(headersObj = {}) {
   const out = {};
   for (const [k, v] of Object.entries(headersObj)) {
@@ -184,6 +210,7 @@ export async function executeMcpProbe(params, env = {}, fetchImpl = globalThis.f
   } = params || {};
 
   if (!url) throw new Error("Missing required parameter: url");
+  const targetUrl = validateMcpProbeTargetUrl(url, env).toString();
 
   const baseHeaders = {
     "Content-Type": "application/json",
@@ -194,7 +221,7 @@ export async function executeMcpProbe(params, env = {}, fetchImpl = globalThis.f
   const results = {};
 
   if (mode === "discovery") {
-    results.discovery = await executeHttpRequest({ method: "GET", url, headers, timeoutMs }, env, fetchImpl);
+    results.discovery = await executeHttpRequest({ method: "GET", url: targetUrl, headers, timeoutMs, followRedirects: false }, env, fetchImpl);
     return results;
   }
 
@@ -202,8 +229,9 @@ export async function executeMcpProbe(params, env = {}, fetchImpl = globalThis.f
     results.initialize = await executeHttpRequest(
       {
         method: "POST",
-        url,
+        url: targetUrl,
         headers: baseHeaders,
+        followRedirects: false,
         timeoutMs,
         json: {
           jsonrpc: "2.0",
@@ -225,8 +253,9 @@ export async function executeMcpProbe(params, env = {}, fetchImpl = globalThis.f
     results.toolsList = await executeHttpRequest(
       {
         method: "POST",
-        url,
+        url: targetUrl,
         headers: baseHeaders,
+        followRedirects: false,
         timeoutMs,
         json: { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
       },
@@ -240,8 +269,9 @@ export async function executeMcpProbe(params, env = {}, fetchImpl = globalThis.f
     results.toolsCall = await executeHttpRequest(
       {
         method: "POST",
-        url,
+        url: targetUrl,
         headers: baseHeaders,
+        followRedirects: false,
         timeoutMs,
         json: {
           jsonrpc: "2.0",

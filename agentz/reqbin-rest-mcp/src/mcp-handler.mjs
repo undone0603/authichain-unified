@@ -108,6 +108,27 @@ export const TOOLS = [
   },
 ];
 
+function getExposedTools(env = {}) {
+  if (env.MCP_ISOLATED_READ_ONLY !== "true") return TOOLS;
+  const tool = TOOLS.find((item) => item.name === "mcp_probe");
+  if (!tool) return [];
+  return [{
+    ...tool,
+    annotations: { ...tool.annotations, readOnlyHint: true, destructiveHint: false },
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...tool.inputSchema.properties,
+        mode: {
+          ...tool.inputSchema.properties.mode,
+          enum: ["discovery", "initialize", "tools/list"],
+          default: "tools/list",
+        },
+      },
+    },
+  }];
+}
+
 function timingSafeEqual(a, b) {
   const enc = new TextEncoder();
   const ab = enc.encode(a);
@@ -142,6 +163,16 @@ function jsonResponse(payload, status = 200) {
 }
 
 export async function dispatchToolCall(name, args, env = {}, fetchImpl = globalThis.fetch) {
+  if (env.MCP_ISOLATED_READ_ONLY === "true") {
+    if (name !== "mcp_probe") throw new Error("This isolated preview only permits read-only MCP discovery");
+    if (typeof env.MCP_PROBE_TARGET_URL !== "string" || args.url !== env.MCP_PROBE_TARGET_URL) {
+      throw new Error("This isolated preview is pinned to its configured MCP target URL");
+    }
+    const mode = args && args.mode ? args.mode : "full";
+    if (!["discovery", "initialize", "tools/list"].includes(mode)) {
+      throw new Error("This isolated preview blocks MCP tools/call and full probe mode");
+    }
+  }
   if (name === "http_request") {
     return executeHttpRequest(args, env, fetchImpl);
   }
@@ -174,7 +205,7 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = globalThis
       protocol: "mcp",
       jsonrpc: "2.0",
       serverInfo: SERVER_INFO,
-      tools: TOOLS.map((t) => t.name),
+      tools: getExposedTools(env).map((t) => t.name),
     });
   }
 
@@ -212,7 +243,7 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = globalThis
   }
 
   if (method === "tools/list") {
-    return jsonResponse({ jsonrpc: "2.0", id, result: { tools: TOOLS } });
+    return jsonResponse({ jsonrpc: "2.0", id, result: { tools: getExposedTools(env) } });
   }
 
   if (method === "tools/call") {

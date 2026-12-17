@@ -108,25 +108,43 @@ async function fetchNoRedirect(fetchImpl, url, init, timeoutMs = 10000) {
   const timeout = Math.min(Math.max(Number(timeoutMs) || 10000, 500), 20000);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
-  try { return await fetchImpl(url, { ...init, redirect: "manual", signal: controller.signal }); }
-  finally { clearTimeout(timer); }
+  try {
+    const response = await fetchImpl(url, { ...init, redirect: "manual", signal: controller.signal });
+    // Keep the abort timer alive until the caller has also consumed the body.
+    return { response, cleanup: () => clearTimeout(timer) };
+  } catch (error) {
+    clearTimeout(timer);
+    throw error;
+  }
 }
 
 async function discoverCard(agentBaseUrl, env, fetchImpl, timeoutMs) {
   const base = validateA2AAgentBaseUrl(agentBaseUrl, env);
   const cardUrl = new URL("/.well-known/agent-card.json", base.origin).toString();
   const started = Date.now();
-  const response = await fetchNoRedirect(fetchImpl, cardUrl, { method: "GET", headers: { Accept: "application/json" } }, timeoutMs);
-  const latencyMs = Date.now() - started;
-  if (response.status >= 300 && response.status < 400) throw new Error("A2A Agent Card redirects are blocked; use its canonical HTTPS origin");
-  if (!response.ok) throw new Error("A2A Agent Card returned HTTP " + response.status);
-  let card;
-  try { card = JSON.parse(await readLimited(response, 65536)); }
-  catch (error) {
-    if (error instanceof SyntaxError) throw new Error("A2A Agent Card response is not valid JSON");
-    throw error;
+  const { response, cleanup } = await fetchNoRedirect(
+    fetchImpl,
+    cardUrl,
+    { method: "GET", headers: { Accept: "application/json" } },
+    timeoutMs,
+  );
+  try {
+    const latencyMs = Date.now() - started;
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error("A2A Agent Card redirects are blocked; use its canonical HTTPS origin");
+    }
+    if (!response.ok) throw new Error("A2A Agent Card returned HTTP " + response.status);
+    let card;
+    try {
+      card = JSON.parse(await readLimited(response, 65536));
+    } catch (error) {
+      if (error instanceof SyntaxError) throw new Error("A2A Agent Card response is not valid JSON");
+      throw error;
+    }
+    return { base, cardUrl, httpStatus: response.status, latencyMs, validated: validateAgentCard(card, base.origin) };
+  } finally {
+    cleanup();
   }
-  return { base, cardUrl, httpStatus: response.status, latencyMs, validated: validateAgentCard(card, base.origin) };
 }
 
 export async function executeA2AProbe(params, env = {}, fetchImpl = globalThis.fetch) {
@@ -160,32 +178,41 @@ export async function executeA2ASendMessage(params, env = {}, fetchImpl = global
     jsonrpc: "2.0", id: requestId, method: "SendMessage",
     params: { message: { messageId: requestId, role: "ROLE_USER", parts: [{ text: text.trim() }], metadata: { skillId } } },
   };
-  const response = await fetchNoRedirect(fetchImpl, discovered.validated.endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json", "A2A-Version": "1.0" },
-    body: JSON.stringify(requestBody),
-  }, timeoutMs);
-  if (response.status >= 300 && response.status < 400) throw new Error("A2A message endpoint redirects are blocked");
-  if (!response.ok) throw new Error("A2A SendMessage returned HTTP " + response.status);
-  let envelope;
-  try { envelope = JSON.parse(await readLimited(response, 131072)); }
-  catch (error) {
-    if (error instanceof SyntaxError) throw new Error("A2A SendMessage response is not valid JSON");
-    throw error;
+  const { response, cleanup } = await fetchNoRedirect(
+    fetchImpl,
+    discovered.validated.endpoint,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "A2A-Version": "1.0" },
+      body: JSON.stringify(requestBody),
+    },
+    timeoutMs,
+  );
+  try {
+    if (response.status >= 300 && response.status < 400) throw new Error("A2A message endpoint redirects are blocked");
+    if (!response.ok) throw new Error("A2A SendMessage returned HTTP " + response.status);
+    let envelope;
+    try { envelope = JSON.parse(await readLimited(response, 131072)); }
+    catch (error) {
+      if (error instanceof SyntaxError) throw new Error("A2A SendMessage response is not valid JSON");
+      throw error;
+    }
+    if (!envelope || envelope.jsonrpc !== "2.0" || envelope.id !== requestId) {
+      throw new Error("A2A SendMessage response has an invalid JSON-RPC version or mismatched request id");
+    }
+    if (envelope.error) return { accepted: false, requestId, httpStatus: response.status, error: envelope.error };
+    const result = envelope.result;
+    if (!result || typeof result !== "object" || (!result.task && !result.message)) {
+      throw new Error("A2A SendMessage returned neither a task nor a direct message");
+    }
+    return {
+      accepted: true, requestId, httpStatus: response.status,
+      responseKind: result.task ? "task" : "message",
+      taskId: result.task && typeof result.task.id === "string" ? result.task.id : undefined,
+      taskState: result.task && result.task.status && typeof result.task.status.state === "string" ? result.task.status.state : undefined,
+      response: result, taskCompleted: false, externalIntegrationAccepted: false,
+    };
+  } finally {
+    cleanup();
   }
-  if (!envelope || envelope.jsonrpc !== "2.0" || envelope.id !== requestId) {
-    throw new Error("A2A SendMessage response has an invalid JSON-RPC version or mismatched request id");
-  }
-  if (envelope.error) return { accepted: false, requestId, httpStatus: response.status, error: envelope.error };
-  const result = envelope.result;
-  if (!result || typeof result !== "object" || (!result.task && !result.message)) {
-    throw new Error("A2A SendMessage returned neither a task nor a direct message");
-  }
-  return {
-    accepted: true, requestId, httpStatus: response.status,
-    responseKind: result.task ? "task" : "message",
-    taskId: result.task && typeof result.task.id === "string" ? result.task.id : undefined,
-    taskState: result.task && result.task.status && typeof result.task.status.state === "string" ? result.task.status.state : undefined,
-    response: result, taskCompleted: false, externalIntegrationAccepted: false,
-  };
 }

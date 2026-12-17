@@ -6,6 +6,9 @@ compatibility_flags = ["nodejs_compat"]
 [vars]
 ALLOW_INSECURE_HTTP = "false"
 REQBIN_ALLOWLIST = ""
+MCP_PROBE_ALLOWED_HOSTS = ""
+MCP_PROBE_TARGET_URL = ""
+MCP_ISOLATED_READ_ONLY = "false"
 A2A_ALLOWED_HOSTS = ""
 A2A_SKILL_ALLOWLIST = ""
 
