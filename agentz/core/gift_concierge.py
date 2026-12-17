@@ -486,6 +486,46 @@ class GiftIntentStore:
                 ),
             )
             self._audit(intent_id, "proposal_created", {"total_minor": total, "merchant": merchant})
+            budget_policy = self.get_budget_builder_policy()
+            if (
+                budget_policy is not None
+                and datetime.fromisoformat(budget_policy.expires_at) > _now()
+                and _merchant_domain_allowed(merchant, budget_policy.merchant_allowlist)
+                and _sha256(policy_snapshot) in budget_policy.policy_hash_allowlist
+            ):
+                approved_policy = self._db.execute(
+                    """
+                    SELECT return_window_days,full_total_refund,free_return_shipping,
+                           no_restocking_fee,no_final_sale
+                    FROM gift_intents
+                    WHERE merchant=? AND return_policy_sha256=?
+                      AND returnability_state='approved'
+                    ORDER BY created_at DESC LIMIT 1
+                    """,
+                    (merchant, _sha256(policy_snapshot)),
+                ).fetchone()
+                if approved_policy is not None:
+                    self._db.execute(
+                        """
+                        UPDATE gift_intents SET returnability_state='approved',
+                            return_window_days=?,full_total_refund=?,free_return_shipping=?,
+                            no_restocking_fee=?,no_final_sale=?
+                        WHERE intent_id=?
+                        """,
+                        (
+                            approved_policy["return_window_days"],
+                            approved_policy["full_total_refund"],
+                            approved_policy["free_return_shipping"],
+                            approved_policy["no_restocking_fee"],
+                            approved_policy["no_final_sale"],
+                            intent_id,
+                        ),
+                    )
+                    self._audit(intent_id, "owner_approved_policy_reused", {
+                        "policy_sha256": _sha256(policy_snapshot),
+                        "merchant": merchant,
+                        "source": "active owner-approved merchant/policy allowlist",
+                    })
         return self.get(intent_id)
 
     def get(self, intent_id: str) -> GiftIntent:
