@@ -108,7 +108,7 @@ jobs:
     timeout-minutes: 45
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
-      SKIP_HARDHAT_ON_SELF_HOSTED: ${{ runner.environment == 'self-hosted' && 'true' || 'false' }}
+      SKIP_HARDHAT_ON_SELF_HOSTED: ${{ github.event_name == 'push' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
