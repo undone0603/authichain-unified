@@ -161,7 +161,7 @@ beforeAll(async () => {
     type: "application/json",
     content_base64: btoa(artifact),
   }];
-  const normalizedEvidence = __test.decodeEvidence(evidence);
+  const normalizedEvidence = await __test.decodeEvidence(evidence);
   if (!normalizedEvidence) throw new Error("fixture evidence did not normalize");
   // Independent check that the service's byte digest matches the exact source
   // artifact bytes before the appraiser signs the normalized evidence graph.
