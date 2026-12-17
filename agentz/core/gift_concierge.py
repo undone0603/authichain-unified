@@ -224,7 +224,7 @@ def build_gift_search_url(
         budget = _money_minor(budget_usd)
         if budget > MAX_TOTAL_BUDGET_MINOR:
             raise GiftError("research budget exceeds the USD 5,000 safety ceiling")
-        parts.append(f"under $\{_format_minor(budget)}")
+        parts.append("under $" + _format_minor(budget))
     if context:
         parts.append(context)
     query = " ".join(parts)
