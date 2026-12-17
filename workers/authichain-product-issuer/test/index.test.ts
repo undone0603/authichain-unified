@@ -102,7 +102,7 @@ beforeAll(async () => {
   const ownerKid = await calculateJwkThumbprint(ownerJwk);
   const ownerPrivate = owner.privateKey;
 
-  const issuer = await generateKeyPair("EdDSA");
+  const issuer = await generateKeyPair("EdDSA", { extractable: true });
   issuerPublicJwk = await exportJWK(issuer.publicKey);
   const issuerPem = await exportPKCS8(issuer.privateKey);
   const issuerKid = await calculateJwkThumbprint(issuerPublicJwk);
