@@ -185,3 +185,36 @@ test("MCP probe refuses redirects instead of following a remote endpoint", async
   assert.equal(calls[0].init.redirect, "manual");
   assert.equal(result.toolsList.status, 302);
 });
+
+test("A2A SendMessage body timeout rejects a complete-looking JSON chunk from an uncooperative stream", async () => {
+  const payload = {
+    agentBaseUrl: "https://partner.example", skillId: "services-inquiry", text: "Hello",
+    confirmExternalSend: true, confirmation: "SEND_ONE_A2A_MESSAGE", timeoutMs: 500,
+  };
+  let posted = false;
+  let cancelCalled = false;
+  const started = Date.now();
+  await assert.rejects(executeA2ASendMessage(payload, SEND_ENV, async (_url, init) => {
+    if (init.method === "GET") return jsonResponse(CARD);
+    posted = true;
+    const request = JSON.parse(init.body);
+    const envelope = {
+      jsonrpc: "2.0",
+      id: request.id,
+      result: { message: { messageId: "response-1", role: "ROLE_AGENT", parts: [{ text: "OK" }] } },
+    };
+    return new Response(new ReadableStream({
+      start(controller) {
+        // Complete-looking response bytes, but deliberately no stream close.
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(envelope)));
+      },
+      cancel() {
+        cancelCalled = true;
+      },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }), /aborted|AbortError/i);
+  assert.equal(posted, true, "the test must reach SendMessage response body consumption");
+  assert.equal(cancelCalled, true, "the stalled SendMessage body reader must be cancelled on timeout");
+  assert.ok(Date.now() - started < 2000, "SendMessage body timeout should be bounded");
+});
+
