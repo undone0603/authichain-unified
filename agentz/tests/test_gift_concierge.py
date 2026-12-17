@@ -253,6 +253,7 @@ if __name__ == "__main__":
         synthetic_proof = {
             "proven": True,
             "chain": "base (eip155:8453)",
+            "usdc_contract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
             "pay_to": pay_to,
             "payer": payer,
             "tx_hash": "0x" + "1" * 64,
@@ -300,6 +301,7 @@ if __name__ == "__main__":
         proof = {
             "proven": True,
             "chain": "base (eip155:8453)",
+            "usdc_contract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
             "pay_to": pay_to,
             "payer": payer,
             "tx_hash": "0x" + "3" * 64,
@@ -342,6 +344,7 @@ if __name__ == "__main__":
         proof = {
             "proven": True,
             "chain": "base (eip155:8453)",
+            "usdc_contract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
             "pay_to": pay_to,
             "payer": "0x" + "d" * 40,
             "tx_hash": "0x" + "6" * 64,
