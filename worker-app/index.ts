@@ -374,6 +374,9 @@ app.get("/api/checkout", c => {
   });
 });
 
+// Existing Durable Object rate limiter; keep the support form protected from card testing.
+app.use("/api/coffee/checkout", rateLimitMiddleware("coffee-support", 8, 60_000));
+
 app.get("/api/coffee/checkout", async c => {
   const { coffeeCheckoutResponse } = await import("../src/lib/support-coffee");
   return coffeeCheckoutResponse(c.req.raw, {
