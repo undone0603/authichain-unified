@@ -1,4 +1,5 @@
 """Gift concierge tests: all runs are local, synthetic and payment-free."""
+import json
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -290,7 +291,7 @@ if __name__ == "__main__":
         )
         self.assertEqual(
             private_budget_evidence["settlements"][0]["proof_sha256"],
-            _sha256(__import__("json").dumps(synthetic_proof, sort_keys=True, separators=(",", ":"))),
+            _sha256(json.dumps(synthetic_proof, sort_keys=True, separators=(",", ":"))),
         )
         reserved = self.store.authorize_from_earned_budget(intent.intent_id)
         self.assertEqual(reserved.state, "approved")
