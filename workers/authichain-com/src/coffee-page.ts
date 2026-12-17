@@ -49,6 +49,7 @@ import {
   isCoffeePaidSession,
   isStripeCheckoutSessionId,
   mintProofOfCoffeeReceipt,
+  coffeeReceiptIdForSession,
   negotiateSupportRail,
   parseCoffeeReceiptPrivateJwk,
   parseCoffeeThanksCookie,
@@ -334,8 +335,8 @@ export function renderCoffeePage(
       <h1 id="coffee-heading">${esc(heading)}</h1>
       <p class="estate-lede hero-sub">${
         thanks
-          ? "Zero platform cut. Apple Pay, Google Pay, Link, and cards on Stripe Checkout. Agents can request a Base USDC HTTP 402 challenge on the same URL; Ed25519 receipts currently mint after verified Stripe payment."
-          : "Zero platform cut. 1× is $5. Apple Pay, Google Pay, Link, and cards welcome. Agents can request a Base USDC HTTP 402 challenge on the same URL."
+          ? "Thanks for supporting independent AuthiChain development. Stripe processing fees may apply; support does not purchase a product, token, equity or service entitlement."
+          : "AuthiChain adds no platform fee; Stripe processing fees may apply. Choose a one-time amount. No product, token, equity or service entitlement is included."
       }</p>
       <div class="estate-actions hero-cta">
         <a class="btn btn-outline" id="buy-another" href="#support"${buyAnotherHidden}>${esc(BUY_ANOTHER_COPY)}</a>
@@ -349,7 +350,8 @@ export function renderCoffeePage(
     <div class="wrap">
       <h2>${thanks ? esc(BUY_ANOTHER_COPY) : "Pick a coffee"}</h2>
       <p class="section-sub">Presets are $5 units. Custom amounts are bounded at $${min}–$${max} so $0.50 card-testing cannot land.</p>
-      <form class="coffee-form" method="POST" action="${COFFEE_PATH}">
+      <form class="coffee-form" method="POST" action="${COFFEE_CHECKOUT_PATH}">
+        <input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">
         <div class="coffee-presets">
           ${presetButtons()}
         </div>
@@ -363,14 +365,17 @@ export function renderCoffeePage(
         <label>Short message (optional, ≤${MESSAGE_MAX} chars, URLs stripped)
           <textarea name="message" maxlength="${MESSAGE_MAX}" rows="3" placeholder="Keep shipping signed receipts."></textarea>
         </label>
+        <label style="display:flex;gap:.55rem;align-items:flex-start">
+          <input type="checkbox" name="publicAcknowledgement" value="true" style="width:auto;margin-top:.2rem">
+          <span>I consent to including the handle and message above in my signed Proof-of-Coffee receipt. Leave unchecked to keep them out of the receipt.</span>
+        </label>
       </form>
       <div class="coffee-notice" role="note">
         <strong>Not a charity donation.</strong> ${esc(NON_TAX_DEDUCTIBLE_DISCLOSURE)}
-        Optional <code>supporter_handle</code> and <code>supporter_message</code> are stored in Stripe Checkout / PaymentIntent metadata (<code>acct_1SXIyEGqTruSqV8T</code>). When falling back to the standalone Stripe Payment Link (<code>${COFFEE_PAYMENT_LINK_ID}</code>), Stripe shows its hosted confirmation receipt on <code>buy.stripe.com</code>; on-page Checkout returns to <code>/coffee?thanks=1&amp;session_id=…</code> for the Thanks for the coffee state and Ed25519 receipt.
+        AuthiChain adds no platform fee; Stripe processing fees may apply. Public handle and message are excluded from the signed receipt unless you actively check the consent box. Payment requests do not grant equity, tokens, credits, product access, an SLA, or tax deductibility. For a receipt correction or refund request, use <a href="/contact">the written contact page</a>.
       </div>
       <p class="coffee-agent">
-        Agents: <code>Accept: application/json</code> or <code>?rail=x402</code> returns HTTP 402 with a Base USDC (<code>eip155:8453</code>) requirement to <code>${X402_PUBLISHED_PAY_TO}</code> (default 1× = $5).
-        Ed25519 <em>Proof-of-Coffee</em> receipts and the Thanks for the coffee state currently mint on verified Stripe Checkout completion — automated x402 facilitator settlement is not wired on <code>/coffee</code> yet.
+        Agent payments are not enabled on this support page. A payment challenge is not a settlement receipt. Only a verified, completed Stripe Checkout payment can produce a Proof-of-Coffee receipt.
       </p>
     </div>
   </section>
@@ -420,13 +425,13 @@ async function coffeeThanksView(
     return { view: { mode, thanksFlag: cookieFlag || undefined } };
   }
 
+  const stableReceiptId = await coffeeReceiptIdForSession(sessionId);
+  const stableIssuedAt = new Date(Number(stripeSession.created) * 1000).toISOString();
   const unboundFlag = {
-    receiptId: `poc_${crypto.randomUUID().replace(/-/g, "")}`,
-    ts: Date.now(),
+    receiptId: stableReceiptId,
+    ts: Number(stripeSession.created) * 1000,
   };
-  const cents = Number(
-    stripeSession.metadata?.amount_cents || stripeSession.amount_total || 0
-  );
+  const cents = Number(stripeSession.amount_total || 0);
   const bound = parseCoffeeReceiptPrivateJwk(env.COFFEE_RECEIPT_PRIVATE_JWK);
   if (!bound) {
     return {
@@ -447,6 +452,8 @@ async function coffeeThanksView(
         handle: stripeSession.metadata?.supporter_handle,
         message: stripeSession.metadata?.supporter_message,
         paymentReference: stripeSession.id || sessionId,
+        receiptId: stableReceiptId,
+        issuedAt: stableIssuedAt,
         privateJwk: bound,
       },
       bound
@@ -557,28 +564,21 @@ export async function tryHandleCoffee(
     rail: url.searchParams.get("rail"),
   });
   if (rail === "x402") {
-    const challenge = buildX402SupportChallenge({
-      units: url.searchParams.get("units") || undefined,
-      amount_cents: url.searchParams.get("amount_cents") || undefined,
-      customUsd: url.searchParams.get("customUsd") || undefined,
-      origin: "https://authichain.com",
-      resource: COFFEE_CANONICAL,
-      payTo: X402_PUBLISHED_PAY_TO,
-    });
-    if (!challenge.ok) {
-      return new Response(JSON.stringify({ error: challenge.error }), {
-        status: 400,
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-      });
-    }
-    const headers = { ...challenge.headers };
-    if (request.method === "HEAD") {
-      return new Response(null, { status: 402, headers });
-    }
-    return new Response(JSON.stringify(challenge.body), {
-      status: 402,
-      headers,
-    });
+    const body = {
+      error: "agent_payments_not_enabled",
+      message: "Automated x402 settlement and receipt issuance are not implemented for Proof-of-Support. No payment is requested or accepted.",
+    };
+    return new Response(
+      request.method === "HEAD" ? null : JSON.stringify(body),
+      {
+        status: 503,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": "*",
+        },
+      }
+    );
   }
 
   const { view, setCookie } = await coffeeThanksView(request, env, fetchImpl);
