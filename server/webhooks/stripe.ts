@@ -709,9 +709,9 @@ export async function handleStripeWebhook(
 
   console.log(`[stripe-webhook] Received: ${event.type} (${event.id})`);
 
-  // Proof-of-Support receipts use a separate, idempotent KV ledger. Run this
-  // for first deliveries and retries; the deterministic session-derived key
-  // makes replay safe even if the broader webhook later retries.
+  // Proof-of-Support receipts use a per-session SQLite-backed Durable Object
+  // record. Run this for first deliveries and retries; the DO transaction and
+  // deterministic session-derived receipt ID make replay safe.
   if (
     event.type === "checkout.session.completed" ||
     event.type === "checkout.session.async_payment_succeeded"
