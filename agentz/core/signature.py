@@ -8,9 +8,9 @@ could drift from it.
 `signature_valid` is True only when all of these hold:
   - the verifier accepts the record's Ed25519 signature and validity window
     (verdict `verified` or `valid-unanchored`);
-  - the signing key is the issuer and is in AGENTZ_TRUSTED_ISSUERS: anyone
-    can sign a record with their own did:key, so a valid signature from an
-    unknown key proves nothing;
+  - the signing key is the issuer and is in AGENTZ_TRUSTED_ISSUERS, which is
+    reserved for independent product issuers; AgentZ's own identity key is
+    categorically rejected as a product issuer even if accidentally allowlisted;
   - credentialSubject.id equals the product's metadata.subject_id, so a record
     signed for one product cannot verify another.
 
@@ -32,8 +32,24 @@ TIMEOUT_SECONDS = 5.0
 
 
 def trusted_issuers() -> set[str]:
+    """Allowlist for independent PRODUCT attestation issuers only."""
     raw = os.environ.get("AGENTZ_TRUSTED_ISSUERS", "")
     return {d.split("#")[0].strip() for d in raw.split(",") if d.strip()}
+
+
+def trusted_agent_identity_issuers() -> set[str]:
+    """Separate allowlist for organizational AgentID issuers; never product issuers."""
+    raw = os.environ.get("AGENTZ_TRUSTED_AGENT_IDENTITY_ISSUERS", "")
+    return {d.split("#")[0].strip() for d in raw.split(",") if d.strip()}
+
+
+def agent_self_did_key() -> Optional[str]:
+    # Import lazily to avoid an identity/signature module cycle.
+    try:
+        from agentz.core.identity import DID_KEY
+        return DID_KEY.split("#")[0]
+    except Exception:
+        return None
 
 
 def _result(valid: Optional[bool], reason: str, verdict: Optional[str] = None) -> Dict[str, Any]:
@@ -78,6 +94,10 @@ async def check_scan_signature(
         return _result(None, "no_trusted_issuers")
     if not expected_subject:
         return _result(None, "product_has_no_subject_id")
+
+    issuer_claim = str(record.get("issuer", "")).split("#")[0]
+    if issuer_claim and issuer_claim == agent_self_did_key():
+        return _result(False, "agent_self_key_not_product_issuer")
 
     verdict = await run_verifier(record, anchor)
     if verdict is None:
