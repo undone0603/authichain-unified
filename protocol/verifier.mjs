@@ -14,7 +14,7 @@
  * Exit code 0 for `verified` / `valid-unanchored`, 1 for `invalid`.
  */
 
-import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
+import { createHash, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -45,6 +45,72 @@ export function signingBytes(record) {
   const { proof, ...rest } = record;
   const { proofValue, ...proofRest } = proof ?? {};
   return Buffer.from(canonicalize({ ...rest, proof: proofRest }), 'utf8');
+}
+
+/**
+ * W3C Verifiable Credential Data Integrity 1.0 profile:
+ * DataIntegrityProof + eddsa-jcs-2022 (JCS, SHA-256, pure Ed25519).
+ *
+ * This is deliberately distinct from the pre-existing AuthiChain legacy
+ * profile labelled Ed25519Signature2020, whose deployed bytes are preserved
+ * by signingBytes() for backwards-compatible verification only.
+ */
+export const DATA_INTEGRITY_PROOF_TYPE = 'DataIntegrityProof';
+export const EDDSA_JCS_2022 = 'eddsa-jcs-2022';
+
+function sha256(bytes) {
+  return createHash('sha256').update(bytes).digest();
+}
+
+/**
+ * Return the W3C eddsa-jcs-2022 signing input:
+ * SHA-256(canonical proof config) || SHA-256(canonical unsecured document).
+ * proofConfig must contain the document @context, as required by the suite.
+ */
+export function dataIntegritySigningBytes(unsecuredDocument, proofConfig) {
+  if (!unsecuredDocument || typeof unsecuredDocument !== 'object' || Array.isArray(unsecuredDocument)) {
+    throw new TypeError('unsecuredDocument must be a JSON object');
+  }
+  if (!proofConfig || proofConfig.type !== DATA_INTEGRITY_PROOF_TYPE ||
+      proofConfig.cryptosuite !== EDDSA_JCS_2022) {
+    throw new TypeError('unsupported Data Integrity proof configuration');
+  }
+  if (!Array.isArray(unsecuredDocument['@context']) ||
+      !Array.isArray(proofConfig['@context'])) {
+    throw new TypeError('eddsa-jcs-2022 requires @context on document and proof');
+  }
+  return Buffer.concat([
+    sha256(Buffer.from(canonicalize(proofConfig), 'utf8')),
+    sha256(Buffer.from(canonicalize(unsecuredDocument), 'utf8')),
+  ]);
+}
+
+/**
+ * Create a W3C Data Integrity proof for an unsecured VC-shaped JSON document.
+ * The key is supplied by the caller; this helper never generates or persists it.
+ */
+export function createDataIntegrityProof(unsecuredDocument, privateKey, options) {
+  const document = { ...unsecuredDocument };
+  delete document.proof;
+  if (!Array.isArray(document['@context'])) {
+    throw new TypeError('eddsa-jcs-2022 requires a document @context array');
+  }
+  const proofConfig = {
+    ...options,
+    '@context': document['@context'],
+    type: DATA_INTEGRITY_PROOF_TYPE,
+    cryptosuite: EDDSA_JCS_2022,
+  };
+  if (typeof proofConfig.created !== 'string' ||
+      typeof proofConfig.verificationMethod !== 'string' ||
+      proofConfig.proofPurpose !== 'assertionMethod') {
+    throw new TypeError('assertion proof requires created, verificationMethod, and assertionMethod purpose');
+  }
+  const signature = edSign(null, dataIntegritySigningBytes(document, proofConfig), privateKey);
+  return {
+    ...document,
+    proof: { ...proofConfig, proofValue: 'z' + base58Encode(signature) },
+  };
 }
 
 export function sha256Hex(bytes) {
@@ -144,13 +210,44 @@ export function verifyRecord(record, anchor = null, opts = {}) {
   }
   if (reasons.length) return { verdict: 'invalid', reasons, checks };
 
-  // 2 & 3. Resolve the key and verify the signature.
+  // 2 & 3. Resolve the key and verify the declared profile. Do not infer an
+  // algorithm from the key type or accept an unknown proof label.
   try {
-    const key = publicKeyFromDidKey(record.proof.verificationMethod ?? record.issuer);
-    const sigStr = String(record.proof.proofValue ?? '');
+    const proof = record.proof;
+    const key = publicKeyFromDidKey(proof.verificationMethod ?? record.issuer);
+    const sigStr = String(proof.proofValue ?? '');
     if (!sigStr.startsWith('z')) throw new Error('proofValue must be base58btc (z-prefixed)');
     const signature = base58Decode(sigStr.slice(1));
-    const ok = edVerify(null, signingBytes(record), key, signature);
+    let signedBytes;
+    if (proof.type === DATA_INTEGRITY_PROOF_TYPE) {
+      if (proof.cryptosuite !== EDDSA_JCS_2022) {
+        throw new Error('cryptosuite_unsupported');
+      }
+      if (proof.proofPurpose !== 'assertionMethod') {
+        throw new Error('proof_purpose_unsupported');
+      }
+      const { proofValue: _proofValue, ...proofConfig } = proof;
+      const documentContexts = record['@context'];
+      const proofContexts = proofConfig['@context'];
+      if (!Array.isArray(documentContexts) || !Array.isArray(proofContexts) ||
+          proofContexts.length > documentContexts.length ||
+          !proofContexts.every((value, index) => value === documentContexts[index])) {
+        throw new Error('proof_context_mismatch');
+      }
+      const { proof: _proof, ...unsecuredDocument } = record;
+      // The suite verifies the document with the context carried by proofConfig.
+      unsecuredDocument['@context'] = proofContexts;
+      signedBytes = dataIntegritySigningBytes(unsecuredDocument, proofConfig);
+      checks.proofSuite = EDDSA_JCS_2022;
+    } else if (proof.type === 'Ed25519Signature2020') {
+      // Legacy AuthiChain direct-JCS signing. Existing signatures remain
+      // verifiable, but this profile is not the W3C Ed25519Signature2020 suite.
+      signedBytes = signingBytes(record);
+      checks.proofSuite = 'authichain-legacy-direct-jcs';
+    } else {
+      throw new Error('proof_type_unsupported');
+    }
+    const ok = edVerify(null, signedBytes, key, signature);
     checks.signature = ok;
     if (!ok) reasons.push('signature_invalid');
   } catch (err) {
