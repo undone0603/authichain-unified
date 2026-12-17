@@ -1141,9 +1141,17 @@ export async function coffeeReceiptResponse(
   }
   if (stored.status === "signed") {
     const verified = await verifyProofOfCoffeeReceipt(stored.receipt.jws, stored.receipt.jwks);
+    const sessionId = verified.ok ? verified.record.payment.reference : null;
+    const deterministicReceiptId =
+      verified.ok && typeof sessionId === "string"
+        ? await coffeeReceiptIdForSession(sessionId)
+        : null;
     if (
       !verified.ok ||
       verified.record.receiptId !== receiptId ||
+      deterministicReceiptId !== receiptId ||
+      verified.record.rail !== "fiat" ||
+      verified.record.payment.provider !== "stripe" ||
       verified.record.payment.status !== "paid" ||
       verified.record.amount.cents !== stored.amountCents
     ) {
