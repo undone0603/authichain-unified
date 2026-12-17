@@ -239,7 +239,7 @@ begin
   if p_event_id is null then
     raise exception 'event_id_required' using errcode = '22023';
   end if;
-  if p_validation_method not in ('independent_review', 'issuer_attestation', 'on_chain_receipt') then
+  if p_validation_method is null or p_validation_method not in ('independent_review', 'issuer_attestation', 'on_chain_receipt') then
     raise exception 'invalid_validation_method' using errcode = '22023';
   end if;
   if p_validation_hash is null or p_validation_hash !~ '^[0-9a-f]{64}$' then
@@ -378,14 +378,17 @@ begin
     raise exception 'published_verified_attestation_required' using errcode = '22023';
   end if;
 
-  if not (
+  if (
     (v.product_id is not null and a.product_id = v.product_id::text)
-    or v.asset_ref in (
-      a.attestation_id, a.seal_id::text, a.product_id, a.batch_id,
-      a.object_id, a.gtin, a.serial, a.lot
+    or (
+      v.asset_ref is not null
+      and v.asset_ref = any(array[
+        a.attestation_id, a.seal_id::text, a.product_id, a.batch_id,
+        a.object_id, a.gtin, a.serial, a.lot
+      ]::text[])
     )
-    or v.cert_id = a.attestation_id
-  ) then
+    or (v.cert_id is not null and v.cert_id = a.attestation_id)
+  ) is not true then
     raise exception 'attestation_asset_mismatch' using errcode = '22023';
   end if;
 
