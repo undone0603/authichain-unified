@@ -104,7 +104,9 @@ jobs:
 
   test:
     needs: lint
-    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-latest' }}
+    # Same-repository PRs use the verified authichain-ops runner; fork PR code
+    # remains on a GitHub-hosted runner and never executes on the self-hosted machine.
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
