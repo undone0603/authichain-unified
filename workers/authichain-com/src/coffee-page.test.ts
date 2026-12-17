@@ -261,8 +261,8 @@ describe("tryHandleCoffee", () => {
       fetchImpl
     );
     const repeatedHtml = await repeated!.text();
-    const receiptId = html.match(/"receiptId":"(poc_[a-f0-9]{64})"/)?.[1];
-    const repeatedReceiptId = repeatedHtml.match(/"receiptId":"(poc_[a-f0-9]{64})"/)?.[1];
+    const receiptId = html.split("receipt <code>")[1]?.split("</code>")[0];
+    const repeatedReceiptId = repeatedHtml.split("receipt <code>")[1]?.split("</code>")[0];
     expect(receiptId).toBe(repeatedReceiptId);
   });
 
