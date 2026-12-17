@@ -557,6 +557,315 @@ class GiftIntentStore:
             self._audit(intent_id, "single_item_owner_approval", {"approved_total_minor": exact_total})
         return self.get(intent_id)
 
+    def set_budget_builder_policy(
+        self,
+        *,
+        pay_to: str,
+        allocation_bps: int,
+        max_total_usd: Any,
+        max_per_gift_usd: Any,
+        max_gifts: int,
+        merchant_allowlist: list[str],
+        policy_hash_allowlist: list[str],
+        excluded_payers: list[str],
+        min_confirmations: int,
+        expires_at: str,
+    ) -> GiftBudgetBuilderPolicy:
+        """Owner-created rule that lets AgentZ accumulate spend from settled receipts."""
+        receiver = str(pay_to or "").lower()
+        if len(receiver) != 42 or not receiver.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in receiver[2:]
+        ):
+            raise GiftError("pay_to must be a valid EVM address")
+        if not isinstance(allocation_bps, int) or not 1 <= allocation_bps <= 2500:
+            raise GiftError("allocation_bps must be 1-2500 (maximum 25% of verified receipts)")
+        budget = _money_minor(max_total_usd)
+        per_gift = _money_minor(max_per_gift_usd)
+        if budget > MAX_TOTAL_BUDGET_MINOR or per_gift > min(budget, MAX_PER_GIFT_MINOR):
+            raise GiftError("budget cap or per-gift cap exceeds the configured safety ceiling")
+        if not isinstance(max_gifts, int) or not 1 <= max_gifts <= MAX_GIFTS_PER_MANDATE:
+            raise GiftError(f"max_gifts must be 1-{MAX_GIFTS_PER_MANDATE}")
+        if not isinstance(merchant_allowlist, list) or not merchant_allowlist:
+            raise GiftError("merchant_allowlist must contain exact merchant domains")
+        merchants: set[str] = set()
+        for value in merchant_allowlist:
+            _, host = validate_public_https_url("https://" + str(value).strip())
+            merchants.add(host)
+        hashes = {str(value).lower() for value in policy_hash_allowlist}
+        if not hashes or any(
+            len(value) != 64 or any(char not in "0123456789abcdef" for char in value)
+            for value in hashes
+        ):
+            raise GiftError("policy_hash_allowlist must contain reviewed SHA-256 hashes")
+        excluded: set[str] = set()
+        for value in excluded_payers:
+            address = str(value or "").lower()
+            if len(address) != 42 or not address.startswith("0x") or any(
+                char not in "0123456789abcdef" for char in address[2:]
+            ):
+                raise GiftError("excluded_payers must contain valid EVM addresses")
+            excluded.add(address)
+        if not isinstance(min_confirmations, int) or not 64 <= min_confirmations <= 10000:
+            raise GiftError("min_confirmations must be 64-10000")
+        expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        now = _now()
+        if expiry.tzinfo is None or expiry <= now or expiry > now + timedelta(days=MAX_MANDATE_DAYS):
+            raise GiftError(f"budget builder expiry must be within the next {MAX_MANDATE_DAYS} days and include a timezone")
+        with self._lock:
+            approved_pairs = self._db.execute(
+                "SELECT merchant,return_policy_sha256 FROM gift_intents WHERE returnability_state='approved'"
+            ).fetchall()
+            for merchant in merchants:
+                for policy_hash in hashes:
+                    matched = any(
+                        row["return_policy_sha256"] == policy_hash
+                        and _merchant_domain_allowed(row["merchant"], frozenset({merchant}))
+                        for row in approved_pairs
+                    )
+                    if not matched:
+                        raise GiftError("each allowed merchant/policy hash pair must have an owner-reviewed approval")
+            policy_data = {
+                "pay_to": receiver, "allocation_bps": allocation_bps,
+                "max_total_minor": budget, "max_per_gift_minor": per_gift,
+                "max_gifts": max_gifts, "merchant_allowlist": sorted(merchants),
+                "policy_hash_allowlist": sorted(hashes), "excluded_payers": sorted(excluded),
+                "min_confirmations": min_confirmations,
+                "expires_at": expiry.astimezone(timezone.utc).isoformat(),
+            }
+            fingerprint = _sha256(json.dumps(policy_data, sort_keys=True, separators=(",", ":")))
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute("UPDATE gift_budget_builder_policy SET active=0 WHERE policy_id=1")
+                self._db.execute(
+                    """
+                    INSERT OR REPLACE INTO gift_budget_builder_policy (
+                        policy_id,policy_fingerprint,pay_to,allocation_bps,max_total_minor,
+                        max_per_gift_minor,max_gifts,merchant_allowlist,policy_hash_allowlist,
+                        excluded_payers,min_confirmations,expires_at,active,created_at
+                    ) VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        fingerprint, receiver, allocation_bps, budget, per_gift, max_gifts,
+                        json.dumps(sorted(merchants)), json.dumps(sorted(hashes)),
+                        json.dumps(sorted(excluded)), min_confirmations,
+                        policy_data["expires_at"], 1, _iso_now(),
+                    ),
+                )
+                self._audit(None, "earned_budget_policy_created", {
+                    "policy_fingerprint": fingerprint, **policy_data,
+                })
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+        policy = self.get_budget_builder_policy()
+        if policy is None:
+            raise GiftPurchaseBlocked("budget policy failed to persist")
+        return policy
+
+    def disable_budget_builder(self) -> None:
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute("UPDATE gift_budget_builder_policy SET active=0 WHERE policy_id=1")
+                self._audit(None, "earned_budget_policy_disabled", {})
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def get_budget_builder_policy(self) -> GiftBudgetBuilderPolicy | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM gift_budget_builder_policy WHERE policy_id=1 AND active=1"
+            ).fetchone()
+        if row is None:
+            return None
+        return GiftBudgetBuilderPolicy(
+            policy_fingerprint=row["policy_fingerprint"],
+            pay_to=row["pay_to"],
+            allocation_bps=row["allocation_bps"],
+            max_total_minor=row["max_total_minor"],
+            max_per_gift_minor=row["max_per_gift_minor"],
+            max_gifts=row["max_gifts"],
+            merchant_allowlist=frozenset(json.loads(row["merchant_allowlist"])),
+            policy_hash_allowlist=frozenset(json.loads(row["policy_hash_allowlist"])),
+            excluded_payers=frozenset(json.loads(row["excluded_payers"])),
+            min_confirmations=row["min_confirmations"],
+            expires_at=row["expires_at"],
+            active=bool(row["active"]),
+        )
+
+    def credit_verified_settlement(self, proof: dict[str, Any]) -> dict[str, Any]:
+        """Accumulate only a final, independently proven external Base USDC settlement."""
+        policy = self.get_budget_builder_policy()
+        if policy is None or datetime.fromisoformat(policy.expires_at) <= _now():
+            raise GiftPurchaseBlocked("no active earned-budget policy")
+        if not isinstance(proof, dict) or proof.get("proven") is not True:
+            raise GiftPurchaseBlocked("independent settlement proof did not pass")
+        if proof.get("chain") != "base (eip155:8453)":
+            raise GiftPurchaseBlocked("only Base mainnet USDC settlements can fund this budget")
+        checks = proof.get("checks")
+        required = (
+            "receipt_status_success", "block_hash_matches",
+            "single_usdc_transfer_to_pay_to", "eip3009_authorization_used_by_payer",
+        )
+        if not isinstance(checks, dict) or not all(checks.get(name) is True for name in required):
+            raise GiftPurchaseBlocked("settlement proof is missing a required independent check")
+        receiver = str(proof.get("pay_to") or "").lower()
+        if receiver != policy.pay_to:
+            raise GiftPurchaseBlocked("settlement destination does not match the owner-approved budget receiver")
+        confirmations = proof.get("confirmations")
+        if not isinstance(confirmations, int) or confirmations < policy.min_confirmations:
+            raise GiftPurchaseBlocked("settlement has not reached the owner's finality threshold")
+        payer = str(proof.get("payer") or "").lower()
+        if len(payer) != 42 or not payer.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in payer[2:]
+        ):
+            raise GiftPurchaseBlocked("verified settlement does not identify a payer")
+        if payer in policy.excluded_payers:
+            raise GiftPurchaseBlocked("owner or internal payer is excluded from earned gift budget")
+        tx_hash = str(proof.get("tx_hash") or "").lower()
+        if len(tx_hash) != 66 or not tx_hash.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in tx_hash[2:]
+        ):
+            raise GiftError("settlement transaction hash is invalid")
+        block_hash = str(proof.get("block_hash") or "").lower()
+        if len(block_hash) != 66 or not block_hash.startswith("0x"):
+            raise GiftPurchaseBlocked("settlement proof does not identify the block hash")
+        try:
+            amount = Decimal(str(proof.get("amount_usdc")))
+        except (InvalidOperation, TypeError, ValueError):
+            raise GiftPurchaseBlocked("settlement amount is invalid") from None
+        if not amount.is_finite() or amount <= 0:
+            raise GiftPurchaseBlocked("settlement amount must be positive")
+        gross_minor = int(amount * 100)
+        if gross_minor <= 0:
+            raise GiftPurchaseBlocked("settlement is below one cent and cannot fund the ledger")
+        proof_digest = _sha256(json.dumps(proof, sort_keys=True, separators=(",", ":"), default=str))
+        allocation_minor = gross_minor * policy.allocation_bps // 10000
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                current = self.get_budget_builder_policy()
+                if current is None or current.policy_fingerprint != policy.policy_fingerprint:
+                    raise GiftPurchaseBlocked("budget policy changed during settlement verification")
+                existing = self._db.execute(
+                    "SELECT COALESCE(SUM(allocation_minor),0) AS allocated FROM gift_budget_credits WHERE policy_fingerprint=?",
+                    (policy.policy_fingerprint,),
+                ).fetchone()["allocated"]
+                remaining = max(0, policy.max_total_minor - existing)
+                credited = min(allocation_minor, remaining)
+                self._db.execute(
+                    """
+                    INSERT INTO gift_budget_credits (
+                        tx_hash,policy_fingerprint,payer,pay_to,amount_usdc,gross_minor,
+                        allocation_minor,block_number,block_hash,confirmations,proof_sha256,credited_at
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        tx_hash, policy.policy_fingerprint, payer, receiver, str(amount),
+                        gross_minor, credited, int(proof["block_number"]), block_hash,
+                        confirmations, proof_digest, _iso_now(),
+                    ),
+                )
+                self._audit(None, "earned_budget_funded_from_settlement", {
+                    "tx_hash": tx_hash, "payer": payer, "amount_usdc": str(amount),
+                    "credited_minor": credited, "proof_sha256": proof_digest,
+                })
+                self._db.execute("COMMIT")
+            except sqlite3.IntegrityError:
+                self._db.execute("ROLLBACK")
+                raise GiftPurchaseBlocked("settlement transaction was already credited; duplicate funding refused")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+        return self.earned_budget_summary()
+
+    def earned_budget_summary(self) -> dict[str, Any]:
+        policy = self.get_budget_builder_policy()
+        if policy is None:
+            return {"active": False, "earned_budget_usd": "0.00", "available_usd": "0.00"}
+        with self._lock:
+            credited = self._db.execute(
+                "SELECT COALESCE(SUM(allocation_minor),0) AS total FROM gift_budget_credits WHERE policy_fingerprint=?",
+                (policy.policy_fingerprint,),
+            ).fetchone()["total"]
+            reserved = self._db.execute(
+                """
+                SELECT COALESCE(SUM(total_minor),0) AS total, COUNT(*) AS items
+                FROM gift_intents
+                WHERE approval_mode='earned_budget' AND state IN ('approved','purchasing','purchased')
+                  AND created_at >= ?
+                """,
+                (policy.expires_at,),
+            ).fetchone()
+        earned = min(credited, policy.max_total_minor)
+        used = int(reserved["total"])
+        return {
+            "active": policy.active and datetime.fromisoformat(policy.expires_at) > _now(),
+            "policy_fingerprint": policy.policy_fingerprint,
+            "pay_to": policy.pay_to,
+            "allocation_percent": f"{policy.allocation_bps / 100:.2f}",
+            "earned_budget_usd": _format_minor(earned),
+            "reserved_or_spent_usd": _format_minor(used),
+            "available_usd": _format_minor(max(0, earned - used)),
+            "max_total_usd": _format_minor(policy.max_total_minor),
+            "max_per_gift_usd": _format_minor(policy.max_per_gift_minor),
+            "max_gifts": policy.max_gifts,
+            "reserved_or_spent_gifts": int(reserved["items"]),
+            "merchant_allowlist": sorted(policy.merchant_allowlist),
+            "expires_at": policy.expires_at,
+            "funding_source": "independently verified Base mainnet USDC EIP-3009 settlements",
+        }
+
+    def authorize_from_earned_budget(self, intent_id: str) -> GiftIntent:
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute("SELECT * FROM gift_intents WHERE intent_id=?", (intent_id,)).fetchone()
+                policy = self.get_budget_builder_policy()
+                if row is None:
+                    raise GiftError("gift intent not found")
+                if row["state"] != "proposed" or row["returnability_state"] != "approved":
+                    raise GiftPurchaseBlocked("gift needs owner-reviewed returnability terms")
+                if policy is None or datetime.fromisoformat(policy.expires_at) <= _now():
+                    raise GiftPurchaseBlocked("no active earned-budget policy")
+                if not _merchant_domain_allowed(row["merchant"], policy.merchant_allowlist):
+                    raise GiftPurchaseBlocked("merchant is outside the owner-approved earned-budget allowlist")
+                if row["return_policy_sha256"] not in policy.policy_hash_allowlist:
+                    raise GiftPurchaseBlocked("return policy is outside the owner-reviewed hash allowlist")
+                if row["total_minor"] > policy.max_per_gift_minor:
+                    raise GiftPurchaseBlocked("gift exceeds the owner's per-gift ceiling")
+                summary = self.earned_budget_summary()
+                if int(summary["reserved_or_spent_gifts"]) >= policy.max_gifts:
+                    raise GiftPurchaseBlocked("owner-authorized gift count exhausted")
+                available = _money_minor(summary["available_usd"], allow_zero=True)
+                if row["total_minor"] > available:
+                    raise GiftPurchaseBlocked("verified earned budget is insufficient")
+                if not decide(Capability.PAYMENT, authorized=True).allowed:
+                    raise GiftPurchaseBlocked("AgentZ payment capability policy refused the action")
+                if not decide(Capability.SPEND, authorized=True).allowed:
+                    raise GiftPurchaseBlocked("AgentZ spend capability policy refused the action")
+                self._db.execute(
+                    """
+                    UPDATE gift_intents SET state='approved',approval_mode='earned_budget',
+                        approved_total_minor=?,approved_at=? WHERE intent_id=? AND state='proposed'
+                    """,
+                    (row["total_minor"], _iso_now(), intent_id),
+                )
+                if self._db.execute("SELECT changes()").fetchone()[0] != 1:
+                    raise GiftPurchaseBlocked("gift proposal was concurrently authorized")
+                self._audit(intent_id, "earned_budget_item_reserved", {
+                    "policy_fingerprint": policy.policy_fingerprint,
+                    "approved_total_minor": row["total_minor"],
+                })
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+        return self.get(intent_id)
+
     def set_mandate(
         self,
         *,
