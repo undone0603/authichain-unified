@@ -239,7 +239,8 @@ def discover_mcp_server(
         try:
             card = _checked_response(status, headers, card_body, 65_536)
         except A2AClientError as exc:
-            raise MCPClientError(exc.code, str(exc)) from None
+            code = "auth_required" if status in (401, 403) else exc.code
+            raise MCPClientError(code, str(exc)) from None
         server = _validate_server_card(card, origin)
         evidence_steps.append({
             "stage": "server_card",
