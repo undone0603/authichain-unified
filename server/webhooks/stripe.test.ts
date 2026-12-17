@@ -386,6 +386,72 @@ describe("handleStripeWebhook — invoice events", () => {
 });
 
 describe("handleStripeWebhook — checkout.session.completed", () => {
+  it("dispatches a matching Proof-of-Support payment to its idempotent receipt handler", async () => {
+    mockConstructEvent.mockReturnValue(
+      makeEvent("checkout.session.completed", "evt_coffee_001", {
+        id: "cs_test_coffee_001",
+        mode: "payment",
+        status: "complete",
+        payment_status: "paid",
+        amount_total: 500,
+        currency: "usd",
+        metadata: {
+          kind: "coffee_support",
+          sku: "proof_of_support_coffee",
+          amount_cents: "500",
+        },
+      })
+    );
+    const coffeeSupportHandler = vi.fn().mockResolvedValue(undefined);
+    const { handleStripeWebhook } = await import("./stripe.js");
+    const result = await handleStripeWebhook(
+      RAW_BODY,
+      SIG,
+      undefined,
+      coffeeSupportHandler
+    );
+    expect(result.received).toBe(true);
+    expect(coffeeSupportHandler).toHaveBeenCalledOnce();
+    expect(coffeeSupportHandler).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "cs_test_coffee_001",
+        amount_total: 500,
+        metadata: expect.objectContaining({
+          kind: "coffee_support",
+          sku: "proof_of_support_coffee",
+        }),
+      })
+    );
+  });
+
+  it("does not dispatch a different SKU to the Proof-of-Support receipt handler", async () => {
+    mockConstructEvent.mockReturnValue(
+      makeEvent("checkout.session.completed", "evt_coffee_other_001", {
+        id: "cs_test_other_001",
+        mode: "payment",
+        status: "complete",
+        payment_status: "paid",
+        amount_total: 500,
+        currency: "usd",
+        metadata: {
+          kind: "coffee_support",
+          sku: "not_the_support_sku",
+          amount_cents: "500",
+        },
+      })
+    );
+    const coffeeSupportHandler = vi.fn().mockResolvedValue(undefined);
+    const { handleStripeWebhook } = await import("./stripe.js");
+    const result = await handleStripeWebhook(
+      RAW_BODY,
+      SIG,
+      undefined,
+      coffeeSupportHandler
+    );
+    expect(result.received).toBe(true);
+    expect(coffeeSupportHandler).not.toHaveBeenCalled();
+  });
+
   it("subscription mode logs audit without throwing", async () => {
     mockConstructEvent.mockReturnValue(
       makeEvent("checkout.session.completed", "evt_checkout_001", {
