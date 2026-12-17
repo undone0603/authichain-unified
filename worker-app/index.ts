@@ -415,8 +415,6 @@ app.post("/api/coffee/checkout", async c => {
   return coffeeCheckoutResponse(c.req.raw, {
     STRIPE_SECRET_KEY:
       c.env?.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY,
-    COFFEE_PAYMENT_LINK_URL:
-      c.env?.COFFEE_PAYMENT_LINK_URL || process.env.COFFEE_PAYMENT_LINK_URL,
     COFFEE_RECEIPT_PRIVATE_JWK:
       c.env?.COFFEE_RECEIPT_PRIVATE_JWK ||
       process.env.COFFEE_RECEIPT_PRIVATE_JWK,
