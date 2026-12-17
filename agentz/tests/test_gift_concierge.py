@@ -163,14 +163,15 @@ class GiftConciergeTests(unittest.TestCase):
         intent = self.create_intent(host="another.example", item="8.00")
         self.review(intent)
         expiry = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
-        self.store.set_mandate(
-            max_total_usd="20.00",
-            max_per_gift_usd="10.00",
-            max_gifts=2,
-            merchant_allowlist=["shop.example"],
-            policy_hash_allowlist=[intent.return_policy_sha256],
-            expires_at=expiry,
-        )
+        with self.assertRaises(GiftError):
+            self.store.set_mandate(
+                max_total_usd="20.00",
+                max_per_gift_usd="10.00",
+                max_gifts=2,
+                merchant_allowlist=["shop.example"],
+                policy_hash_allowlist=[intent.return_policy_sha256],
+                expires_at=expiry,
+            )
         with self.assertRaises(GiftPurchaseBlocked):
             self.store.authorize_under_mandate(intent.intent_id)
 
