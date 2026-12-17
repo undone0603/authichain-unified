@@ -24,14 +24,17 @@ PRODUCT_ISSUER_DID = "did:web:product-issuer.authichain.com"
 PRODUCT_ISSUER_JWKS_URL = "https://product-issuer.authichain.com/.well-known/jwks.json"
 PRODUCT_ISSUER_ENABLED = "false"
 
-# Required secrets — set only after the owner root signs an exact capability
-# grant. Never reuse AUTHICHAIN_ATTESTATION_PRIVATE_KEY_B64 or AgentZ's key:
-#   PRODUCT_ISSUER_PRIVATE_KEY_B64
-#   PRODUCT_ISSUER_API_TOKEN
+# Required private configuration — set only after the owner root signs an exact capability grant.
+# Never reuse AUTHICHAIN_ATTESTATION_PRIVATE_KEY_B64 or AgentZ's key:
+#   PRODUCT_ISSUER_PRIVATE_KEY_B64  (private, PKCS#8 Ed25519; secret)
+#   PRODUCT_ISSUER_API_TOKEN        (private, bearer token; secret)
+#   PRODUCT_ISSUER_AUTHORITY_JWS    (owner-signed scoped grant; no private material)
+# Public pins/configuration:
+#   PRODUCT_ISSUER_PUBLIC_JWK
+#   PRODUCT_ISSUER_OWNER_ROOT_DID
 #   PRODUCT_ISSUER_OWNER_ROOT_PUBLIC_JWK
-#   PRODUCT_ISSUER_AUTHORITY_JWS
-# Optional, pinned independent appraiser keys:
-#   PRODUCT_ISSUER_APPRAISER_JWKS
+#   PRODUCT_ISSUER_APPRAISER_JWKS  (allowlisted public keys with issuer DID)
+#   PRODUCT_ISSUER_KEY_ID          (RFC 7638 thumbprint of PRODUCT_ISSUER_PUBLIC_JWK)
 
 [observability]
 enabled = true
