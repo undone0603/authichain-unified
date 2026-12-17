@@ -5,6 +5,7 @@ import {
   exportJWK,
   exportPKCS8,
   generateKeyPair,
+  importPKCS8,
   SignJWT,
 } from "jose";
 import worker, { __test } from "../src/index";
@@ -186,6 +187,15 @@ function request(body: Record<string, unknown>, token = API_TOKEN) {
 }
 
 describe("remote independent product issuer", () => {
+  it("loads the ephemeral issuer PKCS8 key using the Worker import path", async () => {
+    const pem = atob(String(env.PRODUCT_ISSUER_PRIVATE_KEY_B64));
+    expect(pem.startsWith("-----BEGIN PRIVATE KEY-----")).toBe(true);
+    const imported = await importPKCS8(pem, "EdDSA");
+    const jwk = await exportJWK(imported);
+    expect(jwk.kty).toBe("OKP");
+    expect(jwk.crv).toBe("Ed25519");
+  });
+
   it("accepts the valid isolated owner grant and distinct key set", async () => {
     const result = await __test.readiness(env as never);
     expect(result.reasons).toEqual([]);
