@@ -921,6 +921,14 @@ async def api_get_gift_budget_builder():
         }
 
 
+@app.get("/gifts/budget-builder/evidence", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_gift_budget_evidence():
+    """Owner-only proof packet for every external settlement that built the spend pool."""
+    from agentz.core.gift_concierge import GiftIntentStore
+    with GiftIntentStore() as store:
+        return store.get_private_budget_evidence()
+
+
 @app.post("/gifts/budget-builder/disable", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
 async def api_disable_gift_budget_builder():
     from agentz.core.gift_concierge import GiftIntentStore
