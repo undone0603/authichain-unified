@@ -802,7 +802,31 @@ async function stripeWebhookPost(c: {
         }
       }
     };
-    const result = await handleStripeWebhook(rawBody, sig, serviceOrderHandler);
+    const coffeeSupportHandler = async (session: Parameters<
+      typeof import("../src/lib/support-coffee").persistCoffeeReceiptForPaidSession
+    >[0]) => {
+      const {
+        isCoffeePaidSession,
+        persistCoffeeReceiptForPaidSession,
+      } = await import("../src/lib/support-coffee");
+      if (!isCoffeePaidSession(session)) return;
+      try {
+        await persistCoffeeReceiptForPaidSession(session, {
+          COFFEE_RECEIPT_PRIVATE_JWK:
+            c.env?.COFFEE_RECEIPT_PRIVATE_JWK ||
+            process.env.COFFEE_RECEIPT_PRIVATE_JWK,
+          SESSIONS: c.env?.SESSIONS,
+        });
+      } catch (error) {
+        throw markRetryableFulfillment(error);
+      }
+    };
+    const result = await handleStripeWebhook(
+      rawBody,
+      sig,
+      serviceOrderHandler,
+      coffeeSupportHandler
+    );
     return c.json(result);
   } catch (err: any) {
     console.error(`[Stripe Webhook] Error: ${err.message}`);
