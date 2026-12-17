@@ -25,12 +25,12 @@ test("invalid query and limit fail closed", () => {
   assert.throws(() => buildSearchUrl("energy", 11), /between 1 and 10/);
 });
 
-test("commercial discovery is blocked without written permission reference", () => {
+test("commercial discovery is blocked without written permission reference", async () => {
   assert.throws(
     () => assertCommercialPermission(""),
     error => error.code === "NANMESH_COMMERCIAL_PERMISSION_REQUIRED"
   );
-  assert.throws(
+  await assert.rejects(
     () => runDiscovery({ queries: ["energy"], fetchImpl: async () => {
       throw new Error("fetch must not be called");
     }}),
