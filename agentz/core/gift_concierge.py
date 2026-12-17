@@ -702,7 +702,7 @@ class GiftIntentStore:
             active=bool(row["active"]),
         )
 
-    def credit_verified_settlement(self, proof: dict[str, Any]) -> dict[str, Any]:
+    def _credit_verified_settlement_evidence(self, proof: dict[str, Any]) -> dict[str, Any]:
         """Accumulate only a final, independently proven external Base USDC settlement."""
         policy = self.get_budget_builder_policy()
         if policy is None or datetime.fromisoformat(policy.expires_at) <= _now():
@@ -729,6 +729,8 @@ class GiftIntentStore:
             char not in "0123456789abcdef" for char in payer[2:]
         ):
             raise GiftPurchaseBlocked("verified settlement does not identify a payer")
+        if payer == receiver:
+            raise GiftPurchaseBlocked("self-funding transfers cannot fund the independent purchase budget")
         if payer in policy.excluded_payers:
             raise GiftPurchaseBlocked("owner or internal payer is excluded from earned gift budget")
         tx_hash = str(proof.get("tx_hash") or "").lower()
@@ -787,6 +789,24 @@ class GiftIntentStore:
                 self._db.execute("ROLLBACK")
                 raise
         return self.earned_budget_summary()
+
+    def credit_settled_transaction(self, tx_hash: str) -> dict[str, Any]:
+        """Independently prove a Base mainnet USDC settlement before crediting funds.
+
+        This method accepts only a transaction hash. It fetches the receipt,
+        block and EIP-3009 evidence from public RPC; caller-supplied proof JSON
+        is never accepted at the API boundary.
+        """
+        policy = self.get_budget_builder_policy()
+        if policy is None:
+            raise GiftPurchaseBlocked("no active earned-budget policy")
+        if tx_hash == "" or len(tx_hash) != 66 or not tx_hash.startswith("0x") or any(
+            char not in "0123456789abcdefABCDEF" for char in tx_hash[2:]
+        ):
+            raise GiftError("transaction hash must be 0x followed by 64 hexadecimal characters")
+        from agentz.integrations.settlement_proof import http_rpc, prove_settlement
+        proof = prove_settlement(tx_hash, http_rpc(), pay_to=policy.pay_to)
+        return self._credit_verified_settlement_evidence(proof)
 
     def earned_budget_summary(self) -> dict[str, Any]:
         policy = self.get_budget_builder_policy()
@@ -1023,6 +1043,42 @@ class GiftIntentStore:
                 raise
         return self.get(intent_id)
 
+    def invalidate_changed_policy(self, intent_id: str, current_policy_snapshot: str) -> bool:
+        """Invalidate approvals if the fresh merchant policy page has changed."""
+        if not isinstance(current_policy_snapshot, str) or not current_policy_snapshot.strip():
+            raise GiftPurchaseBlocked("fresh return-policy page snapshot required")
+        current_hash = _sha256(current_policy_snapshot)
+        with self._lock:
+            row = self._db.execute("SELECT * FROM gift_intents WHERE intent_id=?", (intent_id,)).fetchone()
+            if row is None:
+                raise GiftError("gift intent not found")
+            if row["state"] in {"purchasing", "purchased"}:
+                raise GiftPurchaseBlocked("cannot replace return-policy evidence after checkout has begun")
+            if current_hash == row["return_policy_sha256"]:
+                return False
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute(
+                    """
+                    UPDATE gift_intents SET return_policy_snapshot=?,return_policy_sha256=?,
+                        returnability_state='unreviewed',return_window_days=NULL,
+                        full_total_refund=0,free_return_shipping=0,no_restocking_fee=0,
+                        no_final_sale=0,state='proposed',approval_mode=NULL,
+                        approved_total_minor=NULL,approved_at=NULL,mandate_id=NULL,
+                        budget_policy_fingerprint=NULL
+                    WHERE intent_id=?
+                    """,
+                    (current_policy_snapshot, current_hash, intent_id),
+                )
+                self._audit(intent_id, "return_policy_changed_approval_revoked", {
+                    "previous_sha256": row["return_policy_sha256"], "current_sha256": current_hash,
+                })
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+        return True
+
     def claim_purchase(self, intent_id: str) -> GiftIntent:
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
@@ -1117,6 +1173,7 @@ def execute_gift_purchase(
     intent_id: str,
     *,
     adapter: GiftCheckoutAdapter | None = None,
+    current_policy_snapshot: str | None = None,
 ) -> GiftIntent:
     """Purchase only through a reviewed external payment adapter.
 
@@ -1128,6 +1185,10 @@ def execute_gift_purchase(
         raise GiftPurchaseAdapterUnavailable(
             "no approved tokenized checkout adapter is configured; no payment was attempted"
         )
+    if not isinstance(current_policy_snapshot, str) or not current_policy_snapshot.strip():
+        raise GiftPurchaseBlocked("fresh merchant return-policy snapshot is required immediately before checkout")
+    if store.invalidate_changed_policy(intent_id, current_policy_snapshot):
+        raise GiftPurchaseBlocked("merchant return policy changed; previous approvals revoked and owner review required")
     intent = store.get(intent_id)
     if intent.state != "approved" or intent.approved_total_minor != intent.total_minor:
         raise GiftPurchaseBlocked("a single-item approval or active standing mandate is required")
