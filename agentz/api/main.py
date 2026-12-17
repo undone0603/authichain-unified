@@ -848,3 +848,109 @@ async def api_execute_gift_purchase(intent_id: str):
         raise HTTPException(status_code=403, detail=str(exc))
 
 
+
+
+class GiftBudgetBuilderInput(BaseModel):
+    pay_to: str
+    allocation_bps: int
+    max_total_usd: Any
+    max_per_gift_usd: Any
+    max_gifts: int
+    merchant_allowlist: List[str]
+    policy_hash_allowlist: List[str]
+    excluded_payers: List[str] = []
+    min_confirmations: int = 64
+    expires_at: str
+
+
+class GiftSettlementCreditInput(BaseModel):
+    tx_hash: str
+
+
+@app.post("/gifts/budget-builder", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_set_gift_budget_builder(data: GiftBudgetBuilderInput):
+    """Owner defines how much verified external income AgentZ may allocate to gifts."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    try:
+        with GiftIntentStore() as store:
+            policy = store.set_budget_builder_policy(**data.model_dump())
+            return {
+                "active": policy.active,
+                "policy_fingerprint": policy.policy_fingerprint,
+                "pay_to": policy.pay_to,
+                "allocation_percent": f"{policy.allocation_bps / 100:.2f}",
+                "max_total_usd": f"{policy.max_total_minor / 100:.2f}",
+                "max_per_gift_usd": f"{policy.max_per_gift_minor / 100:.2f}",
+                "max_gifts": policy.max_gifts,
+                "merchant_allowlist": sorted(policy.merchant_allowlist),
+                "policy_hash_allowlist": sorted(policy.policy_hash_allowlist),
+                "excluded_payers": sorted(policy.excluded_payers),
+                "min_confirmations": policy.min_confirmations,
+                "expires_at": policy.expires_at,
+                "funding_source": "verified external Base USDC EIP-3009 settlements",
+            }
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/gifts/budget-builder", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_get_gift_budget_builder():
+    from agentz.core.gift_concierge import GiftIntentStore
+    with GiftIntentStore() as store:
+        policy = store.get_budget_builder_policy()
+        summary = store.earned_budget_summary()
+        if policy is None:
+            return {"active": False, **summary}
+        return {
+            "active": policy.active,
+            "policy_fingerprint": policy.policy_fingerprint,
+            "pay_to": policy.pay_to,
+            "allocation_percent": f"{policy.allocation_bps / 100:.2f}",
+            "max_total_usd": f"{policy.max_total_minor / 100:.2f}",
+            "max_per_gift_usd": f"{policy.max_per_gift_minor / 100:.2f}",
+            "max_gifts": policy.max_gifts,
+            "merchant_allowlist": sorted(policy.merchant_allowlist),
+            "policy_hash_allowlist": sorted(policy.policy_hash_allowlist),
+            "excluded_payers": sorted(policy.excluded_payers),
+            "min_confirmations": policy.min_confirmations,
+            "expires_at": policy.expires_at,
+            **summary,
+        }
+
+
+@app.post("/gifts/budget-builder/disable", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_disable_gift_budget_builder():
+    from agentz.core.gift_concierge import GiftIntentStore
+    with GiftIntentStore() as store:
+        store.disable_budget_builder()
+        return {"active": False, "available_usd": "0.00"}
+
+
+@app.post("/gifts/budget/credit-settlement", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_credit_gift_budget_settlement(data: GiftSettlementCreditInput):
+    """Verify a real Base receipt independently from a tx hash before crediting budget."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    try:
+        with GiftIntentStore() as store:
+            summary = await run_in_threadpool(store.credit_settled_transaction, data.tx_hash)
+            return summary
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (RuntimeError, OSError, TimeoutError) as exc:
+        raise HTTPException(status_code=503, detail="Settlement verification unavailable; no budget credited.") from exc
+
+
+@app.post("/gifts/intents/{intent_id}/authorize-from-earned-budget", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_authorize_gift_from_earned_budget(intent_id: str):
+    """AgentZ reserves a gift within the remaining independently earned budget."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError, GiftPurchaseBlocked
+    try:
+        with GiftIntentStore() as store:
+            intent = store.authorize_from_earned_budget(intent_id)
+            return intent.to_dict()
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except GiftPurchaseBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
+
