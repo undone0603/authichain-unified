@@ -228,3 +228,133 @@ class GiftConciergeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_earned_budget_only_credits_synthetic_verified_external_settlement(self):
+        intent = self.create_intent(item="8.00")
+        self.review(intent)
+        pay_to = "0x" + "b" * 40
+        payer = "0x" + "c" * 40
+        expiry = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+        policy = self.store.set_budget_builder_policy(
+            pay_to=pay_to,
+            allocation_bps=2000,
+            max_total_usd="25.00",
+            max_per_gift_usd="10.00",
+            max_gifts=3,
+            merchant_allowlist=["shop.example"],
+            policy_hash_allowlist=[intent.return_policy_sha256],
+            excluded_payers=[],
+            approved_payers=[payer],
+            min_confirmations=64,
+            expires_at=expiry,
+        )
+        self.assertTrue(policy.active)
+        synthetic_proof = {
+            "proven": True,
+            "chain": "base (eip155:8453)",
+            "pay_to": pay_to,
+            "payer": payer,
+            "tx_hash": "0x" + "1" * 64,
+            "block_number": 123456,
+            "block_hash": "0x" + "2" * 64,
+            "confirmations": 64,
+            "amount_usdc": 50.0,
+            "checks": {
+                "receipt_status_success": True,
+                "block_hash_matches": True,
+                "single_usdc_transfer_to_pay_to": True,
+                "eip3009_authorization_used_by_payer": True,
+            },
+        }
+        summary = self.store._credit_verified_settlement_evidence(synthetic_proof)
+        self.assertEqual(summary["earned_budget_usd"], "10.00")
+        self.assertEqual(summary["available_usd"], "10.00")
+        reserved = self.store.authorize_from_earned_budget(intent.intent_id)
+        self.assertEqual(reserved.state, "approved")
+        self.assertEqual(reserved.approval_mode, "earned_budget")
+        self.assertEqual(
+            self.store.earned_budget_summary()["available_usd"],
+            "2.00",
+        )
+
+    def test_earned_budget_rejects_duplicate_or_synthetic_unverified_proof(self):
+        intent = self.create_intent(item="8.00")
+        self.review(intent)
+        pay_to = "0x" + "b" * 40
+        payer = "0x" + "c" * 40
+        expiry = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+        self.store.set_budget_builder_policy(
+            pay_to=pay_to,
+            allocation_bps=2000,
+            max_total_usd="25.00",
+            max_per_gift_usd="10.00",
+            max_gifts=3,
+            merchant_allowlist=["shop.example"],
+            policy_hash_allowlist=[intent.return_policy_sha256],
+            excluded_payers=[],
+            approved_payers=[payer],
+            min_confirmations=64,
+            expires_at=expiry,
+        )
+        proof = {
+            "proven": True,
+            "chain": "base (eip155:8453)",
+            "pay_to": pay_to,
+            "payer": payer,
+            "tx_hash": "0x" + "3" * 64,
+            "block_number": 123456,
+            "block_hash": "0x" + "4" * 64,
+            "confirmations": 64,
+            "amount_usdc": 50.0,
+            "checks": {
+                "receipt_status_success": True,
+                "block_hash_matches": True,
+                "single_usdc_transfer_to_pay_to": True,
+                "eip3009_authorization_used_by_payer": True,
+            },
+        }
+        self.store._credit_verified_settlement_evidence(proof)
+        with self.assertRaises(GiftPurchaseBlocked):
+            self.store._credit_verified_settlement_evidence(proof)
+        invalid = dict(proof, tx_hash="0x" + "5" * 64, proven=False)
+        with self.assertRaises(GiftPurchaseBlocked):
+            self.store._credit_verified_settlement_evidence(invalid)
+
+    def test_earned_budget_rejects_payer_outside_owner_allowlist(self):
+        intent = self.create_intent(item="8.00")
+        self.review(intent)
+        pay_to = "0x" + "b" * 40
+        expiry = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+        self.store.set_budget_builder_policy(
+            pay_to=pay_to,
+            allocation_bps=2000,
+            max_total_usd="25.00",
+            max_per_gift_usd="10.00",
+            max_gifts=3,
+            merchant_allowlist=["shop.example"],
+            policy_hash_allowlist=[intent.return_policy_sha256],
+            excluded_payers=[],
+            approved_payers=["0x" + "c" * 40],
+            min_confirmations=64,
+            expires_at=expiry,
+        )
+        proof = {
+            "proven": True,
+            "chain": "base (eip155:8453)",
+            "pay_to": pay_to,
+            "payer": "0x" + "d" * 40,
+            "tx_hash": "0x" + "6" * 64,
+            "block_number": 123456,
+            "block_hash": "0x" + "7" * 64,
+            "confirmations": 64,
+            "amount_usdc": 50.0,
+            "checks": {
+                "receipt_status_success": True,
+                "block_hash_matches": True,
+                "single_usdc_transfer_to_pay_to": True,
+                "eip3009_authorization_used_by_payer": True,
+            },
+        }
+        with self.assertRaises(GiftPurchaseBlocked):
+            self.store._credit_verified_settlement_evidence(proof)
