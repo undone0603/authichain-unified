@@ -988,8 +988,19 @@ export async function persistCoffeeReceiptForPaidSession(
       ) {
         throw new Error("stored coffee receipt failed independent signature or payment binding checks");
       }
+      return existing;
     }
-    return existing;
+    if (
+      existing.status === "paid_unbound" &&
+      !parseCoffeeReceiptPrivateJwk(env.COFFEE_RECEIPT_PRIVATE_JWK)
+    ) {
+      return existing;
+    }
+    if (existing.status !== "paid_unbound") {
+      throw new Error("stored coffee receipt has an unsupported status");
+    }
+    // A previously verified payment may be upgraded after the owner binds a
+    // live receipt key. The same deterministic receipt ID is retained.
   }
 
   const issuedAt = new Date(Number(session.created) * 1000).toISOString();
