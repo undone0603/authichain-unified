@@ -23,18 +23,10 @@
 
 export class RateLimiter {
   private readonly state: DurableObjectState;
+  private coffeeReceiptSchemaReady = false;
 
   constructor(state: DurableObjectState, _env: unknown) {
     this.state = state;
-    // Same SQLite-backed Durable Object namespace also serializes one
-    // append-once receipt per logical payment. Receipt IDs use a disjoint
-    // object-name prefix, so they cannot collide with rate-limit instances.
-    this.state.storage.sql.exec(
-      `CREATE TABLE IF NOT EXISTS coffee_receipts (
-        receipt_id TEXT PRIMARY KEY,
-        record_json TEXT NOT NULL
-      )`
-    );
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -56,6 +48,15 @@ export class RateLimiter {
   }
 
   private async handleCoffeeReceipt(request: Request): Promise<Response> {
+    if (!this.coffeeReceiptSchemaReady) {
+      this.state.storage.sql.exec(
+        `CREATE TABLE IF NOT EXISTS coffee_receipts (
+          receipt_id TEXT PRIMARY KEY,
+          record_json TEXT NOT NULL
+        )`
+      );
+      this.coffeeReceiptSchemaReady = true;
+    }
     if (request.method !== "POST") {
       return Response.json({ error: "method_not_allowed" }, { status: 405 });
     }
