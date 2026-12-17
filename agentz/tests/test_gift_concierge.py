@@ -261,6 +261,46 @@ if __name__ == "__main__":
     unittest.main()
 
 
+    def test_active_budget_reuses_only_exact_owner_reviewed_merchant_policy(self):
+        first = self.create_intent(item="8.00")
+        self.review(first)
+        expiry = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+        self.store.set_budget_builder_policy(
+            pay_to="0x" + "b" * 40,
+            allocation_bps=1000,
+            max_total_usd="25.00",
+            max_per_gift_usd="10.00",
+            max_gifts=3,
+            merchant_allowlist=["shop.example"],
+            policy_hash_allowlist=[first.return_policy_sha256],
+            excluded_payers=[],
+            approved_payers=["0x" + "c" * 40],
+            min_confirmations=64,
+            expires_at=expiry,
+        )
+        second = self.create_intent(item="7.00")
+        self.assertEqual(second.returnability_state, "approved")
+        self.assertEqual(second.return_window_days, 30)
+        self.assertTrue(second.full_total_refund)
+        self.assertTrue(second.free_return_shipping)
+        self.assertTrue(second.no_restocking_fee)
+        self.assertTrue(second.no_final_sale)
+
+        changed_policy = "<h1>Returns changed</h1><p>Terms not reviewed.</p>"
+        unapproved = self.store.create(
+            title="Changed policy item",
+            product_url="https://shop.example/product/new",
+            product_snapshot="<h1>New item</h1>",
+            product_snapshot_sha256=_sha256("<h1>New item</h1>"),
+            item_price_usd="5.00",
+            shipping_usd="0.00",
+            tax_usd="0.00",
+            return_policy_url="https://shop.example/returns",
+            return_policy_snapshot=changed_policy,
+            return_policy_sha256=_sha256(changed_policy),
+        )
+        self.assertEqual(unapproved.returnability_state, "unreviewed")
+
     def test_earned_budget_only_credits_synthetic_verified_external_settlement(self):
         intent = self.create_intent(item="8.00")
         self.review(intent)
