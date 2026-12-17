@@ -27,7 +27,7 @@ function getAdmin() {
  * an immutable on-chain record of a batch moving through the licensed supply
  * chain.
  *
- * Query params: event_type, cert_id, verified (true|false), limit (<=100), offset
+ * Query params: event_type, cert_id, limit (<=100), offset. Only published verified rows are public.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -36,19 +36,19 @@ export async function GET(req: NextRequest) {
     const offset = Math.max(parseInt(sp.get('offset') || '0', 10) || 0, 0);
     const eventType = sp.get('event_type');
     const certId = sp.get('cert_id');
-    const verifiedParam = sp.get('verified');
 
     const admin = getAdmin();
     let query = admin
       .from('product_events')
       .select('id, cert_id, event_type, location, blockchain_tx, verified, occurred_at', { count: 'exact' })
       .in('event_type', STRAIN_EVENT_TYPES)
+      .eq('publication_status', 'published')
+      .eq('verified', true)
       .order('occurred_at', { ascending: false })
       .range(offset, offset + limit - 1);
 
     if (eventType && STRAIN_EVENT_TYPES.includes(eventType)) query = query.eq('event_type', eventType);
     if (certId) query = query.eq('cert_id', certId);
-    if (verifiedParam !== null) query = query.eq('verified', verifiedParam === 'true');
 
     const { data, count, error } = await query;
     if (error) throw error;
