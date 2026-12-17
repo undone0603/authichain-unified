@@ -99,6 +99,21 @@ class GiftMandate:
     active: bool
 
 
+@dataclass(frozen=True)
+class GiftBudgetBuilderPolicy:
+    pay_to: str
+    allocation_bps: int
+    max_total_minor: int
+    max_per_gift_minor: int
+    max_gifts: int
+    merchant_allowlist: frozenset[str]
+    policy_hash_allowlist: frozenset[str]
+    excluded_payers: frozenset[str]
+    min_confirmations: int
+    expires_at: str
+    active: bool
+
+
 class GiftCheckoutAdapter(Protocol):
     """Separate payment executor; browser code cannot implement this interface.
 
@@ -338,6 +353,36 @@ class GiftIntentStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_gift_intents_mandate_state
                     ON gift_intents(mandate_id, state);
+                CREATE TABLE IF NOT EXISTS gift_budget_builder_policy (
+                    policy_id INTEGER PRIMARY KEY CHECK (policy_id = 1),
+                    pay_to TEXT NOT NULL,
+                    allocation_bps INTEGER NOT NULL,
+                    max_total_minor INTEGER NOT NULL,
+                    max_per_gift_minor INTEGER NOT NULL,
+                    max_gifts INTEGER NOT NULL,
+                    merchant_allowlist TEXT NOT NULL,
+                    policy_hash_allowlist TEXT NOT NULL,
+                    excluded_payers TEXT NOT NULL,
+                    min_confirmations INTEGER NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    active INTEGER NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS gift_budget_credits (
+                    tx_hash TEXT PRIMARY KEY,
+                    payer TEXT NOT NULL,
+                    pay_to TEXT NOT NULL,
+                    amount_usdc TEXT NOT NULL,
+                    gross_minor INTEGER NOT NULL,
+                    allocation_minor INTEGER NOT NULL,
+                    block_number INTEGER NOT NULL,
+                    block_hash TEXT NOT NULL,
+                    confirmations INTEGER NOT NULL,
+                    proof_sha256 TEXT NOT NULL,
+                    credited_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_gift_budget_credits_credited
+                    ON gift_budget_credits(credited_at);
                 """
             )
         if raw_path != ":memory:":
