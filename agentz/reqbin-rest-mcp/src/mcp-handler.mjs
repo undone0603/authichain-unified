@@ -1,3 +1,4 @@
+import { executeA2AProbe, executeA2ASendMessage } from "./a2a-client.mjs";
 import {
   executeHttpRequest,
   executeMcpProbe,
@@ -6,7 +7,7 @@ import {
 
 export const SERVER_INFO = {
   name: "reqbin-rest",
-  version: "1.0.0",
+  version: "1.1.0",
 };
 
 export const TOOLS = [
@@ -37,8 +38,8 @@ export const TOOLS = [
   {
     name: "mcp_probe",
     description:
-      "Probe a remote MCP Streamable-HTTP/JSON-RPC 2.0 endpoint (GET discovery, initialize, tools/list, and optional tools/call).",
-    annotations: { readOnlyHint: true, destructiveHint: false },
+      "Probe a remote MCP Streamable-HTTP/JSON-RPC 2.0 endpoint (GET discovery, initialize, tools/list, and optional tools/call). tools/call invokes a remote tool and may cause remote side effects.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     inputSchema: {
       type: "object",
       properties: {
@@ -54,6 +55,40 @@ export const TOOLS = [
         timeoutMs: { type: "number", default: 15000 },
       },
       required: ["url"],
+    },
+  },
+  {
+    name: "a2a_probe",
+    description:
+      "Read and validate a public A2A Agent Card from an exact host in A2A_ALLOWED_HOSTS. Discovery only: requires HTTPS, rejects redirects and cross-origin interfaces, and does not send an A2A task.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentBaseUrl: { type: "string", description: "HTTPS origin only, e.g. https://yariinfotech.com" },
+        timeoutMs: { type: "number", default: 10000 },
+      },
+      required: ["agentBaseUrl"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "a2a_send_message",
+    description:
+      "Send exactly one outbound A2A 1.0 JSON-RPC SendMessage to an exact allowlisted HTTPS origin. Fetches the Agent Card first, requires an advertised skill plus exact A2A_SKILL_ALLOWLIST permission, and requires explicit confirmation fields. This creates remote conversation/task state.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentBaseUrl: { type: "string", description: "HTTPS origin only, e.g. https://yariinfotech.com" },
+        skillId: { type: "string", description: "Exact skill id currently advertised by the Agent Card" },
+        text: { type: "string", minLength: 1, maxLength: 4000, description: "The exact message to send; must be reviewed by the owner" },
+        confirmExternalSend: { type: "boolean", const: true, description: "Must be true to authorize this one message" },
+        confirmation: { type: "string", const: "SEND_ONE_A2A_MESSAGE", description: "Exact confirmation token after reviewing recipient and message" },
+        timeoutMs: { type: "number", default: 10000 },
+      },
+      required: ["agentBaseUrl", "skillId", "text", "confirmExternalSend", "confirmation"],
+      additionalProperties: false,
     },
   },
   {
@@ -112,6 +147,12 @@ export async function dispatchToolCall(name, args, env = {}, fetchImpl = globalT
   }
   if (name === "mcp_probe") {
     return executeMcpProbe(args, env, fetchImpl);
+  }
+  if (name === "a2a_probe") {
+    return executeA2AProbe(args, env, fetchImpl);
+  }
+  if (name === "a2a_send_message") {
+    return executeA2ASendMessage(args, env, fetchImpl);
   }
   if (name === "batch_health_check") {
     return executeBatchHealthCheck(args, env, fetchImpl);

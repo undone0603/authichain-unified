@@ -6,6 +6,8 @@ compatibility_flags = ["nodejs_compat"]
 [vars]
 ALLOW_INSECURE_HTTP = "false"
 REQBIN_ALLOWLIST = ""
+A2A_ALLOWED_HOSTS = ""
+A2A_SKILL_ALLOWLIST = ""
 
 # Optional: set via `wrangler secret put REQBIN_BEARER_TOKEN`
 # Optional: bind to a custom route on authichain.com
