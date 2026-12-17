@@ -72,3 +72,50 @@ while preserving TLS hostname verification. It blocks redirects and cross-origin
 Agent Card interfaces. The current Agent Card is re-fetched immediately before a
 send; the advertised skill and exact host:skill allowlist must match. A remote
 task receipt is still not proof of completion or commercial acceptance.
+
+
+## Guarded external MCP connections
+
+AgentZ accepts a verified MCP Server Card URL from a catalog or ARD result. The
+endpoint is not trusted solely because a finder returned it.
+
+Read-only discovery:
+
+\`\`\`bash
+MCP_ALLOWED_HOSTS=partner.example
+python -m agentz.cli mcp discover https://partner.example/mcp/server-card
+\`\`\`
+
+For a particular tool, configure one exact host:tool allowlist entry:
+
+\`\`\`bash
+MCP_ALLOWED_HOSTS=partner.example
+MCP_TOOL_ALLOWLIST=partner.example:get_services
+python -m agentz.cli mcp call https://partner.example/mcp/server-card \\
+  --tool get_services \\
+  --arguments '{}'
+\`\`\`
+
+The client re-fetches the card, checks the server's live identity/version via
+\`initialize\`, and gets a fresh \`tools/list\` before the call. It validates the
+arguments against the live schema. The HTTPS connection is pinned to the public
+IP validated for the card origin; the original DNS hostname remains the TLS
+verification name. Redirects and cross-origin remotes are refused.
+
+Only tools marked \`readOnlyHint: true\` and \`destructiveHint: false\` can run
+without a one-call confirmation, and they still require the exact host:tool
+allowlist. Any other tool requires explicit one-call confirmation:
+
+\`\`\`bash
+MCP_ALLOWED_HOSTS=partner.example
+MCP_TOOL_ALLOWLIST=partner.example:submit_purchase_order
+python -m agentz.cli mcp call https://partner.example/mcp/server-card \\
+  --tool submit_purchase_order \\
+  --arguments '{"purchase_order_id":"PO-123"}' \\
+  --call \\
+  --confirmation CALL_ONE_MCP_TOOL
+\`\`\`
+
+Allowlist entries default empty. A remote MCP result is recorded as an
+invocation response, not as independent acceptance, delivery acceptance,
+commercial commitment, or settlement.
