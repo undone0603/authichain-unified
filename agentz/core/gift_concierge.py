@@ -1042,6 +1042,25 @@ class GiftIntentStore:
                         raise GiftPurchaseBlocked("return policy is no longer authorized")
                     if not _merchant_domain_allowed(row["merchant"], mandate.merchant_allowlist):
                         raise GiftPurchaseBlocked("merchant is no longer authorized")
+                elif row["approval_mode"] == "earned_budget":
+                    policy = self.get_budget_builder_policy()
+                    if (
+                        not policy or not policy.active
+                        or row["budget_policy_fingerprint"] != policy.policy_fingerprint
+                        or datetime.fromisoformat(policy.expires_at) <= _now()
+                    ):
+                        raise GiftPurchaseBlocked("earned-budget authority is no longer active")
+                    if row["total_minor"] > policy.max_per_gift_minor:
+                        raise GiftPurchaseBlocked("gift exceeds the active per-item cap")
+                    if row["return_policy_sha256"] not in policy.policy_hash_allowlist:
+                        raise GiftPurchaseBlocked("return policy is no longer authorized")
+                    if not _merchant_domain_allowed(row["merchant"], policy.merchant_allowlist):
+                        raise GiftPurchaseBlocked("merchant is no longer authorized")
+                    summary = self.earned_budget_summary()
+                    if int(summary["reserved_or_spent_gifts"]) > policy.max_gifts:
+                        raise GiftPurchaseBlocked("earned-budget gift count exceeds its cap")
+                    if _money_minor(summary["reserved_or_spent_usd"], allow_zero=True) > _money_minor(summary["earned_budget_usd"], allow_zero=True):
+                        raise GiftPurchaseBlocked("earned budget no longer covers its approved reservations")
                 elif row["approval_mode"] != "single":
                     raise GiftPurchaseBlocked("purchase authorization type is invalid")
                 self._db.execute(
