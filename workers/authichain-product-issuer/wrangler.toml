@@ -1,0 +1,37 @@
+name = "authichain-product-issuer"
+main = "src/index.ts"
+compatibility_date = "2026-08-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+# This dedicated hostname is intentionally separate from AgentZ and the
+# central AuthiChain attestation signer. The route is source configuration
+# only; do not deploy until the owner grant and trust-registry activation pass.
+[[routes]]
+pattern = "product-issuer.authichain.com/*"
+zone_name = "authichain.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "authichain-db"
+database_id = "ebd8081b-ac13-485a-8b0e-a6cd9c0f7be5"
+migrations_dir = "migrations"
+
+[vars]
+PRODUCT_ISSUER_ID = "https://product-issuer.authichain.com"
+PRODUCT_ISSUER_NAME = "AuthiChain Remote Product Issuer"
+PRODUCT_ISSUER_DID = "did:web:product-issuer.authichain.com"
+PRODUCT_ISSUER_JWKS_URL = "https://product-issuer.authichain.com/.well-known/jwks.json"
+PRODUCT_ISSUER_ENABLED = "false"
+
+# Required secrets — set only after the owner root signs an exact capability
+# grant. Never reuse AUTHICHAIN_ATTESTATION_PRIVATE_KEY_B64 or AgentZ's key:
+#   PRODUCT_ISSUER_PRIVATE_KEY_B64
+#   PRODUCT_ISSUER_API_TOKEN
+#   PRODUCT_ISSUER_OWNER_ROOT_PUBLIC_JWK
+#   PRODUCT_ISSUER_AUTHORITY_JWS
+# Optional, pinned independent appraiser keys:
+#   PRODUCT_ISSUER_APPRAISER_JWKS
+
+[observability]
+enabled = true
