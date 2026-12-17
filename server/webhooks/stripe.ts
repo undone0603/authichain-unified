@@ -678,7 +678,8 @@ export interface StripeWebhookResult {
 export async function handleStripeWebhook(
   rawBody: Buffer,
   sig: string,
-  serviceOrderHandler: typeof handleServiceOrderPayment = handleServiceOrderPayment
+  serviceOrderHandler: typeof handleServiceOrderPayment = handleServiceOrderPayment,
+  coffeeSupportHandler?: (session: Stripe.Checkout.Session) => Promise<void>
 ): Promise<StripeWebhookResult> {
   const candidateSecrets = getWebhookSecretCandidates();
   if (candidateSecrets.length === 0) {
@@ -707,6 +708,22 @@ export async function handleStripeWebhook(
   }
 
   console.log(`[stripe-webhook] Received: ${event.type} (${event.id})`);
+
+  // Proof-of-Support receipts use a separate, idempotent KV ledger. Run this
+  // for first deliveries and retries; the deterministic session-derived key
+  // makes replay safe even if the broader webhook later retries.
+  if (
+    event.type === "checkout.session.completed" ||
+    event.type === "checkout.session.async_payment_succeeded"
+  ) {
+    const coffeeSession = event.data.object as Stripe.Checkout.Session;
+    if (
+      coffeeSession.metadata?.kind === "coffee_support" &&
+      coffeeSession.metadata?.sku === "proof_of_support_coffee"
+    ) {
+      await coffeeSupportHandler?.(coffeeSession);
+    }
+  }
 
   const supabase = await getWebhookSupabase();
   const sessionId = checkoutSessionIdFromEvent(event);
