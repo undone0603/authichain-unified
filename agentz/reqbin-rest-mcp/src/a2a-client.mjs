@@ -90,9 +90,12 @@ async function readNextChunk(reader, signal) {
   const abortPromise = new Promise((_, reject) => {
     onAbort = () => {
       const reason = abortReason();
-      // Cancellation is best-effort; the race below guarantees the read returns.
-      void reader.cancel(reason).catch(() => {});
+      // Reject the timeout race before cancellation can resolve reader.read()
+      // as a normal end-of-stream. Defer cancellation until rejection is queued.
       reject(reason);
+      queueMicrotask(() => {
+        void reader.cancel(reason).catch(() => {});
+      });
     };
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();

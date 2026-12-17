@@ -124,7 +124,7 @@ test("MCP tools expose A2A discovery as read-only and sending as separately conf
 });
 
 
-test("A2A body timeout aborts a stream that does not propagate the fetch signal", async () => {
+test("A2A body timeout rejects a complete-looking JSON chunk from an uncooperative stream", async () => {
   let cancelCalled = false;
   let fetchReturnedHeaders = false;
   const started = Date.now();
@@ -134,8 +134,9 @@ test("A2A body timeout aborts a stream that does not propagate the fetch signal"
     async () => {
       const response = new Response(new ReadableStream({
         start(controller) {
-          // Deliver headers and one byte, then leave the body read pending.
-          controller.enqueue(new TextEncoder().encode("{"));
+          // The bytes form valid JSON, but the stream deliberately never closes.
+          // A normal reader.cancel() can resolve the pending read as { done: true }.
+          controller.enqueue(new TextEncoder().encode(JSON.stringify(CARD)));
         },
         cancel() {
           cancelCalled = true;
