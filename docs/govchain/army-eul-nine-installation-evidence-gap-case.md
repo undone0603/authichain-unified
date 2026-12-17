@@ -103,6 +103,6 @@ The report's job is to tell an offeror where evidence is missing, who is qualifi
 - FERC interconnection explanation: https://ferc.gov/explainer-interconnection-notice-proposed-rulemaking
 - EPA CWA Section 404: https://www.epa.gov/cwa-404/section-404-permit-program
 - USFWS ESA Section 7: https://www.fws.gov/laws/endangered-species-act/section-7
-- 10 U.S.C. § 2667: https://uscode.house.gov/uscode-cgi/fastweb.exe?getdoc+uscview+t09t12+1206+1++%2810%29%20%20AND%20%28%2810%29%20%29%20%20%20%20%20%20%20%20%20
+- 10 U.S.C. § 2667: https://uscode.house.gov/us/usc/t10/s2667/
 
 **Research limitation:** SAM.gov's live page rendered no readable lines in this session; site facts and Q&A text were read from secondary indexed document summaries. A customer-ready report must retrieve and hash the controlling official PDFs and reconcile all dates before release.
