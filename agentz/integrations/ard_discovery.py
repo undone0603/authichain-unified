@@ -14,11 +14,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+# The Hugging Face Discover endpoint is published in Hugging Face's official
+# ARD launch documentation. Do not add a finder here until its operator
+# publishes the endpoint, schema, and terms in primary documentation.
 PROVIDERS: dict[str, str] = {
-    "github": "https://agentfinder.github.com/api/v1/search",
     "huggingface": "https://huggingface-hf-discover.hf.space/search",
-    "ora": "https://ora.ai/api/ard/search",
-    "desvela": "https://registry.desvela.dev/search",
 }
 DEFAULT_PROVIDERS = tuple(PROVIDERS)
 DEFAULT_AUDIT_PATH = Path(__file__).resolve().parents[1] / "logs" / "ard-events.jsonl"
@@ -61,7 +61,6 @@ def _request_payload(query: str, page_size: int) -> dict[str, Any]:
             "text": clean,
             "filter": {"type": list(ARD_RESOURCE_TYPES)},
         },
-        "federation": "referrals",
         "pageSize": size,
     }
 
