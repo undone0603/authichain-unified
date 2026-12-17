@@ -254,7 +254,6 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     """Discover an external MCP server or call one exact allowlisted tool."""
     from agentz.integrations.mcp_client import (
         MCPClientError,
-        MCP_TOOL_CONFIRMATION,
         call_mcp_tool,
         discover_mcp_server,
     )
