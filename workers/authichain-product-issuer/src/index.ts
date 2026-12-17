@@ -301,7 +301,13 @@ function validSubject(value: unknown): value is Record<string, unknown> {
   return true;
 }
 
-function decodeEvidence(value: unknown): Array<Record<string, unknown>> | null {
+async function sha256Bytes(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return "sha256:" + Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function decodeEvidence(value: unknown): Promise<Array<Record<string, unknown>> | null> {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_EVIDENCE) return null;
   const output: Array<Record<string, unknown>> = [];
   let totalBytes = 0;
@@ -330,7 +336,7 @@ function decodeEvidence(value: unknown): Array<Record<string, unknown>> | null {
     output.push({
       id: evidence.id,
       type: evidence.type,
-      digest: "sha256:" + Array.from(new Uint8Array(bytes)).map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+      digest: await sha256Bytes(bytes),
       bytes: bytes.length,
       ...(typeof evidence.uri === "string" ? { uri: evidence.uri } : {}),
     });
@@ -408,7 +414,7 @@ async function issue(request: Request, env: Env): Promise<Response> {
     return reply({ error: "attestation_id, idempotency_key, subject, evidence, and appraisal_jws are required and must be valid" }, 400);
   }
 
-  const evidence = decodeEvidence(body.evidence);
+  const evidence = await decodeEvidence(body.evidence);
   if (!evidence) {
     return reply({ error: "evidence must contain 1-50 base64 artifacts; each artifact is hashed by the issuer (512 KiB each, 4 MiB total)" }, 400);
   }
