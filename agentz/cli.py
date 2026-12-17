@@ -419,7 +419,7 @@ def build_parser() -> argparse.ArgumentParser:
     ard_search = ard_sub.add_parser("search", help="Search allowlisted external ARD finders")
     ard_search.add_argument("query", help="Natural-language capability query")
     ard_search.add_argument(
-        "--providers", nargs="+", choices=["github", "huggingface", "ora", "desvela"],
+        "--providers", nargs="+", choices=["huggingface"],
         default=None, help="Finder set (default: all configured public finders)",
     )
     ard_search.add_argument(
