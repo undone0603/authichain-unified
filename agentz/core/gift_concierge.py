@@ -110,6 +110,7 @@ class GiftBudgetBuilderPolicy:
     merchant_allowlist: frozenset[str]
     policy_hash_allowlist: frozenset[str]
     excluded_payers: frozenset[str]
+    approved_payers: frozenset[str]
     min_confirmations: int
     expires_at: str
     active: bool
@@ -366,6 +367,7 @@ class GiftIntentStore:
                     merchant_allowlist TEXT NOT NULL,
                     policy_hash_allowlist TEXT NOT NULL,
                     excluded_payers TEXT NOT NULL,
+                    approved_payers TEXT NOT NULL DEFAULT '[]',
                     min_confirmations INTEGER NOT NULL,
                     expires_at TEXT NOT NULL,
                     active INTEGER NOT NULL,
@@ -394,6 +396,11 @@ class GiftIntentStore:
             }
             if "budget_policy_fingerprint" not in columns:
                 self._db.execute("ALTER TABLE gift_intents ADD COLUMN budget_policy_fingerprint TEXT")
+            policy_columns = {
+                row["name"] for row in self._db.execute("PRAGMA table_info(gift_budget_builder_policy)").fetchall()
+            }
+            if "approved_payers" not in policy_columns:
+                self._db.execute("ALTER TABLE gift_budget_builder_policy ADD COLUMN approved_payers TEXT NOT NULL DEFAULT '[]'")
         if raw_path != ":memory:":
             try:
                 os.chmod(raw_path, 0o600)
@@ -574,6 +581,7 @@ class GiftIntentStore:
         merchant_allowlist: list[str],
         policy_hash_allowlist: list[str],
         excluded_payers: list[str],
+        approved_payers: list[str],
         min_confirmations: int,
         expires_at: str,
     ) -> GiftBudgetBuilderPolicy:
@@ -611,6 +619,18 @@ class GiftIntentStore:
             ):
                 raise GiftError("excluded_payers must contain valid EVM addresses")
             excluded.add(address)
+        if not isinstance(approved_payers, list) or not approved_payers:
+            raise GiftError("approved_payers must allowlist at least one external customer wallet")
+        approved: set[str] = set()
+        for value in approved_payers:
+            address = str(value or "").lower()
+            if len(address) != 42 or not address.startswith("0x") or any(
+                char not in "0123456789abcdef" for char in address[2:]
+            ):
+                raise GiftError("approved_payers must contain valid EVM addresses")
+            if address == receiver or address in excluded:
+                raise GiftError("approved payer must be external and not excluded")
+            approved.add(address)
         if not isinstance(min_confirmations, int) or not 64 <= min_confirmations <= 10000:
             raise GiftError("min_confirmations must be 64-10000")
         expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
@@ -635,7 +655,7 @@ class GiftIntentStore:
                 "max_total_minor": budget, "max_per_gift_minor": per_gift,
                 "max_gifts": max_gifts, "merchant_allowlist": sorted(merchants),
                 "policy_hash_allowlist": sorted(hashes), "excluded_payers": sorted(excluded),
-                "min_confirmations": min_confirmations,
+                "approved_payers": sorted(approved), "min_confirmations": min_confirmations,
                 "expires_at": expiry.astimezone(timezone.utc).isoformat(),
             }
             fingerprint = _sha256(json.dumps(policy_data, sort_keys=True, separators=(",", ":")))
@@ -647,13 +667,13 @@ class GiftIntentStore:
                     INSERT OR REPLACE INTO gift_budget_builder_policy (
                         policy_id,policy_fingerprint,pay_to,allocation_bps,max_total_minor,
                         max_per_gift_minor,max_gifts,merchant_allowlist,policy_hash_allowlist,
-                        excluded_payers,min_confirmations,expires_at,active,created_at
-                    ) VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        excluded_payers,approved_payers,min_confirmations,expires_at,active,created_at
+                    ) VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                     (
                         fingerprint, receiver, allocation_bps, budget, per_gift, max_gifts,
                         json.dumps(sorted(merchants)), json.dumps(sorted(hashes)),
-                        json.dumps(sorted(excluded)), min_confirmations,
+                        json.dumps(sorted(excluded)), json.dumps(sorted(approved)), min_confirmations,
                         policy_data["expires_at"], 1, _iso_now(),
                     ),
                 )
@@ -697,6 +717,7 @@ class GiftIntentStore:
             merchant_allowlist=frozenset(json.loads(row["merchant_allowlist"])),
             policy_hash_allowlist=frozenset(json.loads(row["policy_hash_allowlist"])),
             excluded_payers=frozenset(json.loads(row["excluded_payers"])),
+            approved_payers=frozenset(json.loads(row["approved_payers"])),
             min_confirmations=row["min_confirmations"],
             expires_at=row["expires_at"],
             active=bool(row["active"]),
@@ -733,6 +754,8 @@ class GiftIntentStore:
             raise GiftPurchaseBlocked("self-funding transfers cannot fund the independent purchase budget")
         if payer in policy.excluded_payers:
             raise GiftPurchaseBlocked("owner or internal payer is excluded from earned gift budget")
+        if payer not in policy.approved_payers:
+            raise GiftPurchaseBlocked("payer is not an owner-approved external customer wallet")
         tx_hash = str(proof.get("tx_hash") or "").lower()
         if len(tx_hash) != 66 or not tx_hash.startswith("0x") or any(
             char not in "0123456789abcdef" for char in tx_hash[2:]
