@@ -328,6 +328,7 @@ class GiftIntentStore:
                     approved_total_minor INTEGER,
                     approved_at TEXT,
                     mandate_id TEXT,
+                    budget_policy_fingerprint TEXT,
                     created_at TEXT NOT NULL,
                     purchase_reference TEXT,
                     payment_reference TEXT,
@@ -388,6 +389,11 @@ class GiftIntentStore:
                     ON gift_budget_credits(credited_at);
                 """
             )
+            columns = {
+                row["name"] for row in self._db.execute("PRAGMA table_info(gift_intents)").fetchall()
+            }
+            if "budget_policy_fingerprint" not in columns:
+                self._db.execute("ALTER TABLE gift_intents ADD COLUMN budget_policy_fingerprint TEXT")
         if raw_path != ":memory:":
             try:
                 os.chmod(raw_path, 0o600)
@@ -795,10 +801,10 @@ class GiftIntentStore:
                 """
                 SELECT COALESCE(SUM(total_minor),0) AS total, COUNT(*) AS items
                 FROM gift_intents
-                WHERE approval_mode='earned_budget' AND state IN ('approved','purchasing','purchased')
-                  AND created_at >= ?
+                WHERE approval_mode='earned_budget' AND budget_policy_fingerprint=?
+                  AND state IN ('approved','purchasing','purchased')
                 """,
-                (policy.expires_at,),
+                (policy.policy_fingerprint,),
             ).fetchone()
         earned = min(credited, policy.max_total_minor)
         used = int(reserved["total"])
@@ -850,9 +856,10 @@ class GiftIntentStore:
                 self._db.execute(
                     """
                     UPDATE gift_intents SET state='approved',approval_mode='earned_budget',
-                        approved_total_minor=?,approved_at=? WHERE intent_id=? AND state='proposed'
+                        approved_total_minor=?,approved_at=?,budget_policy_fingerprint=?
+                    WHERE intent_id=? AND state='proposed'
                     """,
-                    (row["total_minor"], _iso_now(), intent_id),
+                    (row["total_minor"], _iso_now(), policy.policy_fingerprint, intent_id),
                 )
                 if self._db.execute("SELECT changes()").fetchone()[0] != 1:
                     raise GiftPurchaseBlocked("gift proposal was concurrently authorized")
