@@ -97,7 +97,6 @@ export function hydrateProcessEnv(env?: Env) {
   if (!env) return;
   const copy: Array<[string, string | undefined]> = [
     ["STRIPE_SECRET_KEY", env.STRIPE_SECRET_KEY],
-    ["COFFEE_PAYMENT_LINK_URL", env.COFFEE_PAYMENT_LINK_URL],
     ["COFFEE_RECEIPT_PRIVATE_JWK", env.COFFEE_RECEIPT_PRIVATE_JWK],
     ["STRIPE_WEBHOOK_SECRET", env.STRIPE_WEBHOOK_SECRET],
     ["STRIPE_WEBHOOK_AUTHICHAIN_SECRET", env.STRIPE_WEBHOOK_AUTHICHAIN_SECRET],
@@ -380,8 +379,6 @@ app.get("/api/coffee/checkout", async c => {
   return coffeeCheckoutResponse(c.req.raw, {
     STRIPE_SECRET_KEY:
       c.env?.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY,
-    COFFEE_PAYMENT_LINK_URL:
-      c.env?.COFFEE_PAYMENT_LINK_URL || process.env.COFFEE_PAYMENT_LINK_URL,
   });
 });
 
