@@ -15,6 +15,8 @@ import {
   THANKS_COPY,
   generateSupportReceiptKeypair,
   verifyProofOfCoffeeReceipt,
+  coffeeReceiptIdForSession,
+  mintProofOfCoffeeReceipt,
 } from "../../../src/lib/support-coffee";
 import {
   isCoffeeHtmlPath,
@@ -257,6 +259,48 @@ describe("tryHandleCoffee", () => {
     const receiptId = html.split("receipt <code>")[1]?.split("</code>")[0];
     const repeatedReceiptId = repeatedHtml.split("receipt <code>")[1]?.split("</code>")[0];
     expect(receiptId).toBe(repeatedReceiptId);
+  });
+
+  it("loads a persisted receipt only after its signed payload is verified", async () => {
+    const keys = await generateSupportReceiptKeypair();
+    const sessionId = "cs_test_persistedreceipt123";
+    const receiptId = await coffeeReceiptIdForSession(sessionId);
+    const minted = await mintProofOfCoffeeReceipt({
+      rail: "fiat",
+      paymentStatus: "paid",
+      amountCents: 500,
+      paymentReference: sessionId,
+      receiptId,
+      issuedAt: "2026-12-17T12:00:00.000Z",
+      privateJwk: keys.privateJwk,
+    });
+    const stored = {
+      version: 1,
+      status: "signed",
+      receiptId,
+      amountCents: 500,
+      issuedAt: minted.record.issuedAt,
+      receipt: {
+        record: minted.record,
+        jws: minted.jws,
+        jwks: minted.jwks,
+      },
+    };
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toContain("/api/coffee/receipt?receipt_id=");
+      return new Response(JSON.stringify(stored), { status: 200 });
+    }) as unknown as typeof fetch;
+    const response = await tryHandleCoffee(
+      req(`${COFFEE_PATH}?thanks=1&receipt_id=${receiptId}`),
+      {},
+      fetchImpl
+    );
+    expect(response!.status).toBe(200);
+    const html = await response!.text();
+    expect(html).toContain("Proof-of-Coffee receipt");
+    expect(html).toContain(receiptId);
+    expect(html).toContain(minted.jws);
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("unpaid or forged session_id does not flip to the paid receipt state", async () => {
