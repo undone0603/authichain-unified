@@ -5,8 +5,6 @@ import {
   COFFEE_CHECKOUT_PATH,
   COFFEE_JWKS_PATH,
   COFFEE_PATH,
-  COFFEE_PAYMENT_LINK_ID,
-  COFFEE_PAYMENT_LINK_URL,
   COFFEE_SAMPLE_RECEIPT_PATH,
   FREE_PREVIEW_V1,
   LIVE_COFFEE_RECEIPT_KID,
@@ -18,7 +16,6 @@ import {
   generateSupportReceiptKeypair,
   verifyProofOfCoffeeReceipt,
 } from "../../../src/lib/support-coffee";
-import { X402_PUBLISHED_PAY_TO } from "../../../src/lib/x402";
 import {
   isCoffeeHtmlPath,
   isCoffeePath,
@@ -69,7 +66,10 @@ describe("renderCoffeePage", () => {
     expect(html).toContain("supporter_handle");
     expect(html).toContain(COFFEE_PAYMENT_LINK_ID);
     expect(html).toContain("buy.stripe.com");
-    expect(html).toContain(`action="${COFFEE_PATH}"`);
+    expect(html).toContain(`action="${COFFEE_CHECKOUT_PATH}"`);
+    expect(html).toContain('name="idempotencyKey"');
+    expect(html).toContain('name="publicAcknowledgement"');
+    expect(html).toContain("Stripe processing fees may apply");
     expect(html).not.toContain("AuthiChain, Inc.");
     expect(html).not.toContain("501(c)(3)");
     expect(html).not.toContain("50 workspace generations");
@@ -155,38 +155,31 @@ describe("tryHandleCoffee", () => {
     expect(html).not.toContain(`>${THANKS_COPY}<`);
   });
 
-  it("GET Accept:json and ?rail=x402 return HTTP 402 with published payTo", async () => {
+  it("fails closed for the unfinished agent payment rail", async () => {
     const json = await tryHandleCoffee(
       req(COFFEE_PATH, { headers: { accept: "application/json" } })
     );
-    expect(json!.status).toBe(402);
-    expect(json!.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
-    const body = (await json!.json()) as {
-      accepts: Array<{ payTo: string; maxAmountRequired: string }>;
-    };
-    expect(body.accepts[0].payTo).toBe(X402_PUBLISHED_PAY_TO);
-    expect(body.accepts[0].maxAmountRequired).toBe("5000000");
+    expect(json!.status).toBe(503);
+    expect(json!.headers.get("PAYMENT-REQUIRED")).toBeNull();
+    expect(await json!.json()).toMatchObject({ error: "agent_payments_not_enabled" });
 
-    const units = await tryHandleCoffee(
+    const explicitRail = await tryHandleCoffee(
       req(`${COFFEE_PATH}?rail=x402&units=3`)
     );
-    expect(units!.status).toBe(402);
-    const body3 = (await units!.json()) as {
-      accepts: Array<{ maxAmountRequired: string }>;
-    };
-    expect(body3.accepts[0].maxAmountRequired).toBe("15000000");
+    expect(explicitRail!.status).toBe(503);
+    expect(await explicitRail!.json()).toMatchObject({ error: "agent_payments_not_enabled" });
   });
 
-  it("POST without Stripe secret 303s to the live Payment Link", async () => {
+  it("POST without Stripe secret fails closed and does not redirect to a static amount", async () => {
     const res = await tryHandleCoffee(
       req(COFFEE_PATH, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: "units=1",
+        body: "units=1&idempotencyKey=123e4567-e89b-42d3-a456-426614174000",
       })
     );
-    expect(res!.status).toBe(303);
-    expect(res!.headers.get("location")).toBe(COFFEE_PAYMENT_LINK_URL);
+    expect(res!.status).toBe(503);
+    expect(res!.headers.get("location")).toBeNull();
   });
 
   it("paid return without COFFEE_RECEIPT_PRIVATE_JWK thanks but never signs with the sample kid", async () => {
@@ -196,10 +189,13 @@ describe("tryHandleCoffee", () => {
       return new Response(
         JSON.stringify({
           id: "cs_test_paidcoffee",
+          mode: "payment",
+          currency: "usd",
+          created: 1797500000,
           payment_status: "paid",
           status: "complete",
           amount_total: 500,
-          metadata: { kind: SUPPORT_KIND, amount_cents: "500" },
+          metadata: { kind: SUPPORT_KIND, sku: "proof_of_support_coffee", amount_cents: "500" },
         }),
         { status: 200 }
       );
@@ -229,10 +225,13 @@ describe("tryHandleCoffee", () => {
       return new Response(
         JSON.stringify({
           id: "cs_test_paidlive",
+          mode: "payment",
+          currency: "usd",
+          created: 1797500000,
           payment_status: "paid",
           status: "complete",
           amount_total: 500,
-          metadata: { kind: SUPPORT_KIND, amount_cents: "500" },
+          metadata: { kind: SUPPORT_KIND, sku: "proof_of_support_coffee", amount_cents: "500" },
         }),
         { status: 200 }
       );
@@ -253,6 +252,18 @@ describe("tryHandleCoffee", () => {
     expect(html).not.toContain(SAMPLE_COFFEE_KID);
     expect(html).toMatch(/eyJ[A-Za-z0-9_-]+\.eyJ/);
     expect(html).not.toContain(RECEIPT_KEY_UNBOUND_COPY);
+    const repeated = await tryHandleCoffee(
+      req(`${COFFEE_PATH}?thanks=1&session_id=cs_test_paidlive`),
+      {
+        STRIPE_SECRET_KEY: "sk_test_x",
+        COFFEE_RECEIPT_PRIVATE_JWK: JSON.stringify(keys.privateJwk),
+      },
+      fetchImpl
+    );
+    const repeatedHtml = await repeated!.text();
+    const receiptId = html.match(/"receiptId":"(poc_[a-f0-9]{64})"/)?.[1];
+    const repeatedReceiptId = repeatedHtml.match(/"receiptId":"(poc_[a-f0-9]{64})"/)?.[1];
+    expect(receiptId).toBe(repeatedReceiptId);
   });
 
   it("unpaid or forged session_id does not flip to the paid receipt state", async () => {
