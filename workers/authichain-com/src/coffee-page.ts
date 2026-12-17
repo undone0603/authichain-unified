@@ -2,10 +2,9 @@
  * /coffee — AuthiChain Proof-of-Support (human 1-tap fiat + agent x402).
  *
  * GET  Accept: text/html → on-brand HTML
- * GET  Accept: application/json | ?rail=x402 → HTTP 402 Base USDC
- *   challenge (eip155:8453). Automated x402 facilitator settlement / JWS
- *   minting is not wired on /coffee yet.
- * POST /coffee or /api/coffee/checkout → Stripe Checkout or Payment Link
+ * GET  Accept: application/json | ?rail=x402 → HTTP 503 until agent settlement
+ *   and receipt issuance are implemented and independently tested.
+ * POST /api/coffee/checkout → Stripe Checkout (fails closed if unavailable)
  * GET  /coffee/jwks.json, /coffee/sample-receipt.json
  *
  * "Thanks for the coffee" hero/CTA flips ONLY after a verified paid Stripe
@@ -28,7 +27,6 @@ import {
   COFFEE_CHECKOUT_PATH,
   COFFEE_JWKS_PATH,
   COFFEE_PATH,
-  COFFEE_PAYMENT_LINK_ID,
   COFFEE_PRESETS,
   COFFEE_SAMPLE_RECEIPT_PATH,
   COFFEE_THANKS_STORAGE_KEY,
@@ -43,7 +41,6 @@ import {
   THANKS_BADGE,
   THANKS_COPY,
   buildSampleCoffeeReceipt,
-  buildX402SupportChallenge,
   coffeeCheckoutResponse,
   coffeeJwksForEnv,
   isCoffeePaidSession,
@@ -60,7 +57,6 @@ import {
   type CoffeePageMode,
   type ProofOfCoffeeRecord,
 } from "../../../src/lib/support-coffee";
-import { X402_PUBLISHED_PAY_TO } from "../../../src/lib/x402";
 
 const HTML_SECURITY_HEADERS: Record<string, string> = {
   "Content-Security-Policy":
