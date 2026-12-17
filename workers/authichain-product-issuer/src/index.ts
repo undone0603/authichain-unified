@@ -25,7 +25,6 @@ export interface Env {
   PRODUCT_ISSUER_APPRAISER_JWKS?: string;
 }
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type PublicKeyRecord = {
   kty: "OKP";
   crv: "Ed25519";
@@ -65,7 +64,7 @@ function constantTimeEqual(a: string, b: string): boolean {
 }
 
 function canonicalize(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return "[" + value.map(canonicalize).join(",") + "]";
   const record = value as Record<string, unknown>;
   return "{" + Object.keys(record).sort()
@@ -134,6 +133,32 @@ function issuerDid(env: Env): string {
   return env.PRODUCT_ISSUER_DID || "did:web:product-issuer.authichain.com";
 }
 
+function didKeyX(did: string): string | null {
+  const encoded = did.split("#")[0].replace(/^did:key:/, "");
+  if (!encoded.startsWith("z")) return null;
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let value = 0n;
+  for (const char of encoded.slice(1)) {
+    const digit = alphabet.indexOf(char);
+    if (digit < 0) return null;
+    value = value * 58n + BigInt(digit);
+  }
+  const bytes: number[] = [];
+  while (value > 0n) {
+    bytes.unshift(Number(value & 255n));
+    value >>= 8n;
+  }
+  for (const char of encoded.slice(1)) {
+    if (char !== "1") break;
+    bytes.unshift(0);
+  }
+  if (bytes.length !== 34 || bytes[0] !== 0xed || bytes[1] !== 0x01) return null;
+  const raw = new Uint8Array(bytes.slice(2));
+  let binary = "";
+  for (const byte of raw) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
 async function readiness(env: Env): Promise<Readiness> {
   const reasons: string[] = [];
   if (env.PRODUCT_ISSUER_ENABLED !== "true") reasons.push("issuer_disabled");
@@ -174,7 +199,8 @@ async function readiness(env: Env): Promise<Readiness> {
   if (root && env.PRODUCT_ISSUER_AUTHORITY_JWS && env.PRODUCT_ISSUER_OWNER_ROOT_DID && kid) {
     try {
       const header = decodeProtectedHeader(env.PRODUCT_ISSUER_AUTHORITY_JWS);
-      if (header.alg !== "EdDSA" || typeof header.kid !== "string") {
+      if (header.alg !== "EdDSA" || header.typ !== "AUTHICHAIN-OWNER-GRANT+JWT" ||
+          typeof header.kid !== "string") {
         throw new Error("owner_grant_header_invalid");
       }
       const rootKid = await calculateJwkThumbprint(root as JWK);
@@ -198,6 +224,8 @@ async function readiness(env: Env): Promise<Readiness> {
           typeof claims.jti !== "string" || !claims.jti ||
           typeof claims.iat !== "number" || typeof claims.exp !== "number" ||
           claims.iat > Math.floor(Date.now() / 1000) + 60 ||
+          claims.iat < Math.floor(Date.now() / 1000) - 90 * 24 * 60 * 60 ||
+          (typeof claims.nbf === "number" && claims.nbf > Math.floor(Date.now() / 1000)) ||
           claims.exp <= Math.floor(Date.now() / 1000) ||
           claims.exp - claims.iat > 90 * 24 * 60 * 60) {
         throw new Error("owner_delegation_claims_invalid");
@@ -208,11 +236,15 @@ async function readiness(env: Env): Promise<Readiness> {
   }
 
   const ownX = typeof publicJwk?.x === "string" ? publicJwk.x : undefined;
-  const agentzPublicX = "z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9";
+  const ownerX = typeof root?.x === "string" ? root.x : undefined;
+  const agentzX = didKeyX("did:key:z6MkinQCrMW7nC1FLNVRUgoMX7ZdKR2b8go5xhZajZzSvjn9");
+  if (ownX && (ownX === ownerX || ownX === agentzX)) {
+    reasons.push("issuer_key_not_separate_from_owner_or_agentz");
+  }
   for (const appraiser of appraisers) {
-    if (appraiser.x === ownX || appraiser.issuer === issuerDid(env) ||
-        appraiser.issuer === "did:web:authichain.com:agents:agentz" ||
-        appraiser.x === agentzPublicX) {
+    if (appraiser.x === ownX || appraiser.x === ownerX || appraiser.x === agentzX ||
+        appraiser.issuer === issuerDid(env) ||
+        appraiser.issuer === "did:web:authichain.com:agents:agentz") {
       reasons.push("appraiser_not_independent");
       break;
     }
@@ -546,4 +578,4 @@ export default {
   },
 };
 
-export const __test = { canonicalize, sha256, readiness, verifyAppraisal, issuerId, issuerDid };
+export const __test = { canonicalize, sha256, readiness, verifyAppraisal, issuerId, issuerDid, didKeyX };
