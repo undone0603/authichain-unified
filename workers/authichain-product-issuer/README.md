@@ -39,7 +39,7 @@ The service hashes decoded evidence bytes itself. Each artifact is limited to 51
 
 ## Owner delegation contract
 
-PRODUCT_ISSUER_AUTHORITY_JWS must be a compact EdDSA JWT signed by the private key corresponding to PRODUCT_ISSUER_OWNER_ROOT_PUBLIC_JWK. The JWT header must use typ=AUTHICHAIN-OWNER-GRANT+JWT; its kid must be the RFC 7638 thumbprint of the pinned root JWK.
+PRODUCT_ISSUER_PUBLIC_JWK must be the public Ed25519 JWK corresponding to PRODUCT_ISSUER_PRIVATE_KEY_B64. The Worker imports the private key as non-extractable and proves it matches the configured public key with a fresh challenge; it never exports the private key. PRODUCT_ISSUER_AUTHORITY_JWS must be a compact EdDSA JWT signed by the private key corresponding to PRODUCT_ISSUER_OWNER_ROOT_PUBLIC_JWK. The JWT header must use typ=AUTHICHAIN-OWNER-GRANT+JWT; its kid must be the RFC 7638 thumbprint of the pinned root JWK.
 
 Required claims:
 
@@ -86,6 +86,6 @@ The tests use ephemeral keys and an in-memory D1 adapter. They do not create or 
 
 ## Not yet in production
 
-The current repository branch does not provision a live owner root, product-issuer signing key, owner grant, or external appraiser keys. It does not alter the production issuer, production AgentZ runtime, existing Cloudflare Worker secrets, D1 database, trust registry, or DNS. PRODUCT_ISSUER_ENABLED defaults to false.
+The current repository branch does not provision a live owner root, product-issuer signing key, matching public JWK, owner grant, or external appraiser keys. It does not alter the production issuer, production AgentZ runtime, existing Cloudflare Worker secrets, D1 database, trust registry, or DNS. PRODUCT_ISSUER_ENABLED defaults to false.
 
 Before any production activation: independently verify the owner DID/key binding; provision a new product-issuer key in an isolated secret store; obtain the owner's exact capability grant; onboard appraiser keys with independent evidence of control; apply the additive D1 migration; test live JWKS/signature/expiry/revocation behavior; and obtain owner approval for deployment and trust-registry activation. A production appraiser trust registry and revocation endpoint are still required before treating this service as a general-purpose product trust service.
