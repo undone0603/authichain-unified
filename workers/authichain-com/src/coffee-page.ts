@@ -45,15 +45,9 @@ import {
   buildSampleCoffeeReceipt,
   coffeeCheckoutResponse,
   coffeeJwksForEnv,
-  isCoffeePaidSession,
-  isStripeCheckoutSessionId,
-  mintProofOfCoffeeReceipt,
-  coffeeReceiptIdForSession,
   negotiateSupportRail,
-  parseCoffeeReceiptPrivateJwk,
   parseCoffeeThanksCookie,
   resolveCoffeePageMode,
-  retrieveCoffeeCheckoutSession,
   serializeCoffeeThanksCookie,
   type CoffeeEnv,
   type CoffeePageMode,
@@ -491,96 +485,15 @@ async function coffeeThanksView(
     return { view: { mode: "buy" } };
   }
 
-  const sessionId = (url.searchParams.get("session_id") || "").trim();
-  let paidSession = false;
-  let stripeSession: Awaited<ReturnType<typeof retrieveCoffeeCheckoutSession>> =
-    null;
-
-  if (sessionId && isStripeCheckoutSessionId(sessionId)) {
-    const key = (env.STRIPE_SECRET_KEY || "").trim();
-    if (key) {
-      stripeSession = await retrieveCoffeeCheckoutSession(
-        key,
-        sessionId,
-        fetchImpl
-      );
-      paidSession = Boolean(
-        stripeSession && isCoffeePaidSession(stripeSession)
-      );
-    }
-  }
-
-  const mode = resolveCoffeePageMode({
-    thanksQuery,
-    sessionId,
-    paidSession,
-    cookieFlag,
-  });
-
-  if (mode !== "paid_thanks" || !stripeSession) {
-    return { view: { mode, thanksFlag: cookieFlag || undefined } };
-  }
-
-  const stableReceiptId = await coffeeReceiptIdForSession(sessionId);
-  const stableIssuedAt = new Date(Number(stripeSession.created) * 1000).toISOString();
-  const unboundFlag = {
-    receiptId: stableReceiptId,
-    ts: Number(stripeSession.created) * 1000,
+  // A legacy Checkout Session URL is not sufficient to mint a receipt.
+  // All current paid receipts are first persisted by the signed webhook or
+  // verified return endpoint, then loaded by opaque receipt_id above.
+  return {
+    view: {
+      mode: cookieFlag?.receiptId ? "returning_thanks" : "buy",
+      thanksFlag: cookieFlag || undefined,
+    },
   };
-  const cents = Number(stripeSession.amount_total || 0);
-  const bound = parseCoffeeReceiptPrivateJwk(env.COFFEE_RECEIPT_PRIVATE_JWK);
-  if (!bound) {
-    return {
-      view: {
-        mode: "paid_thanks",
-        receiptUnbound: true,
-        thanksFlag: unboundFlag,
-      },
-      setCookie: serializeCoffeeThanksCookie(unboundFlag),
-    };
-  }
-  try {
-    const minted = await mintProofOfCoffeeReceipt(
-      {
-        rail: "fiat",
-        paymentStatus: "paid",
-        amountCents: cents,
-        handle: stripeSession.metadata?.supporter_handle,
-        message: stripeSession.metadata?.supporter_message,
-        paymentReference: stripeSession.id || sessionId,
-        receiptId: stableReceiptId,
-        issuedAt: stableIssuedAt,
-        privateJwk: bound,
-      },
-      bound
-    );
-    const flag = {
-      receiptId: minted.record.receiptId,
-      ts: Date.parse(minted.record.issuedAt) || Date.now(),
-    };
-    return {
-      view: {
-        mode: "paid_thanks",
-        receipt: {
-          record: minted.record,
-          jws: minted.jws,
-          sampleSigner: minted.sampleSigner,
-          kid: minted.verification.kid,
-        },
-        thanksFlag: flag,
-      },
-      setCookie: serializeCoffeeThanksCookie(flag),
-    };
-  } catch {
-    return {
-      view: {
-        mode: "paid_thanks",
-        receiptUnbound: true,
-        thanksFlag: unboundFlag,
-      },
-      setCookie: serializeCoffeeThanksCookie(unboundFlag),
-    };
-  }
 }
 
 function jsonResponse(
