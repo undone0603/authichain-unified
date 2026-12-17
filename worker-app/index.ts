@@ -377,7 +377,7 @@ app.get("/api/checkout", c => {
 app.use("/api/coffee/checkout", rateLimitMiddleware("coffee-support", 8, 60_000));
 
 // The return route verifies Stripe directly and stores one deterministic
-// receipt in the existing SESSIONS KV namespace before redirecting to the page.
+// receipt in the existing SQLite-backed RATE_LIMITER Durable Object before redirecting to the page.
 app.use("/api/coffee/return", rateLimitMiddleware("coffee-return", 20, 60_000));
 app.get("/api/coffee/return", async c => {
   const { coffeeReturnResponse } = await import("../src/lib/support-coffee");
