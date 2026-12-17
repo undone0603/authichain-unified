@@ -250,6 +250,43 @@ def cmd_openclaw(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """Discover an external MCP server or call one exact allowlisted tool."""
+    from agentz.integrations.mcp_client import (
+        MCPClientError,
+        MCP_TOOL_CONFIRMATION,
+        call_mcp_tool,
+        discover_mcp_server,
+    )
+
+    try:
+        if args.mcp_action == "discover":
+            result = discover_mcp_server(args.server_card_url)
+        elif args.mcp_action == "call":
+            try:
+                arguments = json.loads(args.arguments)
+            except json.JSONDecodeError as exc:
+                print(json.dumps({"ok": False, "error": "invalid_arguments_json", "message": str(exc)}, indent=2))
+                return 2
+            if not isinstance(arguments, dict):
+                print(json.dumps({"ok": False, "error": "invalid_arguments_json", "message": "arguments must be a JSON object"}, indent=2))
+                return 2
+            result = call_mcp_tool(
+                args.server_card_url,
+                args.tool,
+                arguments,
+                confirm_external_tool_call=args.call,
+                confirmation=args.confirmation or "",
+            )
+        else:
+            return 2
+    except MCPClientError as exc:
+        print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)}, indent=2))
+        return 1
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("ok") else 1
+
+
 def cmd_a2a(args: argparse.Namespace) -> int:
     """Guarded A2A Agent Card discovery or one explicitly confirmed message."""
     from agentz.integrations.a2a_client import cli_probe, cli_send
@@ -385,6 +422,30 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         default=None,
         help="Write run results to a JSON file",
+    )
+
+    mcp = sub.add_parser(
+        "mcp",
+        help="Discover external MCP servers and invoke exact allowlisted tools",
+    )
+    mcp_sub = mcp.add_subparsers(dest="mcp_action", required=True)
+    mcp_discover = mcp_sub.add_parser(
+        "discover", help="Fetch an MCP Server Card, initialize, and list tools (no tools/call)",
+    )
+    mcp_discover.add_argument("server_card_url", help="Canonical HTTPS URL from a verified catalog entry")
+    mcp_call = mcp_sub.add_parser(
+        "call", help="Call one currently advertised and exact allowlisted MCP tool",
+    )
+    mcp_call.add_argument("server_card_url", help="Canonical HTTPS URL from a verified catalog entry")
+    mcp_call.add_argument("--tool", required=True, help="Exact tool name from the fresh tools/list response")
+    mcp_call.add_argument("--arguments", required=True, help="JSON object conforming to the live inputSchema")
+    mcp_call.add_argument(
+        "--call", action="store_true",
+        help="Confirm this one call when the live tool is not demonstrably read-only",
+    )
+    mcp_call.add_argument(
+        "--confirmation", default=None,
+        help="Must equal CALL_ONE_MCP_TOOL for a non-read-only call",
     )
 
     a2a = sub.add_parser(
@@ -533,6 +594,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.all and not args.workflow_id:
             parser.error("run requires a workflow id or --all")
         return cmd_run(args)
+    if args.command == "mcp":
+        return cmd_mcp(args)
     if args.command == "a2a":
         return cmd_a2a(args)
     if args.command == "ard":
