@@ -387,6 +387,7 @@ class GiftIntentStore:
                     block_hash TEXT NOT NULL,
                     confirmations INTEGER NOT NULL,
                     proof_sha256 TEXT NOT NULL,
+                    proof_json TEXT NOT NULL,
                     credited_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_gift_budget_credits_credited
@@ -402,6 +403,11 @@ class GiftIntentStore:
                 self._db.execute("ALTER TABLE gift_intents ADD COLUMN merchant_receipt_snapshot TEXT")
             if "merchant_receipt_sha256" not in columns:
                 self._db.execute("ALTER TABLE gift_intents ADD COLUMN merchant_receipt_sha256 TEXT")
+            credit_columns = {
+                row["name"] for row in self._db.execute("PRAGMA table_info(gift_budget_credits)").fetchall()
+            }
+            if "proof_json" not in credit_columns:
+                self._db.execute("ALTER TABLE gift_budget_credits ADD COLUMN proof_json TEXT NOT NULL DEFAULT '{}'")
             policy_columns = {
                 row["name"] for row in self._db.execute("PRAGMA table_info(gift_budget_builder_policy)").fetchall()
             }
@@ -811,13 +817,15 @@ class GiftIntentStore:
                     """
                     INSERT INTO gift_budget_credits (
                         tx_hash,policy_fingerprint,payer,pay_to,amount_usdc,gross_minor,
-                        allocation_minor,block_number,block_hash,confirmations,proof_sha256,credited_at
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                        allocation_minor,block_number,block_hash,confirmations,proof_sha256,proof_json,credited_at
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                     (
                         tx_hash, policy.policy_fingerprint, payer, receiver, str(amount),
                         gross_minor, credited, int(proof["block_number"]), block_hash,
-                        confirmations, proof_digest, _iso_now(),
+                        confirmations, proof_digest,
+                        json.dumps(proof, sort_keys=True, separators=(",", ":"), default=str),
+                        _iso_now(),
                     ),
                 )
                 self._audit(None, "earned_budget_funded_from_settlement", {
@@ -850,6 +858,42 @@ class GiftIntentStore:
         from agentz.integrations.settlement_proof import http_rpc, prove_settlement
         proof = prove_settlement(tx_hash, http_rpc(), pay_to=policy.pay_to)
         return self._credit_verified_settlement_evidence(proof)
+
+    def get_private_budget_evidence(self) -> dict[str, Any]:
+        """Return the private settlement proof records supporting the gift balance."""
+        policy = self.get_budget_builder_policy()
+        if policy is None:
+            return {"active": False, "policy": None, "settlements": []}
+        with self._lock:
+            rows = self._db.execute(
+                """
+                SELECT tx_hash,payer,pay_to,amount_usdc,gross_minor,allocation_minor,
+                       block_number,block_hash,confirmations,proof_sha256,proof_json,credited_at
+                FROM gift_budget_credits
+                WHERE policy_fingerprint=?
+                ORDER BY credited_at,tx_hash
+                """,
+                (policy.policy_fingerprint,),
+            ).fetchall()
+        return {
+            "active": policy.active and datetime.fromisoformat(policy.expires_at) > _now(),
+            "policy_fingerprint": policy.policy_fingerprint,
+            "allocation_percent": f"{policy.allocation_bps / 100:.2f}",
+            "max_total_usd": _format_minor(policy.max_total_minor),
+            "earned_budget_usd": self.earned_budget_summary()["earned_budget_usd"],
+            "settlements": [
+                {
+                    "tx_hash": row["tx_hash"], "payer": row["payer"], "pay_to": row["pay_to"],
+                    "amount_usdc": row["amount_usdc"], "gross_usd_cents": row["gross_minor"],
+                    "credited_usd_cents": row["allocation_minor"],
+                    "block_number": row["block_number"], "block_hash": row["block_hash"],
+                    "confirmations": row["confirmations"], "proof_sha256": row["proof_sha256"],
+                    "proof": json.loads(row["proof_json"] or "{}"), "credited_at": row["credited_at"],
+                }
+                for row in rows
+            ],
+            "source_note": "Private evidence; each live credit was fetched from Base public RPC from a transaction hash and checked for Base USDC, EIP-3009, block hash and finality.",
+        }
 
     def earned_budget_summary(self) -> dict[str, Any]:
         policy = self.get_budget_builder_policy()
