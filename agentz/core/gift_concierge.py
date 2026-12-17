@@ -334,7 +334,9 @@ class GiftIntentStore:
                     purchase_reference TEXT,
                     payment_reference TEXT,
                     tracking_reference TEXT,
-                    return_by_at TEXT
+                    return_by_at TEXT,
+                    merchant_receipt_snapshot TEXT,
+                    merchant_receipt_sha256 TEXT
                 );
                 CREATE TABLE IF NOT EXISTS gift_mandates (
                     mandate_id TEXT PRIMARY KEY,
@@ -396,6 +398,10 @@ class GiftIntentStore:
             }
             if "budget_policy_fingerprint" not in columns:
                 self._db.execute("ALTER TABLE gift_intents ADD COLUMN budget_policy_fingerprint TEXT")
+            if "merchant_receipt_snapshot" not in columns:
+                self._db.execute("ALTER TABLE gift_intents ADD COLUMN merchant_receipt_snapshot TEXT")
+            if "merchant_receipt_sha256" not in columns:
+                self._db.execute("ALTER TABLE gift_intents ADD COLUMN merchant_receipt_sha256 TEXT")
             policy_columns = {
                 row["name"] for row in self._db.execute("PRAGMA table_info(gift_budget_builder_policy)").fetchall()
             }
@@ -497,13 +503,23 @@ class GiftIntentStore:
             "intent": intent.to_dict(),
             "product_source": {"url": row["product_url"], "snapshot": row["product_snapshot"], "sha256": row["product_snapshot_sha256"]},
             "return_policy_source": {"url": row["return_policy_url"], "snapshot": row["return_policy_snapshot"], "sha256": row["return_policy_sha256"]},
+            "merchant_order_receipt": {
+                "snapshot": row["merchant_receipt_snapshot"],
+                "sha256": row["merchant_receipt_sha256"],
+                "retained_privately": bool(row["merchant_receipt_snapshot"]),
+                "included_with_gift": False,
+            },
             "audit": [
                 {"event": x["event_type"], "created_at": x["created_at"], "details": json.loads(x["details_json"])}
                 for x in audit
             ],
             "gift_receipt_included_with_package": False,
             "private_evidence_retained_for_return": True,
-            "evidence_complete_for_order": bool(intent.purchase_reference and intent.payment_reference),
+            "evidence_complete_for_order": bool(
+                intent.purchase_reference and intent.payment_reference
+                and row["merchant_receipt_snapshot"] and row["merchant_receipt_sha256"]
+                and intent.return_by_at
+            ),
         }
 
     def review_returnability(
@@ -1166,14 +1182,19 @@ class GiftIntentStore:
         return_by = result.get("return_by_at")
         if not isinstance(return_by, str) or not return_by:
             raise GiftError("checkout adapter must return the return-by deadline")
+        receipt_snapshot = result.get("order_receipt_snapshot")
+        if not isinstance(receipt_snapshot, str) or not receipt_snapshot.strip() or len(receipt_snapshot) > MAX_SNAPSHOT_CHARS:
+            raise GiftError("checkout adapter must retain a private digital order receipt snapshot")
+        receipt_hash = _sha256(receipt_snapshot)
         with self._lock:
             self._db.execute(
                 """
                 UPDATE gift_intents SET state='purchased',purchase_reference=?,
-                    payment_reference=?,tracking_reference=?,return_by_at=?
+                    payment_reference=?,tracking_reference=?,return_by_at=?,
+                    merchant_receipt_snapshot=?,merchant_receipt_sha256=?
                 WHERE intent_id=? AND state='purchasing'
                 """,
-                (order_ref, payment_ref, tracking, return_by, intent_id),
+                (order_ref, payment_ref, tracking, return_by, receipt_snapshot, receipt_hash, intent_id),
             )
             row = self._db.execute("SELECT changes() AS changed").fetchone()
             if row["changed"] != 1:
@@ -1182,6 +1203,8 @@ class GiftIntentStore:
                 "order_reference": order_ref, "payment_reference": payment_ref,
                 "tracking_reference": tracking, "return_by_at": return_by,
                 "gift_receipt_included": False,
+                "merchant_order_receipt_sha256": receipt_hash,
+                "merchant_order_receipt_retained_privately": True,
             })
         return self.get(intent_id)
 
