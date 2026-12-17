@@ -387,7 +387,7 @@ app.get("/api/coffee/return", async c => {
     COFFEE_RECEIPT_PRIVATE_JWK:
       c.env?.COFFEE_RECEIPT_PRIVATE_JWK ||
       process.env.COFFEE_RECEIPT_PRIVATE_JWK,
-    SESSIONS: c.env?.SESSIONS,
+    COFFEE_RECEIPTS: c.env?.RATE_LIMITER,
   });
 });
 
@@ -396,7 +396,7 @@ app.use("/api/coffee/receipt", rateLimitMiddleware("coffee-receipt", 60, 60_000)
 app.get("/api/coffee/receipt", async c => {
   const { coffeeReceiptResponse } = await import("../src/lib/support-coffee");
   return coffeeReceiptResponse(c.req.raw, {
-    SESSIONS: c.env?.SESSIONS,
+    COFFEE_RECEIPTS: c.env?.RATE_LIMITER,
   });
 });
 
@@ -815,7 +815,7 @@ async function stripeWebhookPost(c: {
           COFFEE_RECEIPT_PRIVATE_JWK:
             c.env?.COFFEE_RECEIPT_PRIVATE_JWK ||
             process.env.COFFEE_RECEIPT_PRIVATE_JWK,
-          SESSIONS: c.env?.SESSIONS,
+          COFFEE_RECEIPTS: c.env?.RATE_LIMITER,
         });
       } catch (error) {
         throw markRetryableFulfillment(error);
