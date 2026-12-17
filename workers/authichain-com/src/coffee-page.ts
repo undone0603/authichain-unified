@@ -179,6 +179,9 @@ const COFFEE_IDEMPOTENCY_STORAGE_KEY = "ac_coffee_checkout_idempotency_v1";
 const COFFEE_IDEMPOTENCY_SCRIPT = `(function(){
   try {
     var key=${JSON.stringify(COFFEE_IDEMPOTENCY_STORAGE_KEY)};
+    var valid=function(value){
+      return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value||"");
+    };
     var state=document.body&&document.body.getAttribute("data-coffee-state");
     if(state==="paid_thanks"||state==="returning_thanks"){
       sessionStorage.removeItem(key);
@@ -187,12 +190,35 @@ const COFFEE_IDEMPOTENCY_SCRIPT = `(function(){
     var form=document.querySelector('form[action="/api/coffee/checkout"]');
     var input=form&&form.querySelector('input[name="idempotencyKey"]');
     if(!form||!input)return;
-    var saved=sessionStorage.getItem(key);
-    if(saved&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved)){
-      input.value=saved;
-    }
-    form.addEventListener("submit",function(){
-      sessionStorage.setItem(key,input.value);
+    var fingerprint=function(submitter){
+      var fields=[];
+      form.querySelectorAll("input[name],textarea[name],select[name]").forEach(function(el){
+        if(el.name==="idempotencyKey")return;
+        if(el.type==="checkbox"||el.type==="radio"){
+          fields.push([el.name,el.checked?el.value:null]);
+        } else {
+          fields.push([el.name,el.value]);
+        }
+      });
+      if(submitter&&submitter.name)fields.push([submitter.name,submitter.value]);
+      fields.sort(function(a,b){return String(a[0]).localeCompare(String(b[0]));});
+      return JSON.stringify(fields);
+    };
+    form.addEventListener("submit",function(event){
+      var currentFingerprint=fingerprint(event.submitter);
+      var saved=null;
+      try{saved=JSON.parse(sessionStorage.getItem(key)||"null");}catch(e){}
+      if(saved&&saved.fingerprint===currentFingerprint&&valid(saved.key)){
+        input.value=saved.key;
+      } else if(saved) {
+        input.value=crypto.randomUUID();
+      } else if(!valid(input.value)) {
+        input.value=crypto.randomUUID();
+      }
+      sessionStorage.setItem(key,JSON.stringify({
+        key:input.value,
+        fingerprint:currentFingerprint
+      }));
     });
   } catch(e) {}
 })();`;
