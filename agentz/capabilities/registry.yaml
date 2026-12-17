@@ -214,6 +214,40 @@ capabilities:
     status: BLOCKED
     agentz_executable: false
     blocker: Charges customers. Read-only entitlement visibility is the next candidate, not charging.
+  - id: agentz.ard.discovery_search
+    name: Public ARD finder search
+    purpose: Search the documented Hugging Face public ARD finder for candidate MCP servers and A2A agents; treat all results as untrusted metadata.
+    source: agentz/integrations/ard_discovery.py
+    entrypoint: {adapter: internal, cli: "python -m agentz.cli ard search <query>"}
+    auth: none (documented Hugging Face public finder; no credentials sent)
+    risk: read_only
+    policy_capability: research
+    status: INTEGRATION_READY
+    agentz_executable: false
+    missing: Exposed as an explicit CLI/integration function; has not yet been wired as a registry-invocable MCP capability or independently validated against a live result.
+  - id: agentz.a2a.agent_card_probe
+    name: Guarded outbound A2A Agent Card discovery
+    purpose: Fetch and validate a public A2A 1.0 Agent Card from an exact allowlisted HTTPS origin without invoking a remote skill.
+    source: agentz/integrations/a2a_client.py
+    entrypoint: {adapter: a2a, cli: "python -m agentz.cli a2a probe <origin>"}
+    auth: public card only; no credentials sent
+    risk: read_only
+    policy_capability: research
+    status: INTEGRATION_READY
+    agentz_executable: false
+    missing: Requires an operator-configured exact A2A_ALLOWED_HOSTS entry before discovery; DNS is validated and pinned for each request.
+  - id: agentz.a2a.one_message_send
+    name: One-message guarded A2A SendMessage
+    purpose: Send one explicitly confirmed A2A 1.0 message to a skill advertised by the current Agent Card.
+    source: agentz/integrations/a2a_client.py
+    entrypoint: {adapter: a2a, cli: "python -m agentz.cli a2a send <origin> --skill-id <id> --message <text> --send --confirmation SEND_ONE_A2A_MESSAGE"}
+    auth: public A2A endpoint or advertised authentication scheme; no credentials forwarded automatically
+    risk: external_message
+    policy_capability: external_message
+    status: BLOCKED
+    agentz_executable: false
+    blocker: A2A_ALLOWED_HOSTS and exact A2A_SKILL_ALLOWLIST are empty by default; each outbound message additionally requires fresh explicit one-message confirmation.
+
   - id: authichain.a2a.agent_card
     name: A2A agent card
     purpose: Public agent discovery document for agent-to-agent interop.
