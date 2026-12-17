@@ -11,7 +11,6 @@ import {
   NON_TAX_DEDUCTIBLE_DISCLOSURE,
   RECEIPT_KEY_UNBOUND_COPY,
   SAMPLE_COFFEE_KID,
-  SUPPORT_KIND,
   THANKS_COPY,
   generateSupportReceiptKeypair,
   verifyProofOfCoffeeReceipt,
@@ -177,90 +176,6 @@ describe("tryHandleCoffee", () => {
     expect(res!.headers.get("location")).toBeNull();
   });
 
-  it("paid return without COFFEE_RECEIPT_PRIVATE_JWK thanks but never signs with the sample kid", async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      expect(url).toContain("/v1/checkout/sessions/cs_test_paidcoffee");
-      return new Response(
-        JSON.stringify({
-          id: "cs_test_paidcoffee",
-          mode: "payment",
-          currency: "usd",
-          created: 1797500000,
-          payment_status: "paid",
-          status: "complete",
-          amount_total: 500,
-          metadata: { kind: SUPPORT_KIND, sku: "proof_of_support_coffee", amount_cents: "500" },
-        }),
-        { status: 200 }
-      );
-    }) as unknown as typeof fetch;
-    const res = await tryHandleCoffee(
-      req(`${COFFEE_PATH}?thanks=1&session_id=cs_test_paidcoffee`),
-      { STRIPE_SECRET_KEY: "sk_test_x" },
-      fetchImpl
-    );
-    expect(res!.status).toBe(200);
-    const html = await res!.text();
-    expect(html).toContain(THANKS_COPY);
-    expect(html).toContain(RECEIPT_KEY_UNBOUND_COPY);
-    expect(html).not.toContain('id="coffee-jws"');
-    expect(html).not.toContain(SAMPLE_COFFEE_KID);
-    expect(html).not.toMatch(/eyJ[A-Za-z0-9_-]+\.eyJ/);
-    const cookie = res!.headers.get("set-cookie") || "";
-    expect(cookie).toMatch(/ac_coffee_thanks=/);
-    expect(cookie).toMatch(/SameSite=Lax/);
-    expect(cookie).toMatch(/Secure/);
-    expect(cookie).not.toMatch(/HttpOnly/i);
-  });
-
-  it("paid return with a bound live key mints a non-sample JWS", async () => {
-    const keys = await generateSupportReceiptKeypair();
-    const fetchImpl = vi.fn(async () => {
-      return new Response(
-        JSON.stringify({
-          id: "cs_test_paidlive",
-          mode: "payment",
-          currency: "usd",
-          created: 1797500000,
-          payment_status: "paid",
-          status: "complete",
-          amount_total: 500,
-          metadata: { kind: SUPPORT_KIND, sku: "proof_of_support_coffee", amount_cents: "500" },
-        }),
-        { status: 200 }
-      );
-    }) as unknown as typeof fetch;
-    const res = await tryHandleCoffee(
-      req(`${COFFEE_PATH}?thanks=1&session_id=cs_test_paidlive`),
-      {
-        STRIPE_SECRET_KEY: "sk_test_x",
-        COFFEE_RECEIPT_PRIVATE_JWK: JSON.stringify(keys.privateJwk),
-      },
-      fetchImpl
-    );
-    expect(res!.status).toBe(200);
-    const html = await res!.text();
-    expect(html).toContain(THANKS_COPY);
-    expect(html).toContain("Proof-of-Coffee receipt");
-    expect(html).toContain(keys.kid);
-    expect(html).not.toContain(SAMPLE_COFFEE_KID);
-    expect(html).toMatch(/eyJ[A-Za-z0-9_-]+\.eyJ/);
-    expect(html).not.toContain(RECEIPT_KEY_UNBOUND_COPY);
-    const repeated = await tryHandleCoffee(
-      req(`${COFFEE_PATH}?thanks=1&session_id=cs_test_paidlive`),
-      {
-        STRIPE_SECRET_KEY: "sk_test_x",
-        COFFEE_RECEIPT_PRIVATE_JWK: JSON.stringify(keys.privateJwk),
-      },
-      fetchImpl
-    );
-    const repeatedHtml = await repeated!.text();
-    const receiptId = html.split("receipt <code>")[1]?.split("</code>")[0];
-    const repeatedReceiptId = repeatedHtml.split("receipt <code>")[1]?.split("</code>")[0];
-    expect(receiptId).toBe(repeatedReceiptId);
-  });
-
   it("loads a persisted receipt only after its signed payload is verified", async () => {
     const keys = await generateSupportReceiptKeypair();
     const sessionId = "cs_test_persistedreceipt123";
@@ -303,44 +218,42 @@ describe("tryHandleCoffee", () => {
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
-  it("unpaid or forged session_id does not flip to the paid receipt state", async () => {
-    const unpaidFetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            id: "cs_test_unpaidcoffee",
-            payment_status: "unpaid",
-            status: "open",
-            metadata: { kind: SUPPORT_KIND },
-          }),
-          { status: 200 }
-        )
-    ) as unknown as typeof fetch;
-    const unpaid = await tryHandleCoffee(
-      req(`${COFFEE_PATH}?thanks=1&session_id=cs_test_unpaidcoffee`),
-      { STRIPE_SECRET_KEY: "sk_test_x" },
-      unpaidFetch
+  it("shows paid-but-unbound only when a persisted payment receipt says so", async () => {
+    const receiptId = `poc_${"b".repeat(64)}`;
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      version: 1,
+      status: "paid_unbound",
+      receiptId,
+      amountCents: 500,
+      issuedAt: "2026-12-17T12:00:00.000Z",
+    }), { status: 200 })) as unknown as typeof fetch;
+    const response = await tryHandleCoffee(
+      req(`${COFFEE_PATH}?thanks=1&receipt_id=${receiptId}`),
+      {},
+      fetchImpl
     );
-    const unpaidHtml = await unpaid!.text();
-    expect(unpaidHtml).toContain(BUY_HEADING);
-    expect(unpaidHtml).not.toContain("Proof-of-Coffee receipt");
-    expect(unpaid!.headers.get("set-cookie")).toBeNull();
+    expect(response!.status).toBe(200);
+    const html = await response!.text();
+    expect(html).toContain(THANKS_COPY);
+    expect(html).toContain(RECEIPT_KEY_UNBOUND_COPY);
+    expect(html).not.toContain('id="coffee-jws"');
+    expect(html).not.toContain(SAMPLE_COFFEE_KID);
+  });
 
-    const forged = await tryHandleCoffee(
-      req(`${COFFEE_PATH}?thanks=1&session_id=cs_test_forgedcoffee`),
-      { STRIPE_SECRET_KEY: "sk_test_x" },
-      vi.fn(
-        async () => new Response("{}", { status: 404 })
-      ) as unknown as typeof fetch
+  it("does not show Thanks for a missing or invalid persisted receipt", async () => {
+    const receiptId = `poc_${"c".repeat(64)}`;
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      error: "coffee_receipt_not_found",
+    }), { status: 404 })) as unknown as typeof fetch;
+    const response = await tryHandleCoffee(
+      req(`${COFFEE_PATH}?thanks=1&receipt_id=${receiptId}`),
+      {},
+      fetchImpl
     );
-    const forgedHtml = await forged!.text();
-    expect(forgedHtml).toContain(BUY_HEADING);
-    expect(forgedHtml).not.toContain(`>${THANKS_COPY}<`);
-
-    const bareThanks = await tryHandleCoffee(req(`${COFFEE_PATH}?thanks=1`));
-    const bareHtml = await bareThanks!.text();
-    expect(bareHtml).toContain(BUY_HEADING);
-    expect(bareHtml).not.toContain("Proof-of-Coffee receipt");
+    const html = await response!.text();
+    expect(response!.status).toBe(200);
+    expect(html).toContain(BUY_HEADING);
+    expect(html).not.toContain(`>${THANKS_COPY}<`);
   });
 
   it("serves sample receipt + jwks without live passport keys", async () => {
