@@ -250,6 +250,13 @@ def cmd_openclaw(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_ard_search(args: argparse.Namespace) -> int:
+    """Search preconfigured public ARD finders; never invoke returned agents/tools."""
+    from agentz.integrations.ard_discovery import cli_search
+
+    return cli_search(args)
+
+
 def cmd_tinyfish(args: argparse.Namespace) -> int:
     """Run one read-only TinyFish MCP operation through AgentZ."""
     from agentz.integrations.tinyfish_mcp import cli_action
@@ -369,6 +376,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write run results to a JSON file",
     )
 
+    ard = sub.add_parser(
+        "ard",
+        help="Search public ARD finders (read-only discovery; no endpoint invocation)",
+    )
+    ard_sub = ard.add_subparsers(dest="ard_action", required=True)
+    ard_search = ard_sub.add_parser("search", help="Search allowlisted external ARD finders")
+    ard_search.add_argument("query", help="Natural-language capability query")
+    ard_search.add_argument(
+        "--providers", nargs="+", choices=["github", "huggingface", "ora", "desvela"],
+        default=None, help="Finder set (default: all configured public finders)",
+    )
+    ard_search.add_argument(
+        "--page-size", type=int, default=5, help="Results requested per finder (1–10)",
+    )
+    ard_search.add_argument(
+        "--json-out", default=None, metavar="FILE", help="Write the complete evidence report to a JSON file",
+    )
+
     tf = sub.add_parser(
         "tinyfish",
         help="Read-only TinyFish MCP research (search/fetch only; no browser actions)",
@@ -473,6 +498,9 @@ def main(argv: list[str] | None = None) -> int:
         if not args.all and not args.workflow_id:
             parser.error("run requires a workflow id or --all")
         return cmd_run(args)
+    if args.command == "ard":
+        if args.ard_action == "search":
+            return cmd_ard_search(args)
     if args.command == "tinyfish":
         return cmd_tinyfish(args)
     if args.command == "openclaw":
