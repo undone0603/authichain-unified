@@ -3,23 +3,25 @@
 Public card discovery and outbound task submission are separate operations.
 Outbound sends require an exact HTTPS host allowlist, an exact host:skill
 allowlist, a freshly fetched same-origin Agent Card, and one-message
-operator confirmation. Both allowlists default to empty.
+operator confirmation. Both allowlists default to empty. DNS is resolved once
+per request, checked for public addresses, and pinned to the selected address
+while preserving TLS hostname verification and the HTTP Host header.
 """
 from __future__ import annotations
 
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
 import socket
+import ssl
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
-
-import httpx
 
 MAX_CARD_BYTES = 65_536
 MAX_MESSAGE_RESPONSE_BYTES = 131_072
@@ -28,7 +30,7 @@ CONFIRMATION_TOKEN = "SEND_ONE_A2A_MESSAGE"
 DEFAULT_AUDIT_PATH = Path(__file__).resolve().parents[1] / "logs" / "agentic-protocol-events.jsonl"
 DEFAULT_TIMEOUT_SECONDS = 10.0
 
-HttpTransport = Callable[[str, str, dict[str, str], bytes | None, float], tuple[int, dict[str, str], bytes]]
+HttpTransport = Callable[[str, str, dict[str, str], bytes | None, float, str], tuple[int, dict[str, str], bytes]]
 Resolver = Callable[[str], list[str]]
 
 
@@ -74,8 +76,8 @@ def _validate_origin(
     raw_url: str,
     env: dict[str, str] | None = None,
     resolver: Resolver = _resolve_public_host,
-) -> urlsplit:
-    settings = env or os.environ
+) -> tuple[Any, str]:
+    settings = env if env is not None else os.environ
     try:
         parsed = urlsplit(raw_url)
         port = parsed.port
@@ -90,13 +92,12 @@ def _validate_origin(
     host = parsed.hostname.lower().rstrip(".")
     if host.endswith((".local", ".internal", ".localhost")) or host == "localhost":
         raise A2AClientError("private_host_blocked", "Private or local A2A hosts are blocked")
-    allowed = _allowlist(settings.get("A2A_ALLOWED_HOSTS"))
-    if host not in allowed:
+    if host not in _allowlist(settings.get("A2A_ALLOWED_HOSTS")):
         raise A2AClientError("host_not_allowlisted", f"A2A host {host} is not in A2A_ALLOWED_HOSTS")
     addresses = [host] if _looks_like_ip(host) else resolver(host)
     if not addresses or any(not _is_public_address(address) for address in addresses):
         raise A2AClientError("private_address_blocked", "A2A host resolved to a non-public address")
-    return parsed
+    return parsed, addresses[0]
 
 
 def _looks_like_ip(host: str) -> bool:
@@ -107,26 +108,61 @@ def _looks_like_ip(host: str) -> bool:
         return False
 
 
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Connect to a checked IP while retaining the hostname for SNI and TLS SAN."""
+
+    def __init__(self, hostname: str, pinned_ip: str, timeout: float):
+        super().__init__(
+            host=hostname,
+            port=443,
+            timeout=timeout,
+            context=ssl.create_default_context(),
+        )
+        self._pinned_ip = pinned_ip
+
+    def connect(self) -> None:
+        # No proxy/tunnel is configured. Connect to the address validated by
+        # _validate_origin, but wrap TLS using the canonical DNS host.
+        sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+        try:
+            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+        except Exception:
+            sock.close()
+            raise
+
+
 def _http_transport(
     method: str,
     url: str,
     headers: dict[str, str],
     body: bytes | None,
     timeout: float,
+    pinned_ip: str,
 ) -> tuple[int, dict[str, str], bytes]:
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.port not in (None, 443):
+        raise A2AClientError("invalid_endpoint", "A2A endpoint must use the pinned HTTPS origin")
+    connection = _PinnedHTTPSConnection(
+        parsed.hostname.lower().rstrip("."),
+        pinned_ip,
+        timeout=min(max(timeout, 1), 20),
+    )
     try:
-        response = httpx.request(
-            method,
-            url,
-            headers=headers,
-            content=body,
-            timeout=timeout,
-            follow_redirects=False,
-        )
-    except httpx.HTTPError as exc:
+        path = parsed.path or "/"
+        if parsed.query:
+            path += "?" + parsed.query
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        raw = response.read(MAX_MESSAGE_RESPONSE_BYTES + 1)
+        if len(raw) > MAX_MESSAGE_RESPONSE_BYTES:
+            raise A2AClientError("response_too_large", "A2A response exceeds the evidence size limit")
+        return response.status, {key.lower(): value for key, value in response.getheaders()}, raw
+    except A2AClientError:
+        raise
+    except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
         raise A2AClientError("transport_error", type(exc).__name__) from None
-    raw = response.content
-    return response.status_code, dict(response.headers), raw
+    finally:
+        connection.close()
 
 
 def _checked_response(
@@ -237,12 +273,11 @@ def discover_agent(
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     audit_path: Path = DEFAULT_AUDIT_PATH,
 ) -> dict[str, Any]:
-    settings = dict(env or os.environ)
-    parsed = _validate_origin(agent_base_url, settings, resolver)
+    settings = env if env is not None else os.environ
+    parsed, pinned_ip = _validate_origin(agent_base_url, settings, resolver)
     origin = f"https://{parsed.netloc.lower()}"
     host = parsed.hostname.lower().rstrip(".")
     card_url = origin + "/.well-known/agent-card.json"
-    request_body = b""
     request_hash = _sha256(card_url.encode())
     sender = transport or _http_transport
     started = time.monotonic()
@@ -258,6 +293,7 @@ def discover_agent(
             {"Accept": "application/json", "User-Agent": "AuthiChain-AgentZ-A2A/1.0"},
             None,
             min(max(timeout_seconds, 1), 20),
+            pinned_ip,
         )
         response_hash = _sha256(raw)
         card = _checked_response(status, headers, raw, MAX_CARD_BYTES)
@@ -279,6 +315,7 @@ def discover_agent(
             "agent_name": validated["name"] if validated else None,
             "agent_version": validated["version"] if validated else None,
             "skills": skill_ids,
+            "dns_pinned_ip": pinned_ip,
             "error": error,
         }),
         _make_event("authentication", auth_status, host, request_hash, response_hash, {
@@ -297,33 +334,13 @@ def discover_agent(
         }),
     ]
     _record(audit_path, events)
-    if not validated:
-        return {
-            "ok": False,
-            "host": host,
-            "card_url": card_url,
-            "http_status": status,
-            "request_sha256": request_hash,
-            "response_sha256": response_hash,
-            "error": error,
-            "stages": {
-                "discovery": discovery_status,
-                "authentication": auth_status,
-                "authorization": "NOT_GRANTED_BY_DISCOVERY",
-                "invocation": "NOT_ATTEMPTED",
-                "commercial_acceptance": "NOT_ASSERTED",
-            },
-            "audit_path": str(audit_path),
-        }
-    return {
-        "ok": True,
+    common = {
         "host": host,
         "card_url": card_url,
         "http_status": status,
-        "duration_ms": duration_ms,
         "request_sha256": request_hash,
         "response_sha256": response_hash,
-        "agent": validated,
+        "dns_pinned_ip": pinned_ip,
         "stages": {
             "discovery": discovery_status,
             "authentication": auth_status,
@@ -332,6 +349,14 @@ def discover_agent(
             "commercial_acceptance": "NOT_ASSERTED",
         },
         "audit_path": str(audit_path),
+    }
+    if not validated:
+        return {**common, "ok": False, "error": error}
+    return {
+        **common,
+        "ok": True,
+        "duration_ms": duration_ms,
+        "agent": validated,
     }
 
 
@@ -348,8 +373,8 @@ def send_message(
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     audit_path: Path = DEFAULT_AUDIT_PATH,
 ) -> dict[str, Any]:
-    settings = dict(env or os.environ)
-    parsed = _validate_origin(agent_base_url, settings, resolver)
+    settings = env if env is not None else os.environ
+    parsed, pinned_ip = _validate_origin(agent_base_url, settings, resolver)
     host = parsed.hostname.lower().rstrip(".")
     request_id = str(uuid.uuid4())
 
@@ -368,14 +393,14 @@ def send_message(
         raise A2AClientError("invalid_skill", "skill_id is required")
     if not isinstance(message, str) or not message.strip() or len(message) > MAX_MESSAGE_CHARS:
         raise A2AClientError("invalid_message", "message must contain 1 to 4000 characters")
-    allowed_skills = _allowlist(settings.get("A2A_SKILL_ALLOWLIST"))
     permission = host + ":" + skill_id.lower()
-    if permission not in allowed_skills:
+    if permission not in _allowlist(settings.get("A2A_SKILL_ALLOWLIST")):
         request_hash = _sha256((skill_id + "\n" + message).encode())
         record_blocked("skill_not_allowlisted", "Exact host:skill pair is not allowlisted", request_hash)
         raise A2AClientError("skill_not_allowlisted", f"A2A skill {skill_id} for {host} is not in A2A_SKILL_ALLOWLIST")
 
-    # Re-fetch the card immediately before the send; do not rely on prior discovery state.
+    # Re-fetch the card immediately before the send; reuse its DNS-pinned IP
+    # for the subsequent POST so the endpoint cannot switch addresses.
     discovery = discover_agent(
         agent_base_url,
         env=settings,
@@ -386,6 +411,7 @@ def send_message(
     )
     if not discovery["ok"]:
         raise A2AClientError("agent_card_invalid", "Current Agent Card could not be validated")
+    pinned_ip = discovery["dns_pinned_ip"]
     skills = discovery["agent"]["skills"]
     if not any(item["id"] == skill_id for item in skills):
         request_hash = _sha256((skill_id + "\n" + message).encode())
@@ -425,6 +451,7 @@ def send_message(
             },
             request_bytes,
             min(max(timeout_seconds, 1), 20),
+            pinned_ip,
         )
         response_hash = _sha256(raw)
         parsed_response = _checked_response(status, headers, raw, MAX_MESSAGE_RESPONSE_BYTES)
@@ -449,6 +476,7 @@ def send_message(
             "scope": "one A2A SendMessage to exact host and advertised skill",
             "skill_id": skill_id,
             "confirmation_token_present": True,
+            "dns_pinned_ip": pinned_ip,
         }),
         _make_event("invocation", "RESPONSE_RECEIVED" if accepted else "FAILED", host, request_hash, response_hash, {
             "endpoint": endpoint,
@@ -482,6 +510,7 @@ def send_message(
         "commercial_acceptance": "NOT_ASSERTED",
         "request_sha256": request_hash,
         "response_sha256": response_hash,
+        "dns_pinned_ip": pinned_ip,
         "audit_path": str(audit_path),
     }
 
