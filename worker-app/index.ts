@@ -377,6 +377,30 @@ app.get("/api/checkout", c => {
 // Existing Durable Object rate limiter; keep the support form protected from card testing.
 app.use("/api/coffee/checkout", rateLimitMiddleware("coffee-support", 8, 60_000));
 
+// The return route verifies Stripe directly and stores one deterministic
+// receipt in the existing SESSIONS KV namespace before redirecting to the page.
+app.use("/api/coffee/return", rateLimitMiddleware("coffee-return", 20, 60_000));
+app.get("/api/coffee/return", async c => {
+  const { coffeeReturnResponse } = await import("../src/lib/support-coffee");
+  return coffeeReturnResponse(c.req.raw, {
+    STRIPE_SECRET_KEY:
+      c.env?.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY,
+    COFFEE_RECEIPT_PRIVATE_JWK:
+      c.env?.COFFEE_RECEIPT_PRIVATE_JWK ||
+      process.env.COFFEE_RECEIPT_PRIVATE_JWK,
+    SESSIONS: c.env?.SESSIONS,
+  });
+});
+
+// Receipt lookup returns only the stored, independently re-verified signed record.
+app.use("/api/coffee/receipt", rateLimitMiddleware("coffee-receipt", 60, 60_000));
+app.get("/api/coffee/receipt", async c => {
+  const { coffeeReceiptResponse } = await import("../src/lib/support-coffee");
+  return coffeeReceiptResponse(c.req.raw, {
+    SESSIONS: c.env?.SESSIONS,
+  });
+});
+
 app.get("/api/coffee/checkout", async c => {
   const { coffeeCheckoutResponse } = await import("../src/lib/support-coffee");
   return coffeeCheckoutResponse(c.req.raw, {
