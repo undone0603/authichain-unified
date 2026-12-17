@@ -859,6 +859,7 @@ class GiftBudgetBuilderInput(BaseModel):
     merchant_allowlist: List[str]
     policy_hash_allowlist: List[str]
     excluded_payers: List[str] = []
+    approved_payers: List[str]
     min_confirmations: int = 64
     expires_at: str
 
@@ -885,6 +886,7 @@ async def api_set_gift_budget_builder(data: GiftBudgetBuilderInput):
                 "merchant_allowlist": sorted(policy.merchant_allowlist),
                 "policy_hash_allowlist": sorted(policy.policy_hash_allowlist),
                 "excluded_payers": sorted(policy.excluded_payers),
+                "approved_payers": sorted(policy.approved_payers),
                 "min_confirmations": policy.min_confirmations,
                 "expires_at": policy.expires_at,
                 "funding_source": "verified external Base USDC EIP-3009 settlements",
@@ -912,6 +914,7 @@ async def api_get_gift_budget_builder():
             "merchant_allowlist": sorted(policy.merchant_allowlist),
             "policy_hash_allowlist": sorted(policy.policy_hash_allowlist),
             "excluded_payers": sorted(policy.excluded_payers),
+            "approved_payers": sorted(policy.approved_payers),
             "min_confirmations": policy.min_confirmations,
             "expires_at": policy.expires_at,
             **summary,
