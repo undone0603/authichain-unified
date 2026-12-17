@@ -37,10 +37,10 @@ import {
   type KeyObject,
 } from "node:crypto";
 import {
-  base58Encode,
   canonicalize,
+  createDataIntegrityProof,
+  DATA_INTEGRITY_CONTEXT,
   didKeyFromJwk,
-  signingBytes,
   sha256Hex,
 } from "../../../protocol/verifier.mjs";
 import {
@@ -560,6 +560,7 @@ function signProtocolRecord(
     "@context": [
       "https://www.w3.org/ns/credentials/v2",
       "https://authichain.com/protocol/v1", // pragma: allowlist secret
+      DATA_INTEGRITY_CONTEXT,
     ],
     type: ["VerifiableCredential", READINESS_RECORD_TYPE],
     issuer: didKey,
@@ -569,21 +570,12 @@ function signProtocolRecord(
       id: AGENTZ_DID,
       ...payload,
     },
-    proof: {
-      type: "Ed25519Signature2020",
-      created: signedAt,
-      verificationMethod: `${didKey}#${multibase}`,
-      proofPurpose: "assertionMethod",
-    },
   };
-  const sig = edSign(null, signingBytes(unsigned), key);
-  return {
-    ...unsigned,
-    proof: {
-      ...unsigned.proof,
-      proofValue: "z" + base58Encode(sig),
-    },
-  };
+  return createDataIntegrityProof(unsigned, key, {
+    created: signedAt,
+    verificationMethod: `${didKey}#${multibase}`,
+    proofPurpose: "assertionMethod",
+  }) as Record<string, unknown>;
 }
 
 export function signReadinessRecord(
