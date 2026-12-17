@@ -161,12 +161,16 @@ beforeAll(async () => {
     type: "application/json",
     content_base64: btoa(artifact),
   }];
-  const normalizedEvidence = [{
-    id: "batch-fixture",
-    type: "application/json",
-    digest: await __test.sha256(artifact),
-    bytes: new TextEncoder().encode(artifact).length,
-  }];
+  const normalizedEvidence = __test.decodeEvidence(evidence);
+  if (!normalizedEvidence) throw new Error("fixture evidence did not normalize");
+  // Independent check that the service's byte digest matches the exact source
+  // artifact bytes before the appraiser signs the normalized evidence graph.
+  const sourceBytes = new TextEncoder().encode(artifact);
+  const sourceDigest = await crypto.subtle.digest("SHA-256", sourceBytes);
+  const sourceDigestHex = Array.from(new Uint8Array(sourceDigest))
+    .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  expect(normalizedEvidence[0].digest).toBe("sha256:" + sourceDigestHex);
+  expect(normalizedEvidence[0].bytes).toBe(sourceBytes.length);
   appraiserJws = await buildAppraisal(subject, normalizedEvidence);
   requestBody = {
     attestation_id: "urn:authichain:product-test:001",
