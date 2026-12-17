@@ -26,9 +26,22 @@ export class RateLimiter {
 
   constructor(state: DurableObjectState, _env: unknown) {
     this.state = state;
+    // Same SQLite-backed Durable Object namespace also serializes one
+    // append-once receipt per logical payment. Receipt IDs use a disjoint
+    // object-name prefix, so they cannot collide with rate-limit instances.
+    this.state.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS coffee_receipts (
+        receipt_id TEXT PRIMARY KEY,
+        record_json TEXT NOT NULL
+      )`
+    );
   }
 
   async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/coffee-receipt") {
+      return this.handleCoffeeReceipt(request);
+    }
     const { limit, windowMs, refund } = await request.json<{
       limit: number;
       windowMs: number;
@@ -40,6 +53,97 @@ export class RateLimiter {
     return new Response(JSON.stringify({ allowed }), {
       headers: { "content-type": "application/json" },
     });
+  }
+
+  private async handleCoffeeReceipt(request: Request): Promise<Response> {
+    if (request.method !== "POST") {
+      return Response.json({ error: "method_not_allowed" }, { status: 405 });
+    }
+    let input: {
+      action?: string;
+      receiptId?: string;
+      record?: Record<string, unknown>;
+    };
+    try {
+      input = await request.json();
+    } catch {
+      return Response.json({ error: "invalid_json" }, { status: 400 });
+    }
+    const receiptId = String(input.receiptId || "");
+    if (!/^poc_[a-f0-9]{64}$/.test(receiptId)) {
+      return Response.json({ error: "invalid_receipt_id" }, { status: 400 });
+    }
+
+    if (input.action === "get") {
+      const row = this.state.storage.sql
+        .exec<{ record_json: string }>(
+          "SELECT record_json FROM coffee_receipts WHERE receipt_id = ?",
+          receiptId
+        )
+        .toArray()[0];
+      return Response.json({
+        record: row ? JSON.parse(row.record_json) : null,
+      });
+    }
+
+    if (input.action !== "put-if-absent" || !input.record) {
+      return Response.json({ error: "unsupported_action" }, { status: 400 });
+    }
+    const candidate = input.record;
+    if (
+      candidate.version !== 1 ||
+      candidate.receiptId !== receiptId ||
+      !["signed", "paid_unbound"].includes(String(candidate.status)) ||
+      !Number.isSafeInteger(candidate.amountCents) ||
+      typeof candidate.issuedAt !== "string"
+    ) {
+      return Response.json({ error: "invalid_receipt_record" }, { status: 400 });
+    }
+
+    const result = this.state.storage.transactionSync(() => {
+      const row = this.state.storage.sql
+        .exec<{ record_json: string }>(
+          "SELECT record_json FROM coffee_receipts WHERE receipt_id = ?",
+          receiptId
+        )
+        .toArray()[0];
+      if (!row) {
+        this.state.storage.sql.exec(
+          "INSERT INTO coffee_receipts (receipt_id, record_json) VALUES (?, ?)",
+          receiptId,
+          JSON.stringify(candidate)
+        );
+        return candidate;
+      }
+
+      const existing = JSON.parse(row.record_json) as Record<string, unknown>;
+      if (
+        existing.version !== 1 ||
+        existing.receiptId !== receiptId ||
+        existing.amountCents !== candidate.amountCents ||
+        existing.issuedAt !== candidate.issuedAt
+      ) {
+        return null;
+      }
+
+      // Do not downgrade a signed receipt. Upgrade paid_unbound only after
+      // the caller has freshly verified the same Stripe session and supplied
+      // a newly signed candidate for the same deterministic receipt ID.
+      if (existing.status === "paid_unbound" && candidate.status === "signed") {
+        this.state.storage.sql.exec(
+          "UPDATE coffee_receipts SET record_json = ? WHERE receipt_id = ?",
+          JSON.stringify(candidate),
+          receiptId
+        );
+        return candidate;
+      }
+      return existing;
+    });
+
+    if (!result) {
+      return Response.json({ error: "receipt_conflict" }, { status: 409 });
+    }
+    return Response.json({ record: result });
   }
 
   /**
