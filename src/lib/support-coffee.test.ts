@@ -44,6 +44,9 @@ import {
   stripUrls,
   verifyProofOfCoffeeReceipt,
   coffeeReceiptIdForSession,
+  coffeeReturnResponse,
+  coffeeReceiptResponse,
+  persistCoffeeReceiptForPaidSession,
 } from "./support-coffee";
 import { X402_PUBLISHED_PAY_TO } from "./x402";
 
@@ -326,6 +329,135 @@ describe("Proof-of-Coffee Ed25519 receipts", () => {
       keys: [{ ...keys.publicJwk, kid: "not-the-signed-kid" }],
     });
     expect(wrongKid.ok).toBe(false);
+  });
+
+  it("persists one signed receipt per verified paid Stripe session in the existing KV store", async () => {
+    const keys = await generateSupportReceiptKeypair();
+    const rows = new Map<string, string>();
+    const SESSIONS = {
+      get: async (key: string, _type: "json") => {
+        const raw = rows.get(key);
+        return raw ? JSON.parse(raw) : null;
+      },
+      put: async (key: string, value: string) => {
+        rows.set(key, value);
+      },
+    };
+    const session = {
+      id: "cs_test_paidcoffee123",
+      mode: "payment",
+      currency: "usd",
+      created: 1797500000,
+      payment_status: "paid",
+      status: "complete",
+      amount_total: 1500,
+      metadata: {
+        kind: SUPPORT_KIND,
+        sku: SUPPORT_SKU,
+        amount_cents: "1500",
+        supporter_handle: "@consented",
+        supporter_message: "Thanks",
+      },
+    };
+    const env = {
+      SESSIONS,
+      COFFEE_RECEIPT_PRIVATE_JWK: JSON.stringify(keys.privateJwk),
+    };
+    const first = await persistCoffeeReceiptForPaidSession(session, env);
+    const repeated = await persistCoffeeReceiptForPaidSession(session, env);
+    expect(first.status).toBe("signed");
+    expect(repeated.status).toBe("signed");
+    if (first.status !== "signed" || repeated.status !== "signed") return;
+    expect(first.receiptId).toBe(repeated.receiptId);
+    expect(first.receipt.jws).toBe(repeated.receipt.jws);
+    expect(rows.size).toBe(1);
+
+    const fetched = await coffeeReceiptResponse(
+      new Request(`https://authichain.com/api/coffee/receipt?receipt_id=${first.receiptId}`),
+      { SESSIONS }
+    );
+    expect(fetched.status).toBe(200);
+    const body = await fetched.json() as typeof first;
+    expect(body.status).toBe("signed");
+    if (body.status === "signed") {
+      expect((await verifyProofOfCoffeeReceipt(body.receipt.jws, body.receipt.jwks)).ok).toBe(true);
+      expect(body.receipt.record.supporter.handle).toBe("@consented");
+    }
+  });
+
+  it("stores a paid-but-unbound status without minting a sample or false live signature", async () => {
+    const rows = new Map<string, string>();
+    const SESSIONS = {
+      get: async (key: string, _type: "json") => {
+        const raw = rows.get(key);
+        return raw ? JSON.parse(raw) : null;
+      },
+      put: async (key: string, value: string) => {
+        rows.set(key, value);
+      },
+    };
+    const session = {
+      id: "cs_test_paidunbound123",
+      mode: "payment",
+      currency: "usd",
+      created: 1797500000,
+      payment_status: "paid",
+      status: "complete",
+      amount_total: 500,
+      metadata: {
+        kind: SUPPORT_KIND,
+        sku: SUPPORT_SKU,
+        amount_cents: "500",
+      },
+    };
+    const stored = await persistCoffeeReceiptForPaidSession(session, { SESSIONS });
+    expect(stored.status).toBe("paid_unbound");
+    const response = await coffeeReceiptResponse(
+      new Request(`https://authichain.com/api/coffee/receipt?receipt_id=${stored.receiptId}`),
+      { SESSIONS }
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "paid_unbound",
+      receiptId: stored.receiptId,
+    });
+  });
+
+  it("verifies Stripe at the return endpoint before storing and redirecting", async () => {
+    const keys = await generateSupportReceiptKeypair();
+    const rows = new Map<string, string>();
+    const SESSIONS = {
+      get: async (key: string, _type: "json") => {
+        const raw = rows.get(key);
+        return raw ? JSON.parse(raw) : null;
+      },
+      put: async (key: string, value: string) => {
+        rows.set(key, value);
+      },
+    };
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      id: "cs_test_paidreturn123",
+      mode: "payment",
+      currency: "usd",
+      created: 1797500000,
+      payment_status: "paid",
+      status: "complete",
+      amount_total: 500,
+      metadata: { kind: SUPPORT_KIND, sku: SUPPORT_SKU, amount_cents: "500" },
+    }), { status: 200 })) as unknown as typeof fetch;
+    const response = await coffeeReturnResponse(
+      new Request("https://authichain.com/api/coffee/return?session_id=cs_test_paidreturn123"),
+      {
+        STRIPE_SECRET_KEY: "sk_test_x",
+        COFFEE_RECEIPT_PRIVATE_JWK: JSON.stringify(keys.privateJwk),
+        SESSIONS,
+      },
+      fetchImpl
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toMatch(/\\/coffee\\?thanks=1&receipt_id=poc_[a-f0-9]{64}$/);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(rows.size).toBe(1);
   });
 
   it("derives a stable receipt ID from a Stripe session reference", async () => {
@@ -648,7 +780,7 @@ describe("Stripe checkout create / retrieve fail closed", () => {
     expect(body).toContain("submit_type=pay");
     expect(body).toContain("automatic_payment_methods");
     expect(body).toContain(
-      "success_url=https://authichain.com/coffee?thanks=1&session_id={CHECKOUT_SESSION_ID}"
+      "success_url=https://authichain.com/api/coffee/return?session_id={CHECKOUT_SESSION_ID}"
     );
     expect(body).not.toContain("/coffee/coffee");
   });
