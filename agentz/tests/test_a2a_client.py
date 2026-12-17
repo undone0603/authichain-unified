@@ -231,16 +231,17 @@ def test_skill_allowlist_preserves_case_sensitive_skill_ids(tmp_path):
         "A2A_SKILL_ALLOWLIST": HOST + ":Supplier-Intake",
     }
     transport = FakeTransport()
-    result = a2a.send_message(
-        ORIGIN,
-        "supplier-intake",
-        "Please share your supplier intake process.",
-        confirm_external_send=True,
-        confirmation=a2a.CONFIRMATION_TOKEN,
-        env=env,
-        transport=transport,
-        resolver=resolver,
-        audit_path=tmp_path / "events.jsonl",
-    )
-    assert result["ok"] is False or result["error"]["code"] == "skill_not_allowlisted"
-    assert [call[0] for call in transport.calls] == []
+    with pytest.raises(a2a.A2AClientError) as exc:
+        a2a.send_message(
+            ORIGIN,
+            "supplier-intake",
+            "Please share your supplier intake process.",
+            confirm_external_send=True,
+            confirmation=a2a.CONFIRMATION_TOKEN,
+            env=env,
+            transport=transport,
+            resolver=resolver,
+            audit_path=tmp_path / "events.jsonl",
+        )
+    assert exc.value.code == "skill_not_allowlisted"
+    assert transport.calls == []
