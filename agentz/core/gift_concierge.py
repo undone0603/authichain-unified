@@ -732,6 +732,8 @@ class GiftIntentStore:
             raise GiftPurchaseBlocked("independent settlement proof did not pass")
         if proof.get("chain") != "base (eip155:8453)":
             raise GiftPurchaseBlocked("only Base mainnet USDC settlements can fund this budget")
+        if str(proof.get("usdc_contract") or "").lower() != "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913":
+            raise GiftPurchaseBlocked("settlement proof does not identify the Base USDC contract")
         checks = proof.get("checks")
         required = (
             "receipt_status_success", "block_hash_matches",
@@ -762,8 +764,10 @@ class GiftIntentStore:
         ):
             raise GiftError("settlement transaction hash is invalid")
         block_hash = str(proof.get("block_hash") or "").lower()
-        if len(block_hash) != 66 or not block_hash.startswith("0x"):
-            raise GiftPurchaseBlocked("settlement proof does not identify the block hash")
+        if len(block_hash) != 66 or not block_hash.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in block_hash[2:]
+        ):
+            raise GiftPurchaseBlocked("settlement proof does not identify a valid block hash")
         try:
             amount = Decimal(str(proof.get("amount_usdc")))
         except (InvalidOperation, TypeError, ValueError):
