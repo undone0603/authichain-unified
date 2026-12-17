@@ -24,7 +24,9 @@ import {
   BUY_ANOTHER_COPY,
   BUY_HEADING,
   COFFEE_CANONICAL,
+  COFFEE_ORIGIN,
   COFFEE_CHECKOUT_PATH,
+  COFFEE_RECEIPT_PATH,
   COFFEE_JWKS_PATH,
   COFFEE_PATH,
   COFFEE_PRESETS,
@@ -56,6 +58,7 @@ import {
   type CoffeeEnv,
   type CoffeePageMode,
   type ProofOfCoffeeRecord,
+  verifyProofOfCoffeeReceipt,
 } from "../../../src/lib/support-coffee";
 
 const HTML_SECURITY_HEADERS: Record<string, string> = {
@@ -413,8 +416,82 @@ async function coffeeThanksView(
 ): Promise<{ view: CoffeePageView; setCookie?: string }> {
   const url = new URL(request.url);
   const thanksQuery = url.searchParams.get("thanks") === "1";
-  const sessionId = (url.searchParams.get("session_id") || "").trim();
+  const receiptId = (url.searchParams.get("receipt_id") || "").trim();
   const cookieFlag = parseCoffeeThanksCookie(request.headers.get("cookie"));
+
+  if (receiptId && thanksQuery && /^poc_[a-f0-9]{64}$/.test(receiptId)) {
+    try {
+      const receiptResponse = await fetchImpl(
+        `${COFFEE_ORIGIN}${COFFEE_RECEIPT_PATH}?receipt_id=${encodeURIComponent(receiptId)}`,
+        { headers: { accept: "application/json" } }
+      );
+      if (receiptResponse.ok) {
+        const stored = (await receiptResponse.json()) as {
+          version?: number;
+          status?: string;
+          receiptId?: string;
+          amountCents?: number;
+          issuedAt?: string;
+          receipt?: {
+            record?: ProofOfCoffeeRecord;
+            jws?: string;
+            jwks?: { keys: Array<{ kty: string; crv: string; x: string; kid?: string; alg?: string; use?: string }> };
+          };
+        };
+        if (stored.version === 1 && stored.receiptId === receiptId && stored.status === "paid_unbound") {
+          const flag = {
+            receiptId,
+            ts: Date.parse(String(stored.issuedAt || "")) || Date.now(),
+          };
+          return {
+            view: { mode: "paid_thanks", receiptUnbound: true, thanksFlag: flag },
+            setCookie: serializeCoffeeThanksCookie(flag),
+          };
+        }
+        if (
+          stored.version === 1 &&
+          stored.receiptId === receiptId &&
+          stored.status === "signed" &&
+          stored.receipt?.jws &&
+          stored.receipt?.jwks
+        ) {
+          const verified = await verifyProofOfCoffeeReceipt(
+            stored.receipt.jws,
+            stored.receipt.jwks
+          );
+          if (
+            verified.ok &&
+            verified.record.receiptId === receiptId &&
+            verified.record.payment.status === "paid" &&
+            verified.record.amount.cents === stored.amountCents
+          ) {
+            const flag = {
+              receiptId,
+              ts: Date.parse(verified.record.issuedAt) || Date.now(),
+            };
+            return {
+              view: {
+                mode: "paid_thanks",
+                receipt: {
+                  record: verified.record,
+                  jws: stored.receipt.jws,
+                  sampleSigner: verified.record.signer.sample,
+                  kid: verified.header.kid || "",
+                },
+                thanksFlag: flag,
+              },
+              setCookie: serializeCoffeeThanksCookie(flag),
+            };
+          }
+        }
+      }
+    } catch {
+      // A receipt lookup failure is not proof of payment; stay on the buy state.
+    }
+    return { view: { mode: "buy" } };
+  }
+
+  const sessionId = (url.searchParams.get("session_id") || "").trim();
   let paidSession = false;
   let stripeSession: Awaited<ReturnType<typeof retrieveCoffeeCheckoutSession>> =
     null;
