@@ -25,8 +25,8 @@ class FakeTransport:
         self.reply = reply
         self.calls = []
 
-    def __call__(self, method, url, headers, body, timeout):
-        self.calls.append((method, url, headers, body, timeout))
+    def __call__(self, method, url, headers, body, timeout, pinned_ip):
+        self.calls.append((method, url, headers, body, timeout, pinned_ip))
         if method == "GET":
             return 200, {"content-type": "application/json"}, json.dumps(self.card).encode()
         payload = self.reply
@@ -62,6 +62,8 @@ def test_discovery_requires_exact_allowlist_and_validates_card(tmp_path):
     )
     assert result["ok"] is True
     assert result["agent"]["endpoint"] == ORIGIN + "/a2a"
+    assert result["dns_pinned_ip"] == "93.184.216.34"
+    assert transport.calls[0][5] == "93.184.216.34"
     assert [call[0] for call in transport.calls] == ["GET"]
     assert result["stages"]["authorization"] == "NOT_GRANTED_BY_DISCOVERY"
     assert result["stages"]["invocation"] == "NOT_ATTEMPTED"
@@ -190,6 +192,7 @@ def test_send_validates_rpc_response_and_does_not_claim_acceptance(tmp_path):
     assert result["task_completed"] is False
     assert result["commercial_acceptance"] == "NOT_ASSERTED"
     assert [call[0] for call in transport.calls] == ["GET", "POST"]
+    assert transport.calls[0][5] == transport.calls[1][5] == "93.184.216.34"
 
 
 def test_cli_parser_has_explicit_probe_and_send_modes():
