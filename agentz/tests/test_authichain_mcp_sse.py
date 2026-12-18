@@ -180,3 +180,34 @@ def test_http_server_errors_are_returned_without_parsing_the_body(monkeypatch):
     assert status == 503
     assert body is None
     assert response.closed is True
+
+
+def test_sse_parser_discards_event_without_final_blank_line():
+    request_id = "unterminated-event"
+    message = _rpc(request_id, {"ok": True})
+    wire = (
+        b"event: message\\r\\n"
+        + b"data: "
+        + json.dumps(message).encode("utf-8")
+        + b"\\r\\n"
+    )
+
+    with pytest.raises(m.CapabilityError) as exc:
+        m._parse_sse_jsonrpc([wire], request_id)
+    assert exc.value.code == "upstream_invalid_response"
+    assert "without this request's JSON-RPC response" in str(exc.value)
+
+
+def test_sse_parser_discards_truncated_final_data_line():
+    request_id = "truncated-final-line"
+    message = _rpc(request_id, {"ok": True})
+    wire = (
+        b"event: message\\r\\n"
+        + b"data: "
+        + json.dumps(message).encode("utf-8")
+    )
+
+    with pytest.raises(m.CapabilityError) as exc:
+        m._parse_sse_jsonrpc([wire], request_id)
+    assert exc.value.code == "upstream_invalid_response"
+    assert "without this request's JSON-RPC response" in str(exc.value)
