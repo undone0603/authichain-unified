@@ -186,10 +186,10 @@ def test_sse_parser_discards_event_without_final_blank_line():
     request_id = "unterminated-event"
     message = _rpc(request_id, {"ok": True})
     wire = (
-        b"event: message\\r\\n"
+        b"event: message\r\n"
         + b"data: "
         + json.dumps(message).encode("utf-8")
-        + b"\\r\\n"
+        + b"\r\n"
     )
 
     with pytest.raises(m.CapabilityError) as exc:
@@ -202,7 +202,7 @@ def test_sse_parser_discards_truncated_final_data_line():
     request_id = "truncated-final-line"
     message = _rpc(request_id, {"ok": True})
     wire = (
-        b"event: message\\r\\n"
+        b"event: message\r\n"
         + b"data: "
         + json.dumps(message).encode("utf-8")
     )
