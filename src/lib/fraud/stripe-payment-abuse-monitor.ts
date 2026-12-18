@@ -88,12 +88,25 @@ export async function evaluateStripePaymentAbuseEvent(
     );
   }
 
-  const signals =
+  const aggregateData =
     aggregateResult.data !== null &&
     typeof aggregateResult.data === "object" &&
     !Array.isArray(aggregateResult.data)
-      ? (aggregateResult.data as PaymentAbuseSignals)
+      ? (aggregateResult.data as Record<string, unknown>)
       : {};
+  const aggregateCount = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  const signals: PaymentAbuseSignals = {
+    ...(aggregateData as PaymentAbuseSignals),
+    // The buyer token is a keyed email token, so these fields also cover
+    // guest checkouts that have no Stripe Customer ID.
+    distinctCardsPerEmail10m: aggregateCount(
+      aggregateData.distinctCardsPerBuyer10m
+    ),
+    distinctEmailsPerCard24h: aggregateCount(
+      aggregateData.distinctBuyersPerCard24h
+    ),
+  };
 
   const assessment = assessPaymentAbuse(signals);
   const { error } = await store
