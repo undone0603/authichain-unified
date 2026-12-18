@@ -106,6 +106,7 @@ export function normalizeStripePaymentAbuseEvent(
     !event.id ||
     !event.type ||
     !PAYMENT_EVENT_TYPES.has(event.type) ||
+    typeof event.created !== "number" ||
     !Number.isSafeInteger(event.created) ||
     typeof event.livemode !== "boolean"
   ) {
