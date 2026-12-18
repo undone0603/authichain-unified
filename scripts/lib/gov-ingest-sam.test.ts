@@ -159,7 +159,7 @@ describe("fetchSamOpportunities", () => {
       keywords: ["blockchain", "CMMC"],
       fetchImpl,
     });
-    expect(calls).toEqual(["blockchain@0", "blockchain@100", "CMMC@0"]);
+    expect(calls).toEqual(["blockchain@0", "blockchain@1", "CMMC@0"]);
     expect(r.opps.map(o => o.noticeId).sort()).toEqual(
       [...page1.map(o => o.noticeId), "x1", "y1"].sort()
     );

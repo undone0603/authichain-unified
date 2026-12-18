@@ -147,7 +147,7 @@ export interface SamFetchOptions {
 }
 
 /**
- * One `title` search per keyword, paginated with offset (record offset = page * limit),
+ * One `title` search per keyword, paginated with offset (zero-based page index),
  * merged and de-duplicated by noticeId. 401/403/429 stop the run (keeping what was
  * already fetched); other HTTP errors skip to the next keyword.
  */
@@ -170,7 +170,7 @@ export async function fetchSamOpportunities(
         truncated = true;
         break outer;
       }
-      const offset = page * SAM_PAGE_LIMIT;
+      const offset = page;
       const url = buildSamSearchUrl({
         apiKey: o.apiKey,
         postedFrom: o.from,
@@ -217,7 +217,7 @@ export async function fetchSamOpportunities(
         if (opp?.noticeId && !seen.has(opp.noticeId))
           seen.set(opp.noticeId, opp);
       }
-      if (batch.length < SAM_PAGE_LIMIT || offset + batch.length >= total)
+      if (batch.length < SAM_PAGE_LIMIT || (page + 1) * SAM_PAGE_LIMIT >= total)
         break;
     }
   }
