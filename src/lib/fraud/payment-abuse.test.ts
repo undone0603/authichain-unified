@@ -74,6 +74,26 @@ describe("assessPaymentAbuse", () => {
     expect(result.reasons[0]?.code).toBe("issuer_do_not_retry");
   });
 
+  it("detects card reuse spread across customers and PaymentIntents without auto-blocking", () => {
+    const result = assessPaymentAbuse({
+      attemptsPerCustomer10m: 12,
+      distinctCardsPerCustomer10m: 5,
+      distinctPaymentIntentsPerCard24h: 5,
+      distinctCustomersPerCard24h: 5,
+    });
+    expect(result.score).toBe(96);
+    expect(result.action).toBe("manual_review");
+    expect(result.hardStop).toBe(false);
+    expect(result.reasons.map((reason) => reason.code)).toEqual(
+      expect.arrayContaining([
+        "customer_card_churn",
+        "card_payment_intent_spread",
+        "card_customer_spread",
+        "customer_attempt_velocity",
+      ])
+    );
+  });
+
   it("uses manual review for high cumulative risk without a hard stop", () => {
     const result = assessPaymentAbuse({
       distinctCardsPerIp10m: 5,
