@@ -94,14 +94,33 @@ AS $$
     'attemptsPerCustomer10m',
       count(DISTINCT charge_token) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
-          AND p_customer_token IS NOT NULL
-          AND customer_token = p_customer_token
+          AND (
+            (p_customer_token IS NOT NULL AND customer_token = p_customer_token)
+            OR (
+              p_customer_token IS NULL
+              AND p_buyer_token IS NOT NULL
+              AND buyer_token = p_buyer_token
+            )
+          )
       ),
     'distinctCardsPerCustomer10m',
       count(DISTINCT card_fingerprint_token) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
-          AND p_customer_token IS NOT NULL
-          AND customer_token = p_customer_token
+          AND (
+            (p_customer_token IS NOT NULL AND customer_token = p_customer_token)
+            OR (
+              p_customer_token IS NULL
+              AND p_buyer_token IS NOT NULL
+              AND buyer_token = p_buyer_token
+            )
+          )
+          AND card_fingerprint_token IS NOT NULL
+      ),
+    'distinctCardsPerBuyer10m',
+      count(DISTINCT card_fingerprint_token) FILTER (
+        WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
+          AND p_buyer_token IS NOT NULL
+          AND buyer_token = p_buyer_token
           AND card_fingerprint_token IS NOT NULL
       ),
     'distinctPaymentIntentsPerCard24h',
