@@ -38,7 +38,7 @@ describe("assessPaymentAbuse", () => {
     expect(result.action).toBe("challenge");
   });
 
-  it("cools down repeated attempts against one PaymentIntent", () => {
+  it("challenges repeated attempts against one PaymentIntent", () => {
     const result = assessPaymentAbuse({
       attemptsPerPaymentIntent10m: 8,
       issuerDeclines10m: 2,
