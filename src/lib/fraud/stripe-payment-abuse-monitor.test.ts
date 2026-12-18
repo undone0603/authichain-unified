@@ -20,6 +20,7 @@ function stripeEvent(type: string): Stripe.Event {
         payment_intent: "pi_1",
         customer: "cus_1",
         payment_method: "pm_1",
+        receipt_email: "buyer@example.invalid",
         payment_method_details: {
           card: { fingerprint: "fp_1" },
         },
@@ -82,6 +83,46 @@ describe("evaluateStripePaymentAbuseEvent", () => {
       score: 90,
       proposed_action: "block_attempt",
       hard_stop: true,
+      evaluation_mode: "shadow_only",
+    });
+  });
+
+  it("maps guest buyer identity aggregates into card-reuse signals", async () => {
+    let storedAssessment: Record<string, unknown> | null = null;
+    const store = {
+      from: (table: string) => ({
+        upsert: async (values: Record<string, unknown>) => {
+          if (table === "payment_abuse_assessments") storedAssessment = values;
+          return { error: null };
+        },
+      }),
+      rpc: async (_name: string, args: Record<string, unknown>) => {
+        expect(args.p_buyer_token).toMatch(/^[a-f0-9]{64}$/);
+        return {
+          data: {
+            distinctCardsPerBuyer10m: 3,
+            distinctBuyersPerCard24h: 3,
+          },
+          error: null,
+        };
+      },
+    } as unknown as PaymentAbuseMonitorStore;
+
+    const result = await evaluateStripePaymentAbuseEvent(
+      store,
+      stripeEvent("charge.failed"),
+      "monitor-test-secret"
+    );
+
+    expect(result?.score).toBe(37);
+    expect(result?.action).toBe("challenge");
+    expect(result?.hardStop).toBe(false);
+    expect(result?.reasons.map((reason) => reason.code)).toEqual(
+      expect.arrayContaining(["email_card_churn", "card_identity_spread"])
+    );
+    expect(storedAssessment).toMatchObject({
+      score: 37,
+      proposed_action: "challenge",
       evaluation_mode: "shadow_only",
     });
   });
