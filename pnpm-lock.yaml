@@ -709,6 +709,8 @@ importers:
         specifier: ^5.5.4
         version: 5.9.3
 
+  packages/verification-runner: {}
+
   worker:
     dependencies:
       hono:
