@@ -142,6 +142,16 @@ function thanksHtml(
   );
 }
 
+/** JSON for an inline <script>: escape characters that can end or confuse the script block. */
+function jsonForScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 function activateHtml(sessionId: string, visitId: string): string {
   if (!sessionId) {
     return pageShell(
@@ -182,8 +192,8 @@ function activateHtml(sessionId: string, visitId: string): string {
              method: 'POST',
              headers: { 'Content-Type': 'application/json' },
              body: JSON.stringify({
-               session_id: ${JSON.stringify(sessionId)},
-               visit_id: ${JSON.stringify(visitId)},
+               session_id: ${jsonForScript(sessionId)},
+               visit_id: ${jsonForScript(visitId)},
                categories: fd.get('categories'),
                markets: fd.get('markets'),
                labeling: fd.get('labeling'),
