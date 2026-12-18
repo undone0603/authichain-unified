@@ -26,6 +26,10 @@ const queryLog = vi.hoisted(() => {
       return this;
     }
 
+    gte(): this {
+      return this;
+    }
+
     in(column: string, values: unknown[]): this {
       this.call.in.push([column, values]);
       return this;
