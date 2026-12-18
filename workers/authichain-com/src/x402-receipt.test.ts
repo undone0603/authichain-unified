@@ -33,6 +33,9 @@ import {
   receiptRpcFallbackUrls,
   receiptRpcUrl,
   receiptLogsRpcUrl,
+  RECEIPT_DESCRIPTION,
+  RECEIPT_SERVICE_NAME,
+  receiptCdpSettleBody,
   rfc7638Thumbprint,
   tryHandleX402Receipt,
   type ReceiptEnv,
@@ -1759,5 +1762,416 @@ describe("gate fixes (Research #2849)", () => {
     expect(res.status).toBe(413);
     expect(sent).toBeLessThan(64);
     expect(settle).not.toHaveBeenCalled();
+  });
+});
+
+import {
+  createPrivateKey,
+  createPublicKey,
+  verify as nodeVerify,
+} from "node:crypto";
+
+// ---------------------------------------------------- Lane C: CDP Bazaar
+
+const CDP_SETTLE_URL = "https://api.cdp.coinbase.com/platform/v2/x402/settle";
+const RESOURCE = "https://authichain.com/api/x402/receipt";
+const RESEARCH_DESCRIPTION =
+  "Ed25519-signed JWS settlement receipt for one Base USDC payment to your own x402 payTo ($0.01 / 10000 atomic Base USDC per HTTP call, no subscription). Prove control of payTo with an EIP-191 personal_sign signature over payTo, tx, chain, and issuedAt; requests about other wallets are refused before settlement. Reads public Base chain data before charging and returns a compact JWS verifiable against https://authichain.com/.well-known/jwks.json with up to 7 checks (including EIP-3009 authorization and a 1,000,000-block payTo-to-payer funding lookback; not-found and mismatch receipts list fewer), 4 verdicts (settled, not found, mismatch, observed onchain pattern), and explicit does_not_prove limits. States chain facts at a block; does not prove buyer independence, service delivery, or buyer identity.";
+const RESEARCH_TAGS = [
+  "receipt",
+  "x402",
+  "verification",
+  "base",
+  "usdc",
+  "payment-safety",
+];
+const SETTLE_TX = "0x" + "ef".repeat(32);
+
+async function cdpEd25519() {
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array(
+    (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer
+  );
+  const seed = pkcs8.subarray(pkcs8.byteLength - 32);
+  return {
+    secret: Buffer.from(seed).toString("base64"),
+    publicKey: pair.publicKey,
+  };
+}
+
+async function cdpEc(format: "pkcs8" | "sec1") {
+  const pair = (await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"]
+  )) as CryptoKeyPair;
+  const jwk = (await crypto.subtle.exportKey(
+    "jwk",
+    pair.privateKey
+  )) as JsonWebKey;
+  const key = createPrivateKey({ key: jwk as any, format: "jwk" });
+  const pem =
+    format === "pkcs8"
+      ? (key.export({ type: "pkcs8", format: "pem" }) as string)
+      : (key.export({ type: "sec1", format: "pem" }) as string);
+  return {
+    secret: pem,
+    publicKey: pair.publicKey,
+    nodePublic: createPublicKey(key),
+  };
+}
+
+type CdpCall = { url: string; init: RequestInit };
+
+function cdpFetchStub(
+  reply: () => Response = () =>
+    new Response(
+      JSON.stringify({
+        success: true,
+        transaction: SETTLE_TX,
+        network: "eip155:8453",
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    )
+) {
+  const calls: CdpCall[] = [];
+  const impl = vi.fn(
+    async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return reply();
+    }
+  );
+  return { impl: impl as unknown as typeof fetch, calls, spy: impl };
+}
+
+async function cdpPaidCall(o: {
+  creds?: Record<string, string>;
+  payment?: Record<string, unknown>;
+  reply?: () => Response;
+  chain?: ChainOpts;
+}) {
+  const { env } = await configuredEnv(o.creds ?? {});
+  const me = owner();
+  const chain = chainFetch(me.address, o.chain ?? {});
+  const cdp = cdpFetchStub(o.reply);
+  const res = (await tryHandleX402Receipt(
+    post(signedBody(me.sk, me.address), {
+      "PAYMENT-SIGNATURE": paymentHeader(o.payment ?? {}),
+    }),
+    env,
+    {
+      fetchImpl: chain.impl,
+      cdpFetch: cdp.impl,
+      now: NOW,
+      replayStore: kvStub(),
+    }
+  ))!;
+  return { res, chain, cdp, env };
+}
+
+function decodeJwt(auth: string) {
+  const token = auth.replace(/^Bearer /, "");
+  const [h, p, s] = token.split(".");
+  return {
+    signingInput: Buffer.from(h + "." + p),
+    header: JSON.parse(Buffer.from(b64urlDecode(h)).toString("utf8")),
+    claims: JSON.parse(Buffer.from(b64urlDecode(p)).toString("utf8")),
+    sig: Buffer.from(b64urlDecode(s)),
+  };
+}
+
+describe("Lane C: Receipt 402 discovery metadata (Research-passed 7688ffab)", () => {
+  it("uses the Research-passed description, serviceName and tags, and keeps schema.properties", async () => {
+    const { env } = await configuredEnv();
+    const res = (await tryHandleX402Receipt(post({}), env))!;
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as any;
+    expect(RECEIPT_DESCRIPTION).toBe(RESEARCH_DESCRIPTION);
+    expect(body.resource).toMatchObject({
+      url: RESOURCE,
+      description: RESEARCH_DESCRIPTION,
+      mimeType: "application/json",
+      serviceName: "AuthiChain x402 Receipt",
+      tags: RESEARCH_TAGS,
+    });
+    expect(RECEIPT_SERVICE_NAME).toBe("AuthiChain x402 Receipt");
+    const bazaar = body.extensions.bazaar;
+    expect(bazaar.schema.properties.input.properties.body).toEqual(
+      receiptInputSchema()
+    );
+    expect(bazaar.schema.properties.output.properties.example).toEqual(
+      receiptOutputSchema()
+    );
+    expect(validate(bazaar.schema, bazaar.info)).toEqual([]);
+    const header = res.headers.get("PAYMENT-REQUIRED")!;
+    expect(header.length).toBeLessThan(16 * 1024);
+    expect(JSON.parse(Buffer.from(header, "base64").toString("utf8"))).toEqual(
+      body
+    );
+  });
+});
+
+describe("Lane C: Receipt settles through the Coinbase CDP facilitator", () => {
+  it("posts a v2 settle to CDP with a JWT bound to POST /platform/v2/x402/settle (Ed25519 key)", async () => {
+    const k = await cdpEd25519();
+    const { res, cdp } = await cdpPaidCall({
+      creds: {
+        CDP_API_KEY_ID: "test-cdp-key-id",
+        CDP_API_KEY_SECRET: k.secret,
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(cdp.calls).toHaveLength(1);
+    expect(cdp.calls[0].url).toBe(CDP_SETTLE_URL);
+    expect(cdp.calls[0].init.method).toBe("POST");
+    const headers = cdp.calls[0].init.headers as Record<string, string>;
+    const jwt = decodeJwt(headers.Authorization);
+    expect(jwt.header).toMatchObject({
+      alg: "EdDSA",
+      kid: "test-cdp-key-id",
+      typ: "JWT",
+    });
+    expect(jwt.header.nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(jwt.claims).toMatchObject({
+      sub: "test-cdp-key-id",
+      iss: "cdp",
+      uris: ["POST api.cdp.coinbase.com/platform/v2/x402/settle"],
+    });
+    expect(jwt.claims.exp - jwt.claims.nbf).toBe(120);
+    expect(
+      await crypto.subtle.verify(
+        { name: "Ed25519" },
+        k.publicKey,
+        jwt.sig,
+        jwt.signingInput
+      )
+    ).toBe(true);
+    const body = (await res.json()) as any;
+    expect(body.settlement.txHash).toBe(SETTLE_TX);
+  });
+
+  for (const format of ["pkcs8", "sec1"] as const) {
+    it(
+      "signs the CDP JWT with an EC P-256 " + format + " PEM secret (ES256)",
+      async () => {
+        const k = await cdpEc(format);
+        const { res, cdp } = await cdpPaidCall({
+          creds: {
+            CDP_API_KEY_ID: "ec-key-id",
+            CDP_API_KEY_SECRET: k.secret.replace(/\n/g, "\\n"),
+          },
+        });
+        expect(res.status).toBe(200);
+        const headers = cdp.calls[0].init.headers as Record<string, string>;
+        const jwt = decodeJwt(headers.Authorization);
+        expect(jwt.header.alg).toBe("ES256");
+        expect(jwt.sig.byteLength).toBe(64);
+        expect(
+          nodeVerify(
+            "sha256",
+            jwt.signingInput,
+            { key: k.nodePublic, dsaEncoding: "ieee-p1363" },
+            jwt.sig
+          )
+        ).toBe(true);
+      }
+    );
+  }
+
+  it("includes outputSchema (= bazaar.info) in paymentRequirements and v2 CAIP-2 requirements", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+    });
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    expect(sent.x402Version).toBe(2);
+    expect(sent.paymentRequirements).toMatchObject({
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "10000",
+      asset: BASE_USDC_ASSET,
+      payTo: TREASURY,
+      maxTimeoutSeconds: 60,
+    });
+    expect(sent.paymentRequirements.outputSchema).toEqual(
+      sent.paymentPayload.extensions.bazaar.info
+    );
+    expect(sent.paymentRequirements.outputSchema.input).toMatchObject({
+      type: "http",
+      method: "POST",
+    });
+  });
+
+  it("attaches server-side extensions.bazaar when the client omits it, with the Research-passed copy and schema.properties", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+    });
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    const bazaar = sent.paymentPayload.extensions.bazaar;
+    expect(bazaar).toBeTruthy();
+    expect(bazaar.schema.properties.input.properties.body).toEqual(
+      receiptInputSchema()
+    );
+    expect(bazaar.schema.properties.output.properties.example).toEqual(
+      receiptOutputSchema()
+    );
+    expect(sent.paymentPayload.resource).toMatchObject({
+      url: RESOURCE,
+      description: RESEARCH_DESCRIPTION,
+      serviceName: "AuthiChain x402 Receipt",
+      tags: RESEARCH_TAGS,
+    });
+    expect(sent.paymentPayload.payload.authorization.from).toBe(BUYER);
+  });
+
+  it("never lets a client-supplied bazaar, resource or extension replace the server discovery metadata", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+      payment: {
+        resource: { url: "https://evil.example/other", description: "spoof" },
+        extensions: {
+          bazaar: { info: { input: { type: "http", method: "GET" } } },
+          other: { keep: true },
+        },
+      },
+    });
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    expect(sent.paymentPayload.resource.url).toBe(RESOURCE);
+    expect(sent.paymentPayload.resource.description).toBe(RESEARCH_DESCRIPTION);
+    expect(
+      sent.paymentPayload.extensions.bazaar.schema.properties
+    ).toBeTruthy();
+    expect(sent.paymentPayload.extensions.bazaar.info.input.method).toBe(
+      "POST"
+    );
+    expect(sent.paymentPayload.extensions.other).toEqual({ keep: true });
+  });
+
+  it("leaves the shared X402_FACILITATOR_URL and PayAI path untouched", async () => {
+    const k = await cdpEd25519();
+    const before = process.env.X402_FACILITATOR_URL;
+    process.env.X402_FACILITATOR_URL = "https://facilitator.payai.network";
+    const globalFetch = vi.spyOn(globalThis, "fetch");
+    try {
+      const { res, cdp, env } = await cdpPaidCall({
+        creds: {
+          CDP_API_KEY_ID: "id",
+          CDP_API_KEY_SECRET: k.secret,
+          X402_FACILITATOR_URL: "https://facilitator.payai.network",
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(cdp.calls.map(c => c.url)).toEqual([CDP_SETTLE_URL]);
+      expect(globalFetch).not.toHaveBeenCalled();
+      expect(process.env.X402_FACILITATOR_URL).toBe(
+        "https://facilitator.payai.network"
+      );
+      expect(env.X402_FACILITATOR_URL).toBe(
+        "https://facilitator.payai.network"
+      );
+    } finally {
+      globalFetch.mockRestore();
+      if (before === undefined) delete process.env.X402_FACILITATOR_URL;
+      else process.env.X402_FACILITATOR_URL = before;
+    }
+  });
+
+  it("fails closed (503 receipt_cdp_not_configured) when CDP credentials are missing: no chain read, no settle, no PayAI fallback", async () => {
+    for (const creds of [
+      {},
+      { CDP_API_KEY_ID: "id" },
+      { CDP_API_KEY_SECRET: "c2VjcmV0" },
+      {
+        X402_FACILITATOR_URL: "https://facilitator.payai.network",
+        PAYAI_API_KEY_ID: "payai-id",
+      },
+    ]) {
+      const { res, chain, cdp } = await cdpPaidCall({ creds });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({
+        error: "receipt_cdp_not_configured",
+        settled: false,
+      });
+      expect(chain.spy).not.toHaveBeenCalled();
+      expect(cdp.spy).not.toHaveBeenCalled();
+    }
+  });
+
+  it("still serves the unpaid 402 quote when CDP credentials are missing", async () => {
+    const { env } = await configuredEnv();
+    const res = (await tryHandleX402Receipt(post({}), env))!;
+    expect(res.status).toBe(402);
+  });
+
+  it("fails closed when the CDP secret is malformed: no facilitator call", async () => {
+    const { res, cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: "not-a-key" },
+    });
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as any;
+    expect(body.error).toBe("settlement_failed");
+    expect(body.reason).toBe("receipt_cdp_credentials_invalid");
+    expect(body.settled).toBe(false);
+    expect(cdp.spy).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when CDP rejects the settle (HTTP error)", async () => {
+    const k = await cdpEd25519();
+    const { res } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+      reply: () =>
+        new Response(JSON.stringify({ errorReason: "unauthorized" }), {
+          status: 401,
+        }),
+    });
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as any;
+    expect(body.error).toBe("settlement_failed");
+    expect(body.reason).toBe("facilitator_http_401:unauthorized");
+    expect(body.receipt).toBeUndefined();
+  });
+
+  it("fails closed when CDP answers success:false or settlement_pending", async () => {
+    const k = await cdpEd25519();
+    for (const reply of [
+      { success: false, errorReason: "insufficient_funds" },
+      { success: true, errorReason: "settlement_pending" },
+      { success: true },
+    ]) {
+      const { res } = await cdpPaidCall({
+        creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+        reply: () => new Response(JSON.stringify(reply), { status: 200 }),
+      });
+      expect(res.status).toBe(402);
+      const body = (await res.json()) as any;
+      expect(body.error).toBe("settlement_failed");
+      expect(body.receipt).toBeUndefined();
+    }
+  });
+
+  it("builds the same CDP body through receiptCdpSettleBody for a v1 client payload", () => {
+    const v1 = Buffer.from(
+      JSON.stringify({
+        x402Version: 1,
+        scheme: "exact",
+        network: "base",
+        payload: { signature: "0xsig", authorization: { from: BUYER } },
+      })
+    ).toString("base64");
+    const body = receiptCdpSettleBody(v1, RESOURCE, TREASURY) as any;
+    expect(body.x402Version).toBe(2);
+    expect(body.paymentPayload.x402Version).toBe(2);
+    expect(
+      body.paymentPayload.extensions.bazaar.schema.properties
+    ).toBeTruthy();
+    expect(body.paymentRequirements.outputSchema).toEqual(
+      body.paymentPayload.extensions.bazaar.info
+    );
+    expect(receiptCdpSettleBody("bm90LWpzb24=", RESOURCE, TREASURY)).toBeNull();
   });
 });
