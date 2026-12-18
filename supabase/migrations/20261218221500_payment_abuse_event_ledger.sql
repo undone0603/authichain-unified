@@ -142,18 +142,18 @@ AS $$
           AND buyer_token IS NOT NULL
       ),
     'highRiskRadarBlocks10m',
-      count(*) FILTER (
+      count(DISTINCT charge_token) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
           AND outcome_type = 'blocked'
           AND risk_level = 'highest'
       ),
     'issuerDeclines10m',
-      count(*) FILTER (
+      count(DISTINCT charge_token) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
           AND outcome_type = 'issuer_declined'
       ),
     'doNotRetryIssuerDeclines10m',
-      count(*) FILTER (
+      count(DISTINCT charge_token) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
           AND outcome_type = 'issuer_declined'
           AND issuer_advice_code IN ('do_not_try_again', 'do_not_retry')
