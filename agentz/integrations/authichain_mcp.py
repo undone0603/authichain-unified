@@ -193,10 +193,8 @@ def _parse_sse_jsonrpc(chunks: Any, request_id: Any,
         elif field == "data":
             data_lines.append(value)
 
-    # EventSource dispatches the final event at EOF even without a trailing blank line.
-    message = dispatch()
-    if message is not None:
-        return message
+    # SSE dispatches only on a blank line. Pending fields at EOF are an
+    # incomplete event and must be discarded rather than accepted as a response.
     raise CapabilityError(
         "upstream_invalid_response", "SSE stream ended without this request's JSON-RPC response")
 
