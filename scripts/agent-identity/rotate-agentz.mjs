@@ -14,12 +14,11 @@ import {
   createPrivateKey,
   createPublicKey,
   createHash,
-  sign as edSign,
 } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { signingBytes, verifyRecord } from "../../protocol/verifier.mjs";
+import { createDataIntegrityProof, DATA_INTEGRITY_CONTEXT, verifyRecord } from "../../protocol/verifier.mjs";
 
 export const VALID_FROM = "2026-11-19T00:00:00Z";
 export const VALID_UNTIL = "2027-11-19T00:00:00Z";
@@ -44,18 +43,16 @@ function b58(buf) {
 function sign(record, key) {
   const unsigned = { ...record };
   delete unsigned.proof;
-  const proofBase = {
-    type: "Ed25519Signature2020",
+  const priorContexts = Array.isArray(unsigned["@context"]) ? unsigned["@context"] : [];
+  unsigned["@context"] = [
+    ...priorContexts.filter(value => value !== DATA_INTEGRITY_CONTEXT),
+    DATA_INTEGRITY_CONTEXT,
+  ];
+  return createDataIntegrityProof(unsigned, key.privateKey, {
     created: VALID_FROM,
     verificationMethod: `${key.didKey}#${key.multibase}`,
     proofPurpose: "assertionMethod",
-  };
-  const sig = edSign(
-    null,
-    signingBytes({ ...unsigned, proof: proofBase }),
-    key.privateKey
-  );
-  return { ...unsigned, proof: { ...proofBase, proofValue: "z" + b58(sig) } };
+  });
 }
 
 const KEY_DIR = process.env.KEY_DIR;

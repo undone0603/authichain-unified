@@ -5,8 +5,9 @@
  *     --evidence report.json [--subject urn:...] [--summary "..."] [--out report.json.agentz.json]
  *   node scripts/agent-identity/sign-evidence.mjs --verify report.json.agentz.json --evidence report.json
  *
- * Wraps any evidence file in a protocol record (SPEC §3: W3C VC, Ed25519 over
- * JCS-canonical JSON) issued by AgentZ's published did:key, with the file's
+ * Wraps any evidence file in a W3C Data Integrity 1.0 credential using
+ * eddsa-jcs-2022 (JCS + SHA-256 + Ed25519), issued by AgentZ's published DID,
+ * with the file's
  * SHA-256 in credentialSubject.evidence. Anyone can check it offline with
  * protocol/verifier.mjs, then re-hash the file.
  *
@@ -18,11 +19,11 @@
  * A signature proves AgentZ produced this exact file at this time. It does not
  * make the claims inside the file true; the record says so.
  */
-import { createHash, createPrivateKey, createPublicKey, sign as edSign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { signingBytes, verifyRecord } from '../../protocol/verifier.mjs';
+import { createDataIntegrityProof, verifyRecord } from '../../protocol/verifier.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const IDENTITIES = join(HERE, '../../workers/authichain-com/src/bot-identities.ts');
@@ -78,7 +79,7 @@ export function signEvidence({
   const validFrom = new Date(Math.floor(now.getTime() / 1000) * 1000).toISOString();
   const capped = Math.min(now.getTime() + validDays * 86_400_000, new Date(expected.validUntil).getTime());
   const unsigned = {
-    '@context': ['https://www.w3.org/ns/credentials/v2', 'https://authichain.com/protocol/v1'],
+    '@context': ['https://www.w3.org/ns/credentials/v2', 'https://authichain.com/protocol/v1', 'https://w3id.org/security/data-integrity/v2'],
     type: ['VerifiableCredential', 'AgentZEvidenceRecord'],
     issuer: key.didKey,
     validFrom,
@@ -92,15 +93,11 @@ export function signEvidence({
         'AgentZ produced this evidence file with exactly these bytes at validFrom. The signature does not certify that the claims inside the file are true.',
     },
   };
-  const proofBase = {
-    type: 'Ed25519Signature2020',
+  const record = createDataIntegrityProof(unsigned, key.privateKey, {
     created: validFrom,
     verificationMethod: `${key.didKey}#${key.multibase}`,
     proofPurpose: 'assertionMethod',
-  };
-  const withProof = { ...unsigned, proof: proofBase };
-  const sig = edSign(null, signingBytes(withProof), key.privateKey);
-  const record = { ...unsigned, proof: { ...proofBase, proofValue: 'z' + b58(sig) } };
+  });
   const check = verifyRecord(record, null, { now });
   if (check.verdict !== 'valid-unanchored') {
     throw new Error(`self-check failed: ${check.reasons.join(', ')}`);

@@ -17,19 +17,27 @@
  * The AuthiChain agent issuer key signs each bot's record. Each bot key also
  * signs a short self-statement, proving the bot's key pair is controlled by us.
  */
-import { generateKeyPairSync, createPrivateKey, createPublicKey, sign as edSign, createHash } from 'node:crypto';
+import { generateKeyPairSync, createPrivateKey, createPublicKey, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalize, signingBytes, verifyRecord } from '../../protocol/verifier.mjs';
+import { createDataIntegrityProof, DATA_INTEGRITY_CONTEXT, verifyRecord } from '../../protocol/verifier.mjs';
 import { BOTS, ISSUER_SLUG, VALID_FROM, VALID_UNTIL } from './bots.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, '../../workers/authichain-com/src/bot-identities.ts');
-const KEY_DIR = process.env.KEY_DIR;
-if (!KEY_DIR) { console.error('KEY_DIR is required (a directory outside the repo)'); process.exit(2); }
-mkdirSync(KEY_DIR, { recursive: true, mode: 0o700 });
-chmodSync(KEY_DIR, 0o700);
+// Split operational AgentZ keys from the organizational issuer key. The
+// legacy KEY_DIR variable remains as a compatibility fallback for both.
+const AGENT_KEY_DIR = process.env.AGENT_KEY_DIR || process.env.KEY_DIR;
+const ISSUER_KEY_DIR = process.env.ISSUER_KEY_DIR || process.env.KEY_DIR;
+if (!AGENT_KEY_DIR || !ISSUER_KEY_DIR) {
+  console.error('AGENT_KEY_DIR and ISSUER_KEY_DIR (or legacy KEY_DIR) are required');
+  process.exit(2);
+}
+for (const dir of new Set([AGENT_KEY_DIR, ISSUER_KEY_DIR])) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
+}
 
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 function b58(buf) {
@@ -40,8 +48,8 @@ function b58(buf) {
   return o;
 }
 
-function loadKey(slug) {
-  const p = join(KEY_DIR, `${slug}.ed25519.pem`);
+function loadKey(slug, keyDir) {
+  const p = join(keyDir, `${slug}.ed25519.pem`);
   if (!existsSync(p)) {
     const { privateKey } = generateKeyPairSync('ed25519');
     writeFileSync(p, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
@@ -59,23 +67,24 @@ function loadKey(slug) {
 function signRecord(record, key) {
   const unsigned = { ...record };
   delete unsigned.proof;
-  const proofBase = {
-    type: 'Ed25519Signature2020',
+  const contexts = Array.isArray(unsigned['@context']) ? unsigned['@context'] : [];
+  unsigned['@context'] = [
+    ...contexts.filter(value => value !== DATA_INTEGRITY_CONTEXT),
+    DATA_INTEGRITY_CONTEXT,
+  ];
+  return createDataIntegrityProof(unsigned, key.privateKey, {
     created: VALID_FROM,
     verificationMethod: `${key.didKey}#${key.multibase}`,
     proofPurpose: 'assertionMethod',
-  };
-  const withProof = { ...unsigned, proof: proofBase };
-  const sig = edSign(null, signingBytes(withProof), key.privateKey);
-  return { ...unsigned, proof: { ...proofBase, proofValue: 'z' + b58(sig) } };
+  });
 }
 
-const issuer = loadKey(ISSUER_SLUG);
+const issuer = loadKey(ISSUER_SLUG, ISSUER_KEY_DIR);
 const bots = BOTS.map((bot) => {
-  const key = loadKey(bot.slug);
+  const key = loadKey(bot.slug, AGENT_KEY_DIR);
   const didWeb = `did:web:authichain.com:agents:${bot.slug}`;
   const record = signRecord({
-    '@context': ['https://www.w3.org/ns/credentials/v2', 'https://authichain.com/protocol/v1'],
+    '@context': ['https://www.w3.org/ns/credentials/v2', 'https://authichain.com/protocol/v1', 'https://w3id.org/security/data-integrity/v2'],
     type: ['VerifiableCredential', 'AgentIdentityRecord'],
     issuer: issuer.didKey,
     validFrom: VALID_FROM,
