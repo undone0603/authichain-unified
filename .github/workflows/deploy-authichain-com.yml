@@ -200,6 +200,7 @@ jobs:
           # Install this package's lockfile so local vitest/tsx resolve.
           pnpm install --frozen-lockfile --prefer-offline --config.minimumReleaseAge=0
           pnpm exec vitest run src/dpp-routes.test.ts
+          pnpm exec tsx --import ./test/register-md.mjs --test src/interlude.test.ts
           pnpm exec tsx --import ./test/register-md.mjs --test src/routing.test.ts
       - name: Embed microsite HTML
         run: node scripts/sync-microsite-packs.mjs
