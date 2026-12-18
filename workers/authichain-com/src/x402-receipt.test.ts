@@ -28,7 +28,9 @@ import {
   receiptInputSchema,
   receiptLookbackBlocks,
   receiptOutputExample,
+  receiptOpenApiPaths,
   receiptOutputSchema,
+  RECEIPT_CDP_TIMEOUT_MS,
   receiptRequestMessage,
   receiptRpcFallbackUrls,
   receiptRpcUrl,
@@ -1776,15 +1778,8 @@ import {
 const CDP_SETTLE_URL = "https://api.cdp.coinbase.com/platform/v2/x402/settle";
 const RESOURCE = "https://authichain.com/api/x402/receipt";
 const RESEARCH_DESCRIPTION =
-  "Ed25519-signed JWS settlement receipt for one Base USDC payment to your own x402 payTo ($0.01 / 10000 atomic Base USDC per HTTP call, no subscription). Prove control of payTo with an EIP-191 personal_sign signature over payTo, tx, chain, and issuedAt; requests about other wallets are refused before settlement. Reads public Base chain data before charging and returns a compact JWS verifiable against https://authichain.com/.well-known/jwks.json with up to 7 checks (including EIP-3009 authorization and a 1,000,000-block payTo-to-payer funding lookback; not-found and mismatch receipts list fewer), 4 verdicts (settled, not found, mismatch, observed onchain pattern), and explicit does_not_prove limits. States chain facts at a block; does not prove buyer independence, service delivery, or buyer identity.";
-const RESEARCH_TAGS = [
-  "receipt",
-  "x402",
-  "verification",
-  "base",
-  "usdc",
-  "payment-safety",
-];
+  "Ed25519-signed JWS receipt for one Base USDC payment to your own x402 payTo ($0.01 / 10000 atomic per call, no subscription). Requires EIP-191 personal_sign proof of payTo control; reads public Base chain data before charging. Returns a JWS verifiable at https://authichain.com/.well-known/jwks.json with up to 7 checks, 4 verdicts (settled, not found, mismatch, observed onchain pattern), and does_not_prove limits: states chain facts only, not buyer independence, service delivery, or identity.";
+const RESEARCH_TAGS = ["receipt", "x402", "verification", "base", "usdc"];
 const SETTLE_TX = "0x" + "ef".repeat(32);
 
 async function cdpEd25519() {
@@ -1857,6 +1852,7 @@ async function cdpPaidCall(o: {
   const me = owner();
   const chain = chainFetch(me.address, o.chain ?? {});
   const cdp = cdpFetchStub(o.reply);
+  const store = kvStub();
   const res = (await tryHandleX402Receipt(
     post(signedBody(me.sk, me.address), {
       "PAYMENT-SIGNATURE": paymentHeader(o.payment ?? {}),
@@ -1866,10 +1862,10 @@ async function cdpPaidCall(o: {
       fetchImpl: chain.impl,
       cdpFetch: cdp.impl,
       now: NOW,
-      replayStore: kvStub(),
+      replayStore: store,
     }
   ))!;
-  return { res, chain, cdp, env };
+  return { res, chain, cdp, env, store };
 }
 
 function decodeJwt(auth: string) {
@@ -1890,6 +1886,14 @@ describe("Lane C: Receipt 402 discovery metadata (Research-passed 7688ffab)", ()
     expect(res.status).toBe(402);
     const body = (await res.json()) as any;
     expect(RECEIPT_DESCRIPTION).toBe(RESEARCH_DESCRIPTION);
+    // F1054-1: CDP caps resource.description at 500 chars.
+    expect(RECEIPT_DESCRIPTION.length).toBe(496);
+    expect(RECEIPT_DESCRIPTION.length).toBeLessThanOrEqual(500);
+    expect(String(body.resource.description).length).toBeLessThanOrEqual(500);
+    // F1054-3: CDP Bazaar keeps at most 5 tags.
+    expect(body.resource.tags).toHaveLength(5);
+    expect(body.resource.tags.length).toBeLessThanOrEqual(5);
+    expect(body.resource.tags).not.toContain("payment-safety");
     expect(body.resource).toMatchObject({
       url: RESOURCE,
       description: RESEARCH_DESCRIPTION,
@@ -2019,6 +2023,10 @@ describe("Lane C: Receipt settles through the Coinbase CDP facilitator", () => {
     expect(bazaar.schema.properties.output.properties.example).toEqual(
       receiptOutputSchema()
     );
+    expect(
+      String(sent.paymentPayload.resource.description).length
+    ).toBeLessThanOrEqual(500);
+    expect(sent.paymentPayload.resource.tags).toHaveLength(5);
     expect(sent.paymentPayload.resource).toMatchObject({
       url: RESOURCE,
       description: RESEARCH_DESCRIPTION,
@@ -2108,16 +2116,18 @@ describe("Lane C: Receipt settles through the Coinbase CDP facilitator", () => {
     expect(res.status).toBe(402);
   });
 
-  it("fails closed when the CDP secret is malformed: no facilitator call", async () => {
-    const { res, cdp } = await cdpPaidCall({
+  it("fails closed when the CDP secret is malformed: 503 before replay claim, chain read or settle (F1054-4)", async () => {
+    const { res, cdp, chain, store } = await cdpPaidCall({
       creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: "not-a-key" },
     });
-    expect(res.status).toBe(402);
-    const body = (await res.json()) as any;
-    expect(body.error).toBe("settlement_failed");
-    expect(body.reason).toBe("receipt_cdp_credentials_invalid");
-    expect(body.settled).toBe(false);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: "receipt_cdp_credentials_invalid",
+      settled: false,
+    });
+    expect(chain.spy).not.toHaveBeenCalled();
     expect(cdp.spy).not.toHaveBeenCalled();
+    expect(store.m.size).toBe(0);
   });
 
   it("fails closed when CDP rejects the settle (HTTP error)", async () => {
@@ -2166,6 +2176,19 @@ describe("Lane C: Receipt settles through the Coinbase CDP facilitator", () => {
     const body = receiptCdpSettleBody(v1, RESOURCE, TREASURY) as any;
     expect(body.x402Version).toBe(2);
     expect(body.paymentPayload.x402Version).toBe(2);
+    // F1054-2: v1 payloads get a full v2 `accepted` from the server requirement.
+    expect(body.paymentPayload.accepted).toEqual({
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "10000",
+      asset: BASE_USDC_ASSET,
+      payTo: TREASURY,
+      maxTimeoutSeconds: 60,
+      extra: { name: "USD Coin", version: "2" },
+    });
+    expect(body.paymentPayload.accepted.network).toBe("eip155:8453");
+    expect(body.paymentPayload).not.toHaveProperty("network");
+    expect(body.paymentPayload).not.toHaveProperty("scheme");
     expect(
       body.paymentPayload.extensions.bazaar.schema.properties
     ).toBeTruthy();
@@ -2173,5 +2196,144 @@ describe("Lane C: Receipt settles through the Coinbase CDP facilitator", () => {
       body.paymentPayload.extensions.bazaar.info
     );
     expect(receiptCdpSettleBody("bm90LWpzb24=", RESOURCE, TREASURY)).toBeNull();
+  });
+});
+
+describe("Lane C follow-up: CFA-1054 P3s", () => {
+  it("v2 client payload keeps its accepted fields (network normalized) and has no top-level network", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+    });
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    expect(sent.paymentPayload.accepted).toMatchObject({
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "10000",
+    });
+    expect(sent.paymentPayload).not.toHaveProperty("network");
+  });
+
+  it("a v1 payment header settles end to end through CDP with accepted built server-side", async () => {
+    const k = await cdpEd25519();
+    const { env } = await configuredEnv({
+      CDP_API_KEY_ID: "id",
+      CDP_API_KEY_SECRET: k.secret,
+    });
+    const me = owner();
+    const chain = chainFetch(me.address);
+    const cdp = cdpFetchStub();
+    const v1 = Buffer.from(
+      JSON.stringify({
+        x402Version: 1,
+        scheme: "exact",
+        network: "base",
+        payload: {
+          signature: "0xsig",
+          authorization: {
+            from: BUYER,
+            value: "10000",
+            nonce: "0x" + "77".repeat(32),
+            validBefore: String(Math.floor(NOW.getTime() / 1000) + 300),
+          },
+        },
+      })
+    ).toString("base64");
+    const res = (await tryHandleX402Receipt(
+      post(signedBody(me.sk, me.address), { "X-PAYMENT": v1 }),
+      env,
+      {
+        fetchImpl: chain.impl,
+        cdpFetch: cdp.impl,
+        now: NOW,
+        replayStore: kvStub(),
+      }
+    ))!;
+    expect(res.status).toBe(200);
+    expect(cdp.calls).toHaveLength(1);
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    expect(sent.paymentPayload.accepted.network).toBe("eip155:8453");
+    expect(sent.paymentPayload.payload.signature).toBe("0xsig");
+    expect(sent.paymentPayload).not.toHaveProperty("network");
+  });
+
+  it("CDP settle fetch carries an abort timeout signal (F1054-5)", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+    });
+    expect(cdp.calls[0].init.signal).toBeInstanceOf(AbortSignal);
+    expect(RECEIPT_CDP_TIMEOUT_MS).toBe(15000);
+  });
+
+  it("CDP timeout/abort fails closed: 402, no receipt, replay marker released", async () => {
+    const k = await cdpEd25519();
+    const { res, store } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+      reply: () => {
+        throw new DOMException("The operation was aborted", "TimeoutError");
+      },
+    });
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as any;
+    expect(body.error).toBe("settlement_failed");
+    expect(body.receipt).toBeUndefined();
+    expect(store.m.size).toBe(0);
+  });
+
+  it("CDP failures release the replay marker, so the same proof is not locked out with 409 (F1054-7)", async () => {
+    const k = await cdpEd25519();
+    for (const reply of [
+      () =>
+        new Response(JSON.stringify({ errorReason: "unauthorized" }), {
+          status: 401,
+        }),
+      () =>
+        new Response(JSON.stringify({ success: false, errorReason: "x" }), {
+          status: 200,
+        }),
+      () =>
+        new Response(
+          JSON.stringify({ success: true, errorReason: "settlement_pending" }),
+          { status: 200 }
+        ),
+    ]) {
+      const { env } = await configuredEnv({
+        CDP_API_KEY_ID: "id",
+        CDP_API_KEY_SECRET: k.secret,
+      });
+      const me = owner();
+      const store = kvStub();
+      const proof = paymentHeader();
+      const call = async (cdpReply: () => Response) =>
+        (await tryHandleX402Receipt(
+          post(signedBody(me.sk, me.address), { "PAYMENT-SIGNATURE": proof }),
+          env,
+          {
+            fetchImpl: chainFetch(me.address).impl,
+            cdpFetch: cdpFetchStub(cdpReply).impl,
+            now: NOW,
+            replayStore: store,
+          }
+        ))!;
+      const first = await call(reply);
+      expect(first.status).toBe(402);
+      expect(store.m.size).toBe(0);
+      const retry = await call(
+        () =>
+          new Response(
+            JSON.stringify({ success: true, transaction: SETTLE_TX }),
+            { status: 200 }
+          )
+      );
+      expect(retry.status).toBe(200);
+    }
+  });
+
+  it("OpenAPI POST 503 text lists the CDP fail-closed errors (F1054-6)", () => {
+    const paths = receiptOpenApiPaths() as any;
+    const text = paths[RECEIPT_PATH].post.responses["503"].description;
+    expect(text).toContain("receipt_cdp_not_configured");
+    expect(text).toContain("receipt_cdp_credentials_invalid");
   });
 });

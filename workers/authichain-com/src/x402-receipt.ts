@@ -101,11 +101,12 @@ export const RECEIPT_VERDICTS = [
 ] as const;
 export type ReceiptVerdict = (typeof RECEIPT_VERDICTS)[number];
 
-// Research-passed (7688ffab) Receipt repositioning copy, Marketing draft
-// directory-listings.md section 1 (sha256 df4d6b5c...). Used on the 402
-// resource and, through it, on the CDP settle payload.
+// Receipt description, 496 chars: Marketing's shortened copy
+// cdp-bazaar-description-500.txt (sha256 deb9f4c5...), within CDP's
+// 500-char description limit (CFA-1054 F1054-1 / Research B1). Used on the
+// 402 resource and, through it, on the CDP settle payload.
 export const RECEIPT_DESCRIPTION =
-  "Ed25519-signed JWS settlement receipt for one Base USDC payment to your own x402 payTo ($0.01 / 10000 atomic Base USDC per HTTP call, no subscription). Prove control of payTo with an EIP-191 personal_sign signature over payTo, tx, chain, and issuedAt; requests about other wallets are refused before settlement. Reads public Base chain data before charging and returns a compact JWS verifiable against https://authichain.com/.well-known/jwks.json with up to 7 checks (including EIP-3009 authorization and a 1,000,000-block payTo-to-payer funding lookback; not-found and mismatch receipts list fewer), 4 verdicts (settled, not found, mismatch, observed onchain pattern), and explicit does_not_prove limits. States chain facts at a block; does not prove buyer independence, service delivery, or buyer identity.";
+  "Ed25519-signed JWS receipt for one Base USDC payment to your own x402 payTo ($0.01 / 10000 atomic per call, no subscription). Requires EIP-191 personal_sign proof of payTo control; reads public Base chain data before charging. Returns a JWS verifiable at https://authichain.com/.well-known/jwks.json with up to 7 checks, 4 verdicts (settled, not found, mismatch, observed onchain pattern), and does_not_prove limits: states chain facts only, not buyer independence, service delivery, or identity.";
 export const RECEIPT_SERVICE_NAME = "AuthiChain x402 Receipt";
 export const RECEIPT_TAGS = [
   "receipt",
@@ -113,7 +114,6 @@ export const RECEIPT_TAGS = [
   "verification",
   "base",
   "usdc",
-  "payment-safety",
 ] as const;
 
 export const RECEIPT_DOES_NOT_PROVE = [
@@ -1368,7 +1368,7 @@ export function receiptOpenApiPaths(): Record<string, unknown> {
           "409": err("payment_proof_already_used"),
           "413": err("request_too_large"),
           "503": err(
-            "receipt_signing_not_configured, payments_not_configured, chain_read_unavailable or replay_store_unavailable. Refused before settlement."
+            "receipt_signing_not_configured, payments_not_configured, receipt_cdp_not_configured, receipt_cdp_credentials_invalid, chain_read_unavailable or replay_store_unavailable. Refused before settlement."
           ),
         },
       },
@@ -1417,13 +1417,16 @@ async function readBoundedText(request: Request): Promise<string | null> {
 // own credentials. The shared X402_FACILITATOR_URL (and the PayAI keys) used by
 // the other x402 routes are not read or changed here.
 //
-// Fail closed: if CDP_API_KEY_ID / CDP_API_KEY_SECRET are not bound, or the
-// CDP JWT cannot be built, the paid request answers 503
-// receipt_cdp_not_configured BEFORE any replay claim, chain read or settle.
-// There is no fallback to PayAI or to dev-mode settlement.
+// Fail closed: if CDP_API_KEY_ID / CDP_API_KEY_SECRET are not bound, the paid
+// request answers 503 receipt_cdp_not_configured, and if the bound CDP secret
+// cannot be imported as a signing key it answers 503
+// receipt_cdp_credentials_invalid. Both happen BEFORE any replay claim, chain
+// read or settle. There is no fallback to PayAI or to dev-mode settlement.
 
 export const RECEIPT_CDP_FACILITATOR_URL =
   "https://api.cdp.coinbase.com/platform/v2/x402";
+/** F1054-5: a hung CDP call is aborted; the result is 402 and the marker released. */
+export const RECEIPT_CDP_TIMEOUT_MS = 15000;
 
 function cdpB64url(data: Uint8Array): string {
   let binary = "";
@@ -1619,7 +1622,23 @@ export function receiptCdpSettleBody(
       ...(paymentPayload.accepted as Record<string, unknown>),
       network: RECEIPT_NETWORK,
     };
+  } else {
+    // F1054-2: a v1 client payload has no `accepted`. Build it from the
+    // server requirement so the v2 payload CDP receives is complete.
+    paymentPayload.accepted = {
+      scheme: "exact",
+      network: RECEIPT_NETWORK,
+      amount: RECEIPT_AMOUNT_ATOMIC,
+      asset: BASE_USDC_ASSET,
+      payTo,
+      maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
+      extra: { ...BASE_USDC_EIP712 },
+    };
   }
+  // v2 paymentPayload carries scheme/network inside `accepted`, not at the
+  // top level; drop the v1 top-level fields (e.g. network "base").
+  delete paymentPayload.scheme;
+  delete paymentPayload.network;
   return {
     x402Version: 2,
     paymentPayload,
@@ -1679,6 +1698,7 @@ export async function settleReceiptViaCdp(
         Authorization: authorization,
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(RECEIPT_CDP_TIMEOUT_MS),
     });
     if (!res.ok)
       return {
@@ -1787,8 +1807,21 @@ export async function tryHandleX402Receipt(
   // Fail closed before any replay claim, chain read or settle: without CDP
   // credentials Receipt cannot settle through CDP, and it never falls back to
   // PayAI or dev mode. The unpaid 402 quote is still served.
-  if (!opts.settle && !receiptCdpCredentials(env)) {
-    return json(503, { error: "receipt_cdp_not_configured", settled: false });
+  if (!opts.settle) {
+    const cdpCreds = receiptCdpCredentials(env);
+    if (!cdpCreds) {
+      return json(503, { error: "receipt_cdp_not_configured", settled: false });
+    }
+    // F1054-4: a malformed CDP secret also fails closed before the replay
+    // claim and chain read.
+    try {
+      await importCdpKey(cdpCreds.secret);
+    } catch {
+      return json(503, {
+        error: "receipt_cdp_credentials_invalid",
+        settled: false,
+      });
+    }
   }
   hydrateSettleEnv(env);
   const requirement = receiptRequirement(resource, payTo);
