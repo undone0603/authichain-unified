@@ -16,6 +16,10 @@ import {
   resolveSku,
 } from "@/lib/ledger-service";
 import { constructStripeEventAsync } from "@/lib/stripe-construct-event";
+import {
+  evaluateStripePaymentAbuseEvent,
+  type PaymentAbuseMonitorStore,
+} from "@/lib/fraud/stripe-payment-abuse-monitor";
 import { accrueAffiliateCommission } from "../../../../lib/affiliate-accrual";
 import {
   resolveCheckoutPlanId,
@@ -259,6 +263,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "Could not claim Stripe event" },
       { status: 500 }
+    );
+  }
+
+  // Fraud monitoring is deliberately shadow-only. It consumes only the
+  // signature-verified event after the existing idempotency claim and never
+  // controls a payment, entitlement, Radar rule, or customer account.
+  try {
+    const assessment = await evaluateStripePaymentAbuseEvent(
+      getSupabase() as unknown as PaymentAbuseMonitorStore,
+      event
+    );
+    if (assessment) {
+      console.info(
+        JSON.stringify({
+          evt: "payment_abuse_shadow_assessment",
+          stripe_event_id: event.id,
+          score: assessment.score,
+          proposed_action: assessment.action,
+          hard_stop: assessment.hardStop,
+        })
+      );
+    }
+  } catch (err) {
+    // Telemetry must not interfere with an otherwise valid financial webhook.
+    console.error(
+      "[fraud] Shadow assessment could not be persisted:",
+      getErrorMessage(err)
     );
   }
 
