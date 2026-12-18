@@ -26,6 +26,11 @@ export interface PaymentAbuseSignals {
   distinctCardsPerEmail10m?: number;
   distinctCardsPerPaymentIntent10m?: number;
   distinctEmailsPerCard24h?: number;
+  attemptsPerCustomer10m?: number;
+  distinctCardsPerCustomer10m?: number;
+  distinctPaymentIntentsPerCard24h?: number;
+  distinctCustomersPerCard24h?: number;
+  distinctBuyersPerCard24h?: number;
   highRiskRadarBlocks10m?: number;
   issuerDeclines10m?: number;
   doNotRetryIssuerDeclines10m?: number;
@@ -79,6 +84,11 @@ export function assessPaymentAbuse(
   const cardsPerIp = count(signals.distinctCardsPerIp10m);
   const cardsPerEmail = count(signals.distinctCardsPerEmail10m);
   const emailsPerCard = count(signals.distinctEmailsPerCard24h);
+  const attemptsPerCustomer = count(signals.attemptsPerCustomer10m);
+  const cardsPerCustomer = count(signals.distinctCardsPerCustomer10m);
+  const intentsPerCard = count(signals.distinctPaymentIntentsPerCard24h);
+  const customersPerCard = count(signals.distinctCustomersPerCard24h);
+  const buyersPerCard = count(signals.distinctBuyersPerCard24h);
   const attemptsPerIp1m = count(signals.attemptsPerIp1m);
   const attemptsPerIp10m = count(signals.attemptsPerIp10m);
   const attemptsPerIntent = count(
@@ -135,6 +145,76 @@ export function assessPaymentAbuse(
       "card_identity_spread",
       25,
       `One card fingerprint appeared with ${emailsPerCard} emails in 24h`
+    );
+  }
+
+  if (cardsPerCustomer >= 5) {
+    add(
+      "customer_card_churn",
+      24,
+      `${cardsPerCustomer} distinct card fingerprints used by one customer in 10m`
+    );
+  } else if (cardsPerCustomer >= 3) {
+    add(
+      "customer_card_churn",
+      14,
+      `${cardsPerCustomer} distinct card fingerprints used by one customer in 10m`
+    );
+  }
+
+  if (intentsPerCard >= 5) {
+    add(
+      "card_payment_intent_spread",
+      26,
+      `One card fingerprint appeared on ${intentsPerCard} PaymentIntents in 24h`
+    );
+  } else if (intentsPerCard >= 3) {
+    add(
+      "card_payment_intent_spread",
+      16,
+      `One card fingerprint appeared on ${intentsPerCard} PaymentIntents in 24h`
+    );
+  }
+
+  if (customersPerCard >= 5) {
+    add(
+      "card_customer_spread",
+      28,
+      `One card fingerprint appeared with ${customersPerCard} Stripe customers in 24h`
+    );
+  } else if (customersPerCard >= 3) {
+    add(
+      "card_customer_spread",
+      18,
+      `One card fingerprint appeared with ${customersPerCard} Stripe customers in 24h`
+    );
+  }
+
+  if (buyersPerCard >= 5) {
+    add(
+      "card_buyer_spread",
+      24,
+      `One card fingerprint appeared with ${buyersPerCard} buyer identities in 24h`
+    );
+  } else if (buyersPerCard >= 3) {
+    add(
+      "card_buyer_spread",
+      15,
+      `One card fingerprint appeared with ${buyersPerCard} buyer identities in 24h`
+    );
+  }
+
+  if (attemptsPerCustomer >= 12) {
+    add(
+      "customer_attempt_velocity",
+      18,
+      `${attemptsPerCustomer} payment attempts for one customer in 10m`
+    );
+  } else if (attemptsPerCustomer >= 8) {
+    add(
+      "customer_attempt_velocity",
+      10,
+      `${attemptsPerCustomer} payment attempts for one customer in 10m`
     );
   }
 
