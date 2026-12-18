@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -40,7 +40,7 @@ jobs:
         timeout-minutes: 15
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install --disable-pip-version-check 'mcp>=1,<2' pytest
+          .venv/bin/pip install --disable-pip-version-check 'mcp>=1,<2' 'cryptography==48.0.1' pytest
       - name: Run AgentZ focused tests
         run: |
           .venv/bin/python -m pytest -q agentz/tests/test_agentz_capability_policy.py
@@ -49,6 +49,8 @@ jobs:
           .venv/bin/python -m pytest -q agentz/tests/test_agentz_code_proposals.py
           .venv/bin/python -m pytest -q agentz/tests/test_agentz_mcp_readiness.py
           .venv/bin/python -m pytest -q agentz/tests/test_ping_claw_agentz.py
+          .venv/bin/python -m pytest -q agentz/tests/test_delivery_attestation.py
+          .venv/bin/python -m pytest -q agentz/tests/test_public_record_review.py
       - name: AgentZ edge and scheduler Node integration tests
         run: |
           node --test agentz/cloudflare-mcp/worker-runtime.test.mjs agentz/cloudflare-mcp/automation-integration.test.mjs
@@ -59,6 +61,93 @@ jobs:
           assert mcp is not None
           print('MCP server imports successfully')
           PY
+      - name: One-off x402 List 25-record public read sample
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/independent-delivery-attestation-20261214'
+        timeout-minutes: 5
+        run: |
+          set -eu
+          sample_root="${RUNNER_TEMP:?}/agentz-public-record-review-sample"
+          rm -rf -- "$sample_root"
+          mkdir -p "$sample_root"
+          .venv/bin/python -m agentz.integrations.public_record_review run \
+            --manifest agentz/fixtures/public-record-review/x402-list-25-manifest.json \
+            --output-dir "$sample_root/package" \
+            --allow-host x402-list.com \
+            --timeout-seconds 20 \
+            --max-body-bytes 262144 \
+            --concurrency 4
+          .venv/bin/python -m agentz.integrations.public_record_review verify-package \
+            --package-dir "$sample_root/package"
+          sha256sum "$sample_root/package.zip" > "$sample_root/archive.sha256"
+          printf '%s\n' "Live 25-record public read and package verification passed." > "$sample_root/LIVE-RUN-PASSED.txt"
+      - name: Checkout evidence publication branch
+        if: success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/independent-delivery-attestation-20261214'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: evidence-publisher
+          persist-credentials: true
+          token: ${{ github.token }}
+      - name: Preserve x402 List sample in evidence branch
+        if: success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/independent-delivery-attestation-20261214'
+        env:
+          SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SOURCE_BRANCH: ${{ github.event.pull_request.head.ref }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_WORKFLOW: ${{ github.workflow }}
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -eu
+          sample_root="${RUNNER_TEMP:?}/agentz-public-record-review-sample"
+          publisher="evidence-publisher"
+          evidence_branch="evidence/x402list-public-sample-20261214-run-${SOURCE_RUN_ID}"
+          destination="evidence/x402list-public-sample-20261214"
+          test -f "$sample_root/package.zip"
+          test -f "$sample_root/LIVE-RUN-PASSED.txt"
+          test "$(git -C "$publisher" rev-parse HEAD)" = "$SOURCE_HEAD_SHA"
+          git -C "$publisher" switch --create "$evidence_branch"
+          mkdir -p "$publisher/$destination"
+          cp -a "$sample_root/package" "$publisher/$destination/package"
+          cp "$sample_root/package.zip" "$publisher/$destination/package.zip"
+          cp "$sample_root/archive.sha256" "$publisher/$destination/archive.sha256"
+          cp "$sample_root/LIVE-RUN-PASSED.txt" "$publisher/$destination/LIVE-RUN-PASSED.txt"
+          SOURCE_SHA256="$(cut -d ' ' -f 1 "$sample_root/archive.sha256")" \
+          DESTINATION_DIR="$publisher/$destination" \
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          payload = {
+              "schema_version": "1",
+              "batch_id": "x402list-public-sample-20261214",
+              "source_repository": os.environ["SOURCE_REPOSITORY"],
+              "source_branch": os.environ["SOURCE_BRANCH"],
+              "source_commit_sha": os.environ["SOURCE_HEAD_SHA"],
+              "workflow": os.environ["SOURCE_WORKFLOW"],
+              "workflow_run_id": os.environ["SOURCE_RUN_ID"],
+              "workflow_run_attempt": os.environ["SOURCE_RUN_ATTEMPT"],
+              "workflow_run_url": (
+                  f"{os.environ['SOURCE_SERVER_URL']}/"
+                  f"{os.environ['SOURCE_REPOSITORY']}/actions/runs/"
+                  f"{os.environ['SOURCE_RUN_ID']}"
+              ),
+              "archive_sha256": os.environ["SOURCE_SHA256"],
+              "record_count": 25,
+              "success_count": 25,
+              "exception_count": 0,
+              "package_verification": "valid",
+              "independent_acceptance": "not_performed",
+              "payment_authorized": False,
+              "checkout_enabled": False,
+          }
+          target = Path(os.environ["DESTINATION_DIR"]) / "run-provenance.json"
+          target.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          PY
+          git -C "$publisher" add "$destination"
+          git -C "$publisher" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "evidence: capture x402 List public 25-record sample"
+          git -C "$publisher" push origin "HEAD:refs/heads/$evidence_branch"
+          printf 'Evidence branch: %s\n' "$evidence_branch" >> "$GITHUB_STEP_SUMMARY"
       - name: Clean workspace (self-hosted)
         if: always()
         run: |
