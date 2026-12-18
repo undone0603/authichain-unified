@@ -151,7 +151,7 @@ def test_json_reader_enforces_response_size_limit():
     assert exc.value.code == "upstream_invalid_response"
 
 
-def test_rpc_does_not_retry_deterministic_protocol_parse_errors(registry=None):
+def test_rpc_does_not_retry_deterministic_protocol_parse_errors():
     calls = []
 
     def broken_transport(_payload):
@@ -164,3 +164,19 @@ def test_rpc_does_not_retry_deterministic_protocol_parse_errors(registry=None):
         client.discover()
     assert exc.value.code == "upstream_invalid_response"
     assert len(calls) == 1
+
+def test_http_server_errors_are_returned_without_parsing_the_body(monkeypatch):
+    import httpx
+
+    response = FakeStreamingResponse(
+        "text/event-stream", [b"not a complete SSE response"], status_code=503
+    )
+    monkeypatch.setattr(httpx, "stream", lambda *_args, **_kwargs: response)
+
+    status, body = m.httpx_transport("https://example.invalid/mcp")(
+        {"jsonrpc": "2.0", "id": "retry-1", "method": "tools/list", "params": {}}
+    )
+
+    assert status == 503
+    assert body is None
+    assert response.closed is True
