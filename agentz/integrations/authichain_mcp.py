@@ -237,6 +237,9 @@ def httpx_transport(endpoint: str, timeout: float = DEFAULT_TIMEOUT_S) -> Transp
             headers={"accept": "application/json, text/event-stream",
                      "user-agent": "agentz-capability-client/1"},
         ) as response:
+            # Preserve the client's bounded retry policy for throttling and server errors.
+            if response.status_code != 200:
+                return response.status_code, None
             body = _decode_mcp_http_response(response, payload.get("id"))
             return response.status_code, body
 
