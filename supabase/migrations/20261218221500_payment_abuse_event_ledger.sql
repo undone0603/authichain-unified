@@ -79,7 +79,7 @@ AS $$
   )
   SELECT jsonb_build_object(
     'attemptsPerPaymentIntent10m',
-      count(DISTINCT charge_token) FILTER (
+      count(DISTINCT COALESCE(charge_token, 'event:' || stripe_event_id)) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
           AND p_payment_intent_token IS NOT NULL
           AND payment_intent_token = p_payment_intent_token
@@ -92,7 +92,7 @@ AS $$
           AND card_fingerprint_token IS NOT NULL
       ),
     'attemptsPerCustomer10m',
-      count(DISTINCT charge_token) FILTER (
+      count(DISTINCT COALESCE(charge_token, 'event:' || stripe_event_id)) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
           AND (
             (p_customer_token IS NOT NULL AND customer_token = p_customer_token)
@@ -142,18 +142,18 @@ AS $$
           AND buyer_token IS NOT NULL
       ),
     'highRiskRadarBlocks10m',
-      count(DISTINCT charge_token) FILTER (
+      count(DISTINCT COALESCE(charge_token, 'event:' || stripe_event_id)) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
           AND outcome_type = 'blocked'
           AND risk_level = 'highest'
       ),
     'issuerDeclines10m',
-      count(DISTINCT charge_token) FILTER (
+      count(DISTINCT COALESCE(charge_token, 'event:' || stripe_event_id)) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
           AND outcome_type = 'issuer_declined'
       ),
     'doNotRetryIssuerDeclines10m',
-      count(DISTINCT charge_token) FILTER (
+      count(DISTINCT COALESCE(charge_token, 'event:' || stripe_event_id)) FILTER (
         WHERE occurred_at >= COALESCE(p_since_10m, now() - interval '10 minutes')
           AND outcome_type = 'issuer_declined'
           AND issuer_advice_code IN ('do_not_try_again', 'do_not_retry')
