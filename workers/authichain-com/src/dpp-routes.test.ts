@@ -153,6 +153,17 @@ describe("tryHandleDppRoute", () => {
     expect(html).toContain("not a battery passport");
   });
 
+  it("escapes session_id so it cannot break out of the inline script on /dpp/activate", async () => {
+    const html = await (await tryHandleDppRoute(
+      req(
+        "/dpp/activate?session_id=" +
+          encodeURIComponent("</script><script>alert(1)</script>")
+      )
+    ))!.text();
+    expect(html).not.toContain("</script><script>alert");
+    expect(html).toContain("\\u003c/script\\u003e");
+  });
+
   it("serves a missing-session page for /dpp/activate without session_id", async () => {
     const res = await tryHandleDppRoute(req("/dpp/activate"));
     expect(res).not.toBeNull();
