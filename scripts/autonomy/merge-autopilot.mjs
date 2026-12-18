@@ -149,6 +149,9 @@ export function loadConfig(manifest) {
   return {
     enabled: c.enabled === true,
     baseBranch: BASE_BRANCH,
+    independentReviewers: Array.isArray(c.independent_reviewers)
+      ? c.independent_reviewers.map(a => String(a).trim().toLowerCase()).filter(Boolean)
+      : [],
     trustedAuthors: (c.trusted_authors ?? [manifest.owner]).map(a =>
       String(a).toLowerCase()
     ),
@@ -271,7 +274,7 @@ export function decide(pr, checkRuns, status, behindBy, cfg, opts = {}) {
  * GitHub returns reviews chronologically; the latest decisive state per
  * reviewer supersedes older approvals.
  */
-export function independentApprovalForHead(pr, reviews, sha) {
+export function independentApprovalForHead(pr, reviews, sha, independentReviewers = []) {
   if (!Array.isArray(reviews) || reviews.length >= 100)
     return { ok: false, reason: "review history absent or incomplete" };
   if (!sha || sha !== pr?.head?.sha)
@@ -292,13 +295,22 @@ export function independentApprovalForHead(pr, reviews, sha) {
   if (latest.some(r => r.state === "CHANGES_REQUESTED" && r.user?.type === "User"))
     return { ok: false, reason: "reviewer changes requested remain unresolved" };
 
+  const eligibleReviewers = new Set(
+    (Array.isArray(independentReviewers) ? independentReviewers : [])
+      .map(login => String(login).trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (eligibleReviewers.size === 0)
+    return { ok: false, reason: "independent reviewer roster is empty; release governance not provisioned" };
+
   const approved = latest.some(review => {
     const login = review.user?.login?.toLowerCase();
     return review.state === "APPROVED" &&
       review.commit_id === sha &&
       review.user?.type === "User" &&
       ["COLLABORATOR", "MEMBER"].includes(review.author_association) &&
-      login !== author && login !== owner;
+      login !== author && login !== owner &&
+      eligibleReviewers.has(login);
   });
   return approved
     ? { ok: true, reason: "independent exact-head approval verified" }
@@ -467,7 +479,7 @@ async function main() {
           const reviews = await gh(
             `/repos/${repo}/pulls/${n}/reviews?per_page=100`, { token }
           );
-          const reviewGate = independentApprovalForHead(pr, reviews, sha);
+          const reviewGate = independentApprovalForHead(pr, reviews, sha, cfg.independentReviewers);
           if (!reviewGate.ok)
             decision = { action: "wait", reason: reviewGate.reason };
         }
