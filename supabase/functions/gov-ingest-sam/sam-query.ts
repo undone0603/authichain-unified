@@ -29,6 +29,21 @@ export const SAM_TITLE_KEYWORDS: readonly string[] = [
   "counterfeit",
 ];
 
+export const SAM_MAX_REQUESTS_PER_RUN = 30;
+
+/**
+ * Parse optional body.max_requests: integer clamped to [1, 30]. Omitted, blank, or
+ * non-finite values fall back to the default of 30.
+ */
+export function parseMaxRequests(value: unknown): number {
+  if (value === undefined || value === null) return SAM_MAX_REQUESTS_PER_RUN;
+  if (typeof value === "string" && value.trim() === "")
+    return SAM_MAX_REQUESTS_PER_RUN;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return SAM_MAX_REQUESTS_PER_RUN;
+  return Math.min(Math.max(Math.trunc(n), 1), SAM_MAX_REQUESTS_PER_RUN);
+}
+
 export const MISSING_SAM_KEY_MESSAGE =
   "SAM_API_KEY edge-function secret is not set (checked SAM_API_KEY and SAM_GOV_API_KEY); no SAM.gov request was made";
 

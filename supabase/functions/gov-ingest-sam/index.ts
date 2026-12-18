@@ -2,15 +2,17 @@
 // Replaces the GitHub gov-engine ingest stage, which depends on the self-hosted
 // authichain-ops runner. Insert-only: existing rows (status, scores) are never touched.
 // Auth: x-ingest-token header checked against vault secret gov_ingest_token.
-// Body (optional): {"days": 7, "max_pages": 3, "dry_run": false}
+// Body (optional): {"days": 7, "max_pages": 3, "max_requests": 30, "dry_run": false}
 //   days      1..364 (SAM v2 allows at most a 1-year postedFrom..postedTo range)
 //   max_pages pages of 100 per keyword, 1..10
+//   max_requests hard cap on SAM.gov requests per run, 1..30 (default 30)
 // SAM.gov query: see ./sam-query.ts (v2 has no `q`; one `title` search per keyword).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
   MISSING_SAM_KEY_MESSAGE,
   SAM_SEARCH_URL,
   fetchSamOpportunities,
+  parseMaxRequests,
   resolveSamKey,
 } from "./sam-query.ts";
 
@@ -34,6 +36,7 @@ Deno.serve(async req => {
   const body = await req.json().catch(() => ({}));
   const days = Math.min(Math.max(Number(body.days) || 7, 1), 364);
   const maxPages = Math.min(Math.max(Number(body.max_pages) || 3, 1), 10);
+  const maxRequests = parseMaxRequests(body.max_requests);
   const dryRun = body.dry_run === true;
 
   const log = async (
@@ -42,15 +45,13 @@ Deno.serve(async req => {
     metrics: Record<string, unknown>,
     decisions: string[] = []
   ) => {
-    await sb
-      .from("ops_bot_log")
-      .insert({
-        bot: "gov-ingest-sam",
-        status,
-        summary,
-        metrics,
-        decisions_needed: decisions,
-      });
+    await sb.from("ops_bot_log").insert({
+      bot: "gov-ingest-sam",
+      status,
+      summary,
+      metrics,
+      decisions_needed: decisions,
+    });
   };
 
   // Fail loudly if the key is missing: console + ops_bot_log + HTTP 500. Only the
@@ -77,6 +78,7 @@ Deno.serve(async req => {
     from,
     to: now,
     maxPages,
+    maxRequests,
   });
   if (samError) {
     console.error(`[gov-ingest-sam] ${samError.message}`);
@@ -134,6 +136,7 @@ Deno.serve(async req => {
 
   const metrics = {
     days,
+    max_requests: maxRequests,
     fetched: rows.length,
     sam_requests: requests,
     sam_total_by_keyword: keywordTotals,

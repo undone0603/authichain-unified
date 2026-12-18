@@ -6,6 +6,7 @@ import {
   SAM_TITLE_KEYWORDS,
   buildSamSearchUrl,
   fetchSamOpportunities,
+  parseMaxRequests,
   resolveSamKey,
   samDate,
 } from "../../supabase/functions/gov-ingest-sam/sam-query.ts";
@@ -228,5 +229,65 @@ describe("fetchSamOpportunities", () => {
     });
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     expect(r.truncated).toBe(true);
+  });
+});
+
+describe("parseMaxRequests (body.max_requests)", () => {
+  it("defaults to 30 when omitted, null, blank, or non-finite", () => {
+    expect(parseMaxRequests(undefined)).toBe(30);
+    expect(parseMaxRequests(null)).toBe(30);
+    expect(parseMaxRequests("")).toBe(30);
+    expect(parseMaxRequests("abc")).toBe(30);
+    expect(parseMaxRequests(NaN)).toBe(30);
+    expect(parseMaxRequests(Infinity)).toBe(30);
+    expect(parseMaxRequests({})).toBe(30);
+  });
+
+  it("keeps values inside 1..30 and accepts numeric strings", () => {
+    expect(parseMaxRequests(2)).toBe(2);
+    expect(parseMaxRequests("2")).toBe(2);
+    expect(parseMaxRequests(1)).toBe(1);
+    expect(parseMaxRequests(30)).toBe(30);
+    expect(parseMaxRequests(2.9)).toBe(2);
+  });
+
+  it("clamps above 30 down to 30 and zero/negative values up to 1", () => {
+    expect(parseMaxRequests(31)).toBe(30);
+    expect(parseMaxRequests(1000)).toBe(30);
+    expect(parseMaxRequests(0)).toBe(1);
+    expect(parseMaxRequests(-5)).toBe(1);
+  });
+});
+
+describe("max_requests dry-run cap", () => {
+  it("max_requests: 2 stops after 2 SAM requests across all 10 keywords", async () => {
+    const body = { days: 3, max_pages: 1, max_requests: 2, dry_run: true };
+    const fetchImpl = vi.fn(async () => okResponse([opp("a")], 500));
+    const r = await fetchSamOpportunities({
+      apiKey: KEY,
+      from: FROM,
+      to: TO,
+      maxPages: body.max_pages,
+      maxRequests: parseMaxRequests(body.max_requests),
+      fetchImpl,
+    });
+    expect(SAM_TITLE_KEYWORDS).toHaveLength(10);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(r.requests).toBe(2);
+    expect(r.truncated).toBe(true);
+  });
+
+  it("omitted max_requests keeps the default cap of 30 (all 10 keywords run)", async () => {
+    const fetchImpl = vi.fn(async () => okResponse([], 0));
+    const r = await fetchSamOpportunities({
+      apiKey: KEY,
+      from: FROM,
+      to: TO,
+      maxPages: 1,
+      maxRequests: parseMaxRequests(undefined),
+      fetchImpl,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(10);
+    expect(r.truncated).toBe(false);
   });
 });
