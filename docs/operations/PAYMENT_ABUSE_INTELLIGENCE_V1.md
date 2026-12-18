@@ -1,14 +1,12 @@
-# Payment Abuse Intelligence v1
+# Payment Abuse Intelligence — build and evidence record
 
-**Status:** design + pure scoring core only; not connected to production checkout, webhooks, Stripe Radar settings, or enforcement.
+**Implementation status:** shadow-mode event ingestion and explainable assessment code is present on the review branch. It is not merged, deployed, or connected to an applied database migration.
 
-**Incident reviewed:** December 17, 2026 live Stripe activity.  
-**Evidence source:** read-only Stripe API inspection of charges, PaymentIntents, Checkout Sessions, Payment Links, account state, and Radar outcomes.  
-**Purpose:** turn a real payment-abuse signal into an explainable, privacy-conscious defense plan without turning a heuristic into an accusation.
+**Policy:** observe, correlate, explain, preserve evidence. Do not silently convert a score into a fraud accusation or customer ban.
 
-## 1. Incident facts
+## 1. Incident that motivated this build
 
-The live account recorded 43 failed $1 USD charge attempts between 2026-12-17 17:00:42 UTC and 17:20:12 UTC.
+The live Stripe account recorded 43 failed $1 USD charge attempts between 2026-12-17 17:00:42 UTC and 17:20:12 UTC.
 
 | Evidence | Observed |
 | --- | ---: |
@@ -22,79 +20,91 @@ The live account recorded 43 failed $1 USD charge attempts between 2026-12-17 17
 | Distinct card fingerprints per PaymentIntent | 4–10 |
 | Amount / currency | $1.00 USD on every attempt |
 
-The 37 Radar blocks were marked `highest_risk_level` with `network_status=not_sent_to_network`: Stripe stopped them before issuer authorization. The six issuer declines included `do_not_honor`, `transaction_not_allowed`, and `try_again_later`.
+The 37 Radar blocks had \`outcome.type=blocked\`, \`risk_level=highest\`, and \`network_status=not_sent_to_network\`: Stripe stopped those attempts before issuer authorization. The remaining six were issuer declines.
 
-The five PaymentIntents each had repeated payment-method attempts. Multiple Mastercard payment methods and multiple fingerprints appeared against the same intents. This is a much stronger card-testing signal than a single buyer typo or an isolated decline.
+**Interpretation:** the pattern is consistent with card testing or another automated payment-abuse attempt. It does not identify the actor or prove intent. Owner/operator testing and a misconfigured test harness remain alternate explanations until independent request-side evidence is correlated. Do not label a person, email, IP, or customer a fraudster from these records alone.
 
-**Interpretation:** this is consistent with card testing or another automated payment-abuse attempt. The current evidence does not identify the actor or establish intent. The same pattern could also be produced by an owner/operator test loop or a legitimate test harness gone wrong. Do not label a person, email address, IP, or customer as a fraudster based on these records alone. Attribution requires edge request logs, authenticated operator activity, and a privacy-reviewed correlation of timestamps and identifiers.
+The two unlisted $1 First Dollar Payment Links associated with the incident were disabled and read back as inactive. They must not be re-enabled as part of this work.
 
-## 2. Immediate containment completed
+## 2. What is implemented on this branch
 
-The two live $1 First Dollar Payment Links were active during the incident even though their SKU definitions mark them as unlisted smoke products. Both links have now been set to `active=false` through Stripe and independently read back as inactive.
+### Detection core
 
-No other payment product was changed. No Radar rules or risk thresholds were weakened. No customer/card was added to an allow list. No live test charge was initiated. The Stripe account itself remains enabled (`charges_enabled=true`, `payouts_enabled=true`, and no account `disabled_reason`).
+- \`src/lib/fraud/payment-abuse.ts\` computes a deterministic 0–100 score, proposed response, hard-stop indicator, and reason codes.
+- Signals include retries and distinct cards per PaymentIntent, card churn by IP/email/customer, Radar high-risk bursts, issuer declines/advice, and card reuse across PaymentIntents, Stripe customers, and buyer identities.
+- Weak signals such as disposable email or billing-country mismatch add only small weight and cannot independently cause a hard stop.
+- Hard-stop logic is narrow and attempt-scoped. It is not a permanent customer or account ban.
 
-The First Dollar Desk worker source exposes direct Payment Link URLs and is explicitly held from automatic deployment. The main AuthiChain checkout gate uses a click-to-confirm POST and a Supabase checkout claim, but its current controls count sessions by IP/email/plan. Those controls do not measure card-fingerprint velocity or repeated confirmations inside one PaymentIntent. Session-creation throttling is therefore necessary but insufficient.
+### Verified event ingestion
 
-## 3. What a high-assurance detector must correlate
+- \`src/lib/fraud/stripe-payment-event-ledger.ts\` normalizes only relevant, signature-verified Stripe webhook events.
+- Charge events are counted as payment attempts. PaymentIntent and Checkout Session events are retained as context and are not counted again as separate attempts.
+- Raw email, customer ID, payment-method ID, card fingerprint, and other entity identifiers are not stored. Correlation values are keyed HMAC-SHA256 tokens using \`PAYMENT_ABUSE_HMAC_SECRET\`.
+- If the HMAC key is missing, event rows can still be recorded, but entity correlation is disabled. Do not enable production monitoring without securely provisioning this secret.
+- Event persistence is idempotent on the Stripe event ID.
 
-The detector should operate on an event graph, not a single email/IP deny list. Normalize and correlate these entities over rolling windows:
+### Rolling aggregates and assessment audit
 
-- **Payment attempt:** Stripe account, Checkout Session, PaymentIntent, Charge, event ID, idempotency key, amount, currency, outcome type, Radar risk level, network status, issuer decline/advice code.
-- **Payment instrument token:** Stripe card fingerprint, payment-method ID, card BIN/country/funding/brand where permitted. Never ingest PAN, CVC, or raw bank credentials.
-- **Request context:** trusted edge IP, Cloudflare bot signals, ASN/country, user-agent family, first-party device/session token, request method/path, and server-generated request ID.
-- **Buyer context:** keyed email token, Stripe customer ID, account age, historical successful paid sessions, verified contact status, and prior disputes/refunds/early fraud warnings.
-- **Cross-rail context:** x402 payer wallet, chain, settlement receipt, facilitator result, and whether the event is a genuine settled transfer. A card attempt must never be counted as an agent settlement.
+- \`supabase/migrations/20261218221500_payment_abuse_event_ledger.sql\` creates a service-role-only event ledger and an aggregate RPC.
+- The aggregate query calculates per-PaymentIntent attempts/card churn, per-customer activity, card reuse across PaymentIntents/customers/buyers, Radar high-risk blocks, and issuer declines over 10-minute and 24-hour windows.
+- \`src/lib/fraud/stripe-payment-abuse-monitor.ts\` combines those aggregates with the scoring core.
+- \`supabase/migrations/20261218223000_payment_abuse_assessment_ledger.sql\` creates a service-role-only assessment ledger containing policy version, score, proposed action, hard-stop flag, reasons, and \`evaluation_mode=shadow_only\`.
 
-Use 1m, 5m, 15m, 1h, and 24h windows. Compute both total attempts and distinct-entity counts: cards per PaymentIntent, cards per IP/device/email, emails per card, PaymentIntents per card, devices per buyer, and IPs per card. A burst distributed across IPs should still be visible through shared instrument tokens; a burst across instruments should be visible through shared device/IP/session context.
+### Webhook integration
 
-## 4. Initial response policy
+The Stripe webhook now invokes the monitor only after signature verification and the existing Stripe event idempotency claim. The monitor is observational: it does not create/confirm/refund charges, change Checkout Sessions or PaymentIntents, alter customer status, change Radar, provision entitlements, or control webhook success. Telemetry errors are logged separately and do not interrupt the financial webhook.
 
-The new pure function in `src/lib/fraud/payment-abuse.ts` scores privacy-safe aggregates from 0–100 and returns reason codes. Its thresholds are an initial hypothesis for replay/backtesting, not production-calibrated truth.
+## 3. Current coverage and known blind spots
 
-| Score / condition | Proposed response |
+| Signal family | Current state |
 | --- | --- |
-| 0–24 | Allow and observe |
-| 25–44 | Step-up challenge; consider 3DS where supported |
-| 45–64 | Short cooldown and retry guidance; do not create a new PaymentIntent automatically |
-| 65–100 | Human review before another attempt |
-| Hard stop | Stop the specific payment attempt for strong card-churn, repeated Radar high-risk blocks, or an issuer do-not-retry instruction |
+| PaymentIntent / Charge event linkage | Implemented using keyed tokens |
+| Card fingerprint churn | Implemented when Stripe includes card details on the Charge |
+| Stripe customer and buyer-email reuse | Implemented using keyed tokens |
+| Radar outcome / risk / network status | Implemented when present in the webhook |
+| Issuer decline and advice codes | Implemented when present in the webhook |
+| Checkout Session context | Event retained; not counted as an extra payment attempt |
+| Trusted edge IP / ASN / country | Not yet integrated |
+| Browser / device / first-party session | Not yet integrated |
+| Cross-IP distributed correlation | Not yet integrated |
+| x402 payer wallet / chain settlement | Not yet integrated |
+| Independent merchant / network-wide intelligence | Not yet integrated |
+| Human adjudication and confirmed fraud labels | Not yet integrated |
 
-Hard stops are scoped to the payment attempt or instrument, not permanent account bans. A disposable email, VPN, IP-country mismatch, or a single issuer decline must never independently block a buyer. The module only returns an assessment; no checkout code currently consumes it.
+Stripe webhooks do not, by themselves, provide reliable original browser, device, or request-IP evidence. Those signals require separately trusted server/edge instrumentation with request IDs and privacy review. Client-supplied identity or risk claims must never be trusted.
 
-## 5. Required signal and evidence pipeline
+The current database aggregate is single-merchant and Stripe-specific. It is not yet a universal fraud graph, a real-time authorization control, or a model trained on independently labelled fraud outcomes.
 
-1. **Ingest verified Stripe events.** Verify webhook signatures. Subscribe to Checkout Session, PaymentIntent, Charge, refund, dispute, and early-fraud-warning events that the selected integration supports. Persist Stripe event IDs with a unique constraint so webhook retries cannot inflate counters.
-2. **Capture request-side context.** At the server/edge boundary, attach a request ID and trusted Cloudflare-derived IP/bot context to checkout and confirmation attempts. Never trust client-supplied IP, risk score, card count, or device identity.
-3. **Use privacy-preserving identifiers.** HMAC normalized email, IP, device/session, and Stripe card fingerprint with a server-held rotating secret. Do not use plain SHA-256 for low-entropy identifiers. Keep raw PII out of model features and ordinary logs. Restrict and expire linkage tokens (initial target: 24–72 hours, subject to privacy/legal review).
-4. **Build atomic rolling counters.** In one transaction, increment attempt counters and distinct-token sets across IP, device, email, card fingerprint, PaymentIntent, customer, and merchant. Redis/Upstash or the existing database may be used only after cost and operational authorization; do not add paid infrastructure by default.
-5. **Join Radar outcomes.** Record Stripe's outcome type, risk level, network status, and issuer advice code. Distinguish Radar blocks from issuer declines and application failures. Honor do-not-retry advice; never loop retries after it.
-6. **Create explainable alerts.** Emit a deduplicated fraud alert with score, reason codes, window, supporting event IDs, and the owner/reviewer who resolved it. Avoid publishing card fingerprints, emails, IPs, or raw Stripe IDs in public ledgers.
-7. **Preserve evidence.** Keep immutable event references, ingestion timestamps, policy version, feature snapshot, decision, and decision outcome. A model score is a signal, not proof of fraud.
+## 4. Privacy and security requirements
 
-## 6. Evaluation before enforcement
+1. Never collect or persist PAN, CVC, full bank credentials, or raw payment credentials.
+2. Keep the HMAC secret in the existing secret manager. Never commit it, write it to logs, or pass it through client code.
+3. Do not replace HMAC with plain SHA-256 for low-entropy identifiers.
+4. Restrict event and assessment tables/RPCs to the service role. No public, anonymous, or authenticated-client access.
+5. Establish retention, access auditing, key rotation, and privacy/legal review before production rollout. Rotating the HMAC key changes entity tokens and therefore breaks cross-version joins unless a controlled migration strategy is designed.
+6. Treat scores as risk signals, not proof of fraud or attribution.
 
-Replay this incident as a fixture: 10 attempts against one PaymentIntent, 10 distinct card fingerprints, nine Radar high-risk blocks, plus the other recorded per-intent patterns. Confirm that the detector escalates it while ordinary customer behavior (one or two payment methods, a typo, a single issuer decline, a travel mismatch) is not blocked.
+## 5. Evaluation and release gates
 
-Use test mode for synthetic positive and negative scenarios, including Stripe's documented Radar test cards. Run the new score in shadow/observe-only mode against recent legitimate traffic. Measure:
+- **Gate A — code verification:** run the new Vitest suites and the relevant webhook regression tests; verify types, lint, and SQL migrations.
+- **Gate B — database validation:** apply both migrations to a non-production database; validate RLS, service-role access, uniqueness, aggregate-window boundaries, and webhook replay idempotency.
+- **Gate C — event coverage:** confirm the Stripe webhook endpoint is subscribed to the needed Charge, PaymentIntent, and Checkout Session event types. No Stripe endpoint configuration was changed by this branch.
+- **Gate D — synthetic replay:** submit test-mode fixtures for normal buyers, one-off mistakes, issuer declines, Radar blocks, repeated card attempts, shared-card identity spread, delayed events, duplicate delivery, and out-of-order delivery.
+- **Gate E — historical replay:** replay the 43-attempt incident using only verified event facts and separately test legitimate customer traffic. Preserve unknown attribution.
+- **Gate F — production shadow period:** only after the previous gates, provision the HMAC key and migrations, observe without enforcement, and measure precision, false positives, legitimate checkout conversion, coverage, ingestion lag, and recovery.
+- **Gate G — enforcement proposal:** any challenge, cooldown, or block integration requires independent review, a documented rollback, a narrowly scoped kill switch, and explicit owner authorization. Stripe Radar protection must not be weakened to improve acceptance.
 
-- precision of high-risk alerts and analyst-confirmed card testing;
-- false-positive rate and legitimate checkout conversion;
-- blocked fraud attempts and avoided dispute/authorization costs;
-- time from first suspicious attempt to detection and containment;
-- repeat attempts across IPs, devices, emails, PaymentIntents, and rails;
-- webhook completeness, dedupe correctness, and counter freshness.
+## 6. Validation status and non-claims
 
-Do not tune thresholds to maximize the number of blocks. Optimize expected fraud loss and false-positive cost together. Recalibrate only from labelled outcomes and keep a human-review path for uncertain cases.
+As of this branch revision:
 
-## 7. Rollout gates
+- The code and unit-test files have been added, but the test suites have **not yet been executed** in this environment.
+- The SQL migrations have been added, but have **not been applied** to any database.
+- The new HMAC secret has **not been provisioned**.
+- Stripe webhook event subscriptions have **not been changed or verified** as part of this build.
+- The branch has **not been merged or deployed**.
+- No live payment, test-mode payment, Radar change, customer block, or enforcement action has been performed by this work.
+- The original Stripe investigation is evidence of a card-testing-shaped pattern; it is not proof of an external attacker.
+- This implementation does not justify a claim of “unbeatable” or “without blind spots.” A defensible claim must be bounded to tested signal classes and published evaluation results.
 
-- **Gate A — evidence:** obtain Cloudflare request logs and Stripe Radar analytics for the incident window; attribute owner/test activity or preserve attribution as unknown.
-- **Gate B — replay:** run the pure scorer and threshold tests on synthetic fixtures and historical aggregates.
-- **Gate C — test mode:** connect an actual Stripe test-mode account and validate normal, declined, elevated-risk, highest-risk, repeated-card, and webhook-replay cases.
-- **Gate D — shadow production:** collect live signals without changing checkout decisions; review false positives and detection coverage.
-- **Gate E — limited enforcement:** require explicit owner approval, documented rollback, alerting, and a narrowly scoped kill switch. Never lower Stripe Radar protection to improve acceptance.
-
-## 8. Current limitations
-
-This PR does not add persistent event storage, webhook ingestion, trusted edge correlation, a dashboard, or production enforcement. It does not prove the incident was perpetrated by an outside party. The live Payment Links are disabled, but the First Dollar Desk Worker is on a separate release hold; source changes must not be assumed deployed. A Stripe test-mode account was not available in the connected account session, so test-mode checkout remains unverified.
+The current deliverable is an auditable, shadow-mode Stripe fraud-detection foundation. The next engineering milestone is to execute tests and validate the migrations in a non-production environment before any production rollout.
