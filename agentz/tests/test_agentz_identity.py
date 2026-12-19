@@ -32,6 +32,7 @@ class IdentityTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             s = identity.identity_status(self.NOW)
         self.assertEqual(s["key_possession"]["status"], "unproven")
+        self.assertFalse(s["key_can_sign_as_published_identity"])
         self.assertFalse(s["can_sign_as_self"])
 
     def test_a_different_key_is_reported_as_mismatch_never_proven(self):
@@ -40,6 +41,7 @@ class IdentityTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"AGENTZ_KEY_DIR": d}, clear=True):
                 s = identity.identity_status(self.NOW)
         self.assertEqual(s["key_possession"]["status"], "mismatch")
+        self.assertFalse(s["key_can_sign_as_published_identity"])
         self.assertFalse(s["can_sign_as_self"])
 
     def test_the_matching_key_proves_possession(self):
@@ -50,7 +52,12 @@ class IdentityTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"AGENTZ_KEY_DIR": d}, clear=True):
                 s = identity.identity_status(self.NOW)
         self.assertEqual(s["key_possession"]["status"], "proven")
-        self.assertTrue(s["can_sign_as_self"])
+        self.assertTrue(s["key_can_sign_as_published_identity"])
+        self.assertFalse(s["can_sign_as_self"])
+        self.assertEqual(
+            s["self_signing_authorization"]["status"],
+            "not_independently_approved",
+        )
 
     def test_expired_identity_cannot_sign_even_with_the_key(self):
         key = Ed25519PrivateKey.generate()
@@ -63,6 +70,7 @@ class IdentityTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"AGENTZ_KEY_DIR": d}, clear=True):
                 s = identity.identity_status(later)
         self.assertTrue(s["expired"])
+        self.assertFalse(s["key_can_sign_as_published_identity"])
         self.assertFalse(s["can_sign_as_self"])
 
     def test_garbage_key_file_is_unproven(self):
