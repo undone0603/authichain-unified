@@ -7,6 +7,7 @@ const baseEnv = {
   OPENCLAW_API_KEY: "openclaw-caller",
   AGENTZ_API_URL: "https://agentz.authichain.com",
   AGENTZ_BRIDGE_API_KEY: "bridge-caller-only",
+  AGENTZ_API_KEY: "legacy-master-must-be-ignored",
   AGENTZ_API_READ_KEY: "read-scope-only",
   AGENTZ_API_RUN_KEY: "run-scope-only",
   CF_ACCESS_CLIENT_ID: "",
@@ -27,6 +28,24 @@ async function withFetch(
     globalThis.fetch = original;
   }
 }
+
+test("legacy AGENTZ_API_KEY cannot authenticate to the Claw bridge", async () => {
+  let calls = 0;
+  await withFetch(async () => {
+    calls++;
+    throw new Error("the legacy key must never reach AgentZ");
+  }, async () => {
+    const legacyOnly = {
+      ...baseEnv,
+      AGENTZ_BRIDGE_API_KEY: "",
+    };
+    const response = await app.request("/agents", {
+      headers: { Authorization: "Bearer legacy-master-must-be-ignored" },
+    }, legacyOnly as any);
+    assert.equal(response.status, 401);
+    assert.equal(calls, 0);
+  });
+});
 
 test("AgentZ list endpoints use only the read-scoped upstream token", async () => {
   await withFetch(async (_input, init) => {
