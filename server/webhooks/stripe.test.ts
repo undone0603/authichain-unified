@@ -35,7 +35,7 @@ vi.mock("../db.js", () => ({
   logAutomationAudit: vi.fn().mockResolvedValue(undefined),
   recordRevenue: vi.fn().mockResolvedValue(undefined),
   upsertStripeSubscription: vi.fn().mockResolvedValue(undefined),
-  setSubscriptionStatusByStripeId: vi.fn().mockResolvedValue(undefined),
+  setSubscriptionStatusByStripeId: vi.fn().mockResolvedValue(true),
   getSubscriptionByStripeSubscriptionId: vi.fn().mockResolvedValue(null),
   createSystemNotification: vi.fn().mockResolvedValue(undefined),
   hasWebhookEventProcessed: vi.fn().mockResolvedValue(false),
@@ -118,8 +118,12 @@ vi.mock("../../src/lib/affiliate-accrual", () => ({
   accrueAffiliateCommission,
 }));
 
-const { growthRecordRpc } = vi.hoisted(() => ({
+const { growthRecordRpc, growthProfileLookup } = vi.hoisted(() => ({
   growthRecordRpc: vi.fn().mockResolvedValue({ error: null }),
+  growthProfileLookup: vi.fn().mockResolvedValue({
+    data: { email: "buyer@example.test" },
+    error: null,
+  }),
 }));
 
 // PM-338: the handler now fails closed when the stripe_events claim is
@@ -133,12 +137,20 @@ vi.mock("../../src/lib/stripe-webhook-claim", async importOriginal => ({
   claimStripeEvent: claimStripeEventMock,
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: vi.fn().mockReturnValue({
-    from: vi.fn(),
-    rpc: growthRecordRpc,
-  }),
-}));
+vi.mock("@supabase/supabase-js", () => {
+  const profileQuery = {
+    select: vi.fn(),
+    eq: vi.fn(),
+    maybeSingle: growthProfileLookup,
+  };
+  profileQuery.select.mockReturnValue(profileQuery);
+  profileQuery.eq.mockReturnValue(profileQuery);
+  const from = vi.fn(() => profileQuery);
+  const client = { from, rpc: growthRecordRpc };
+  return {
+    createClient: vi.fn().mockReturnValue(client),
+  };
+});
 
 // The Stripe SDK is mocked above, so these values are never used to reach
 // Stripe — they only satisfy the guards in getStripeClient() and
@@ -168,6 +180,12 @@ beforeEach(async () => {
   vi.mocked(db.logActivity).mockResolvedValue(undefined);
   vi.mocked(db.logAutomationAudit).mockResolvedValue(undefined);
   growthRecordRpc.mockResolvedValue({ error: null });
+  growthProfileLookup.mockResolvedValue({
+    data: { email: "buyer@example.test" },
+    error: null,
+  });
+  const dbMocks = await import("../db.js");
+  vi.mocked(dbMocks.setSubscriptionStatusByStripeId).mockResolvedValue(true);
   claimStripeEventMock.mockResolvedValue("claimed");
   // Simulates an independent Stripe read, including expanded line items.
   mockCheckoutRetrieve.mockImplementation(async () => {
@@ -298,6 +316,24 @@ describe("handleStripeWebhook — subscription events", () => {
     expect(result.error).toBeUndefined();
   });
 
+  it("returns a retryable failure when subscription deletion matches no row", async () => {
+    const { setSubscriptionStatusByStripeId } = await import("../db.js");
+    vi.mocked(setSubscriptionStatusByStripeId).mockResolvedValueOnce(false);
+    mockConstructEvent.mockReturnValue(
+      makeEvent("customer.subscription.deleted", "evt_sub_del_missing", {
+        id: "sub_missing",
+        status: "canceled",
+        customer: "cus_missing",
+        metadata: { user_id: "7" },
+        items: { data: [] },
+      })
+    );
+    const { handleStripeWebhook } = await import("./stripe.js");
+    await expect(handleStripeWebhook(RAW_BODY, SIG)).rejects.toMatchObject({
+      name: "RetryableFulfillmentError",
+    });
+  });
+
   it("handles customer.subscription.deleted and cancels subscription", async () => {
     const { setSubscriptionStatusByStripeId } = await import("../db.js");
     mockConstructEvent.mockReturnValue(
@@ -349,6 +385,27 @@ describe("handleStripeWebhook — invoice events", () => {
     );
   });
 
+  it("does not record invoice revenue when the subscription update matches no row", async () => {
+    const { setSubscriptionStatusByStripeId, recordRevenue } =
+      await import("../db.js");
+    vi.mocked(setSubscriptionStatusByStripeId).mockResolvedValueOnce(false);
+    mockConstructEvent.mockReturnValue(
+      makeEvent("invoice.paid", "evt_inv_paid_missing_sub", {
+        id: "in_paid_missing_sub",
+        customer: "cus_abc",
+        subscription: "sub_missing",
+        amount_paid: 4900,
+        currency: "usd",
+        lines: { data: [{ price: { id: "price_starter_monthly" } }] },
+      })
+    );
+    const { handleStripeWebhook } = await import("./stripe.js");
+    await expect(handleStripeWebhook(RAW_BODY, SIG)).rejects.toMatchObject({
+      name: "RetryableFulfillmentError",
+    });
+    expect(recordRevenue).not.toHaveBeenCalled();
+  });
+
   it("invoice.payment_failed sets subscription to past_due and notifies user", async () => {
     const {
       setSubscriptionStatusByStripeId,
@@ -382,6 +439,27 @@ describe("handleStripeWebhook — invoice events", () => {
       "alert",
       "/subscriptions"
     );
+  });
+
+  it("does not notify or acknowledge a failed invoice when status matches no row", async () => {
+    const { setSubscriptionStatusByStripeId, createSystemNotification } =
+      await import("../db.js");
+    vi.mocked(setSubscriptionStatusByStripeId).mockResolvedValueOnce(false);
+    mockConstructEvent.mockReturnValue(
+      makeEvent("invoice.payment_failed", "evt_inv_fail_missing_sub", {
+        id: "in_fail_missing_sub",
+        customer: "cus_abc",
+        subscription: "sub_missing",
+        amount_paid: 0,
+        currency: "usd",
+        lines: { data: [] },
+      })
+    );
+    const { handleStripeWebhook } = await import("./stripe.js");
+    await expect(handleStripeWebhook(RAW_BODY, SIG)).rejects.toMatchObject({
+      name: "RetryableFulfillmentError",
+    });
+    expect(createSystemNotification).not.toHaveBeenCalled();
   });
 });
 
@@ -629,6 +707,79 @@ describe("handleStripeWebhook — checkout.session.completed", () => {
       })
     );
     expect(fulfillDppPaidSession).not.toHaveBeenCalled();
+  });
+
+  it("resolves an authenticated buyer email from profiles before founder classification", async () => {
+    growthProfileLookup.mockResolvedValueOnce({
+      data: { email: "undone.k@gmail.com" },
+      error: null,
+    });
+    const session = {
+      id: "cs_starter_profile_email",
+      mode: "payment",
+      payment_status: "paid",
+      amount_total: 2900,
+      currency: "usd",
+      livemode: true,
+      customer_details: null,
+      customer_email: null,
+      metadata: { plan: "starter", user_id: "profile-user-7" },
+    };
+    mockConstructEvent.mockReturnValue(
+      makeEvent(
+        "checkout.session.completed",
+        "evt_starter_profile_email",
+        session
+      )
+    );
+    const { handleStripeWebhook } = await import("./stripe.js");
+    const result = await handleStripeWebhook(RAW_BODY, SIG);
+    expect(result).toMatchObject({ received: true, handled: true });
+    expect(growthProfileLookup).toHaveBeenCalledTimes(1);
+    const { hashEmail } = await import("../../src/lib/growth/emit");
+    expect(growthRecordRpc).toHaveBeenCalledWith(
+      "growth_record_event_idempotent",
+      expect.objectContaining({
+        p_event: "purchase_starter_succeeded",
+        p_founder: true,
+        p_email_hash: await hashEmail("undone.k@gmail.com"),
+      })
+    );
+  });
+
+  it("persists a hold and omits purchase-success when an authenticated profile has no email", async () => {
+    growthProfileLookup.mockResolvedValueOnce({
+      data: { email: null },
+      error: null,
+    });
+    mockConstructEvent.mockReturnValue(
+      makeEvent("checkout.session.completed", "evt_starter_no_profile_email", {
+        id: "cs_starter_no_profile_email",
+        mode: "payment",
+        payment_status: "paid",
+        amount_total: 2900,
+        currency: "usd",
+        livemode: true,
+        customer_details: null,
+        customer_email: null,
+        metadata: { plan: "starter", user_id: "profile-user-8" },
+      })
+    );
+    const { handleStripeWebhook } = await import("./stripe.js");
+    const result = await handleStripeWebhook(RAW_BODY, SIG);
+    expect(result).toMatchObject({
+      received: true,
+      handled: false,
+      reconciliationRequired: true,
+    });
+    expect(recordStripeWebhookDelivery).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        status: "reconciliation_required",
+        error: "paid_starter_growth_identity_missing",
+      })
+    );
+    expect(growthRecordRpc).not.toHaveBeenCalled();
   });
 
   it("retries a failed Starter growth write after the idempotent catalog grant", async () => {
