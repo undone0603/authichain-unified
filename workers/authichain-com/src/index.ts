@@ -25,6 +25,7 @@ import {
 } from "./checkout-growth";
 import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
 import { tryHandleX402Receipt } from "./x402-receipt";
+import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
 import { tryHandleMcp } from "./mcp-routes";
@@ -3231,6 +3232,12 @@ interface Env {
   FEATURE_ENABLED?: string;
   /** Replay KV for x402. Not used for readiness-sign rate limits. */
   X402_REPLAY_KV?: ReplayStore;
+  /** Read-only Base evidence API bearer token. Secret; unset keeps API disabled. */
+  BASE_READ_API_TOKEN?: string;
+  /** Optional HTTPS Base JSON-RPC URL for read-only evidence API. */
+  BASE_READ_RPC_URL?: string;
+  /** Optional distinct HTTPS RPC host for cross-provider evidence comparison. */
+  BASE_READ_SECONDARY_RPC_URL?: string;
   /** Private sample pages for GET /x/<token> (sample-passport-route.ts). Unbound: the route is a 404. */
   SAMPLE_PASSPORT_KV?: SamplePassportKv;
   /** Workers Rate Limiting binding. POST /api/agentz/readiness-sign fails closed if unset. */
@@ -3727,6 +3734,9 @@ async function handleAuthichainCom(
     // otherwise proxies to APP_WORKER, whose route table does not own this path.
     const certificateRegistry = await tryHandleCertificateRegistry(request, env);
     if (certificateRegistry) return certificateRegistry;
+    // Base Read-Only Evidence API: GET-only, bearer-authenticated, no signing or writes.
+    const baseReadApi = await handleBaseReadOnlyApi(request, env);
+    if (baseReadApi) return baseReadApi;
     // CD-23: paid receipt (POST /api/x402/receipt). 503 before any quote
     // until RECEIPT_SIGNING_KEY + RECEIPT_SIGNING_KID + RECEIPT_JWKS_URL are set.
     const x402Receipt = await tryHandleX402Receipt(request, env);
