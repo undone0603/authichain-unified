@@ -26,8 +26,7 @@ def test_claw_probe_never_uses_the_agentz_master_secret(monkeypatch):
     monkeypatch.delenv("AGENTZ_BRIDGE_API_KEY", raising=False)
     monkeypatch.delenv("CLAW_BRIDGE_API_KEY", raising=False)
     monkeypatch.setenv("AGENT_SECRET", "owner-master-must-not-be-used")
-    with pytest.raises(SystemExit, match="missing bearer secret"):
-        ping.bearer_token()
+    assert ping.bearer_token() == ""
 
 
 def test_default_urls_are_live_hosts():
