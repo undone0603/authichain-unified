@@ -5,6 +5,7 @@ import { logAutomation } from '@/lib/automation';
 import { agentPricingDiscovery } from '@/lib/authentic-economy';
 import { getSupabaseAdmin } from '../../../lib/supabase-admin';
 import { MCP_TOOLS, runMeteredMcpTool } from '../../../lib/mcp-tools';
+import { isMcpHandshake } from './handshake';
 
 /**
  * MCP ENDPOINT (Model Context Protocol)
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
     const { method, params } = await req.json();
 
     // 1. Handle listTools
-    if (method === "notifications/initialized" || method === "initialize") {
+    if (isMcpHandshake(method)) {
         return NextResponse.json({
             protocolVersion: "2024-11-05",
             capabilities: { tools: {} },
