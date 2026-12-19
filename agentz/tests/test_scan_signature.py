@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import agentz.api.main as api
-from agentz.core import signature as sig
+from agentz.core import identity, signature as sig
 from agentz.tests.test_scan_redeem_auth import SECRET, _secret, _supabase
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -99,6 +99,14 @@ def test_record_for_another_product_is_invalid(trusted):
 )
 def test_incomplete_inputs_are_not_checked(trusted, record, subject, reason):
     assert check(record, subject) == {**check(record, subject), "signature_valid": None, "reason": reason}
+
+
+def test_agentz_own_did_is_never_a_trusted_issuer(monkeypatch):
+    monkeypatch.setenv("AGENTZ_TRUSTED_ISSUERS", identity.DID_KEY)
+    assert identity.DID_KEY not in sig.trusted_issuers()
+    res = check(VALID)
+    assert res["signature_valid"] is False
+    assert res["reason"] == "issuer_not_trusted"
 
 
 def test_no_trusted_issuers_is_not_checked(monkeypatch):
