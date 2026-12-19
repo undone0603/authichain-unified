@@ -6,10 +6,15 @@ never drifts from what is published. This
 module binds the running service to that identity and reports, without
 revealing any secret, whether the private key it was given matches it.
 
-Possession is proven only by deriving the did:key from the key file at
-AGENTZ_KEY_DIR/agentz.ed25519.pem and comparing it with the published one.
-A claimed identity without that match is reported as "unproven", never as
-verified. No key is ever generated here: a new key is a different identity.
+Local key possession is established only by deriving the did:key from the key
+file at AGENTZ_KEY_DIR/agentz.ed25519.pem and comparing it with the published
+one. This is cryptographic key possession, not owner delegation, external
+custody, or independent trust acceptance. No key is ever generated here: a
+new key is a different identity.
+
+AgentZ's own DID is excluded from the trusted-issuer set even when configured.
+Its signed records remain evidence for AuthiChain to appraise; AgentZ cannot
+make its own records authoritative by trusting itself.
 """
 from __future__ import annotations
 
@@ -97,6 +102,18 @@ def identity_status(now: Optional[datetime] = None) -> Dict[str, Any]:
         "valid_until": VALID_UNTIL,
         "expired": now >= expires,
         "key_possession": possession,
+        # Capability and authority are separate facts. AgentZ may hold the
+        # published key, but this code has no independent owner approval input.
         "trusts_own_signatures": DID_KEY in trusted_issuers(),
-        "can_sign_as_self": possession["status"] == "proven" and now < expires,
+        "key_can_sign_as_published_identity": (
+            possession["status"] == "proven" and now < expires
+        ),
+        "can_sign_as_self": False,
+        "self_signing_authorization": {
+            "status": "not_independently_approved",
+            "reason": (
+                "Key possession does not establish owner delegation, external "
+                "custody, or authority to make evidence authoritative."
+            ),
+        },
     }

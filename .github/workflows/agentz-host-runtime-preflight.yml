@@ -1,7 +1,8 @@
 name: AgentZ host read-only runtime preflight
 
-# Manual only, protected-main only. No checkout, secrets, keys, DNS, deploy,
-# process control, outbound networking or writes to the AgentZ host.
+# Manual only, protected-main only. No checkout, DNS, deploy, process control,
+# outbound networking or writes to the AgentZ host. AgentZ scope-token values
+# are used only in-memory for loopback auth probes and never emitted or persisted.
 on:
   workflow_dispatch:
 
@@ -87,12 +88,136 @@ jobs:
                                              capture_output=True, text=True, timeout=4, check=False)
                       image_meta = json.loads(image.stdout)[0] if image.returncode == 0 else {}
                       labels = (image_meta.get("Config") or {}).get("Labels") or {}
+                      policy_mounts = [
+                          m for m in details.get("Mounts", [])
+                          if str(m.get("Destination", "")).rstrip("/") == "/run/agentz/containment.json"
+                      ]
+                      policy_mount = policy_mounts[0] if len(policy_mounts) == 1 else None
+                      policy_mount_readonly = bool(policy_mount and not policy_mount.get("RW", True))
+                      policy_verified = False
+                      policy_nonroot = False
+                      policy_halt = None
+                      policy_allow_count = None
+                      scope_verified = False
+                      cors_restricted = False
+                      if policy_mount_readonly:
+                          policy_check = r'''import json, os, stat, time, urllib.request, urllib.error
+from pathlib import Path
+
+p = "/run/agentz/containment.json"
+s = os.lstat(p)
+v = os.statvfs(p)
+x = json.loads(Path(p).read_text(encoding="utf-8"))
+a = x.get("allowed")
+valid_policy = (
+    stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not (s.st_mode & 0o222)
+    and os.geteuid() != 0
+    and bool(v.f_flag & os.ST_RDONLY)
+    and set(x) == {"version", "halt", "expires_at", "allowed"}
+    and type(x.get("version")) is int and x["version"] == 1
+    and type(x.get("halt")) is bool and x["halt"] is True
+    and type(x.get("expires_at")) is int and x["expires_at"] > int(time.time())
+    and isinstance(a, list) and len(a) == 0
+)
+
+env = {}
+for line in Path("/run/agentz/env").read_text(encoding="utf-8").splitlines():
+    if not line or line.lstrip().startswith("#") or "=" not in line:
+        continue
+    key, value = line.split("=", 1)
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1]
+    env[key.strip()] = value
+
+read_key = env.get("AGENT_SECRET_READ", "")
+run_key = env.get("AGENT_SECRET_RUN", "")
+credentials_key = env.get("AGENT_SECRET_CREDENTIALS", "")
+
+def request(method, path, token=None, origin=None, body=None):
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if origin:
+        headers["Origin"] = origin
+        headers["Access-Control-Request-Method"] = "GET"
+        headers["Access-Control-Request-Headers"] = "authorization"
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request("http://127.0.0.1:8000" + path,
+                                 data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=3) as response:
+            return response.status, response.headers
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.headers
+
+scope_verified = False
+cors_restricted = False
+if read_key and run_key and credentials_key:
+    no_token_read = request("GET", "/workflows")[0]
+    read_get = request("GET", "/workflows", read_key)[0]
+    run_get = request("GET", "/workflows", run_key)[0]
+    read_post = request("POST", "/workflows/__preflight_unknown__/run", read_key, body={})[0]
+    run_post = request("POST", "/workflows/__preflight_unknown__/run", run_key, body={})[0]
+    run_credentials = request("GET", "/credentials/__preflight_unknown__/status", run_key)[0]
+    credentials_get = request("GET", "/credentials/__preflight_unknown__/status", credentials_key)[0]
+    scope_verified = (
+        no_token_read == 401 and read_get == 200 and run_get == 401
+        and read_post == 401 and run_post == 404
+        and run_credentials == 401 and credentials_get == 400
+    )
+    cors_status, cors_headers = request(
+        "OPTIONS", "/workflows", origin="https://untrusted.invalid"
+    )
+    allow_origin = (cors_headers.get("access-control-allow-origin") or "").strip()
+    cors_restricted = allow_origin not in ("*", "https://untrusted.invalid")
+
+print(json.dumps({
+    "valid": valid_policy,
+    "uid": s.st_uid,
+    "mode": stat.S_IMODE(s.st_mode),
+    "euid": os.geteuid(),
+    "mount_readonly": bool(v.f_flag & os.ST_RDONLY),
+    "halt": x.get("halt"),
+    "allow_count": len(a) if isinstance(a, list) else None,
+    "read_scope_present": bool(read_key),
+    "run_scope_present": bool(run_key),
+    "credentials_scope_present": bool(credentials_key),
+    "scope_boundaries_verified": scope_verified,
+    "cors_restricted": cors_restricted
+}, sort_keys=True))
+          '''
+                          check = subprocess.run(
+                              ["docker", "exec", cid, "/opt/venv/bin/python", "-c", policy_check],
+                              capture_output=True, text=True, timeout=30, check=False
+                          )
+                          if check.returncode == 0:
+                              try:
+                                  policy_result = json.loads(check.stdout)
+                                  policy_verified = policy_result.get("valid") is True
+                                  policy_nonroot = policy_result.get("euid", 0) != 0
+                                  policy_halt = policy_result.get("halt")
+                                  policy_allow_count = policy_result.get("allow_count")
+                                  scope_verified = policy_result.get("scope_boundaries_verified") is True
+                                  cors_restricted = policy_result.get("cors_restricted") is True
+                              except (ValueError, TypeError):
+                                  pass
                       matches.append({
                           "container_id_short": cid[:12],
                           "container_image_id": image_id,
                           "image_source_revision_label": labels.get("org.opencontainers.image.revision"),
                           "container_started_at_utc": details.get("State", {}).get("StartedAt"),
                           "app_source_mount_shadowed": shadowed,
+                          "containment_policy_mount_present": policy_mount is not None,
+                          "containment_policy_mount_readonly": policy_mount_readonly,
+                          "containment_policy_verified": policy_verified,
+                          "containment_policy_nonroot": policy_nonroot,
+                          "containment_policy_halted": policy_halt,
+                          "containment_policy_allow_count": policy_allow_count,
+                          "scoped_token_boundaries_verified": scope_verified,
+                          "restricted_cors_verified": cors_restricted,
                       })
                   return {"container_probe": "unique-pid-namespace-match", **matches[0]} if len(matches) == 1 else {
                       "container_probe": "no-unique-matching-container",
@@ -103,7 +228,7 @@ jobs:
 
           report = {
               "schema": "authichain.agentz.local-runtime-preflight/1",
-              "probe_scope": "read-only-loopback-no-secret-access",
+              "probe_scope": "read-only-loopback-scoped-auth-no-secret-output",
               "github_run_id": os.getenv("GITHUB_RUN_ID"),
               "workflow_sha_not_runtime_sha": os.getenv("GITHUB_SHA"),
               "runner_name": os.getenv("RUNNER_NAME"),
@@ -118,6 +243,14 @@ jobs:
               "boot_id": None,
               "container_probe": "not-inspected",
               "container_image_id": None,
+              "containment_policy_mount_present": False,
+              "containment_policy_mount_readonly": False,
+              "containment_policy_verified": False,
+              "containment_policy_nonroot": False,
+              "containment_policy_halted": None,
+              "containment_policy_allow_count": None,
+              "scoped_token_boundaries_verified": False,
+              "restricted_cors_verified": False,
               "image_source_revision_label": None,
               "image_identity_matched_to_protected_build": False,
               "attestation_signed": False,
@@ -215,12 +348,20 @@ jobs:
               report["health_http_status"] == 200 and
               report["health_json_valid"] and
               report["health_response_sha256"] and
-              report["process_identity_stable"]
+              report["process_identity_stable"] and
+              report["containment_policy_mount_present"] is True and
+              report["containment_policy_mount_readonly"] is True and
+              report["containment_policy_verified"] is True and
+              report["containment_policy_nonroot"] is True and
+              report["containment_policy_halted"] is True and
+              report["containment_policy_allow_count"] == 0 and
+              report["scoped_token_boundaries_verified"] is True and
+              report["restricted_cors_verified"] is True
           ):
-              report["result"] = "LOCAL_ORIGIN_HEALTH_PROVEN"
+              report["result"] = "LOCAL_ORIGIN_HEALTH_POLICY_SCOPES_AND_CORS_PROVEN"
           # Observing a Docker image ID is not a protected-build attestation
           # until an independent verifier matches the source and archive.
           print("AGENTZ_RUNTIME_PREFLIGHT=" + json.dumps(report, sort_keys=True))
-          if report["result"] != "LOCAL_ORIGIN_HEALTH_PROVEN":
+          if report["result"] != "LOCAL_ORIGIN_HEALTH_POLICY_SCOPES_AND_CORS_PROVEN":
               raise SystemExit(1)
           PY

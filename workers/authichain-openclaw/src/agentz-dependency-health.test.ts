@@ -4,7 +4,7 @@ import { checkAgentzDependency } from "./agentz-dependency-health.ts";
 
 const env = {
   AGENTZ_API_URL: "https://agentz.authichain.com",
-  AGENTZ_API_KEY: "agentz-bearer",
+  AGENTZ_API_READ_KEY: "agentz-bearer",
   CF_ACCESS_CLIENT_ID: "machine",
   CF_ACCESS_CLIENT_SECRET: "service-secret",
 };
@@ -17,6 +17,19 @@ test("does not make a network call if any required secret is absent", async () =
     });
     assert.equal(out.state, "not_configured");
   }
+});
+
+test("does not fall back to the legacy bridge key for AgentZ upstream reads", async () => {
+  const legacyOnly = {
+    AGENTZ_API_URL: env.AGENTZ_API_URL,
+    AGENTZ_BRIDGE_API_KEY: "legacy-bridge-key",
+    CF_ACCESS_CLIENT_ID: env.CF_ACCESS_CLIENT_ID,
+    CF_ACCESS_CLIENT_SECRET: env.CF_ACCESS_CLIENT_SECRET,
+  };
+  const out = await checkAgentzDependency(legacyOnly, async () => {
+    throw new Error("legacy key must not be sent upstream");
+  });
+  assert.equal(out.state, "not_configured");
 });
 
 test("rejects untrusted origin before attaching any credential", async () => {

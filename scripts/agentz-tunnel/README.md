@@ -22,23 +22,24 @@ OpenClaw Node.
 
 **Actions → AgentZ tunnel bring-up ($0) → Run workflow.**
 
-Uses existing repo secrets only (`CLOUDFLARE_API_TOKEN`,
-`CLOUDFLARE_ACCOUNT_ID`, `AGENT_SECRET`, `SUPABASE_*` if present). Do not
-paste secrets into chat.
+Uses existing Cloudflare account credentials and three distinct
+owner-provisioned Actions secrets: `AGENTZ_BRIDGE_API_KEY`,
+`AGENTZ_API_READ_KEY`, and `AGENTZ_API_RUN_KEY`. Do not paste secrets
+into chat. This workflow never reads, mints, uploads, or binds the AgentZ
+master `AGENT_SECRET`.
 
 That dispatch:
 
-1. Binds claw-only secrets on `authichain-openclaw`:
-   `AGENTZ_API_URL=https://agentz.authichain.com` and
-   `AGENTZ_API_KEY` from `secrets.AGENT_SECRET`. Skips `authichain-agentz`
-   Containers secrets unless they already work. Does **not** set
-   `OPENCLAW_GATEWAY_URL`. If `AGENT_SECRET` is empty, claw bind fails
-   unless `DEV_TEAM_GITHUB_TOKEN` / `GH_PAT` can mint once and
-   `gh secret set AGENT_SECRET < file` (gh has no `--body-file`; 1-day
-   artifact for local uvicorn — the Actions UI cannot show secret values).
-   DNS + route cleanup still run without `AGENT_SECRET`. **Owner must set
-   repo secret `AGENT_SECRET`** (or allow that mint) before claw will
-   answer AgentZ.
+1. Binds claw-only values on `authichain-openclaw`:
+   - `AGENTZ_API_URL=https://agentz.authichain.com`
+   - `AGENTZ_API_KEY` from `AGENTZ_BRIDGE_API_KEY` (Claw inbound caller auth)
+   - `AGENTZ_API_READ_KEY` from the host's `AGENT_SECRET_READ`
+   - `AGENTZ_API_RUN_KEY` from the host's `AGENT_SECRET_RUN`
+   The read key is used for upstream GETs; the run key is used for workflow
+   and architect POSTs. Missing any of the three credentials fails the bind.
+   `AGENT_SECRET_CREDENTIALS` remains owner-only and is never bound to Claw.
+   Skips `authichain-agentz` Containers. Does **not** set
+   `OPENCLAW_GATEWAY_URL`.
 2. `GET`s tunnel `08378b03-f6a2-46cf-aab8-a2754bad869f`.
 3. Ensures the proxied CNAME above.
 4. Deletes Worker route `agentz.authichain.com/*` on `authichain-agentz`
@@ -74,9 +75,11 @@ If you downloaded the 1-day Actions artifact instead:
 cloudflared tunnel run --token "$(cat agentz-tunnel-token.txt)"
 ```
 
-Local uvicorn env (not Worker secrets): `AGENT_SECRET`, `SUPABASE_URL`,
-`SUPABASE_SERVICE_ROLE_KEY` — the names `agentz.core.credentials.get()`
-reads.
+Local uvicorn env (not Worker secrets): `AGENT_SECRET` (owner-only master),
+`AGENT_SECRET_READ`, `AGENT_SECRET_RUN`, `AGENT_SECRET_CREDENTIALS`,
+`SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY`. The host read/run keys
+must match the corresponding Claw Worker values. Keep the credentials-scope
+key and master key off the Claw Worker.
 
 Local model (the architect cycle's LLM plan). Point these at the LM Studio
 server that is actually running, or claw aborts the call at 95s:
@@ -130,8 +133,12 @@ equivalent:
 cd workers/authichain-openclaw
 npx wrangler secret put AGENTZ_API_URL
 # Enter: https://agentz.authichain.com
-npx wrangler secret put AGENTZ_API_KEY
-# Enter the same value as local AGENT_SECRET (GitHub secret AGENT_SECRET)
+npx wrangler secret put AGENTZ_BRIDGE_API_KEY
+# Enter the protected AGENTZ_BRIDGE_API_KEY value
+npx wrangler secret put AGENTZ_API_READ_KEY
+# Enter the same value as host AGENT_SECRET_READ
+npx wrangler secret put AGENTZ_API_RUN_KEY
+# Enter the same value as host AGENT_SECRET_RUN
 ```
 
 `OPENCLAW_GATEWAY_URL` is owner-set only. Do not invent a URL. Do not enable

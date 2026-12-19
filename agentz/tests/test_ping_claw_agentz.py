@@ -17,6 +17,18 @@ ping = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(ping)
 
 
+def test_claw_probe_never_uses_the_agentz_master_secret(monkeypatch):
+    assert "AGENT_SECRET" not in ping.BEARER_SECRET_NAMES
+    assert "AGENTZ_API_KEY" not in ping.BEARER_SECRET_NAMES
+    assert "AGENTZ_BRIDGE_API_KEY" in ping.BEARER_SECRET_NAMES
+    monkeypatch.delenv("OPENCLAW_API_KEY", raising=False)
+    monkeypatch.delenv("AGENTZ_API_KEY", raising=False)
+    monkeypatch.delenv("AGENTZ_BRIDGE_API_KEY", raising=False)
+    monkeypatch.delenv("CLAW_BRIDGE_API_KEY", raising=False)
+    monkeypatch.setenv("AGENT_SECRET", "owner-master-must-not-be-used")
+    assert ping.bearer_token() == ""
+
+
 def test_default_urls_are_live_hosts():
     assert ping.DEFAULT_CLAW_URL == "https://claw.authichain.com"
     assert ping.DEFAULT_AGENTZ_URL == "https://agentz.authichain.com"
