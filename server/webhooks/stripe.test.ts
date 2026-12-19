@@ -813,7 +813,7 @@ describe("handleStripeWebhook — checkout.session.completed", () => {
     expect(growthRecordRpc).not.toHaveBeenCalled();
   });
 
-  it("does not fail a fulfilled Starter checkout when growth recording fails", async () => {
+  it("returns a retryable failure when Starter growth recording fails", async () => {
     growthRecordRpc.mockResolvedValue({
       error: { message: "growth store unavailable" },
     });
@@ -828,11 +828,16 @@ describe("handleStripeWebhook — checkout.session.completed", () => {
       })
     );
     const { handleStripeWebhook } = await import("./stripe.js");
-    const result = await handleStripeWebhook(RAW_BODY, SIG);
-    expect(result.received).toBe(true);
+    await expect(handleStripeWebhook(RAW_BODY, SIG)).rejects.toMatchObject({
+      name: "RetryableFulfillmentError",
+    });
     expect(growthRecordRpc).toHaveBeenCalledWith(
       "growth_record_event_idempotent",
       expect.objectContaining({ p_event: "purchase_starter_succeeded" })
+    );
+    expect(recordStripeWebhookDelivery).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: "error", httpStatus: 500 })
     );
   });
 
