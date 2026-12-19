@@ -352,7 +352,7 @@ describe("stripe-webhook checkout grant", () => {
       p_event: "purchase_starter_succeeded",
       p_idempotency_key: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
-    expect(calls.growthEventKeys.size).toBe(1);
+    expect(first.growthEventKeys.size).toBe(1);
     expect(purchaseEventCalls[0]).toMatchObject({
       apikey: "sb_secret_test_only",
       authorization: null,
