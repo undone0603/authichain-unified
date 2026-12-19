@@ -133,8 +133,8 @@ equivalent:
 cd workers/authichain-openclaw
 npx wrangler secret put AGENTZ_API_URL
 # Enter: https://agentz.authichain.com
-npx wrangler secret put AGENTZ_API_KEY
-# Enter AGENTZ_BRIDGE_API_KEY (distinct Claw caller key)
+npx wrangler secret put AGENTZ_BRIDGE_API_KEY
+# Enter the protected AGENTZ_BRIDGE_API_KEY value
 npx wrangler secret put AGENTZ_API_READ_KEY
 # Enter the same value as host AGENT_SECRET_READ
 npx wrangler secret put AGENTZ_API_RUN_KEY
