@@ -77,7 +77,7 @@ jobs:
               ;;
           esac
           printf '%s' "$AGENTZ_URL" | wrangler secret put AGENTZ_API_URL --name authichain-openclaw
-          printf '%s' "$AGENTZ_BRIDGE_API_KEY" | wrangler secret put AGENTZ_API_KEY --name authichain-openclaw
+          printf '%s' "$AGENTZ_BRIDGE_API_KEY" | wrangler secret put AGENTZ_BRIDGE_API_KEY --name authichain-openclaw
           printf '%s' "$AGENTZ_API_READ_KEY" | wrangler secret put AGENTZ_API_READ_KEY --name authichain-openclaw
           printf '%s' "$AGENTZ_API_RUN_KEY" | wrangler secret put AGENTZ_API_RUN_KEY --name authichain-openclaw
           echo "bound URL and distinct bridge/read/run secrets; values not logged"
