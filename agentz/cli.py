@@ -273,6 +273,10 @@ def cmd_capabilities(args: argparse.Namespace) -> int:
         from agentz.integrations.x402_revenue import cli_revenue
 
         return cli_revenue(args.days)
+    if args.capabilities_action == "buyer-response":
+        from agentz.integrations.buyer_response import cli_prepare
+
+        return cli_prepare(args.input_file, args.as_of)
     return cli_capabilities(
         args.capabilities_action,
         capability_id=getattr(args, "capability_id", None),
@@ -403,6 +407,12 @@ def build_parser() -> argparse.ArgumentParser:
         "assess-action",
         help="Agent Execution Evidence Gap Assessment for one redacted agent action (read-only)")
     cap_assess.add_argument("action_file", help="JSON file: action_id, claimed{}, evidence{}")
+    cap_buyer = cap_sub.add_parser(
+        "buyer-response",
+        help="Classify supplied buyer evidence and draft a response (offline; never sends)",
+    )
+    cap_buyer.add_argument("input_file", help="JSON file with prospect, contact_route, evidence and delivery_readiness")
+    cap_buyer.add_argument("--as-of", default=None, help="UTC date YYYY-MM-DD for deterministic freshness assessment")
     cap_call = cap_sub.add_parser("call", help="Call one AVAILABLE read-only capability")
     cap_call.add_argument("capability_id")
     cap_call.add_argument("--args", default=None, help="JSON object of tool arguments")

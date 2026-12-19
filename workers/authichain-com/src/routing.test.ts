@@ -15,6 +15,7 @@ import { X402_PUBLISHED_PAY_TO } from "../../../src/lib/x402.ts";
 import { LEGAL_EFFECTIVE, TERMS_EFFECTIVE } from "./legal-pages.ts";
 import worker from "./index.ts";
 import { VS_PAGES } from "./vs-pages.ts";
+import { renderContactPage } from "./contact-page.ts";
 
 type Env = Parameters<typeof worker.fetch>[1];
 
@@ -294,12 +295,14 @@ test("the apex still renders the homepage", async () => {
   );
   assert.doesNotMatch(html, /QRON Launch \$190\/yr/);
   assert.match(html, /Start DPP checkout/);
-  assert.match(html, /Signed QR seals for real products\./);
+  assert.match(html, /Make product identity scannable\. Make claims verifiable\./);
   assert.doesNotMatch(html, /Agent consensus/);
-  assert.match(html, /Public certificate registry: in development\./);
+  assert.match(html, /Try the open verifier/);
+  assert.match(html, /Read the open protocol/);
+  assert.match(html, /View raw result/);
   assert.match(html, /not a customer product/);
   assert.match(html, /not a physical inspection/);
-  assert.match(html, /does not itself read the anchor transaction/);
+  assert.match(html, /does not inspect a physical item/);
   assert.ok(html.includes('href="/api/verify?id=polygon-anchor-1"'));
   assert.ok(html.includes('href="/verify?id=polygon-anchor-1"'));
   assert.equal(html.includes("polygonscan.com"), false);
@@ -1962,6 +1965,7 @@ test("JWKS and issuer.json are served here, not the stale edge-router proxy", as
   const kids = jwksBody.keys.map(k => k.kid);
   assert.ok(kids.includes("jWTo5QsZfTVi2oQqsfq9E-aSB2XZ0vrXmfE3h0amEDM"));
   assert.ok(kids.includes("T3AL7c4wZVoXk1IXvpaaHGUmoZHZ3k1mTommJu9wToQ"));
+  assert.ok(kids.includes("1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI"));
   assert.equal(
     kids.includes("lue84wJNZjRSQ2IcOamnl9JNlOtuaD0Go4amAL6ccIE"),
     false
@@ -2241,4 +2245,21 @@ test("founders paths forward to authichain-app (VERIFY_APP) on the apex only, un
     { APP_WORKER: (env as unknown as { APP_WORKER: unknown }).APP_WORKER } as unknown as Env
   );
   assert.equal(noBinding.status, 502);
+});
+
+test("contact page routes buyer intent without submitting email automatically", () => {
+  const html = renderContactPage();
+  assert.match(html, /What are you trying to get done/);
+  assert.match(html, /View self-serve plans &amp; prices/);
+  assert.match(html, /Discuss a scoped pilot/);
+  assert.match(html, /subject=AuthiChain%20%E2%80%94%20scoped%20pilot%20inquiry/);
+  assert.match(html, /technical support/);
+  assert.match(html, /Discuss a government opportunity/);
+  assert.match(html, /subject=AuthiChain%20%E2%80%94%20government%20inquiry/);
+  assert.match(html, /mailto:hello@authichain.com/);
+  assert.match(html, /mailto:support@authichain.com/);
+  assert.match(html, /mailto:proposals@authichain.com/);
+  assert.match(html, /nothing is submitted automatically/);
+  assert.match(html, /do not email passwords, API secrets, or private keys/);
+  assert.match(html, /public demo verifier/);
 });
