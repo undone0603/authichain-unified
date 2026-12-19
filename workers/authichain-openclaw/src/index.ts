@@ -47,8 +47,8 @@ interface Bindings {
   OPENCLAW_GATEWAY_URL: string;
   OPENCLAW_API_KEY: string;
   AGENTZ_API_URL: string;
-  /** Caller-to-bridge key used only for AgentZ callbacks. */
-  AGENTZ_API_KEY?: string;
+  /** Distinct caller-to-bridge key. The legacy AGENTZ_API_KEY is never read. */
+  AGENTZ_BRIDGE_API_KEY?: string;
   /** Separate least-privilege upstream credentials. No legacy-key fallback. */
   AGENTZ_API_READ_KEY?: string;
   AGENTZ_API_RUN_KEY?: string;
@@ -83,7 +83,7 @@ function bearerOk(c: {
   const authHeader = c.req.header("Authorization");
   if (!authHeader) return false;
   const key = c.env.OPENCLAW_API_KEY;
-  const agentzKey = c.env.AGENTZ_API_KEY;
+  const agentzKey = c.env.AGENTZ_BRIDGE_API_KEY;
   if (key && authHeader === `Bearer ${key}`) return true;
   if (agentzKey && authHeader === `Bearer ${agentzKey}`) return true;
   return false;
