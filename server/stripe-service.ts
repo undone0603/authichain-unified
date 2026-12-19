@@ -99,6 +99,10 @@ export interface CreatePaymentCheckoutParams {
   metadata?: Record<string, string>;
   /** Same-site return path after checkout (default "/payments"). */
   returnPath?: string;
+  /** Existing Stripe Price ID, used when product tax_code must be preserved. */
+  stripePriceId?: string;
+  /** Enable Stripe Tax for this service Checkout Session. */
+  automaticTax?: boolean;
 }
 
 export async function createPaymentCheckout(
@@ -110,9 +114,23 @@ export async function createPaymentCheckout(
       ? params.returnPath
       : "/payments";
 
-  // Service-order settlement requires amount_total === stored catalog cents
-  // (see decideOrderPaymentAction). Promotion codes would let a buyer pay
-  // less than list and land pending with a reconciliation hold.
+  // Service orders settle against the catalog subtotal. When automatic tax is
+  // enabled, the webhook records the tax amount separately from service revenue.
+  // A product-attached Price is required to preserve its Stripe Tax product code.
+  if (params.automaticTax && !params.stripePriceId) {
+    throw new Error("Automatic tax requires a product-attached Stripe Price.");
+  }
+  const lineItem: Stripe.Checkout.SessionCreateParams.LineItem =
+    params.stripePriceId
+      ? { price: params.stripePriceId, quantity: 1 }
+      : {
+          price_data: {
+            currency: "usd",
+            product_data: { name: params.description },
+            unit_amount: params.amount,
+          },
+          quantity: 1,
+        };
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
     allow_promotion_codes: false,
@@ -125,18 +143,8 @@ export async function createPaymentCheckout(
       customer_name: params.userName,
       ...params.metadata,
     },
-    line_items: [
-      {
-        price_data: {
-          currency: "usd",
-          product_data: {
-            name: params.description,
-          },
-          unit_amount: params.amount,
-        },
-        quantity: 1,
-      },
-    ],
+    ...(params.automaticTax ? { automatic_tax: { enabled: true } } : {}),
+    line_items: [lineItem],
     success_url: `${safeOrigin(params.origin)}${returnPath}?session_id={CHECKOUT_SESSION_ID}&success=true`,
     cancel_url: `${safeOrigin(params.origin)}${returnPath}?cancelled=true`,
   });

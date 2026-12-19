@@ -91,6 +91,35 @@ describe("handleServiceOrderPayment", () => {
       sessionId: "cs_test_paid",
       paymentIntentId: "pi_test_paid",
       paidAmountCents: 19900,
+      grossAmountCents: 19900,
+      taxAmountCents: 0,
+    });
+  });
+
+  it("settles a tax-exclusive Checkout against subtotal and passes tax separately", async () => {
+    vi.mocked(db.getServiceOrderBySessionId).mockResolvedValue({
+      id: 48,
+      userId: 7,
+      status: "pending",
+      amount: "19900",
+    } as any);
+    const taxed = {
+      ...settled,
+      amount_subtotal: 19900,
+      amount_total: 20200,
+      total_details: { amount_tax: 300 },
+    };
+    await expect(handleServiceOrderPayment(taxed)).resolves.toEqual({
+      handled: true,
+      orderId: 48,
+    });
+    expect(settleServiceOrderPaymentAtomic).toHaveBeenCalledWith({
+      orderId: 48,
+      sessionId: "cs_test_paid",
+      paymentIntentId: "pi_test_paid",
+      paidAmountCents: 19900,
+      grossAmountCents: 20200,
+      taxAmountCents: 300,
     });
   });
 
