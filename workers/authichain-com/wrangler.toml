@@ -222,6 +222,22 @@ X402_PAID_VERIFY_PATH = "seal_lookup"
 # Stay false until Research smoke-checks the merged SHA.
 READINESS_SIGNING_ENABLED = "false"
 FEATURE_ENABLED = "false"
+# CD-23 $0.01 receipt signing. kid = RFC 7638 thumbprint of the public key
+# listed on https://authichain.com/.well-known/jwks.json. The private key is
+# the RECEIPT_SIGNING_KEY secret, never committed; without it the route stays
+# 503 receipt_signing_not_configured. Rollback: delete these two lines.
+RECEIPT_SIGNING_KID = "1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI"
+RECEIPT_JWKS_URL = "https://authichain.com/.well-known/jwks.json"
+# CD-35: publicnode returns HTTP 403 for unknown tx hashes, which made the
+# receipt route answer 503 chain_read_unavailable. mainnet.base.org returns null.
+# Rollback: delete this line (code default is also mainnet.base.org).
+RECEIPT_RPC_URL = "https://mainnet.base.org"
+# CD-35 follow-up: non-Cloudflare-fronted fallbacks for the non-logs receipt reads.
+# Tried in order only when the primary read throws; max 2. Rollback: delete this line.
+RECEIPT_RPC_FALLBACK_URLS = "https://base.gateway.tenderly.co,https://base.api.pocket.network"
+# CD-35 split RPC: mainnet.base.org returns 429 on eth_getLogs; publicnode serves it.
+# Only the funding-lookback eth_getLogs calls use this URL.
+RECEIPT_LOGS_RPC_URL = "https://base-rpc.publicnode.com"
 
 [browser]
 binding = "MYBROWSER"
@@ -244,6 +260,20 @@ simple = { limit = 10, period = 60 }
 # Paid x402 replay protection is backed by Supabase Postgres RPCs.
 # SUPABASE_SERVICE_ROLE_KEY must be provisioned as a Worker secret before
 # paid settlement is enabled. Without it, paid verification fails closed.
+# x402 replay guard (CFA-343/351). Namespace created 2026-10-16 (PM-approved);
+# delete it if #1900 does not ship.
+[[kv_namespaces]]
+binding = "X402_REPLAY_KV"
+id = "ab391dc529884161bd84707d7627a9f0"
+
+# Private sample passports, GET /x/<token> (src/sample-passport-route.ts).
+# Namespace authichain-sample-passports, created 2026-12-13, $0. Keys are put
+# by a human with --ttl 2592000 (30 days); see SAMPLE-PASSPORTS.md.
+# Rollback: delete this block (the route then answers only the standard 404).
+[[kv_namespaces]]
+binding = "SAMPLE_PASSPORT_KV"
+id = "eca61e8724df4dd2a3aa1122e408aae0"
+
 # Optional email opt-in from the free checks (email_optins, migrations/0001 + 0002 country/unsub).
 # Existing AuthiChain-owned D1, $0. Rollback: delete this block.
 [[d1_databases]]

@@ -48,6 +48,8 @@ import {
   type X402HealthEnv,
   type X402VerifyBinding,
 } from "../../../src/lib/x402";
+import { signalFanoutInstructions } from "./signal-link";
+import { receiptOpenApiPaths } from "./x402-receipt";
 import {
   A2A_RPC_PATH,
   a2aMethodList,
@@ -310,9 +312,18 @@ async function healthResponse(env?: X402Env): Promise<Response> {
   return json(200, { ...report, freeCalls: x402FreeCallsHealth(env) });
 }
 
-async function catalogResponse(env?: X402Env): Promise<Response> {
+async function catalogResponse(
+  env?: X402Env,
+  includeInstructions = false
+): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402Catalog(healthEnv(env)));
+  const catalog = await x402Catalog(healthEnv(env));
+  return json(
+    200,
+    includeInstructions
+      ? { ...catalog, instructions: signalFanoutInstructions() }
+      : catalog
+  );
 }
 
 async function listingResponse(env?: X402Env): Promise<Response> {
@@ -334,7 +345,9 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
 
 async function openApiResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402OpenApiDocument(healthEnv(env)));
+  const doc = await x402OpenApiDocument(healthEnv(env));
+  // CD-23: POST /api/x402/receipt ($0.01) lives in x402-receipt.ts.
+  return json(200, { ...doc, paths: { ...doc.paths, ...receiptOpenApiPaths() } });
 }
 
 function parseJsonObject(text: string): Record<string, unknown> {
@@ -565,7 +578,8 @@ export async function tryHandleX402(
   }
 
   if (request.method === "GET" && isCatalogPath(url.pathname)) {
-    return catalogResponse(env);
+    const isWellKnown = normalizePath(url.pathname).startsWith("/.well-known/");
+    return catalogResponse(env, isWellKnown);
   }
 
   if (request.method === "GET" && isListingPath(url.pathname)) {
