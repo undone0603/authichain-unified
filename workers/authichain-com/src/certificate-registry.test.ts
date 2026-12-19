@@ -167,8 +167,29 @@ describe("tryHandleCertificateRegistry", () => {
     const [target, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(target).toContain("/rest/v1/authichain_attestation_records?");
     expect(target).toContain("published=eq.true");
+    const identifierFilter = new URL(target).searchParams.get("or") ?? "";
+    expect(identifierFilter).toContain("product_id.eq.SKU-123");
+    expect(identifierFilter).not.toContain("seal_id.eq.SKU-123");
     expect((init.headers as Record<string, string>).apikey).toBe(ENV.SUPABASE_ANON_KEY);
     expect(res?.headers.get("cache-control")).toContain("no-store");
+  });
+
+
+  it("includes the UUID seal_id comparison only for UUID asset identifiers", async () => {
+    const sealId = "5bd8f022-eab5-4bd0-9cf7-6f08fbc0384a";
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify([]), { status: 200 })
+    );
+    const res = await tryHandleCertificateRegistry(
+      new Request(`https://authichain.com/api/authichain/attestations?assetId=${sealId}`),
+      ENV,
+      fetchImpl,
+    );
+    expect(res?.status).toBe(404);
+    const [target] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const identifierFilter = new URL(target).searchParams.get("or") ?? "";
+    expect(identifierFilter).toContain(`seal_id.eq.${sealId}`);
+    expect(identifierFilter).toContain(`product_id.eq.${sealId}`);
   });
 
   it("rejects ambiguous signed-record identifiers rather than choosing the first match", async () => {

@@ -98,6 +98,27 @@ type PublishedAttestationRow = {
 };
 
 const SAFE_ASSET_IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,179}$/;
+const UUID_IDENTIFIER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * authichain_attestation_records.seal_id is UUID; the product, batch,
+ * object, GTIN, serial, lot and attestation identifiers are text. PostgREST
+ * rejects an OR filter when a non-UUID value is compared to seal_id, so add
+ * that term only for canonical UUID input.
+ */
+function publishedAttestationFilter(assetId: string): string {
+  const terms = [
+    `attestation_id.eq.${assetId}`,
+    ...(UUID_IDENTIFIER.test(assetId) ? [`seal_id.eq.${assetId}`] : []),
+    `product_id.eq.${assetId}`,
+    `batch_id.eq.${assetId}`,
+    `object_id.eq.${assetId}`,
+    `gtin.eq.${assetId}`,
+    `serial.eq.${assetId}`,
+    `lot.eq.${assetId}`,
+  ];
+  return `(${terms.join(",")})`;
+}
 
 async function handlePublishedAttestationLookup(
   url: URL,
@@ -118,7 +139,7 @@ async function handlePublishedAttestationLookup(
     published: "eq.true",
     order: "created_at.desc",
     limit: "2",
-    or: `(attestation_id.eq.${assetId},seal_id.eq.${assetId},product_id.eq.${assetId},batch_id.eq.${assetId},object_id.eq.${assetId},gtin.eq.${assetId},serial.eq.${assetId},lot.eq.${assetId})`,
+    or: publishedAttestationFilter(assetId),
   });
 
   let response: Response;
