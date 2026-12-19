@@ -102,11 +102,17 @@ def test_incomplete_inputs_are_not_checked(trusted, record, subject, reason):
 
 
 def test_agentz_own_did_is_never_a_trusted_issuer(monkeypatch):
+    monkeypatch.setenv("AGENTZ_TRUSTED_ISSUERS", f"{identity.DID_KEY},{ISSUER}")
+    trusted_issuers = sig.trusted_issuers()
+    assert identity.DID_KEY not in trusted_issuers
+    assert ISSUER in trusted_issuers
+
+
+def test_agentz_as_the_only_configured_issuer_cannot_verify_records(monkeypatch):
     monkeypatch.setenv("AGENTZ_TRUSTED_ISSUERS", identity.DID_KEY)
-    assert identity.DID_KEY not in sig.trusted_issuers()
     res = check(VALID)
-    assert res["signature_valid"] is False
-    assert res["reason"] == "issuer_not_trusted"
+    assert res["signature_valid"] is None
+    assert res["reason"] == "no_trusted_issuers"
 
 
 def test_no_trusted_issuers_is_not_checked(monkeypatch):
