@@ -80,6 +80,26 @@ def test_recheck_blocks_before_handler_after_import(monkeypatch, tmp_path):
     handler.assert_not_called()
 
 
+
+@pytest.mark.parametrize("wf_changes, parameters", [
+    ({"authority_required": True}, None),
+    ({}, {"authority_required": True}),
+    ({}, {"authority_claim_id": "urn:authority:1"}),
+    ({}, {"authority_status": "ACTIVE"}),
+    ({}, {"delegation_id": "urn:delegation:1"}),
+])
+def test_authority_dependent_live_work_is_blocked_without_verified_claim(wf_changes, parameters):
+    wf = workflow(**wf_changes)
+    assert "authority-dependent execution blocked" in containment.live_dispatch_denial(
+        wf, "auto", parameters
+    )
+
+
+def test_authority_dependent_dry_run_remains_observational():
+    wf = workflow(authority_required=True)
+    assert containment.live_dispatch_denial(wf, "dry-run", None) is None
+
+
 def test_dry_run_is_unchanged(monkeypatch):
     def forbidden():
         raise AssertionError("dry-run does not read live policy")
