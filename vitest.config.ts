@@ -197,6 +197,7 @@ export default defineConfig({
       "server/**/*.spec.ts",
       "shared/**/*.test.ts",
       "src/**/*.test.ts",
+      "src/**/*.test.tsx",
       "src/**/*.spec.ts",
       "worker-app/**/*.test.ts",
       "worker/**/*.test.ts",
