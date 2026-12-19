@@ -24,8 +24,10 @@ WhatsApp / Telegram / Slack / Discord / ...
             │  authichain-   │  (Cloudflare Worker)
             │  openclaw      │  claw.authichain.com
             └───────┬────────┘
-                    │ HTTP (Bearer AGENTZ_API_KEY = AGENT_SECRET)
-                    │ paths: /agents /workflows /architect/cycle
+                    │ HTTP with scoped upstream bearers:
+                    │ AGENTZ_API_READ_KEY → GET /agents, /workflows
+                    │ AGENTZ_API_RUN_KEY → POST /workflows/*/run, /architect/cycle
+                    │ AGENTZ_API_KEY is bridge-caller auth only
                     │ (no /api prefix)
             ┌───────▼────────┐
             │  AgentZ API    │  ($0: free Cloudflare Tunnel)
@@ -116,9 +118,11 @@ PYTHONPATH=. python -m uvicorn agentz.api.main:app --host 127.0.0.1 --port 8000
 cloudflared tunnel --config scripts/agentz-tunnel/config.yml run
 ```
 
-Local process env for uvicorn (not Worker secrets): `AGENT_SECRET`,
-`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` — the names
-`agentz.core.credentials.get()` reads.
+Local process env for uvicorn (not Worker secrets): `AGENT_SECRET` (owner-only
+master), `AGENT_SECRET_READ`, `AGENT_SECRET_RUN`,
+`AGENT_SECRET_CREDENTIALS`, `SUPABASE_URL`, and
+`SUPABASE_SERVICE_ROLE_KEY`. Claw receives only the separate read/run
+values. It must never receive the master or credentials-scope key.
 
 #### Worker route conflict
 
@@ -174,8 +178,14 @@ npx wrangler secret put AGENTZ_API_URL
 # Enter: https://agentz.authichain.com
 # (or the free subdomain you routed; not a trycloudflare.com smoke URL)
 
-# Must match the local AGENT_SECRET uvicorn is using
+# Claw bridge caller key (not the AgentZ master key)
 npx wrangler secret put AGENTZ_API_KEY
+# Set this to AGENTZ_BRIDGE_API_KEY (distinct from AgentZ scopes)
+# Least-privilege upstream read and run credentials
+npx wrangler secret put AGENTZ_API_READ_KEY
+# Same value as the host's AGENT_SECRET_READ
+npx wrangler secret put AGENTZ_API_RUN_KEY
+# Same value as the host's AGENT_SECRET_RUN
 ```
 
 Claw calls AgentZ at `/agents`, `/workflows`, `/architect/cycle` — **no** `/api`
@@ -248,7 +258,7 @@ python -m agentz.cli run architect_cycle --mode dry-run
 
 ```bash
 curl -X POST https://agentz.authichain.com/architect/cycle \
-  -H "Authorization: Bearer $AGENT_SECRET" \
+  -H "Authorization: Bearer $AGENT_SECRET_RUN" \
   -H "Content-Type: application/json" \
   -d '{"mode": "dry-run", "goal": "Fix all failing workflows"}'
 ```
