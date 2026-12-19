@@ -50,6 +50,7 @@ class Workflow:
     financial_limit_usd: float = 0.0                 # 0 = no budget cap
     reputational_impact: str = "low"                 # low | medium | high
     requires_human_approval: bool = False            # forces CONFIRM even in AUTO
+    authority_required: bool = False                  # live dispatch needs a verified ACTIVE authority claim
     rollback_strategy: str = ""                      # documented rollback plan
 
 
