@@ -121,7 +121,7 @@ jobs:
             echo "- Worker route \`${TUNNEL_HOSTNAME}/*\` on \`authichain-agentz\` cleared when present"
             echo "- Containers stay undeployed (no Workers Paid)"
             echo "- Claw \`AGENTZ_*\` bind is the sibling job; \`OPENCLAW_GATEWAY_URL\` is not set"
-            echo "- Repo secret \`AGENT_SECRET\` must exist (or be minted once via PAT) for claw \`AGENTZ_API_KEY\`"
+            echo "- Claw uses distinct bridge/read/run secrets; AgentZ master AGENT_SECRET remains owner-only and is not bound to Claw"
             echo ""
             echo "Owner box (preferred — Actions cannot start the connector):"
             echo ""
