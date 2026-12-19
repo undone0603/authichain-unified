@@ -27,7 +27,7 @@ const env = {
   STRIPE_SECRET_KEY: "sk_test_x",
   STRIPE_WEBHOOK_SECRET: "whsec_x",
   SUPABASE_URL: "https://example.supabase.co",
-  SUPABASE_SERVICE_ROLE_KEY: "service",
+  SUPABASE_SERVICE_ROLE_KEY: "sb_secret_test_only",
 };
 
 const STARTER = "price_1UIoEVGqTruSqV8T61lp48wB";
@@ -83,6 +83,8 @@ function installFetch(opts?: {
     url: string;
     body?: unknown;
     prefer?: string | null;
+    apikey?: string | null;
+    authorization?: string | null;
   }> & {
     profile: Record<string, unknown>;
     profiles: Map<string, Record<string, unknown>>;
@@ -113,7 +115,14 @@ function installFetch(opts?: {
       const headers = new Headers(init?.headers);
       const prefer = headers.get("Prefer");
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      calls.push({ method, url, body, prefer });
+      calls.push({
+        method,
+        url,
+        body,
+        prefer,
+        apikey: headers.get("apikey"),
+        authorization: headers.get("Authorization"),
+      });
       if (url.includes(`/rpc/${CATALOG_GRANT_RPC}`)) {
         if ((opts?.rpcStatus ?? 200) >= 400) {
           return new Response("no", { status: opts?.rpcStatus ?? 500 });
@@ -317,6 +326,14 @@ describe("stripe-webhook checkout grant", () => {
       env
     );
     expect(created.status).toBe(200);
+    const purchaseEventCalls = first.filter(
+      call => call.method === "POST" && call.url.includes("/rpc/growth_record_event")
+    );
+    expect(purchaseEventCalls).toHaveLength(1);
+    expect(purchaseEventCalls[0]).toMatchObject({
+      apikey: "sb_secret_test_only",
+      authorization: null,
+    });
     expect(grantRpcs(first)).toEqual([
       expect.objectContaining({
         body: expect.objectContaining({
