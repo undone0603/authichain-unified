@@ -205,7 +205,8 @@ async function recordPurchaseEvent(
       p_sku: plan,
       p_founder: isFounderEmail(email),
       p_occurred_at: new Date().toISOString(),
-      p_idempotency_key: await sha256HexExact(sessionId),
+      // Match the canonical edge-router hashEmail contract exactly: lowercase + trim.
+      p_idempotency_key: await sha256Hex(sessionId),
     };
     if (email) body.p_email_hash = await sha256Hex(email);
 
