@@ -45,7 +45,10 @@ jobs:
       - run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
         timeout-minutes: 15
 
-      - name: Score opportunities with AI
+      - name: Test deterministic buying-event scoring
+        run: node --test scripts/lib/gov-buying-event.test.mjs
+
+      - name: Score opportunities by verified buying-event fit
         run: pnpm exec tsx scripts/score-opportunities.ts
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
