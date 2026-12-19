@@ -80,10 +80,17 @@ Already used by this workflow (must exist for qualify + webhook):
 - `HUBSPOT_TOKEN` or `HUBSPOT_ACCESS_TOKEN`
 - `AGENTZ_WEBHOOK_SECRET`
 
-For architect dry-run via claw (optional; health still runs without them):
+For the Claw bridge caller (optional; health-only checks still run without it):
 
-- `OPENCLAW_API_KEY` **or** `AGENTZ_API_KEY` **or** `AGENT_SECRET`
-  (same value family as claw Worker `AGENTZ_API_KEY` / local uvicorn `AGENT_SECRET`)
+- `OPENCLAW_API_KEY` **or** `AGENTZ_BRIDGE_API_KEY`
+
+For Claw's upstream AgentZ API calls, provision separate least-privilege keys:
+
+- `AGENTZ_API_READ_KEY` = host `AGENT_SECRET_READ`
+- `AGENTZ_API_RUN_KEY` = host `AGENT_SECRET_RUN`
+
+The AgentZ master `AGENT_SECRET` and credentials-scope
+`AGENT_SECRET_CREDENTIALS` remain owner-only. Neither is a Claw Worker secret.
 
 If `/health` starts 302ing to `strainchainexecutiveteam.cloudflareaccess.com`
 from Actions:
