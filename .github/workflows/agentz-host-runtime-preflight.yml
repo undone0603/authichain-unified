@@ -98,26 +98,26 @@ jobs:
                       policy_allow_count = None
                       if policy_mount_readonly:
                           policy_check = r'''import json, os, stat, time
-p = "/run/agentz/containment.json"
-s = os.lstat(p)
-v = os.statvfs(p)
-x = json.loads(open(p, "r", encoding="utf-8").read())
-a = x.get("allowed")
-valid = (
-    stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not (s.st_mode & 0o222)
-    and bool(v.f_flag & os.ST_RDONLY)
-    and set(x) == {"version", "halt", "expires_at", "allowed"}
-    and type(x.get("version")) is int and x["version"] == 1
-    and type(x.get("halt")) is bool and x["halt"] is True
-    and type(x.get("expires_at")) is int and x["expires_at"] > int(time.time())
-    and isinstance(a, list) and len(a) == 0
-)
-print(json.dumps({
-    "valid": valid, "uid": s.st_uid, "mode": stat.S_IMODE(s.st_mode),
-    "mount_readonly": bool(v.f_flag & os.ST_RDONLY),
-    "halt": x.get("halt"), "allow_count": len(a) if isinstance(a, list) else None
-}, sort_keys=True))
-'''
+          p = "/run/agentz/containment.json"
+          s = os.lstat(p)
+          v = os.statvfs(p)
+          x = json.loads(open(p, "r", encoding="utf-8").read())
+          a = x.get("allowed")
+          valid = (
+              stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not (s.st_mode & 0o222)
+              and bool(v.f_flag & os.ST_RDONLY)
+              and set(x) == {"version", "halt", "expires_at", "allowed"}
+              and type(x.get("version")) is int and x["version"] == 1
+              and type(x.get("halt")) is bool and x["halt"] is True
+              and type(x.get("expires_at")) is int and x["expires_at"] > int(time.time())
+              and isinstance(a, list) and len(a) == 0
+          )
+          print(json.dumps({
+              "valid": valid, "uid": s.st_uid, "mode": stat.S_IMODE(s.st_mode),
+              "mount_readonly": bool(v.f_flag & os.ST_RDONLY),
+              "halt": x.get("halt"), "allow_count": len(a) if isinstance(a, list) else None
+          }, sort_keys=True))
+          '''
                           check = subprocess.run(
                               ["docker", "exec", cid, "/opt/venv/bin/python", "-c", policy_check],
                               capture_output=True, text=True, timeout=4, check=False
