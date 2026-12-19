@@ -631,6 +631,61 @@ describe("handleStripeWebhook — checkout.session.completed", () => {
     expect(fulfillDppPaidSession).not.toHaveBeenCalled();
   });
 
+  it("retries a failed Starter growth write after the idempotent catalog grant", async () => {
+    const session = {
+      id: "cs_starter_growth_retry",
+      mode: "payment",
+      payment_status: "paid",
+      amount_total: 2900,
+      currency: "usd",
+      livemode: true,
+      customer_details: { email: "buyer@example.test" },
+      metadata: { plan: "starter" },
+    };
+    mockConstructEvent.mockReturnValue(
+      makeEvent("checkout.session.completed", "evt_starter_growth_retry", session)
+    );
+    growthRecordRpc.mockResolvedValueOnce({
+      error: { message: "temporary growth RPC outage" },
+    });
+
+    const { handleStripeWebhook } = await import("./stripe.js");
+    await expect(handleStripeWebhook(RAW_BODY, SIG)).rejects.toMatchObject({
+      name: "RetryableFulfillmentError",
+    });
+    expect(provisionPurchase).toHaveBeenCalledTimes(1);
+    expect(growthRecordRpc).toHaveBeenCalledTimes(1);
+
+    const firstArgs = growthRecordRpc.mock.calls[0]?.[1];
+    expect(firstArgs).toMatchObject({
+      p_event: "purchase_starter_succeeded",
+      p_idempotency_key: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+
+    // Stripe may retry an already-claimed event. Provisioning uses the same
+    // Checkout Session ID as its receipt, and the growth RPC uses the same
+    // deterministic idempotency key, so neither operation duplicates.
+    claimStripeEventMock.mockResolvedValueOnce("duplicate");
+    const recovered = await handleStripeWebhook(RAW_BODY, SIG);
+    expect(recovered).toMatchObject({
+      received: true,
+      duplicate: true,
+      handled: true,
+    });
+    expect(provisionPurchase).toHaveBeenCalledTimes(2);
+    expect(provisionPurchase.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ sessionId: session.id, plan: "starter" })
+    );
+    expect(provisionPurchase.mock.calls[1]?.[1]).toEqual(
+      expect.objectContaining({ sessionId: session.id, plan: "starter" })
+    );
+    expect(growthRecordRpc).toHaveBeenCalledTimes(2);
+    expect(growthRecordRpc.mock.calls[1]?.[1]).toMatchObject({
+      p_event: "purchase_starter_succeeded",
+      p_idempotency_key: firstArgs?.p_idempotency_key,
+    });
+  });
+
   it("replays an idempotent Starter grant after an earlier paid webhook fails", async () => {
     const session = {
       id: "cs_starter_catalog_recovery",
