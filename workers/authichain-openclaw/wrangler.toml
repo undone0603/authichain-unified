@@ -16,7 +16,7 @@ zone_name = "authichain.com"
 #   AGENTZ_API_URL       — public AgentZ base URL (named tunnel or
 #                          trycloudflare). Secret-only: a [vars] entry with
 #                          this name makes `wrangler secret put` fail 10053.
-#   AGENTZ_API_KEY       — distinct AgentZ-to-Claw bridge caller key; not the AgentZ master key
+#   AGENTZ_BRIDGE_API_KEY — distinct AgentZ-to-Claw bridge caller key; legacy AGENTZ_API_KEY is ignored key
 #   AGENTZ_API_READ_KEY  — AgentZ API token scoped to GET/read operations
 #   AGENTZ_API_RUN_KEY   — AgentZ API token scoped to workflow/architect POST operations
 #   The AgentZ credentials scope is owner-controlled and is not bound to this Worker.
