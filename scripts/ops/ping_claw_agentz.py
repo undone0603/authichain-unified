@@ -6,7 +6,7 @@ Public hosts (not secrets):
   AGENTZ_API_URL  default https://agentz.authichain.com
 
 Auth (Actions/Cloudflare secrets — never invent values):
-  OPENCLAW_API_KEY / AGENTZ_API_KEY / AGENT_SECRET / CLAW_BRIDGE_API_KEY
+  OPENCLAW_API_KEY / AGENTZ_BRIDGE_API_KEY / AGENTZ_API_KEY / CLAW_BRIDGE_API_KEY
   Required Access service token: CF_ACCESS_CLIENT_ID + CF_ACCESS_CLIENT_SECRET
     (aliases: CLOUDFLARE_ACCESS_CLIENT_ID / CLOUDFLARE_ACCESS_CLIENT_SECRET).
     Missing either secret is a hard failure. Do not add an Access bypass.
@@ -30,8 +30,8 @@ DEFAULT_AGENTZ_URL = "https://agentz.authichain.com"
 ALLOWED_ARCHITECT_MODES = frozenset({"dry-run"})
 BEARER_SECRET_NAMES = (
     "OPENCLAW_API_KEY",
+    "AGENTZ_BRIDGE_API_KEY",
     "AGENTZ_API_KEY",
-    "AGENT_SECRET",
     "CLAW_BRIDGE_API_KEY",
 )
 ACCESS_ID_NAMES = ("CF_ACCESS_CLIENT_ID", "CLOUDFLARE_ACCESS_CLIENT_ID")
