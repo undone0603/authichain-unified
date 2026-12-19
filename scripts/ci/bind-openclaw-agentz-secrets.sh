@@ -39,7 +39,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
   exit 0
 fi
 
-put_secret AGENTZ_API_KEY "$AGENTZ_BRIDGE_API_KEY"
+put_secret AGENTZ_BRIDGE_API_KEY "$AGENTZ_BRIDGE_API_KEY"
 put_secret AGENTZ_API_READ_KEY "$AGENTZ_API_READ_KEY"
 put_secret AGENTZ_API_RUN_KEY "$AGENTZ_API_RUN_KEY"
 echo "bound AgentZ bridge, read, and run credentials on ${WORKER_NAME}; values not logged"
