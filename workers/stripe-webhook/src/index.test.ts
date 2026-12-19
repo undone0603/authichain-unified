@@ -363,6 +363,25 @@ describe("stripe-webhook checkout grant", () => {
     expect(patches(second)).toEqual([]);
   });
 
+  it("preserves Bearer compatibility for legacy service_role JWTs", async () => {
+    state.event = sessionEvent({ price: STARTER, id: "cs_legacy" });
+    const calls = installFetch({ prior: null });
+    const legacyKey = "eyJhbGciOiJIUzI1NiJ9.legacy-service-role";
+    const legacyEnv = { ...env, SUPABASE_SERVICE_ROLE_KEY: legacyKey };
+
+    const response = await worker.fetch(signedPost(), legacyEnv);
+
+    expect(response.status).toBe(200);
+    const purchaseEventCalls = calls.filter(
+      call => call.method === "POST" && call.url.includes("/rpc/growth_record_event")
+    );
+    expect(purchaseEventCalls).toHaveLength(1);
+    expect(purchaseEventCalls[0]).toMatchObject({
+      apikey: legacyKey,
+      authorization: `Bearer ${legacyKey}`,
+    });
+  });
+
   it("answers 500 when the prior-session lookup fails", async () => {
     state.event = sessionEvent({ price: STARTER });
     const calls = installFetch({ selectStatus: 500 });
