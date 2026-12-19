@@ -97,7 +97,7 @@ jobs:
                       policy_halt = None
                       policy_allow_count = None
                       if policy_mount_readonly:
-                          policy_check = r\'''import json, os, stat, time
+                          policy_check = r'''import json, os, stat, time
 p = "/run/agentz/containment.json"
 s = os.lstat(p)
 v = os.statvfs(p)
@@ -117,7 +117,7 @@ print(json.dumps({
     "mount_readonly": bool(v.f_flag & os.ST_RDONLY),
     "halt": x.get("halt"), "allow_count": len(a) if isinstance(a, list) else None
 }, sort_keys=True))
-\'''
+'''
                           check = subprocess.run(
                               ["docker", "exec", cid, "/opt/venv/bin/python", "-c", policy_check],
                               capture_output=True, text=True, timeout=4, check=False
