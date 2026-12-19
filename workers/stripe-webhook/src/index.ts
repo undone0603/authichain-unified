@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { checkoutSessionEmail } from "../../../src/lib/checkout-recovery";
 import {
   CATALOG_GRANT_RPC,
   grantForCheckout,
@@ -103,10 +104,18 @@ async function supabaseUpdate(
       headers: {
         "Content-Type": "application/json",
         ...supabaseAuthHeaders(env),
+        Prefer: "return=representation",
       },
       body: JSON.stringify(data),
     });
-    return res.ok;
+    if (!res.ok) return false;
+    const rows = (await res.json()) as unknown;
+    return (
+      Array.isArray(rows) &&
+      rows.length === 1 &&
+      typeof rows[0] === "object" &&
+      rows[0] !== null
+    );
   } catch {
     return false;
   }
@@ -299,8 +308,7 @@ export default {
           })
         );
       } else {
-        const email =
-          session.customer_details?.email?.toLowerCase().trim() || null;
+        const email = checkoutSessionEmail(session)?.toLowerCase() ?? null;
         const name = session.customer_details?.name || "QRON User";
         const customerId =
           typeof session.customer === "string" ? session.customer : null;
@@ -325,6 +333,18 @@ export default {
         }
         if (grant?.canonicalFulfillment && !email) {
           return grantRetry("canonical DPP buyer identity missing");
+        }
+        if (loopForPlan(grant?.plan) && !email) {
+          console.error(
+            JSON.stringify({
+              evt: "stripe_purchase_held_identity_missing",
+              session: session.id,
+              plan: grant?.plan ?? null,
+            })
+          );
+          return grantRetry(
+            "purchase buyer identity missing; manual reconciliation required"
+          );
         }
 
         if (email) {

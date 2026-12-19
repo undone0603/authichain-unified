@@ -43,6 +43,8 @@ function sessionEvent(opts: {
   prior?: string | null;
   type?: string;
   paymentStatus?: string;
+  customerEmail?: string | null;
+  metadataCustomerEmail?: string;
 }) {
   return {
     id: "evt_1",
@@ -56,7 +58,15 @@ function sessionEvent(opts: {
           email: opts.email === undefined ? "buyer@example.com" : opts.email,
           name: "Buyer",
         },
-        metadata: { stripe_price_id: opts.price },
+        ...(opts.customerEmail !== undefined
+          ? { customer_email: opts.customerEmail }
+          : {}),
+        metadata: {
+          stripe_price_id: opts.price,
+          ...(opts.metadataCustomerEmail
+            ? { customer_email: opts.metadataCustomerEmail }
+            : {}),
+        },
       },
     },
   };
@@ -72,6 +82,7 @@ function installFetch(opts?: {
   rpcStatus?: number;
   growthRpcStatus?: number;
   updateStatus?: number;
+  updateRows?: Array<Record<string, unknown>>;
   growthEventKeys?: Set<string>;
   ambiguousProfile?: boolean;
   receiptProfile?: string | null;
@@ -243,8 +254,17 @@ function installFetch(opts?: {
       if (method === "POST" && opts?.upsertOk === false) {
         return new Response("no", { status: 500 });
       }
-      if (method === "PATCH" && (opts?.updateStatus ?? 200) >= 400) {
-        return new Response("no", { status: opts?.updateStatus ?? 500 });
+      if (method === "PATCH") {
+        const status = opts?.updateStatus ?? 200;
+        if (status >= 400) return new Response("no", { status });
+        if (status === 204) return new Response(null, { status: 204 });
+        return new Response(
+          JSON.stringify(opts?.updateRows ?? [{ id: "prof_1" }]),
+          {
+            status,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
       }
       return new Response("{}", { status: 200 });
     })
@@ -328,10 +348,47 @@ describe("stripe-webhook checkout grant", () => {
       }),
       env
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: "purchase buyer identity missing; manual reconciliation required",
+    });
     expect(calls.filter(c => c.url.includes("/profiles"))).toEqual([]);
+    expect(
+      calls.some(c => c.url.includes("/rpc/growth_record_event_idempotent"))
+    ).toBe(false);
     expect(patches(calls)).toEqual([]);
   });
+
+  it.each([
+    ["customer_email", { customerEmail: " Buyer@Example.com " }],
+    [
+      "metadata.customer_email",
+      { metadataCustomerEmail: " Buyer@Example.com " },
+    ],
+  ] as const)(
+    "uses Stripe %s as buyer identity fallback",
+    async (_source, fallback) => {
+      state.event = sessionEvent({
+        price: STARTER,
+        id: "cs_identity_fallback",
+        email: null,
+        ...fallback,
+      });
+      const calls = installFetch({ prior: null });
+      const response = await worker.fetch(signedPost(), env);
+      expect(response.status).toBe(200);
+      expect(profileUpserts(calls)[0]).toMatchObject({
+        email: "buyer@example.com",
+      });
+      const event = calls.find(c =>
+        c.url.includes("/rpc/growth_record_event_idempotent")
+      );
+      expect(event?.body).toMatchObject({
+        p_founder: false,
+        p_email_hash: await hashEmail("buyer@example.com"),
+      });
+    }
+  );
 
   it("writes one starter grant and skips the replay", async () => {
     state.event = sessionEvent({ price: STARTER, id: "cs_new" });
@@ -975,6 +1032,40 @@ describe("stripe-webhook checkout grant", () => {
       error: "subscription profile update failed",
     });
     expect(calls.filter(c => c.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("does not acknowledge an empty PATCH representation", async () => {
+    state.event = {
+      id: "evt_subscription_zero_rows",
+      type: "customer.subscription.updated",
+      data: { object: { customer: "cus_1", status: "active" } },
+    };
+    const calls = installFetch({ updateRows: [] });
+    const response = await worker.fetch(signedPost(), env);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: "subscription profile update failed",
+    });
+    expect(calls.find(c => c.method === "PATCH")?.prefer).toBe(
+      "return=representation"
+    );
+  });
+
+  it("does not acknowledge a 204 PATCH without a returned row", async () => {
+    state.event = {
+      id: "evt_subscription_no_body",
+      type: "customer.subscription.updated",
+      data: { object: { customer: "cus_1", status: "active" } },
+    };
+    const calls = installFetch({ updateStatus: 204 });
+    const response = await worker.fetch(signedPost(), env);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: "subscription profile update failed",
+    });
+    expect(calls.find(c => c.method === "PATCH")?.prefer).toBe(
+      "return=representation"
+    );
   });
 
   it("returns a retryable response when an invoice period update fails", async () => {
