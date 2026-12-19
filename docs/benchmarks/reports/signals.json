@@ -1,0 +1,91 @@
+{
+  "lane": "Signals",
+  "status": "IMPLEMENTED_IN_BRANCH_AWAITING_ISOLATED_CI",
+  "source_module": "src/lib/paid-seal-verify.ts",
+  "production_function_under_test": "claimReplay",
+  "production_backend": {
+    "type": "Supabase Postgres durable replay ledger via PostgREST RPC",
+    "migration": "supabase/migrations/20261207000000_atomic_x402_replay_claims.sql",
+    "functions": [
+      "claim_x402_replay",
+      "release_x402_replay",
+      "settle_x402_replay"
+    ],
+    "atomicity": "Unique primary key plus transactional all-or-none multi-key inserts; SQL exception subtransaction rolls back partial inserts.",
+    "ownership": "Per-attempt UUID claim token; release and finalization are conditional on token ownership.",
+    "retention_seconds": 604800,
+    "cleanup": "Expired rows removed using indexed expires_at during claims; expired transaction key removed before finalization.",
+    "binding": "AuthiChain-com paid x402 and paid MCP handlers select service-role Supabase store; Cloudflare KV-only binding is not accepted as atomic.",
+    "fail_closed": "Missing service-role credentials, missing RPCs, incomplete store lifecycle, or DB errors fail closed before settlement."
+  },
+  "code_changes": {
+    "helper": "claimReplay now requires claim/release/settle; guarded forwarding and direct settlement propagate unique owner token.",
+    "finalization": "Nonce/signature keys and settlement transaction hash are finalized atomically under the original owner token.",
+    "stale_owner": "An expired/stale request cannot release or overwrite a newer claim.",
+    "pending_ttl_seconds": 604800,
+    "commits": [
+      "d7dbcff63e66ac3ec8812a928b521ac77fc80878",
+      "001368374ab9fd6f38c9f32a827f08a4670a93c2",
+      "caf1b6099c06124f27a346ead3822763fbf1520f"
+    ]
+  },
+  "tests": {
+    "migration_suite": "src/lib/paid-seal-verify.supabase-replay.test.ts",
+    "pglite_cases": [
+      "32 concurrent claim attempts exactly one winner",
+      "all-or-none multi-key rollback",
+      "stale owner cannot release/finalize",
+      "atomic finalization plus transaction hash",
+      "service-role-only adapter and RPC payloads"
+    ],
+    "route_and_helper_suite": [
+      "src/lib/paid-seal-verify.test.ts",
+      "src/lib/paid-seal-verify.replay.test.ts",
+      "src/lib/paid-seal-verify.tiers.test.ts",
+      "workers/authichain-com/src/x402-routes.test.ts",
+      "workers/authichain-com/src/x402-replay-forward.test.ts",
+      "workers/authichain-com/src/mcp-replay.test.ts",
+      "workers/_shared/estate-replay.test.ts",
+      "worker-app/x402-routes.test.ts"
+    ],
+    "race_benchmark": "worker-app/benchmarks/signals/replay-race.test.ts",
+    "status": "AUTHORED_NOT_EXECUTED_ON_CI"
+  },
+  "ci": {
+    "workflow": "Signals atomic replay verification",
+    "run_id": 47939755338,
+    "url": "https://github.com/undone0603/authichain-unified/actions/runs/47939755338",
+    "first_attempt": {
+      "runner_id": 0,
+      "steps": 0,
+      "result": "failed before runner assignment"
+    },
+    "retry_attempt": 2,
+    "retry_status": "FAILED_BEFORE_RUNNER_ASSIGNMENT",
+    "runner_id": 0,
+    "executed_steps": 0,
+    "note": "The initial run and one explicit job retry both failed before GitHub assigned a hosted runner. No Vitest/PGlite assertion ran. Do not interpret this as a code/test pass or failure.",
+    "latest_url": "https://github.com/undone0603/authichain-unified/actions/runs/47939755338"
+  },
+  "production": {
+    "migration_applied": false,
+    "worker_secret_provisioned_or_verified": false,
+    "deployed": false,
+    "production_replay_safety_claim": false,
+    "note": "Code path is bound in the draft branch only. The Supabase migration has not been applied to the live project and the Cloudflare Worker SUPABASE_SERVICE_ROLE_KEY secret has not been inspected, set, or changed. Keep the protected release gate closed."
+  },
+  "performance": {
+    "attempted": null,
+    "successful_unique": null,
+    "duplicates": null,
+    "errors": null,
+    "latency_ms": {
+      "p50": null,
+      "p95": null,
+      "p99": null
+    },
+    "cpu": null,
+    "peak_rss_kib": null,
+    "throughput_calls_per_minute": null
+  }
+}

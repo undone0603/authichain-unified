@@ -36,16 +36,25 @@ function header(nonce = NONCE): string {
 }
 
 function memKv() {
-  const map = new Map<string, { v: string; ttl?: number }>();
+  const map = new Map<string, { v: string; ttl?: number; token: string }>();
   const store: ReplayStore = {
-    async get(k) {
-      return map.get(k)?.v ?? null;
+    async get(k) { return map.get(k)?.v ?? null; },
+    async claim(keys, value, token, opts) {
+      if (keys.some(k => map.has(k))) return false;
+      for (const key of keys) map.set(key, { v: value, ttl: opts?.expirationTtl, token });
+      return true;
     },
-    async put(k, v, o) {
-      map.set(k, { v, ttl: o?.expirationTtl });
+    async release(keys, token) {
+      if (keys.some(k => map.get(k)?.token !== token)) return false;
+      for (const key of keys) map.delete(key);
+      return true;
     },
-    async delete(k) {
-      map.delete(k);
+    async settle(keys, token, value, txKey, opts) {
+      if (keys.some(k => map.get(k)?.token !== token)) return false;
+      if (txKey && !keys.includes(txKey) && map.has(txKey)) return false;
+      for (const key of keys) map.set(key, { v: value, ttl: opts?.expirationTtl, token });
+      if (txKey && !keys.includes(txKey)) map.set(txKey, { v: value, ttl: opts?.expirationTtl, token });
+      return true;
     },
   };
   return { store, map };
@@ -202,7 +211,7 @@ describe("CFA-351 hardening", () => {
 
   it("a pending marker blocks a concurrent second use (409, no settle)", async () => {
     const kv = memKv();
-    kv.map.set(`x402:nonce:${NONCE.toLowerCase()}`, { v: "pending" });
+    kv.map.set(`x402:nonce:${NONCE.toLowerCase()}`, { v: "pending", token: "manual" });
     const net = mockNet();
     const d = await run(kv.store, net);
     expect(d.action === "answer" && d.status).toBe(409);
@@ -396,5 +405,15 @@ describe("scopedReplayStore", () => {
     await a.delete("x402:nonce:0x1");
     expect(kv.map.size).toBe(0);
     expect(scopedReplayStore(null, "qron")).toBeNull();
+  });
+
+  it("scopes atomic claims across sites", async () => {
+    const kv = memKv();
+    const qron = scopedReplayStore(kv.store, "qron")!;
+    const govchain = scopedReplayStore(kv.store, "govchain")!;
+    expect(await qron.claim?.(["x402:nonce:0x2"], "pending", "qron-token")).toBe(true);
+    expect(kv.map.has("site:qron:x402:nonce:0x2")).toBe(true);
+    expect(await qron.claim?.(["x402:nonce:0x2"], "pending")).toBe(false);
+    expect(await govchain.claim?.(["x402:nonce:0x2"], "pending", "govchain-token")).toBe(true);
   });
 });
