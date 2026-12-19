@@ -6,7 +6,7 @@ const baseEnv = {
   OPENCLAW_GATEWAY_URL: "",
   OPENCLAW_API_KEY: "openclaw-caller",
   AGENTZ_API_URL: "https://agentz.authichain.com",
-  AGENTZ_API_KEY: "bridge-caller-only",
+  AGENTZ_BRIDGE_API_KEY: "bridge-caller-only",
   AGENTZ_API_READ_KEY: "read-scope-only",
   AGENTZ_API_RUN_KEY: "run-scope-only",
   CF_ACCESS_CLIENT_ID: "",
