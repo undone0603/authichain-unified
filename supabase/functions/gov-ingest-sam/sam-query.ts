@@ -118,8 +118,12 @@ export interface SamFetchResult {
   opps: any[];
   requests: number;
   keywordTotals: Record<string, number>;
+  keywordPages: Record<string, number>;
+  keywordReturned: Record<string, number>;
   error: SamFetchError | null;
   truncated: boolean;
+  requestCapHit: boolean;
+  pageCapHit: boolean;
 }
 
 function scrub(text: string, apiKey: string): string {
@@ -160,14 +164,19 @@ export async function fetchSamOpportunities(
   const doFetch = o.fetchImpl ?? ((u: string) => fetch(u));
   const seen = new Map<string, any>();
   const keywordTotals: Record<string, number> = {};
+  const keywordPages: Record<string, number> = {};
+  const keywordReturned: Record<string, number> = {};
   let requests = 0;
   let error: SamFetchError | null = null;
-  let truncated = false;
+  let requestCapHit = false;
+  let pageCapHit = false;
 
   outer: for (const title of keywords) {
+    let pagesFetched = 0;
+    let returned = 0;
     for (let page = 0; page < maxPages; page++) {
       if (requests >= maxRequests) {
-        truncated = true;
+        requestCapHit = true;
         break outer;
       }
       const offset = page;
@@ -212,20 +221,32 @@ export async function fetchSamOpportunities(
       const data = await res.json();
       const batch: any[] = data.opportunitiesData ?? [];
       const total = Number(data.totalRecords ?? 0);
+      pagesFetched++;
+      returned += batch.length;
       keywordTotals[title] = total;
+      keywordPages[title] = pagesFetched;
+      keywordReturned[title] = returned;
       for (const opp of batch) {
         if (opp?.noticeId && !seen.has(opp.noticeId))
           seen.set(opp.noticeId, opp);
       }
       if (batch.length < SAM_PAGE_LIMIT || (page + 1) * SAM_PAGE_LIMIT >= total)
         break;
+      if (page + 1 >= maxPages) {
+        pageCapHit = true;
+      }
     }
   }
+  const truncated = requestCapHit || pageCapHit;
   return {
     opps: [...seen.values()],
     requests,
     keywordTotals,
+    keywordPages,
+    keywordReturned,
     error,
     truncated,
+    requestCapHit,
+    pageCapHit,
   };
 }

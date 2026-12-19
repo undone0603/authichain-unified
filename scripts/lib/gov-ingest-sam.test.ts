@@ -229,6 +229,58 @@ describe("fetchSamOpportunities", () => {
     });
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     expect(r.truncated).toBe(true);
+    expect(r.requestCapHit).toBe(true);
+    expect(r.pageCapHit).toBe(false);
+  });
+
+  it("sets pageCapHit and truncated when maxPages=1 stops before totalRecords", async () => {
+    const page1 = Array.from({ length: SAM_PAGE_LIMIT }, (_, i) =>
+      opp(`p1-${i}`)
+    );
+    const fetchImpl = vi.fn(async () => okResponse(page1, 250));
+    const r = await fetchSamOpportunities({
+      apiKey: KEY,
+      from: FROM,
+      to: TO,
+      keywords: ["blockchain"],
+      maxPages: 1,
+      maxRequests: 10,
+      fetchImpl,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(r.opps).toHaveLength(100);
+    expect(r.keywordTotals).toEqual({ blockchain: 250 });
+    expect(r.keywordPages).toEqual({ blockchain: 1 });
+    expect(r.keywordReturned).toEqual({ blockchain: 100 });
+    expect(r.requestCapHit).toBe(false);
+    expect(r.pageCapHit).toBe(true);
+    expect(r.truncated).toBe(true);
+  });
+
+  it("sets pageCapHit when maxPages is exhausted after a later page", async () => {
+    const mkPage = (prefix: string) =>
+      Array.from({ length: SAM_PAGE_LIMIT }, (_, i) => opp(`${prefix}-${i}`));
+    const fetchImpl = vi.fn(async (u: string) => {
+      const offset = new URL(u).searchParams.get("offset");
+      return okResponse(offset === "0" ? mkPage("p0") : mkPage("p1"), 250);
+    });
+    const r = await fetchSamOpportunities({
+      apiKey: KEY,
+      from: FROM,
+      to: TO,
+      keywords: ["CMMC"],
+      maxPages: 2,
+      maxRequests: 10,
+      fetchImpl,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(r.opps).toHaveLength(200);
+    expect(r.keywordTotals).toEqual({ CMMC: 250 });
+    expect(r.keywordPages).toEqual({ CMMC: 2 });
+    expect(r.keywordReturned).toEqual({ CMMC: 200 });
+    expect(r.requestCapHit).toBe(false);
+    expect(r.pageCapHit).toBe(true);
+    expect(r.truncated).toBe(true);
   });
 });
 
