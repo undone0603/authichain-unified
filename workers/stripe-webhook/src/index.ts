@@ -16,6 +16,15 @@ export interface Env {
   NTFY_TOPIC?: string;
 }
 
+function supabaseAuthHeaders(env: Env): Record<string, string> {
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  return {
+    apikey: key,
+    // sb_secret_* keys are not JWTs; legacy service_role keys remain JWTs.
+    ...(key.startsWith("sb_secret_") ? {} : { Authorization: `Bearer ${key}` }),
+  };
+}
+
 async function supabaseUpsert(
   env: Env,
   table: string,
@@ -30,8 +39,7 @@ async function supabaseUpsert(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        ...supabaseAuthHeaders(env),
         Prefer: "resolution=merge-duplicates",
       },
       body: JSON.stringify(data),
@@ -55,8 +63,7 @@ async function supabaseSelectOne(
   try {
     const res = await fetch(url, {
       headers: {
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        ...supabaseAuthHeaders(env),
       },
     });
     if (!res.ok) return { ok: false };
@@ -94,8 +101,7 @@ async function supabaseUpdate(
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        ...supabaseAuthHeaders(env),
       },
       body: JSON.stringify(data),
     });
@@ -119,8 +125,7 @@ async function supabaseRpc(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        ...supabaseAuthHeaders(env),
       },
       body: JSON.stringify(args),
     });
@@ -203,8 +208,7 @@ async function recordPurchaseEvent(
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          ...supabaseAuthHeaders(env),
         },
         body: JSON.stringify(body),
       }
