@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Resolve AGENT_SECRET for claw AGENTZ_API_KEY. Never prints the value.
+# Legacy owner-only provisioning helper for the AgentZ host's AGENT_SECRET master.
+# This helper is NOT used by Claw and must never supply a Claw Worker credential.
+# Claw uses AGENTZ_BRIDGE_API_KEY, AGENTZ_API_READ_KEY and AGENTZ_API_RUN_KEY.
+# Never prints the value.
 #
-# If secrets.AGENT_SECRET is already set (any non-whitespace), reuse it.
+# If secrets.AGENT_SECRET is already set (any non-whitespace), reuse it for the
+# owner-controlled local AgentZ host only.
 # If empty/whitespace and DEV_TEAM_GITHUB_TOKEN or GH_PAT can write repo
 # secrets, mint once, persist with `gh secret set AGENT_SECRET < file`
 # (gh has no --body-file; do not put the value on argv via -b "$(cat …)"),
-# and write the value to AGENT_SECRET_OUT so this job can bind claw
+# and write the value to AGENT_SECRET_OUT for an owner-controlled host setup.
 # (the Actions UI cannot read the secret back).
 # If empty and no PAT, fail — owner must set AGENT_SECRET in repo settings
 # (do not paste into chat). Do not mint a throwaway key that the next run
@@ -44,7 +48,7 @@ if [ -n "${DEV_TEAM_GITHUB_TOKEN:-}" ]; then
 elif [ -n "${GH_PAT:-}" ]; then
   PAT="$GH_PAT"
 else
-  echo "::error::GitHub secret AGENT_SECRET is empty. Set AGENT_SECRET under repo Actions secrets (Settings → Secrets and variables → Actions). Do not paste it into chat. A one-time mint is only possible when DEV_TEAM_GITHUB_TOKEN or GH_PAT can write repo secrets. Tunnel DNS + Worker route cleanup do not need AGENT_SECRET."
+  echo "::error::GitHub secret AGENT_SECRET is empty. Set the owner-only host master under repo Actions secrets (Settings → Secrets and variables → Actions) or use a one-time owner-authorized mint. Never bind this value to Claw."
   exit 1
 fi
 
@@ -64,7 +68,7 @@ fi
 # or -b "$(cat …)" (secret on the process list).
 GH_TOKEN="$PAT" gh secret set AGENT_SECRET --app actions < "$AGENT_SECRET_OUT"
 echo "minted AGENT_SECRET and stored it as a repo Actions secret (value not logged)"
-echo "download the 1-day artifact to set local uvicorn AGENT_SECRET — the Actions UI cannot show secret values"
+echo "the one-day artifact is for owner-controlled local uvicorn setup only; never bind this value to Claw"
 if [ -n "${GITHUB_ENV:-}" ]; then
   echo "minted_agent_secret=true" >> "$GITHUB_ENV"
 fi
