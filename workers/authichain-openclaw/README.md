@@ -7,7 +7,7 @@ This change adds a **bearer-protected** diagnostic:
 
 ```
 GET https://claw.authichain.com/health/agentz
-Authorization: Bearer <existing OPENCLAW_API_KEY or AGENTZ_API_KEY>
+Authorization: Bearer <existing OPENCLAW_API_KEY or AGENTZ_BRIDGE_API_KEY>
 ```
 
 Call only from an approved operator runner with the **existing protected
