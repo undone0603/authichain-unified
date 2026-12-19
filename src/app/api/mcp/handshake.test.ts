@@ -1,5 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { isMcpHandshake, MCP_HANDSHAKE_METHODS } from "./handshake";
+import {
+  isMcpHandshake,
+  mcpAccessError,
+  MCP_HANDSHAKE_METHODS,
+} from "./handshake";
+
+describe("mcpAccessError", () => {
+  it("rejects a missing key before any method is considered", () => {
+    expect(mcpAccessError(null, null)).toBe("X-API-Key required");
+    expect(mcpAccessError("", "user-1")).toBe("X-API-Key required");
+  });
+
+  it("rejects a key that did not resolve to a user", () => {
+    expect(mcpAccessError("qron_present", null)).toBe(
+      "Invalid or inactive API Key",
+    );
+  });
+
+  it("allows a resolved user and does not take a method", () => {
+    expect(mcpAccessError("qron_present", "user-1")).toBeNull();
+  });
+});
 
 describe("isMcpHandshake", () => {
   it("accepts only the fixed protocol methods", () => {

@@ -5,7 +5,7 @@ import { logAutomation } from '@/lib/automation';
 import { agentPricingDiscovery } from '@/lib/authentic-economy';
 import { getSupabaseAdmin } from '../../../lib/supabase-admin';
 import { MCP_TOOLS, runMeteredMcpTool } from '../../../lib/mcp-tools';
-import { isMcpHandshake } from './handshake';
+import { isMcpHandshake, mcpAccessError } from './handshake';
 
 /**
  * MCP ENDPOINT (Model Context Protocol)
@@ -14,14 +14,25 @@ import { isMcpHandshake } from './handshake';
  *
  * Pricing is the three-rail join (plans.ts / x402 / $QRON theater), not a
  * second Polygon schedule. Do not invent SKUs here.
+ *
+ * Every method, including initialize and tools/list, requires a verified
+ * X-API-Key. The method is read only after that check.
  */
 
 export async function POST(req: NextRequest) {
   try {
     const apiKey = req.headers.get('X-API-Key');
+    const userId = apiKey ? await verifyApiKey(apiKey) : null;
+    const accessError = mcpAccessError(apiKey, userId);
+    if (accessError || !userId) {
+      return NextResponse.json(
+        { error: accessError ?? "Invalid or inactive API Key" },
+        { status: 401 },
+      );
+    }
+
     const { method, params } = await req.json();
 
-    // 1. Handle listTools
     if (isMcpHandshake(method)) {
         return NextResponse.json({
             protocolVersion: "2024-11-05",
@@ -34,17 +45,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ tools: MCP_TOOLS });
     }
 
-    // 2. Handle callTool (Requires Authentication for Billing)
     if (method === "tools/call") {
-      if (!apiKey) {
-        return NextResponse.json({ error: "X-API-Key required for tool execution" }, { status: 401 });
-      }
-
-      const userId = await verifyApiKey(apiKey);
-      if (!userId) {
-        return NextResponse.json({ error: "Invalid or inactive API Key" }, { status: 401 });
-      }
-
       const { name, arguments: args } = params;
 
       switch (name) {
