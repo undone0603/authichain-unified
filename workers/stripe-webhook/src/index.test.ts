@@ -22,6 +22,7 @@ import {
   applyCatalogGrantState,
   grantReceiptKey,
 } from "../../../src/lib/provisioning";
+import { hashEmail } from "../../../src/lib/growth/emit";
 
 const env = {
   STRIPE_SECRET_KEY: "sk_test_x",
@@ -913,7 +914,7 @@ describe("stripe-webhook checkout grant", () => {
   });
 
   it("retries purchase analytics after an already-granted checkout without duplicating the event", async () => {
-    state.event = sessionEvent({ price: STARTER, id: "cs_analytics_retry" });
+    state.event = sessionEvent({ price: STARTER, id: "Cs_Analytics_Retry" });
     const first = installFetch({ prior: null, growthRpcStatus: 503 });
     const failed = await worker.fetch(signedPost(), env);
     expect(failed.status).toBe(500);
@@ -928,12 +929,12 @@ describe("stripe-webhook checkout grant", () => {
     );
     expect(firstGrowthRpc?.body).toMatchObject({
       p_event: "purchase_starter_succeeded",
-      p_idempotency_key: expect.stringMatching(/^[0-9a-f]{64}$/),
+      p_idempotency_key: await hashEmail("Cs_Analytics_Retry"),
     });
     const idempotencyKey = (firstGrowthRpc?.body as Record<string, unknown>)
       ?.p_idempotency_key;
 
-    state.event = sessionEvent({ price: STARTER, id: "cs_analytics_retry" });
+    state.event = sessionEvent({ price: STARTER, id: "Cs_Analytics_Retry" });
     const second = installFetch({
       prior: "cs_analytics_retry",
       grantLimit: 100,
@@ -951,7 +952,7 @@ describe("stripe-webhook checkout grant", () => {
     });
     expect(second.growthEventKeys.size).toBe(1);
 
-    state.event = sessionEvent({ price: STARTER, id: "cs_analytics_retry" });
+    state.event = sessionEvent({ price: STARTER, id: "Cs_Analytics_Retry" });
     const third = installFetch({
       prior: "cs_analytics_retry",
       grantLimit: 100,
