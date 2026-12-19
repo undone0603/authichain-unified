@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authichain.com/protocol/authority/authority-claim.schema.json",
+  "title": "AuthiChain Authority Claim",
+  "description": "Evidence record for evaluating an asserted delegation or institutional authority. The schema itself grants no authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "claimId",
+    "principalId",
+    "holderId",
+    "submittedBy"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0"
+    },
+    "claimId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
+    },
+    "principalId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "holderId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "submittedBy": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "jurisdiction": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actions",
+        "subjects",
+        "purposes"
+      ],
+      "properties": {
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "subjects": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "purposes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      }
+    },
+    "establishingInstrument": {
+      "$ref": "#/$defs/instrument"
+    },
+    "holderAuthorizationInstrument": {
+      "$ref": "#/$defs/instrument"
+    },
+    "effectiveAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "evidenceDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "instrumentAuthentication": {
+      "$ref": "#/$defs/instrumentAuthentication"
+    },
+    "independentReview": {
+      "$ref": "#/$defs/independentReview"
+    },
+    "activationDecision": {
+      "$ref": "#/$defs/activationDecision"
+    }
+  },
+  "$defs": {
+    "instrument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uri",
+        "sha256"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "required": [
+        "reviewerId",
+        "keyId",
+        "signedAt",
+        "signatureBase64Url"
+      ],
+      "properties": {
+        "reviewerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "keyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "signedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "signatureBase64Url": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        }
+      }
+    },
+    "instrumentAuthentication": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/signature"
+        },
+        {
+          "type": "object",
+          "required": [
+            "evidenceDigest"
+          ],
+          "properties": {
+            "evidenceDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "independentReview": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/signature"
+        },
+        {
+          "type": "object",
+          "required": [
+            "evidenceDigest",
+            "disposition",
+            "sourceStatus",
+            "sourceStatusCheckedAt",
+            "sourceStatusUri"
+          ],
+          "properties": {
+            "evidenceDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "disposition": {
+              "enum": [
+                "corroborated",
+                "disputed"
+              ]
+            },
+            "sourceStatus": {
+              "enum": [
+                "clear",
+                "revoked",
+                "unknown"
+              ]
+            },
+            "sourceStatusCheckedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "sourceStatusUri": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "activationDecision": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/signature"
+        },
+        {
+          "type": "object",
+          "required": [
+            "evidenceDigest",
+            "independentReviewerId",
+            "independentReviewSignedAt",
+            "decision"
+          ],
+          "properties": {
+            "evidenceDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "independentReviewerId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "independentReviewSignedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "decision": {
+              "const": "activate"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}
