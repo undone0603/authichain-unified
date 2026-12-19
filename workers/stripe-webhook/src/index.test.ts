@@ -345,7 +345,9 @@ describe("stripe-webhook checkout grant", () => {
     );
     expect(created.status).toBe(200);
     const purchaseEventCalls = first.filter(
-      call => call.method === "POST" && call.url.includes("/rpc/growth_record_event_idempotent")
+      call =>
+        call.method === "POST" &&
+        call.url.includes("/rpc/growth_record_event_idempotent")
     );
     expect(purchaseEventCalls).toHaveLength(1);
     expect(purchaseEventCalls[0]?.body).toMatchObject({
@@ -396,7 +398,9 @@ describe("stripe-webhook checkout grant", () => {
 
     expect(response.status).toBe(200);
     const purchaseEventCalls = calls.filter(
-      call => call.method === "POST" && call.url.includes("/rpc/growth_record_event_idempotent")
+      call =>
+        call.method === "POST" &&
+        call.url.includes("/rpc/growth_record_event_idempotent")
     );
     expect(purchaseEventCalls).toHaveLength(1);
     expect(purchaseEventCalls[0]?.body).toMatchObject({
@@ -495,7 +499,8 @@ describe("stripe-webhook checkout grant", () => {
 
   it("fails closed for a one-time Starter pack with no_payment_required", async () => {
     state.event = sessionEvent({
-      price: STARTER, id: "cs_unsettled_starter",
+      price: STARTER,
+      id: "cs_unsettled_starter",
       paymentStatus: "no_payment_required",
     });
     const calls = installFetch();
@@ -504,13 +509,17 @@ describe("stripe-webhook checkout grant", () => {
     expect(await response.json()).toEqual({
       error: "paid pack settlement not confirmed",
     });
-    expect(calls.some(c => c.url.includes(`/rpc/${CATALOG_GRANT_RPC}`))).toBe(false);
+    expect(calls.some(c => c.url.includes(`/rpc/${CATALOG_GRANT_RPC}`))).toBe(
+      false
+    );
     expect(calls.some(c => c.url.includes("/profiles"))).toBe(false);
   });
 
   it("fails closed for a Creator checkout missing payment_status", async () => {
     state.event = sessionEvent({ price: CREATOR, id: "cs_missing_payment" });
-    const evt = state.event as { data: { object: { payment_status?: string } } };
+    const evt = state.event as {
+      data: { object: { payment_status?: string } };
+    };
     delete evt.data.object.payment_status;
     const calls = installFetch();
     const response = await worker.fetch(signedPost(), env);
@@ -518,7 +527,9 @@ describe("stripe-webhook checkout grant", () => {
     expect(await response.json()).toEqual({
       error: "paid pack settlement not confirmed",
     });
-    expect(calls.some(c => c.url.includes(`/rpc/${CATALOG_GRANT_RPC}`))).toBe(false);
+    expect(calls.some(c => c.url.includes(`/rpc/${CATALOG_GRANT_RPC}`))).toBe(
+      false
+    );
     expect(calls.some(c => c.url.includes("/profiles"))).toBe(false);
   });
 
@@ -906,16 +917,21 @@ describe("stripe-webhook checkout grant", () => {
     const first = installFetch({ prior: null, growthRpcStatus: 503 });
     const failed = await worker.fetch(signedPost(), env);
     expect(failed.status).toBe(500);
-    expect(await failed.json()).toEqual({ error: "purchase analytics write failed" });
+    expect(await failed.json()).toEqual({
+      error: "purchase analytics write failed",
+    });
     expect(first.profile.generations_limit).toBe(100);
     expect(first.growthEventKeys.size).toBe(0);
 
-    const firstGrowthRpc = first.find(c => c.url.includes("/rpc/growth_record_event_idempotent"));
+    const firstGrowthRpc = first.find(c =>
+      c.url.includes("/rpc/growth_record_event_idempotent")
+    );
     expect(firstGrowthRpc?.body).toMatchObject({
       p_event: "purchase_starter_succeeded",
       p_idempotency_key: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
-    const idempotencyKey = (firstGrowthRpc?.body as Record<string, unknown>)?.p_idempotency_key;
+    const idempotencyKey = (firstGrowthRpc?.body as Record<string, unknown>)
+      ?.p_idempotency_key;
 
     state.event = sessionEvent({ price: STARTER, id: "cs_analytics_retry" });
     const second = installFetch({
@@ -926,7 +942,9 @@ describe("stripe-webhook checkout grant", () => {
     const retried = await worker.fetch(signedPost(), env);
     expect(retried.status).toBe(200);
     expect(second.profile.generations_limit).toBe(100);
-    const secondGrowthRpc = second.find(c => c.url.includes("/rpc/growth_record_event_idempotent"));
+    const secondGrowthRpc = second.find(c =>
+      c.url.includes("/rpc/growth_record_event_idempotent")
+    );
     expect(secondGrowthRpc?.body).toMatchObject({
       p_event: "purchase_starter_succeeded",
       p_idempotency_key: idempotencyKey,
@@ -952,7 +970,9 @@ describe("stripe-webhook checkout grant", () => {
     const calls = installFetch({ updateStatus: 503 });
     const response = await worker.fetch(signedPost(), env);
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "subscription profile update failed" });
+    expect(await response.json()).toEqual({
+      error: "subscription profile update failed",
+    });
     expect(calls.filter(c => c.method === "PATCH")).toHaveLength(1);
   });
 
@@ -970,7 +990,9 @@ describe("stripe-webhook checkout grant", () => {
     const calls = installFetch({ updateStatus: 503 });
     const response = await worker.fetch(signedPost(), env);
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "subscription period update failed" });
+    expect(await response.json()).toEqual({
+      error: "subscription period update failed",
+    });
     expect(calls.filter(c => c.method === "PATCH")).toHaveLength(1);
   });
 
@@ -983,7 +1005,9 @@ describe("stripe-webhook checkout grant", () => {
     const calls = installFetch({ updateStatus: 503 });
     const response = await worker.fetch(signedPost(), env);
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "past_due profile update failed" });
+    expect(await response.json()).toEqual({
+      error: "past_due profile update failed",
+    });
     expect(calls.filter(c => c.method === "PATCH")).toHaveLength(1);
   });
 
@@ -992,7 +1016,9 @@ describe("stripe-webhook checkout grant", () => {
     const calls = installFetch({ prior: "cs_dpp_analytics", grantLimit: 50 });
     const response = await worker.fetch(signedPost(), env);
     expect(response.status).toBe(200);
-    const eventCall = calls.find(c => c.url.includes("/rpc/growth_record_event_idempotent"));
+    const eventCall = calls.find(c =>
+      c.url.includes("/rpc/growth_record_event_idempotent")
+    );
     expect(eventCall?.body).toMatchObject({
       p_event: "purchase_dpp_succeeded",
       p_loop: "loop_02_dpp_check",
@@ -1003,11 +1029,16 @@ describe("stripe-webhook checkout grant", () => {
 
   it("records Passport purchase analytics through the idempotent writer while fulfillment stays held", async () => {
     const passportPrice = "price_1UHjCZGqTruSqV8T35M6AmoJ";
-    state.event = sessionEvent({ price: passportPrice, id: "cs_passport_analytics" });
+    state.event = sessionEvent({
+      price: passportPrice,
+      id: "cs_passport_analytics",
+    });
     const calls = installFetch({ prior: null });
     const response = await worker.fetch(signedPost(), env);
     expect(response.status).toBe(200);
-    const eventCall = calls.find(c => c.url.includes("/rpc/growth_record_event_idempotent"));
+    const eventCall = calls.find(c =>
+      c.url.includes("/rpc/growth_record_event_idempotent")
+    );
     expect(eventCall?.body).toMatchObject({
       p_event: "purchase_passport_succeeded",
       p_loop: "loop_01_passport_scan",
@@ -1017,7 +1048,10 @@ describe("stripe-webhook checkout grant", () => {
   });
 
   it("fails closed when the Stripe Worker service-role secret is absent", async () => {
-    state.event = sessionEvent({ price: STARTER, id: "cs_missing_service_key" });
+    state.event = sessionEvent({
+      price: STARTER,
+      id: "cs_missing_service_key",
+    });
     const calls = installFetch();
     const missingKeyEnv = {
       ...env,
@@ -1028,5 +1062,4 @@ describe("stripe-webhook checkout grant", () => {
     expect(await response.json()).toEqual({ error: "profile upsert failed" });
     expect(calls).toHaveLength(0);
   });
-
 });
