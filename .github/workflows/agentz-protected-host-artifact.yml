@@ -83,7 +83,9 @@ jobs:
           policy_dir="$(mktemp -d "$RUNNER_TEMP/agentz-containment-smoke.XXXXXXXX")"
           chmod 755 "$policy_dir"
           policy_tmp="$RUNNER_TEMP/agentz-containment-smoke.json"
-          printf '%s\\n' '{"version":1,"halt":true,"expires_at":4102444800,"allowed":[]}' > "$policy_tmp"
+          cat > "$policy_tmp" <<'JSON'
+          {"version":1,"halt":true,"expires_at":4102444800,"allowed":[]}
+          JSON
           sudo -n install -o root -g root -m 0444 "$policy_tmp" "$policy_dir/containment.json"
           rm -f "$policy_tmp"
           container=""
