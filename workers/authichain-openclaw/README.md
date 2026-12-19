@@ -39,3 +39,16 @@ Operational boundaries:
   service-token values in GitLab CI variables or change GitHub branch rules.
 
 Test locally: `pnpm --filter authichain-openclaw test`.
+
+
+## AgentZ upstream credential scopes
+
+Claw uses three distinct bearer secrets:
+
+- `AGENTZ_API_KEY`: AgentZ-to-Claw bridge caller authentication only.
+- `AGENTZ_API_READ_KEY`: upstream `GET` requests to AgentZ (`/agents`, `/workflows`, and the protected health probe).
+- `AGENTZ_API_RUN_KEY`: upstream `POST` workflow and architect-cycle requests.
+
+The upstream proxy never falls back to `AGENTZ_API_KEY` or the legacy AgentZ master bearer when a scoped key is missing. Missing read/run bindings fail closed. The AgentZ credentials scope is deliberately not bound to Claw; credential injection remains owner-controlled.
+
+Store the three independent values as protected Actions secrets named `AGENTZ_BRIDGE_API_KEY`, `AGENTZ_API_READ_KEY`, and `AGENTZ_API_RUN_KEY`. The owner-approved workflow binds them as the Worker secrets above without printing values. Keep AgentZ's `AGENT_SECRET` master credential out of the Claw Worker.
