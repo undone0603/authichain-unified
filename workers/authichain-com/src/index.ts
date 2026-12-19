@@ -43,6 +43,7 @@ import {
   renderAuthenticAgenticEconomyPage,
 } from "./authentic-agentic-economy-page";
 import { APP_PREFIXES } from "./app-prefixes";
+import { tryHandleFoundersApp } from "./founders-routes";
 import { tryHandleGeneticsRoutes } from "./genetics-routes";
 import { findVsPage, renderVsIndex, renderVsPage, vsUrls } from "./vs-pages.ts";
 import { renderContactPage } from "./contact-page.ts";
@@ -3480,6 +3481,9 @@ async function handleAuthichainCom(
     if (p.startsWith('/x/') && url.hostname === 'authichain.com') {
       return handleSamplePassport(request, env, () => notFound(p, request));
     }
+    // /founders, /api/founders/* and /_next/* belong to authichain-app (VERIFY_APP).
+    const foundersApp = await tryHandleFoundersApp(request, env.VERIFY_APP);
+    if (foundersApp) return foundersApp;
     if (isEmailOptinPath(p)) {
       const optin = await tryHandleEmailOptin(request, env);
       if (optin) return optin;
