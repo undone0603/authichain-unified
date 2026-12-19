@@ -96,15 +96,16 @@ def test_discovery_blocks_unadvertised_or_cross_origin_interfaces(tmp_path):
         "protocolBinding": "JSONRPC",
         "protocolVersion": "1.0",
     }]
-    with pytest.raises(a2a.A2AClientError) as exc:
-        a2a.discover_agent(
-            ORIGIN,
-            env=allow_env(),
-            transport=FakeTransport(card=bad),
-            resolver=resolver,
-            audit_path=tmp_path / "events.jsonl",
-        )
-    assert exc.value.code == "cross_origin_interface"
+    result = a2a.discover_agent(
+        ORIGIN,
+        env=allow_env(),
+        transport=FakeTransport(card=bad),
+        resolver=resolver,
+        audit_path=tmp_path / "events.jsonl",
+    )
+    assert result["ok"] is False
+    assert result["error"]["code"] == "cross_origin_interface"
+    assert result["stages"]["discovery"] == "FAILED"
 
 
 def test_discovery_rejects_non_public_dns_resolution(tmp_path):
@@ -214,15 +215,16 @@ def test_cli_parser_has_explicit_probe_and_send_modes():
 def test_discovery_rejects_cross_origin_primary_agent_url(tmp_path):
     bad = dict(CARD)
     bad["url"] = "https://attacker.example/agent"
-    with pytest.raises(a2a.A2AClientError) as exc:
-        a2a.discover_agent(
-            ORIGIN,
-            env=allow_env(),
-            transport=FakeTransport(card=bad),
-            resolver=resolver,
-            audit_path=tmp_path / "events.jsonl",
-        )
-    assert exc.value.code == "cross_origin_primary_url"
+    result = a2a.discover_agent(
+        ORIGIN,
+        env=allow_env(),
+        transport=FakeTransport(card=bad),
+        resolver=resolver,
+        audit_path=tmp_path / "events.jsonl",
+    )
+    assert result["ok"] is False
+    assert result["error"]["code"] == "cross_origin_primary_url"
+    assert result["stages"]["discovery"] == "FAILED"
 
 
 def test_skill_allowlist_preserves_case_sensitive_skill_ids(tmp_path):

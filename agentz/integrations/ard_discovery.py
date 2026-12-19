@@ -134,8 +134,8 @@ def _event(
 
 
 def search_registry(
-    provider: str,
     query: str,
+    provider: str,
     *,
     page_size: int = 5,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
@@ -304,8 +304,8 @@ def search_registries(
         raise ArDDiscoveryError("no_providers", "at least one ARD finder is required")
     results = [
         search_registry(
-            provider,
             query,
+            provider=provider,
             page_size=page_size,
             timeout_seconds=timeout_seconds,
             transport=transport,
