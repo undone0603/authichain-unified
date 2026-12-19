@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Bind claw AGENTZ_* secrets on authichain-openclaw.
+# Bind Claw's distinct bridge-caller, AgentZ read, and AgentZ run credentials.
 #
 # AGENTZ_API_URL is always bound (secret-only; a plaintext [vars] value makes
-# wrangler secret put fail 10053). AGENTZ_API_KEY is bound from AGENT_SECRET
-# when that GitHub secret is set (workflow_dispatch or a populated repo secret).
+# wrangler secret put fail 10053). The three credentials are all-or-nothing:
+#   AGENTZ_BRIDGE_API_KEY -> Worker binding AGENTZ_API_KEY (Claw inbound auth)
+#   AGENTZ_API_READ_KEY   -> Worker binding AGENTZ_API_READ_KEY (upstream GET)
+#   AGENTZ_API_RUN_KEY    -> Worker binding AGENTZ_API_RUN_KEY (upstream POST)
 #
-# Empty AGENT_SECRET is a warn + skip, not a job failure: Deploy Workers run
-# 35485103050 went red after #1083 because this bind used ::error:: / exit 1
-# on the default $0 path. Do not deploy authichain-agentz or enable Containers.
+# The AgentZ master AGENT_SECRET is deliberately never read or bound to Claw.
+# The credentials-scope key is owner-controlled and is not bound to this Worker.
 #
+# Missing credentials are a warning + skip, preserving the $0 deploy path.
 # Optional: WRANGLER_BIN (tests), AGENTZ_API_URL, WORKER_NAME.
 # Never prints secret values.
 set -euo pipefail
@@ -28,10 +30,16 @@ put_secret() {
 
 put_secret AGENTZ_API_URL "$AGENTZ_API_URL"
 
-if [ -z "${AGENT_SECRET:-}" ]; then
-  echo "::warning::GitHub secret AGENT_SECRET is empty — skipping AGENTZ_API_KEY bind on ${WORKER_NAME} (\$0 path). Worker still deploys. Set AGENT_SECRET to bind."
+missing=()
+for name in AGENTZ_BRIDGE_API_KEY AGENTZ_API_READ_KEY AGENTZ_API_RUN_KEY; do
+  if [ -z "${!name:-}" ]; then missing+=("$name"); fi
+done
+if [ "${#missing[@]}" -gt 0 ]; then
+  printf '::warning::Missing %s — skipping all Claw bridge/read/run credential binds on %s. Worker deploy remains available on the $0 path.\n' "${missing[*]}" "$WORKER_NAME"
   exit 0
 fi
 
-put_secret AGENTZ_API_KEY "$AGENT_SECRET"
-echo "bound AGENTZ_API_URL + AGENTZ_API_KEY on ${WORKER_NAME}"
+put_secret AGENTZ_API_KEY "$AGENTZ_BRIDGE_API_KEY"
+put_secret AGENTZ_API_READ_KEY "$AGENTZ_API_READ_KEY"
+put_secret AGENTZ_API_RUN_KEY "$AGENTZ_API_RUN_KEY"
+echo "bound AgentZ bridge, read, and run credentials on ${WORKER_NAME}; values not logged"
