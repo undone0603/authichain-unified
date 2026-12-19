@@ -185,7 +185,7 @@ print(json.dumps({
     "scope_boundaries_verified": scope_verified,
     "cors_restricted": cors_restricted
 }, sort_keys=True))
-''
+          '''
                           check = subprocess.run(
                               ["docker", "exec", cid, "/opt/venv/bin/python", "-c", policy_check],
                               capture_output=True, text=True, timeout=4, check=False
