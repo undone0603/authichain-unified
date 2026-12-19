@@ -174,10 +174,17 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_openclaw(args: argparse.Namespace) -> int:
     """AgentZ → OpenClaw bridge (claw.authichain.com)."""
+    action = args.openclaw_action
+    if action == "notify" and getattr(args, "send", False) and not getattr(args, "dry_run", False):
+        print("[firewall] BLOCKED: live OpenClaw delivery requires the isolated capability broker.", file=sys.stderr)
+        return 2
+    if action == "command" and not getattr(args, "dry_run", False):
+        print("[firewall] BLOCKED: live OpenClaw commands require the isolated capability broker.", file=sys.stderr)
+        return 2
+
     from agentz.integrations.openclaw import OpenClawClient, status_summary
 
     client = OpenClawClient()
-    action = args.openclaw_action
 
     if action == "status":
         summary = status_summary(client)

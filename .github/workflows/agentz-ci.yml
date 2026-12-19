@@ -134,7 +134,11 @@ jobs:
       - name: Run AgentZ pytest suites
         run: |
           PYTHONPATH="${GITHUB_WORKSPACE}" "$AGENTZ_VENV/bin/python" -m pytest -q \
-            agentz/tests
+            agentz/tests \
+            tests/test_agentz_core_execution_boundary.py \
+            tests/test_agentz_core_delegation.py \
+            tests/test_agentz_core_containment.py \
+            tests/test_agentz_direct_capability_fences.py
 
       - name: Confirm the web-client stub is not sold as an ABI
         run: |

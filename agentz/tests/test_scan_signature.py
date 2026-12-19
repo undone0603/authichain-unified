@@ -45,6 +45,12 @@ process.stdout.write(JSON.stringify(rec));
 """
 
 
+@pytest.fixture(autouse=True)
+def _test_app_runs_route_contracts(monkeypatch):
+    # This fixture exists only in pytest. The production app defaults to HOLD.
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", False)
+
+
 @pytest.fixture
 def trusted(monkeypatch):
     monkeypatch.setenv("AGENTZ_TRUSTED_ISSUERS", ISSUER)

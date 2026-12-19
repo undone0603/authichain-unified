@@ -117,7 +117,11 @@ print("AgentZ MCP registration smoke: PASS")
 PY
     # GitHub's tinyfish-offline also proves a dry run cannot turn into a
     # real network call when credentials are absent. Preserve that property.
-    /tmp/agentz-ci-venv/bin/python -m agentz.cli run tinyfish_a2a_scout --mode dry-run
+    if /tmp/agentz-ci-venv/bin/python -m agentz.cli run tinyfish_a2a_scout --mode dry-run; then
+      echo "FAIL: dry-run reached a handler without the isolated capability broker" >&2
+      exit 1
+    fi
+    echo "PASS: dry-run is refused before handler dispatch while the broker is absent"
     if /tmp/agentz-ci-venv/bin/python -m agentz.cli run tinyfish_a2a_scout --mode confirm; then
       echo "FAIL: TinyFish scout accepted live mode without credentials" >&2
       exit 1
@@ -140,13 +144,16 @@ PY
     /tmp/agentz-ci-venv/bin/python - <<'PY'
 import os, tempfile
 from pathlib import Path
-from agentz.core import runner
+from agentz.core import runner, delegation, execution_boundary
 from agentz.core.credentials import check_all
 from agentz.core.modes import Mode
 
 wf = runner.load_registry()["tinyfish_a2a_scout"]
 assert wf.requires == ["tinyfish_api_key"], wf.requires
-runner.live_dispatch_denial = lambda *a, **k: None  # test process only
+# Test-only seam: isolate credential preflight from the independent broker/authority gates.
+runner.live_dispatch_denial = lambda *a, **k: None
+delegation.execution_authority_denial = lambda *a, **k: None
+execution_boundary.live_execution_boundary_denial = lambda *a, **k: None
 log = Path(tempfile.mkdtemp()) / "runs.jsonl"
 res = runner.execute(wf, Mode.CONFIRM, verbose=False, audit_log_path=log)
 assert res.status == "blocked", res
