@@ -102,9 +102,13 @@ def identity_status(now: Optional[datetime] = None) -> Dict[str, Any]:
         "valid_until": VALID_UNTIL,
         "expired": now >= expires,
         "key_possession": possession,
-        # Key possession is a capability observation, not a grant of authority.
+        # Capability and authority are separate facts. AgentZ may hold the
+        # published key, but this code has no independent owner approval input.
         "trusts_own_signatures": DID_KEY in trusted_issuers(),
-        "can_sign_as_self": possession["status"] == "proven" and now < expires,
+        "key_can_sign_as_published_identity": (
+            possession["status"] == "proven" and now < expires
+        ),
+        "can_sign_as_self": False,
         "self_signing_authorization": {
             "status": "not_independently_approved",
             "reason": (
