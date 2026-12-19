@@ -90,6 +90,68 @@ per RFC 8785 (JCS), encoded UTF-8. Implementations MUST NOT sign a
 pretty-printed or key-reordered form; two verifiers must derive byte-identical
 input from the same record.
 
+JCS number serialization follows ECMAScript IEEE-754 binary64 semantics. A
+Python implementation MUST normalize parsed integer values to that same binary64
+model before serialization; preserving arbitrary-precision Python integers is
+not interoperable with JavaScript. Applications that require exact large
+identifiers, counters, or monetary values MUST encode them as strings. NaN,
+infinity, and ill-formed Unicode (including lone UTF-16 surrogates) MUST be
+rejected rather than normalized or silently omitted.
+
+### 3.3 Experimental FIPS 204 ML-DSA profile
+
+This subsection defines the opt-in AuthiChain ML-DSA prototype profile. It is
+an experimental extension and does not change the Ed25519 baseline in §§2–5,
+the production JavaScript verifier's supported algorithm, or AgentZ authority.
+A verifier MUST NOT infer ML-DSA support merely because it supports the
+baseline profile.
+
+An ML-DSA record MUST use all of the following exact values:
+
+- `proof.type`: `AuthiChainMLDSAProof2026`
+- `proof.cryptosuite`: exactly one of `ML-DSA-44`, `ML-DSA-65`, or
+  `ML-DSA-87`
+- `proof.proofPurpose`: `assertionMethod`
+- `proof.context`: `authichain-record-v1`
+- `proof.proofValue`: `z` followed by canonical base58btc encoding of the
+  raw FIPS 204 signature
+- `proof.verificationMethod`: an identifier used as the exact key in the
+  caller's locally curated trust map
+
+The signature input is the UTF-8 RFC 8785 canonicalization of the record with
+only `proof.proofValue` removed. The fixed context string is supplied as the
+FIPS 204 ML-DSA context parameter as well as being covered by the signed record.
+Public keys in the local trust map are raw FIPS 204 public-key bytes represented
+as lowercase hexadecimal. The trust entry MUST bind the exact verification
+method identifier to the record issuer and the same ML-DSA parameter-set label.
+A missing or mismatched entry MUST be rejected. A verifier MUST reject unknown
+algorithm labels and MUST NOT retry the record with Ed25519, ECDSA, or another
+algorithm.
+
+This prototype's timestamp profile is explicit:
+
+- `proof.created`, `validFrom`, and optional `validUntil` MUST be RFC 3339
+  date-times with an explicit `Z` or numeric UTC offset. Fractional seconds
+  MAY contain one through six digits. Naive/local timestamps and leap seconds
+  are outside this profile and MUST be rejected.
+- `proof.created` is the issuer's signed claim of when the proof was created.
+  It MAY precede `validFrom` to permit pre-signing. It MUST NOT be more than
+  five minutes later than the verifier's evaluation time (`now`).
+- `validFrom` and `validUntil` are inclusive. A record is not yet valid when
+  `now < validFrom` and is expired only when `now > validUntil`.
+- If omitted, `now` is the verifier's current UTC wall-clock time. Callers
+  SHOULD supply a reliable clock when reproducibility matters.
+- `proof.created` is not a trusted timestamp or proof of external time. The
+  five-minute allowance is clock-skew tolerance only; this profile imposes no
+  maximum proof age and does not replace a TSA or independently timestamped
+  commitment.
+
+A successful prototype result is only `valid-unanchored`: it means the supplied
+local key verified the signature and the validity window passed. It does not
+prove issuer enrollment, key lifecycle or live revocation, ledger anchoring,
+independent review, or physical-product truth. The implementation is not
+production-enabled, FIPS 140 validated, or CMVP certified.
+
 ## 4. Anchoring
 
 An anchor commits `SHA-256(canonical record bytes)` to a public ledger.
