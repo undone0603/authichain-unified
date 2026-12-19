@@ -4,8 +4,9 @@
 //
 // 2026-10-19: qron_launch_annual $190/yr (price_1USNoSGqTruSqV8ThTIW7Ej8),
 // 1,200 generations. The other catalogue rows stay in this file.
-// 2026-10-06: homepage paid product is starter $29. dpp_readiness stays
-// listed as EU DPP Workspace, not an audit. Price id unchanged.
+// 2026-12-19: EU DPP Workspace entry offer is $10 total, tax-inclusive.
+// The DPP plan points to its dedicated live Stripe price and checkout link.
+// 2026-10-06: homepage paid product is starter $29.
 // Theater stays unlisted. Studio stays unlisted until a hard cap exists.
 // generations: 0 = no grant. 999999 = unlimited sentinel (see business-tier.ts).
 
@@ -191,28 +192,28 @@ export const PLANS: Plan[] = [
     highlighted: true,
   },
   {
+    // 2026-12-19: $10 one-time tax-inclusive entry offer. The canonical
+    // Stripe $99 and legacy $299 prices remain active but are not the
+    // public entry offer. This plan uses the dedicated $10 Price and link.
     id: "dpp_readiness",
     name: "EU DPP Workspace",
-    price: 299,
+    price: 10,
     description:
-      "One-time checkout that opens an AuthiChain workspace. Not an audit, not a certification, not legal advice.",
+      "One-time $10 tax-inclusive checkout that opens an AuthiChain workspace. Not an audit, certification, or legal advice.",
     generations: 50,
-    stripe_price_id: "price_1TwmD8GqTruSqV8TpAF8dfyA",
-    // 2026-11-02: the earlier link was deleted and every card rendered dead.
-    // This one is active on the same $299 one-time price (verified live in
-    // Stripe: active=true, line item price_1TwmD8GqTruSqV8TpAF8dfyA), so the
-    // workspace can be sold again without creating a new Stripe object.
-    stripe_payment_link: "https://buy.stripe.com/5kQdR9fzP4t85iaePO1ND43",
+    stripe_price_id: "price_1UoVN0GqTruSqV8Trv0NayCN",
+    stripe_payment_link: "https://buy.stripe.com/aFafZhcnD3p47qi2321NE0k",
     stripe_mode: "payment",
     tier: "pro",
     listed: true,
     features: [
+      "One-time $10 total, tax-inclusive",
       "AuthiChain workspace",
       "Self-serve activation",
-      "Not an audit and not a legal opinion",
+      "Not an audit, certification, or legal opinion",
       "Does not register a product in EUDAMED",
     ],
-    cta: "Open DPP workspace — $299",
+    cta: "Open DPP workspace — $10 total",
   },
   {
     id: "strainchain_passport",
