@@ -32,8 +32,17 @@ TIMEOUT_SECONDS = 5.0
 
 
 def trusted_issuers() -> set[str]:
+    """Configured issuers, excluding AgentZ's own DID.
+
+    AgentZ may produce signed observation records, but those records are
+    evidence for AuthiChain to appraise—not trusted issuer evidence for
+    AgentZ to accept about itself.
+    """
+    from agentz.core.identity import DID_KEY
+
     raw = os.environ.get("AGENTZ_TRUSTED_ISSUERS", "")
-    return {d.split("#")[0].strip() for d in raw.split(",") if d.strip()}
+    configured = {d.split("#")[0].strip() for d in raw.split(",") if d.strip()}
+    return configured - {DID_KEY}
 
 
 def _result(valid: Optional[bool], reason: str, verdict: Optional[str] = None) -> Dict[str, Any]:
