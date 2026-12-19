@@ -78,7 +78,7 @@ describe("agentz-tunnel-bringup.yml gh secret set", () => {
 
   it("binds only distinct bridge/read/run secrets to Claw", () => {
     const yml = readFileSync(workflowPath, "utf8");
-    const start = yml.indexOf("- name: Bind bridge key and scoped AgentZ upstream keys on authichain-openclaw");
+    const start = yml.indexOf("- name: Put bridge key and scoped AgentZ upstream keys on authichain-openclaw");
     expect(start).toBeGreaterThan(-1);
     const rest = yml.slice(start);
     const next = rest.search(/\n      - name: /);
