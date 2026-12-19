@@ -47,3 +47,9 @@ export function useBrand(): BrandContextValue {
   if (!ctx) throw new Error("useBrand must be used within a BrandProvider");
   return ctx;
 }
+
+// Standalone/lazy entry points must not render a brand consumer unprovided.
+export function BrandBoundary({ children }: { children: React.ReactNode }) {
+  const current = useContext(BrandContext);
+  return current ? <>{children}</> : <BrandProvider>{children}</BrandProvider>;
+}

@@ -752,6 +752,10 @@ describe("x402Catalog", () => {
     };
     const health = await x402HealthReport(env);
     const catalog = await x402Catalog(env);
+    expect(catalog.evidenceProducts).toEqual([expect.objectContaining({
+      sku: "GALACTIC-001", priceAtomic: "10000", answersPaidCalls: false,
+      status: "pending_acceptance",
+    })]);
     expect(catalog.pricePerCall).toEqual(health.pricePerCall);
     expect(catalog.pricePerCall.usd).toBe(0.1);
     expect(catalog.pricePerCall.atomic).toBe("100000");

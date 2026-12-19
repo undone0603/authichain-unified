@@ -20,6 +20,7 @@
  * facilitator or an on-chain check.
  */
 
+import { GALACTIC_EVIDENCE } from "./galactic-evidence";
 import { BASE_USDC, TOKENOMICS_PAY_TO } from "../../scripts/lib/evm-chains";
 import { planPaymentLink, planUsd, type CatalogOffer } from "./plans";
 import { openCatalogOffers } from "./retired-plans";
@@ -1190,6 +1191,7 @@ export type X402CatalogBody = {
   ready: boolean;
   paidVerify: X402PaidVerifyStatus;
   mode: X402HealthBody["mode"];
+  evidenceProducts: readonly (typeof GALACTIC_EVIDENCE)[];
   endpoints: X402CatalogEndpoint[];
   humanCheckout: {
     rail: "stripe";
@@ -1289,6 +1291,7 @@ export async function x402Catalog(
     ready: health.ready,
     paidVerify: health.paidVerify,
     mode: health.mode,
+    evidenceProducts: [GALACTIC_EVIDENCE],
     endpoints: [
       free("/api/x402/health", "Public rail health (no secrets)"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents and MCP"),

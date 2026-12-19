@@ -44,7 +44,7 @@ case "$task" in
     bash .circleci/gitleaks-check.sh
     # Run x402's offline receipt and signed-delivery tests on the exact CircleCI SHA.
     # The static runner check alone does not execute these tests.
-    node --test scripts/growth/x402-authenticated.test.mjs scripts/growth/x402-base-receipt.test.mjs scripts/growth/x402-reconcile.test.mjs
+    node --test scripts/growth/x402-authenticated.test.mjs scripts/growth/x402-base-receipt.test.mjs scripts/growth/x402-reconcile.test.mjs scripts/growth/galactic-receipt.prototype.test.mjs
     # Full payment-to-product fulfillment evidence chain; no credentials or network calls.
     node --test scripts/autonomy/fulfillment-private-report.test.mjs scripts/autonomy/full-chain-reconciliation.test.mjs
     # Independent negative-case tests for the human-free production release policy.
@@ -87,6 +87,7 @@ case "$task" in
     # The Node executor has an ephemeral, synthetic PostgreSQL sidecar.
     # Exercise actual committed PL/pgSQL and concurrency before wider tests.
     node scripts/ci/dpp-isolated-postgres-replay.mjs
+    node scripts/ci/galactic-isolated-postgres.mjs
     pnpm --filter agent-browser exec playwright install --with-deps chromium
     pnpm test --filter='!./workers/*' --continue=dependencies-successful
     # The root Vitest suites are excluded from turbo test --filter='!.'.
