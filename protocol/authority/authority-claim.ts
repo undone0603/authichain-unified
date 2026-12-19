@@ -137,7 +137,7 @@ function signingBytes(value: Record<string, unknown>): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(sorted(value)));
 }
 
-function decodeBase64Url(value: string): Uint8Array | null {
+export function authoritySigningBytes(payload: Record<string, unknown>): Uint8Array {\n  return signingBytes(payload);\n}\n\nfunction decodeBase64Url(value: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
   try {
     const padded = value.replace(/-/g, "+").replace(/_/g, "/") +
