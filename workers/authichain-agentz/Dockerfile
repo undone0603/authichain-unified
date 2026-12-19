@@ -106,7 +106,8 @@ RUN chmod 755 /opt/agentz-browser /opt/agentz-browser/agent-browser /opt/agentz-
 
 # Runtime-written dirs: group 0 + g=u so any uid in group 0 can write
 # (`docker run --user <host-uid> --group-add 0`). Not world-writable.
-RUN mkdir -p /app/agentz/logs \
+RUN mkdir -p /run/agentz \
+        /app/agentz/logs \
         /app/.xdg/config/browseruse \
         /app/.xdg/cache \
         /app/.xdg/data \
