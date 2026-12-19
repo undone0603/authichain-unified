@@ -22,6 +22,41 @@ function req(host: string, path: string, init?: RequestInit): Request {
   return new Request(`https://${host}${path}`, init);
 }
 
+function atomicReplay() {
+  const m = new Map<string, { value: string; token: string }>();
+  return {
+    get: async (k: string) => m.get(k)?.value ?? null,
+    put: async (k: string, v: string) => {
+      m.set(k, { value: v, token: "legacy" });
+    },
+    delete: async (k: string) => {
+      m.delete(k);
+    },
+    claim: async (keys: string[], value: string, token: string) => {
+      if (keys.some(k => m.has(k))) return false;
+      for (const key of keys) m.set(key, { value, token });
+      return true;
+    },
+    release: async (keys: string[], token: string) => {
+      if (keys.some(k => m.get(k)?.token !== token)) return false;
+      for (const key of keys) m.delete(key);
+      return true;
+    },
+    settle: async (
+      keys: string[],
+      token: string,
+      value: string,
+      txKey: string | null
+    ) => {
+      if (keys.some(k => m.get(k)?.token !== token)) return false;
+      if (txKey && !keys.includes(txKey) && m.has(txKey)) return false;
+      for (const key of keys) m.set(key, { value, token });
+      if (txKey && !keys.includes(txKey)) m.set(txKey, { value, token });
+      return true;
+    },
+  };
+}
+
 test("recognizes sister x402 paths and ignores marketing paths", () => {
   assert.equal(isSisterX402Path("/api/x402"), true);
   assert.equal(isSisterX402Path("/api/x402/"), true);
@@ -426,14 +461,7 @@ test("POST with a proof is forwarded to authichain.com when VERIFY_APP is bound"
       body: JSON.stringify({ sealId: "seal-1" }),
     }),
     {
-      X402_REPLAY_KV: (() => {
-        const m = new Map<string, string>();
-        return {
-          get: async (k: string) => m.get(k) ?? null,
-          put: async (k: string, v: string) => void m.set(k, v),
-          delete: async (k: string) => void m.delete(k),
-        };
-      })(),
+      X402_REPLAY_KV: atomicReplay(),
     },
     {
       fetch: async (r: Request) => {

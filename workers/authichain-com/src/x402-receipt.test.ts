@@ -60,12 +60,38 @@ const NOW = new Date("2026-12-11T10:00:00.000Z");
 const JWKS = "https://authichain.com/.well-known/jwks.json";
 
 function kvStub() {
-  const m = new Map<string, string>();
+  const m = new Map<string, { value: string; token: string }>();
   return {
     m,
-    get: async (k: string) => m.get(k) ?? null,
-    put: async (k: string, v: string) => void m.set(k, v),
-    delete: async (k: string) => void m.delete(k),
+    get: async (k: string) => m.get(k)?.value ?? null,
+    put: async (k: string, v: string) => {
+      m.set(k, { value: v, token: "legacy" });
+    },
+    delete: async (k: string) => {
+      m.delete(k);
+    },
+    claim: async (keys: string[], value: string, token: string) => {
+      if (keys.some(k => m.has(k))) return false;
+      for (const key of keys) m.set(key, { value, token });
+      return true;
+    },
+    release: async (keys: string[], token: string) => {
+      if (keys.some(k => m.get(k)?.token !== token)) return false;
+      for (const key of keys) m.delete(key);
+      return true;
+    },
+    settle: async (
+      keys: string[],
+      token: string,
+      value: string,
+      txKey: string | null
+    ) => {
+      if (keys.some(k => m.get(k)?.token !== token)) return false;
+      if (txKey && !keys.includes(txKey) && m.has(txKey)) return false;
+      for (const key of keys) m.set(key, { value, token });
+      if (txKey && !keys.includes(txKey)) m.set(txKey, { value, token });
+      return true;
+    },
   };
 }
 
