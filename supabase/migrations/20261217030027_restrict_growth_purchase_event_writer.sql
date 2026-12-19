@@ -74,10 +74,10 @@ comment on function public.growth_record_event(text, text, text, boolean, text, 
 
 revoke all on function public.growth_record_event(
   text, text, text, boolean, text, timestamptz
-) from public, authenticated;
+) from public, anon, authenticated;
 
 grant execute on function public.growth_record_event(
   text, text, text, boolean, text, timestamptz
-) to anon, service_role;
+) to service_role;
 
 commit;
