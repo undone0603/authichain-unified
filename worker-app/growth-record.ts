@@ -1,15 +1,13 @@
 /**
- * Deliver growth-loop events from the Worker.
+ * Deliver growth-loop events from a trusted server-side Worker.
  *
  * Extracted from checkout-wire.ts so the checkout gate, the /generate surface
  * and any future loop surface all write through one rail.
  *
- * Why an RPC and not a table insert: public.growth_loop_events has RLS enabled
- * with no policies, and authichain-edge-router holds only SUPABASE_ANON_KEY as
- * a var (its service-role key is an optional secret that may not be bound). A
- * direct insert would be rejected and swallowed — the failure that left
- * white_label_clients at 0 rows before migration 20260925180000.
- * public.growth_record_event is SECURITY DEFINER and anon-executable.
+ * public.growth_loop_events has RLS enabled with no policies, so event writes
+ * use the server-side Supabase service-role/secret key. Anonymous or publishable
+ * keys are deliberately not accepted as a fallback. The matching database
+ * migration revokes anon/PUBLIC EXECUTE after this writer is deployed.
  */
 import { hashEmail, loopForEvent, type GrowthSku } from "../src/lib/growth/emit";
 import { isFounderEmail } from "../src/lib/billing/live-catalog";
@@ -17,10 +15,8 @@ import type { GrowthEvent } from "../src/lib/growth/loops";
 
 export type GrowthEnv = {
   SUPABASE_URL?: string;
-  SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   NEXT_PUBLIC_SUPABASE_URL?: string;
-  NEXT_PUBLIC_SUPABASE_ANON_KEY?: string;
 };
 
 export async function recordGrowthEvent(
@@ -28,11 +24,13 @@ export async function recordGrowthEvent(
   input: { event: GrowthEvent; sku: GrowthSku; email?: string | null },
 ): Promise<void> {
   const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    env.SUPABASE_SERVICE_ROLE_KEY ||
-    env.SUPABASE_ANON_KEY ||
-    env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return; // Unbound: stay silent rather than throw.
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    console.error(
+      `[growth] ${input.event}/${input.sku} not recorded: server-side Supabase URL or service-role key is not bound`,
+    );
+    return;
+  }
 
   const loop = loopForEvent(input.event, input.sku);
   if (!loop) return;
@@ -47,13 +45,19 @@ export async function recordGrowthEvent(
   };
   if (email.length > 0) body.p_email_hash = await hashEmail(email);
 
+  const headers: Record<string, string> = {
+    apikey: key,
+    "Content-Type": "application/json",
+  };
+  // The new sb_secret_* API keys are not JWTs: send them only as apikey.
+  // Keep Authorization for legacy service_role JWTs during key migration.
+  if (!key.startsWith("sb_secret_")) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+
   const res = await fetch(`${url}/rest/v1/rpc/growth_record_event`, {
     method: "POST",
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
+    headers,
     body: JSON.stringify(body),
   });
 
