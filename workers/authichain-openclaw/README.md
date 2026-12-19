@@ -45,7 +45,7 @@ Test locally: `pnpm --filter authichain-openclaw test`.
 
 Claw uses three distinct bearer secrets:
 
-- `AGENTZ_API_KEY`: AgentZ-to-Claw bridge caller authentication only.
+- `AGENTZ_BRIDGE_API_KEY`: AgentZ-to-Claw bridge caller authentication only. The legacy `AGENTZ_API_KEY` binding is ignored.
 - `AGENTZ_API_READ_KEY`: upstream `GET` requests to AgentZ (`/agents`, `/workflows`, and the protected health probe).
 - `AGENTZ_API_RUN_KEY`: upstream `POST` workflow and architect-cycle requests.
 
