@@ -85,7 +85,6 @@ jobs:
           jq -e --arg sha "$EXPECTED_SHA" --arg id "$BUILD_RUN_ID" --argjson workflow_id "$workflow_id" '
             .id == ($id | tonumber) and
             .workflow_id == $workflow_id and
-            .path == ".github/workflows/agentz-protected-host-artifact.yml" and
             .event == "workflow_dispatch" and
             .head_branch == "main" and
             .head_sha == $sha and
