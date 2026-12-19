@@ -94,6 +94,7 @@ jobs:
                       policy_mount = policy_mounts[0] if len(policy_mounts) == 1 else None
                       policy_mount_readonly = bool(policy_mount and not policy_mount.get("RW", True))
                       policy_verified = False
+                      policy_nonroot = False
                       policy_halt = None
                       policy_allow_count = None
                       if policy_mount_readonly:
@@ -105,6 +106,7 @@ jobs:
           a = x.get("allowed")
           valid = (
               stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not (s.st_mode & 0o222)
+              and os.geteuid() != 0
               and bool(v.f_flag & os.ST_RDONLY)
               and set(x) == {"version", "halt", "expires_at", "allowed"}
               and type(x.get("version")) is int and x["version"] == 1
@@ -113,7 +115,7 @@ jobs:
               and isinstance(a, list) and len(a) == 0
           )
           print(json.dumps({
-              "valid": valid, "uid": s.st_uid, "mode": stat.S_IMODE(s.st_mode),
+              "valid": valid, "uid": s.st_uid, "mode": stat.S_IMODE(s.st_mode), "euid": os.geteuid(),
               "mount_readonly": bool(v.f_flag & os.ST_RDONLY),
               "halt": x.get("halt"), "allow_count": len(a) if isinstance(a, list) else None
           }, sort_keys=True))
@@ -126,6 +128,7 @@ jobs:
                               try:
                                   policy_result = json.loads(check.stdout)
                                   policy_verified = policy_result.get("valid") is True
+                                  policy_nonroot = policy_result.get("euid", 0) != 0
                                   policy_halt = policy_result.get("halt")
                                   policy_allow_count = policy_result.get("allow_count")
                               except (ValueError, TypeError):
@@ -139,6 +142,7 @@ jobs:
                           "containment_policy_mount_present": policy_mount is not None,
                           "containment_policy_mount_readonly": policy_mount_readonly,
                           "containment_policy_verified": policy_verified,
+                          "containment_policy_nonroot": policy_nonroot,
                           "containment_policy_halted": policy_halt,
                           "containment_policy_allow_count": policy_allow_count,
                       })
@@ -169,6 +173,7 @@ jobs:
               "containment_policy_mount_present": False,
               "containment_policy_mount_readonly": False,
               "containment_policy_verified": False,
+              "containment_policy_nonroot": False,
               "containment_policy_halted": None,
               "containment_policy_allow_count": None,
               "image_source_revision_label": None,
@@ -272,6 +277,7 @@ jobs:
               report["containment_policy_mount_present"] is True and
               report["containment_policy_mount_readonly"] is True and
               report["containment_policy_verified"] is True and
+              report["containment_policy_nonroot"] is True and
               report["containment_policy_halted"] is True and
               report["containment_policy_allow_count"] == 0
           ):
