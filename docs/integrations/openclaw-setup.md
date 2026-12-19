@@ -27,7 +27,7 @@ WhatsApp / Telegram / Slack / Discord / ...
                     │ HTTP with scoped upstream bearers:
                     │ AGENTZ_API_READ_KEY → GET /agents, /workflows
                     │ AGENTZ_API_RUN_KEY → POST /workflows/*/run, /architect/cycle
-                    │ AGENTZ_API_KEY is bridge-caller auth only
+                    │ AGENTZ_BRIDGE_API_KEY is bridge-caller auth only
                     │ (no /api prefix)
             ┌───────▼────────┐
             │  AgentZ API    │  ($0: free Cloudflare Tunnel)
@@ -179,8 +179,8 @@ npx wrangler secret put AGENTZ_API_URL
 # (or the free subdomain you routed; not a trycloudflare.com smoke URL)
 
 # Claw bridge caller key (not the AgentZ master key)
-npx wrangler secret put AGENTZ_API_KEY
-# Set this to AGENTZ_BRIDGE_API_KEY (distinct from AgentZ scopes)
+npx wrangler secret put AGENTZ_BRIDGE_API_KEY
+# Use distinct AGENTZ_BRIDGE_API_KEY (never AGENT_SECRET)
 # Least-privilege upstream read and run credentials
 npx wrangler secret put AGENTZ_API_READ_KEY
 # Same value as the host's AGENT_SECRET_READ
@@ -283,7 +283,7 @@ python -m agentz.cli openclaw command agents
 - Client module: `agentz.integrations.openclaw.OpenClawClient`.
 - Bridge reverse routes: `GET /gateway/status`, `GET /agents`, `GET /workflows`,
   `POST /notify`, Bearer on `POST /command` (accepts `OPENCLAW_API_KEY` or
-  `AGENTZ_API_KEY`).
+  `AGENTZ_BRIDGE_API_KEY`).
 
 ## GitHub Actions orchestration (dry-run)
 
