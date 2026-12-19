@@ -86,6 +86,19 @@ def live_dispatch_denial(wf, mode, parameters) -> str | None:
         return None
     if mode not in {"auto", "confirm"}:
         return "unknown execution mode"
+    params = parameters if isinstance(parameters, dict) else {}
+    authority_dependent = (
+        bool(getattr(wf, "authority_required", False))
+        or params.get("authority_required") is True
+        or any(key in params for key in (
+            "authority_claim", "authority_claim_id", "authority_status", "delegation_id",
+        ))
+    )
+    if authority_dependent:
+        # The shared AgentZ runner is intentionally not allowed to trust a
+        # caller-supplied ACTIVE label. Until it fetches and verifies a matching
+        # signed claim from the production authority verifier, deny live work.
+        return "authority-dependent execution blocked: runner has no verified ACTIVE claim integration"
     if (wf.risk_class != "low" or wf.requires_human_approval
             or wf.confirm_before_run or wf.reputational_impact != "low"
             or wf.context_fetcher or wf.notifications or parameters
