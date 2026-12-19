@@ -79,10 +79,44 @@ jobs:
           print(bot["didKey"])
           PY
           )"
+          # Test-only, deny-all operator policy. Never copied into the image or host config.
+          policy_dir="$(mktemp -d "$RUNNER_TEMP/agentz-containment-smoke.XXXXXXXX")"
+          chmod 755 "$policy_dir"
+          policy_tmp="$RUNNER_TEMP/agentz-containment-smoke.json"
+          printf '%s\\n' '{"version":1,"halt":true,"expires_at":4102444800,"allowed":[]}' > "$policy_tmp"
+          sudo -n install -o root -g root -m 0444 "$policy_tmp" "$policy_dir/containment.json"
+          rm -f "$policy_tmp"
+          container=""
+          cleanup() {
+            if [ -n "$container" ]; then docker rm -f "$container" >/dev/null 2>&1 || true; fi
+            sudo -n rm -rf -- "$policy_dir"
+          }
+          trap cleanup EXIT
           container="$(docker run -d --env "AGENTZ_TRUSTED_ISSUERS=$agentz_did_key" \
+            --mount "type=bind,source=$policy_dir/containment.json,target=/run/agentz/containment.json,readonly" \
             --cap-drop ALL --security-opt no-new-privileges --group-add 0 \
             -p 127.0.0.1::8000 "$image")"
-          trap 'docker rm -f "$container" >/dev/null' EXIT
+          docker exec -i "$container" /opt/venv/bin/python - <<'PY'
+          from types import SimpleNamespace
+          from agentz.core.containment import live_dispatch_denial
+          from agentz.core import runner
+
+          assert runner.live_dispatch_denial is live_dispatch_denial
+          workflow = SimpleNamespace(
+              id="release-smoke",
+              handler="release-smoke",
+              risk_class="low",
+              requires_human_approval=False,
+              confirm_before_run=False,
+              reputational_impact="low",
+              context_fetcher="",
+              notifications=[],
+              financial_limit_usd=0,
+          )
+          assert live_dispatch_denial(workflow, "confirm", {}) == "containment halt"
+          assert live_dispatch_denial(workflow, "dry-run", {}) is None
+          print("PASS: runner imports the containment gate; read-only root-owned deny-all policy blocks live dispatch")
+          PY
           address="$(docker port "$container" 8000/tcp)"
           curl --fail --silent --show-error --retry 15 --retry-all-errors \
             --retry-delay 2 --max-time 5 "http://$address/health" > "$RUNNER_TEMP/agentz-health.json"
