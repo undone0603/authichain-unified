@@ -56,6 +56,7 @@ from agentz.core.specialists import (
 )
 from agentz.core.risk_firewall import assess_workflow
 from agentz.core.architect import FleetState, WorkflowHealth, ArchitectPlan
+from agentz.core.persona import operating_system_prompt
 
 logger = logging.getLogger("agentz.governor")
 
@@ -620,6 +621,8 @@ class LaunchGovernor:
             "- Never run workflows that would double-fire (check prerequisites).\n"
             "- Keep the plan concise: at most 8 actions per cycle.\n"
         )
+
+        system_prompt = operating_system_prompt(system_prompt)
 
         lines = [fleet_state.summary(), "", f"Operator Goal: {goal}", "", "Per-workflow detail:"]
         for wf_id, wh in fleet_state.per_workflow.items():

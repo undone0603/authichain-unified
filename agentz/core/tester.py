@@ -7,6 +7,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 from agentz.core.llm import get_llm
+from agentz.core.persona import operating_system_prompt
 from langchain_core.messages import HumanMessage, SystemMessage
 
 class TestGenerator:
@@ -34,7 +35,7 @@ class TestGenerator:
         """
         
         response = self.llm.invoke([
-            SystemMessage(content="You provide only test code blocks."),
+            SystemMessage(content=operating_system_prompt("You provide only test code blocks.")),
             HumanMessage(content=prompt)
         ])
         
