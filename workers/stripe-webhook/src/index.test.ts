@@ -69,6 +69,9 @@ function installFetch(opts?: {
   receipts?: string[];
   upsertOk?: boolean;
   rpcStatus?: number;
+  growthRpcStatus?: number;
+  updateStatus?: number;
+  growthEventKeys?: Set<string>;
   ambiguousProfile?: boolean;
   receiptProfile?: string | null;
   rpcProfileOverride?: string | null;
@@ -89,6 +92,7 @@ function installFetch(opts?: {
     profile: Record<string, unknown>;
     profiles: Map<string, Record<string, unknown>>;
     receipts: Set<string>;
+    growthEventKeys: Set<string>;
   } = Object.assign([], {
     profile: {
       id: "prof_1",
@@ -106,6 +110,7 @@ function installFetch(opts?: {
         id.startsWith("grant:") ? id : grantReceiptKey(id)
       )
     ),
+    growthEventKeys: opts?.growthEventKeys ?? new Set<string>(),
   });
   calls.profiles.set(seededEmail, calls.profile);
   vi.stubGlobal(
@@ -175,6 +180,16 @@ function installFetch(opts?: {
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
       }
+      if (url.includes("/rpc/growth_record_event_idempotent")) {
+        if ((opts?.growthRpcStatus ?? 200) >= 400) {
+          return new Response("no", { status: opts?.growthRpcStatus ?? 500 });
+        }
+        const event = (body ?? {}) as Record<string, unknown>;
+        calls.growthEventKeys.add(
+          `${String(event.p_event)}:${String(event.p_idempotency_key)}`
+        );
+        return new Response("null", { status: 200 });
+      }
       if (method === "GET") {
         if ((opts?.selectStatus ?? 200) >= 400) {
           return new Response("no", {
@@ -226,6 +241,9 @@ function installFetch(opts?: {
       }
       if (method === "POST" && opts?.upsertOk === false) {
         return new Response("no", { status: 500 });
+      }
+      if (method === "PATCH" && (opts?.updateStatus ?? 200) >= 400) {
+        return new Response("no", { status: opts?.updateStatus ?? 500 });
       }
       return new Response("{}", { status: 200 });
     })
@@ -327,9 +345,14 @@ describe("stripe-webhook checkout grant", () => {
     );
     expect(created.status).toBe(200);
     const purchaseEventCalls = first.filter(
-      call => call.method === "POST" && call.url.includes("/rpc/growth_record_event")
+      call => call.method === "POST" && call.url.includes("/rpc/growth_record_event_idempotent")
     );
     expect(purchaseEventCalls).toHaveLength(1);
+    expect(purchaseEventCalls[0]?.body).toMatchObject({
+      p_event: "purchase_starter_succeeded",
+      p_idempotency_key: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(calls.growthEventKeys.size).toBe(1);
     expect(purchaseEventCalls[0]).toMatchObject({
       apikey: "sb_secret_test_only",
       authorization: null,
@@ -373,9 +396,14 @@ describe("stripe-webhook checkout grant", () => {
 
     expect(response.status).toBe(200);
     const purchaseEventCalls = calls.filter(
-      call => call.method === "POST" && call.url.includes("/rpc/growth_record_event")
+      call => call.method === "POST" && call.url.includes("/rpc/growth_record_event_idempotent")
     );
     expect(purchaseEventCalls).toHaveLength(1);
+    expect(purchaseEventCalls[0]?.body).toMatchObject({
+      p_event: "purchase_starter_succeeded",
+      p_idempotency_key: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(calls.growthEventKeys.size).toBe(1);
     expect(purchaseEventCalls[0]).toMatchObject({
       apikey: legacyKey,
       authorization: `Bearer ${legacyKey}`,
@@ -872,4 +900,133 @@ describe("stripe-webhook checkout grant", () => {
         .some(e => e.evt === "checkout_paid_qron_annual")
     ).toBe(false);
   });
+
+  it("retries purchase analytics after an already-granted checkout without duplicating the event", async () => {
+    state.event = sessionEvent({ price: STARTER, id: "cs_analytics_retry" });
+    const first = installFetch({ prior: null, growthRpcStatus: 503 });
+    const failed = await worker.fetch(signedPost(), env);
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: "purchase analytics write failed" });
+    expect(first.profile.generations_limit).toBe(100);
+    expect(first.growthEventKeys.size).toBe(0);
+
+    const firstGrowthRpc = first.find(c => c.url.includes("/rpc/growth_record_event_idempotent"));
+    expect(firstGrowthRpc?.body).toMatchObject({
+      p_event: "purchase_starter_succeeded",
+      p_idempotency_key: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    const idempotencyKey = (firstGrowthRpc?.body as Record<string, unknown>)?.p_idempotency_key;
+
+    state.event = sessionEvent({ price: STARTER, id: "cs_analytics_retry" });
+    const second = installFetch({
+      prior: "cs_analytics_retry",
+      grantLimit: 100,
+      growthEventKeys: first.growthEventKeys,
+    });
+    const retried = await worker.fetch(signedPost(), env);
+    expect(retried.status).toBe(200);
+    expect(second.profile.generations_limit).toBe(100);
+    const secondGrowthRpc = second.find(c => c.url.includes("/rpc/growth_record_event_idempotent"));
+    expect(secondGrowthRpc?.body).toMatchObject({
+      p_event: "purchase_starter_succeeded",
+      p_idempotency_key: idempotencyKey,
+    });
+    expect(second.growthEventKeys.size).toBe(1);
+
+    state.event = sessionEvent({ price: STARTER, id: "cs_analytics_retry" });
+    const third = installFetch({
+      prior: "cs_analytics_retry",
+      grantLimit: 100,
+      growthEventKeys: second.growthEventKeys,
+    });
+    expect((await worker.fetch(signedPost(), env)).status).toBe(200);
+    expect(third.growthEventKeys.size).toBe(1);
+  });
+
+  it("returns a retryable response when a subscription profile update fails", async () => {
+    state.event = {
+      id: "evt_subscription_updated",
+      type: "customer.subscription.updated",
+      data: { object: { customer: "cus_1", status: "active" } },
+    };
+    const calls = installFetch({ updateStatus: 503 });
+    const response = await worker.fetch(signedPost(), env);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "subscription profile update failed" });
+    expect(calls.filter(c => c.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("returns a retryable response when an invoice period update fails", async () => {
+    state.event = {
+      id: "evt_invoice_paid",
+      type: "invoice.paid",
+      data: {
+        object: {
+          customer: "cus_1",
+          lines: { data: [{ price: { id: LAUNCH_ANNUAL } }] },
+        },
+      },
+    };
+    const calls = installFetch({ updateStatus: 503 });
+    const response = await worker.fetch(signedPost(), env);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "subscription period update failed" });
+    expect(calls.filter(c => c.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("returns a retryable response when the past_due profile update fails", async () => {
+    state.event = {
+      id: "evt_invoice_failed",
+      type: "invoice.payment_failed",
+      data: { object: { customer: "cus_1" } },
+    };
+    const calls = installFetch({ updateStatus: 503 });
+    const response = await worker.fetch(signedPost(), env);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "past_due profile update failed" });
+    expect(calls.filter(c => c.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("records DPP purchase analytics through the idempotent writer", async () => {
+    state.event = sessionEvent({ price: DPP, id: "cs_dpp_analytics" });
+    const calls = installFetch({ prior: "cs_dpp_analytics", grantLimit: 50 });
+    const response = await worker.fetch(signedPost(), env);
+    expect(response.status).toBe(200);
+    const eventCall = calls.find(c => c.url.includes("/rpc/growth_record_event_idempotent"));
+    expect(eventCall?.body).toMatchObject({
+      p_event: "purchase_dpp_succeeded",
+      p_loop: "loop_02_dpp_check",
+      p_sku: "dpp_readiness",
+      p_idempotency_key: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+  });
+
+  it("records Passport purchase analytics through the idempotent writer while fulfillment stays held", async () => {
+    const passportPrice = "price_1UHjCZGqTruSqV8T35M6AmoJ";
+    state.event = sessionEvent({ price: passportPrice, id: "cs_passport_analytics" });
+    const calls = installFetch({ prior: null });
+    const response = await worker.fetch(signedPost(), env);
+    expect(response.status).toBe(200);
+    const eventCall = calls.find(c => c.url.includes("/rpc/growth_record_event_idempotent"));
+    expect(eventCall?.body).toMatchObject({
+      p_event: "purchase_passport_succeeded",
+      p_loop: "loop_01_passport_scan",
+      p_sku: "strainchain_passport",
+      p_idempotency_key: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+  });
+
+  it("fails closed when the Stripe Worker service-role secret is absent", async () => {
+    state.event = sessionEvent({ price: STARTER, id: "cs_missing_service_key" });
+    const calls = installFetch();
+    const missingKeyEnv = {
+      ...env,
+      SUPABASE_SERVICE_ROLE_KEY: undefined as unknown as string,
+    };
+    const response = await worker.fetch(signedPost(), missingKeyEnv);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "profile upsert failed" });
+    expect(calls).toHaveLength(0);
+  });
+
 });
