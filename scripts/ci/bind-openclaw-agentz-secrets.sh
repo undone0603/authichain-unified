@@ -3,7 +3,7 @@
 #
 # AGENTZ_API_URL is always bound (secret-only; a plaintext [vars] value makes
 # wrangler secret put fail 10053). The three credentials are all-or-nothing:
-#   AGENTZ_BRIDGE_API_KEY -> Worker binding AGENTZ_API_KEY (Claw inbound auth)
+#   AGENTZ_BRIDGE_API_KEY -> Worker binding AGENTZ_BRIDGE_API_KEY (Claw inbound auth)
 #   AGENTZ_API_READ_KEY   -> Worker binding AGENTZ_API_READ_KEY (upstream GET)
 #   AGENTZ_API_RUN_KEY    -> Worker binding AGENTZ_API_RUN_KEY (upstream POST)
 #
