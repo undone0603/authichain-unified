@@ -643,7 +643,11 @@ describe("handleStripeWebhook — checkout.session.completed", () => {
       metadata: { plan: "starter" },
     };
     mockConstructEvent.mockReturnValue(
-      makeEvent("checkout.session.completed", "evt_starter_growth_retry", session)
+      makeEvent(
+        "checkout.session.completed",
+        "evt_starter_growth_retry",
+        session
+      )
     );
     growthRecordRpc.mockResolvedValueOnce({
       error: { message: "temporary growth RPC outage" },
