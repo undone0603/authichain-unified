@@ -173,3 +173,11 @@ The latest 13-account research board is not the entire historical acquisition un
 [AGENTZ_HISTORICAL_ROUTE_RECOVERY_2026-12-19.md](AGENTZ_HISTORICAL_ROUTE_RECOVERY_2026-12-19.md)
 
 Airtable AuthiChain Operations retains the underlying source records. Do not duplicate historic contacts into a fresh outbound queue. All contacted/no-reply buyers remain inbound-only; explicit DNC/no-fit/expired records remain closed. The Funding Pipeline was refreshed with Michigan Founders Fund Winter 2027 (Jan. 7, 2027; eligibility unverified) and Yes/Detroit Innovation Challenge (Jan. 5, 2027; weak technical fit). These are research routes, not submitted applications or awards.
+
+
+## Current eligibility matrix (2026-12-19)
+
+The evidence-based eligibility review is now recorded separately:
+[AGENTZ_CURRENT_ELIGIBILITY_MATRIX_2026-12-19.md](AGENTZ_CURRENT_ELIGIBILITY_MATRIX_2026-12-19.md)
+
+Key correction: AuthiChain's public legal terms identify a Michigan sole proprietorship. MiSC is the strongest likely free Michigan state procurement route (revenue and SIGMA status still need verification); MFF has a Southeast Michigan county restriction that conflicts with the current Roscommon SAM-derived listing; Yes/Detroit and Michigan Rise are not presently qualified under current documented stage/entity rules. Battery Passport eligibility is product- and market-placement-specific, not company-wide: identify exact finished battery, category/capacity, EU placing/put-into-service date and responsible finished-battery economic operator. Do not confuse upstream supplier data with the passport owner's legal obligation.
