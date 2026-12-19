@@ -380,7 +380,9 @@ async function recordStarterGrowthEvent(
 ): Promise<void> {
   try {
     const supabase = await getWebhookSupabase();
-    if (!supabase) return;
+    if (!supabase) {
+      throw new Error("Growth event store unavailable");
+    }
 
     const { buildGrowthEvent, hashEmail } =
       await import("../../src/lib/growth/emit");
@@ -399,16 +401,11 @@ async function recordStarterGrowthEvent(
       p_idempotency_key: await hashEmail(session.id),
     });
     if (error) {
-      console.warn(
-        `[stripe-webhook] growth event ${event} not recorded:`,
-        error.message
-      );
+      throw new Error(`Growth event ${event} write failed: ${error.message}`);
     }
   } catch (err) {
-    console.warn(
-      `[stripe-webhook] growth event ${event} skipped:`,
-      err instanceof Error ? err.message : String(err)
-    );
+    const failure = err instanceof Error ? err : new Error(String(err));
+    throw markRetryableFulfillment(failure);
   }
 }
 
