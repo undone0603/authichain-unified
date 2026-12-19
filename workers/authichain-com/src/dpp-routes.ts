@@ -142,6 +142,16 @@ function thanksHtml(
   );
 }
 
+/** JSON for an inline <script>: escape characters that can end or confuse the script block. */
+function jsonForScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 function activateHtml(sessionId: string, visitId: string): string {
   if (!sessionId) {
     return pageShell(
@@ -182,8 +192,8 @@ function activateHtml(sessionId: string, visitId: string): string {
              method: 'POST',
              headers: { 'Content-Type': 'application/json' },
              body: JSON.stringify({
-               session_id: ${JSON.stringify(sessionId)},
-               visit_id: ${JSON.stringify(visitId)},
+               session_id: ${jsonForScript(sessionId)},
+               visit_id: ${jsonForScript(visitId)},
                categories: fd.get('categories'),
                markets: fd.get('markets'),
                labeling: fd.get('labeling'),
@@ -218,6 +228,21 @@ function html(body: string): Response {
   return new Response(body, { headers: HTML_HEADERS });
 }
 
+/**
+ * Checkout-return pages carry the buyer's session_id in links, so they are
+ * never cached or indexed and never leak it through the Referer header.
+ */
+function returnHtml(request: Request, body: string): Response {
+  return new Response(request.method === "HEAD" ? null : body, {
+    headers: {
+      ...HTML_HEADERS,
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
 /** Thanks/activate HTML, or null so the worker's existing dispatcher continues. */
 export function tryHandleDppRoute(request: Request): Response | null {
   const url = new URL(request.url);
@@ -231,7 +256,8 @@ export function tryHandleDppRoute(request: Request): Response | null {
     p === "/success" ||
     p.startsWith("/success/")
   ) {
-    return html(
+    return returnHtml(
+      request,
       thanksHtml(
         url.searchParams.get("session_id") || "",
         url.searchParams.get("visit_id") || "",
