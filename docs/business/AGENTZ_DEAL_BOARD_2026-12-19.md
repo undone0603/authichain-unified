@@ -66,9 +66,9 @@ Only primary buyer communications, accepted written scope, independently confirm
 
 - Live checkout reported as created and verified: https://buy.stripe.com/aFafZhcnD3p47qi2321NE0k
 - This is a self-serve workspace entry offer, not an audit, certification, legal opinion, passport issuance, or state-record service.
-- Public DPP page has not yet been updated to advertise the $10 offer.
+- The DPP catalogue entry in src/lib/plans.ts now points to the $10 tax-inclusive Price ID and checkout link on branch strategy/agentz-dealmaking-system. This is a branch-only change; it has not been merged, deployed, or verified live on the website.
 - A live checkout is not a sale. Count revenue only after an external buyer's payment settles and is attributed to AuthiChain.
-- Next product step: review the DPP landing-page source and prepare a separate code change in this branch; do not deploy or represent the public page as updated until production release is verified.
+- Next product step: review and merge the branch change through the protected release process, then verify the public DPP page displays the $10 total and links to the matching live checkout.
 
 ## Prioritization and close policy
 
