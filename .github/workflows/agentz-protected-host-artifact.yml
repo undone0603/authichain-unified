@@ -70,7 +70,17 @@ jobs:
           docker run --rm --cap-drop ALL --security-opt no-new-privileges --group-add 0 \
             "$image" python -m agentz.core.chromium_runtime --smoke \
             > "$RUNNER_TEMP/agentz-chromium-smoke.json"
-          container="$(docker run -d --cap-drop ALL --security-opt no-new-privileges --group-add 0 \
+          agentz_did_key="$(python3 - "$context/workers/authichain-com/src/bot-identities.ts" <<'PY'
+          import json, sys
+          from pathlib import Path
+          src = Path(sys.argv[1]).read_text(encoding="utf-8")
+          roster = json.loads(src[src.index("=") + 1:src.rindex(";")])
+          bot, = [item for item in roster["bots"] if item["slug"] == "agentz"]
+          print(bot["didKey"])
+          PY
+          )"
+          container="$(docker run -d --env "AGENTZ_TRUSTED_ISSUERS=$agentz_did_key" \
+            --cap-drop ALL --security-opt no-new-privileges --group-add 0 \
             -p 127.0.0.1::8000 "$image")"
           trap 'docker rm -f "$container" >/dev/null' EXIT
           address="$(docker port "$container" 8000/tcp)"
@@ -97,7 +107,10 @@ jobs:
           assert identity["expired"] is False
           assert isinstance(identity["key_possession"], dict)
           assert identity["key_possession"]["status"] == "unproven"
+          assert identity["key_can_sign_as_published_identity"] is False
           assert identity["can_sign_as_self"] is False
+          assert identity["trusts_own_signatures"] is False
+          assert identity["self_signing_authorization"]["status"] == "not_independently_approved"
           PY
           # agent-browser is present and runnable; the wrapper fails closed with no isolated browser.
           docker run --rm --cap-drop ALL --security-opt no-new-privileges --entrypoint /opt/agentz-browser/agent-browser \
