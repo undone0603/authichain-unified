@@ -97,7 +97,8 @@ class IdentityTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"AGENTZ_KEY_DIR": d, "AGENTZ_TRUSTED_ISSUERS": did}, clear=True):
                 status = identity.identity_status(self.NOW)
         self.assertEqual(status["key_possession"]["status"], "proven")
-        self.assertTrue(status["can_sign_as_self"])
+        self.assertTrue(status["key_can_sign_as_published_identity"])
+        self.assertFalse(status["can_sign_as_self"])
         self.assertFalse(status["trusts_own_signatures"])
         self.assertEqual(
             status["self_signing_authorization"]["status"],
