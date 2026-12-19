@@ -3,9 +3,19 @@ name: AgentZ protected host executable comparison (no deployment)
 # Manual-only protected main; never run PR-sourced code on the persistent runner.
 on:
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Exact protected main SHA recorded by the build workflow"
+        required: true
+        type: string
+      build_run_id:
+        description: "Successful AgentZ protected host artifact workflow run ID"
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: agentz-read-only-executable-identity
@@ -13,7 +23,7 @@ concurrency:
 
 jobs:
   inspect:
-    if: github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.sha == inputs.expected_sha
     runs-on: [self-hosted, Linux, ARM64, authichain-ops]
     timeout-minutes: 25
     steps:
@@ -57,42 +67,112 @@ jobs:
           else
             echo 'BASELINE=UNATTESTED_READ_ONLY_OBSERVATION'
           fi
-      - name: Download pinned protected draft release and compare live image
+      - name: Verify exact protected build run and unpublished draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
         shell: bash
         run: |
           set -euo pipefail
-          # Conserve the WSL runner's free-space reserve. Only new temp files
-          # are created; no service, Docker process, repo state or secrets altered.
-          free_kib="$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
-          test "$free_kib" -ge 6291456 || { echo 'HOLD: under 6 GiB free'; exit 1; }
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$BUILD_RUN_ID" =~ ^[0-9]{1,20}$ ]]
+
+          workflow_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/agentz-protected-host-artifact.yml" --jq '.id')"
+          build_run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID")"
+          jq -e --arg sha "$EXPECTED_SHA" --arg id "$BUILD_RUN_ID" --argjson workflow_id "$workflow_id" '
+            .id == ($id | tonumber) and
+            .workflow_id == $workflow_id and
+            .path == ".github/workflows/agentz-protected-host-artifact.yml" and
+            .event == "workflow_dispatch" and
+            .head_branch == "main" and
+            .head_sha == $sha and
+            .status == "completed" and
+            .conclusion == "success" and
+            .run_attempt == 1
+          ' <<< "$build_run" > /dev/null
+          attempt="$(jq -r '.run_attempt' <<< "$build_run")"
+          tag="agentz-evidence-$BUILD_RUN_ID-$attempt"
+
           tmp="$(mktemp -d "$RUNNER_TEMP/agentz-host-identity.XXXXXXXX")"
           chmod 700 "$tmp"
           trap 'rm -rf -- "$tmp"' EXIT
-          release_id=454260281
-          source_sha=b4afbb3fc7a44dee4f7b2b2b1b8f58a9e4dcc883
-          pinned_archive_sha=7f012f34b0a73a8a386b5b6f6282b17d782217253c63dd38a2bda382f7602218
-          pinned_receipt_sha=76bc8fd646efc5a0617c7da8180de7b0ac8d7cec61ce6e2677e32438274a8718
-          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id")"
-          jq -e --arg sha "$source_sha" --arg a "sha256:$pinned_archive_sha" --arg r "sha256:$pinned_receipt_sha" '
-            .draft == true and .published_at == null and .target_commitish == $sha and
-            .tag_name == "agentz-evidence-44994872276-1" and
-            ([.assets[] | select(.id == 778171072 and .name == "agentz-linux-arm64.tar.gz" and .digest == $a and .size == 1093178892 and .state == "uploaded")] | length == 1) and
-            ([.assets[] | select(.id == 778171070 and .name == "release.json" and .digest == $r and .size == 504 and .state == "uploaded")] | length == 1)
-          ' <<< "$release" >/dev/null
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/778171072" > "$tmp/agentz-linux-arm64.tar.gz"
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/778171070" > "$tmp/release.json"
-          test "$(wc -c < "$tmp/agentz-linux-arm64.tar.gz")" -eq 1093178892
-          test "$(wc -c < "$tmp/release.json")" -eq 504
-          printf '%s  %s\n' "$pinned_archive_sha" "$tmp/agentz-linux-arm64.tar.gz" | sha256sum --check
-          printf '%s  %s\n' "$pinned_receipt_sha" "$tmp/release.json" | sha256sum --check
-          jq -e --arg sha "$source_sha" --arg a "$pinned_archive_sha" '
-            .source_sha == $sha and .sha256 == $a
-          ' "$tmp/release.json" >/dev/null
-          # Drop GitHub token and any other credentials before root-only host probe.
+
+          releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          jq -e --arg tag "$tag" --arg sha "$EXPECTED_SHA" '
+            [.[] | select(.draft == true and .published_at == null and
+                          .tag_name == $tag and .target_commitish == $sha)] |
+            if length == 1 then .[0]
+            else error("expected exactly one unpublished evidence release for this build run and SHA")
+            end
+          ' <<< "$releases" > "$tmp/release-meta.json"
+
+          asset() {
+            jq -ce --arg name "$1" '
+              [.assets[] | select(.name == $name and .state == "uploaded" and
+                                  (.digest | type == "string") and
+                                  (.size | type == "number"))] |
+              if length == 1 then .[0]
+              else error("expected exactly one uploaded asset: " + $name)
+              end
+            ' "$tmp/release-meta.json"
+          }
+
+          archive_asset="$(asset agentz-linux-arm64.tar.gz)"
+          receipt_asset="$(asset release.json)"
+          sums_asset="$(asset SHA256SUMS)"
+          archive_id="$(jq -r '.id' <<< "$archive_asset")"
+          receipt_id="$(jq -r '.id' <<< "$receipt_asset")"
+          sums_id="$(jq -r '.id' <<< "$sums_asset")"
+          archive_digest="$(jq -r '.digest' <<< "$archive_asset")"
+          receipt_digest="$(jq -r '.digest' <<< "$receipt_asset")"
+          sums_digest="$(jq -r '.digest' <<< "$sums_asset")"
+          archive_sha="${archive_digest#sha256:}"
+          receipt_sha="${receipt_digest#sha256:}"
+          sums_sha="${sums_digest#sha256:}"
+          archive_size="$(jq -r '.size' <<< "$archive_asset")"
+          receipt_size="$(jq -r '.size' <<< "$receipt_asset")"
+          sums_size="$(jq -r '.size' <<< "$sums_asset")"
+
+          for digest in "$archive_sha" "$receipt_sha" "$sums_sha"; do
+            [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          done
+          test "$archive_size" -gt 0
+          test "$receipt_size" -gt 0
+          test "$sums_size" -gt 0
+
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$archive_id" > "$tmp/agentz-linux-arm64.tar.gz"
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$receipt_id" > "$tmp/release.json"
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$sums_id" > "$tmp/SHA256SUMS"
+
+          test "$(wc -c < "$tmp/agentz-linux-arm64.tar.gz")" -eq "$archive_size"
+          test "$(wc -c < "$tmp/release.json")" -eq "$receipt_size"
+          test "$(wc -c < "$tmp/SHA256SUMS")" -eq "$sums_size"
+          printf '%s  %s\n' "$archive_sha" "$tmp/agentz-linux-arm64.tar.gz" | sha256sum --check
+          printf '%s  %s\n' "$receipt_sha" "$tmp/release.json" | sha256sum --check
+          printf '%s  %s\n' "$sums_sha" "$tmp/SHA256SUMS" | sha256sum --check
+          (cd "$tmp" && sha256sum --check SHA256SUMS)
+
+          jq -e --arg sha "$EXPECTED_SHA" --arg run_id "$BUILD_RUN_ID" --arg attempt "$attempt" --arg archive_sha "$archive_sha" '
+            .repository == "undone0603/authichain-unified" and
+            .source_sha == $sha and
+            .run_id == $run_id and
+            .run_attempt == $attempt and
+            .filename == "agentz-linux-arm64.tar.gz" and
+            .platform == "linux/arm64" and
+            .sha256 == $archive_sha and
+            .ok == true and
+            (.image_id | type == "string" and startswith("sha256:"))
+          ' "$tmp/release.json" > /dev/null
+
+          printf 'BUILD_RUN_ID=%s\nBUILD_SOURCE_SHA=%s\nUNPUBLISHED_EVIDENCE_TAG=%s\n' "$BUILD_RUN_ID" "$EXPECTED_SHA" "$tag" >> "$GITHUB_STEP_SUMMARY"
+          printf 'ARCHIVE_SHA256=%s\nRECEIPT_SHA256=%s\n' "$archive_sha" "$receipt_sha" >> "$GITHUB_STEP_SUMMARY"
+
+          # Drop GitHub token and any other credentials before the root-only host probe.
           sudo -n env -i PATH=/usr/bin:/bin /usr/bin/python3 -B \
             scripts/ops/agentz_live_executable_probe.py --port 8000 \
             --archive "$tmp/agentz-linux-arm64.tar.gz" \
             --release-json "$tmp/release.json" \
-            --github-receipt-sha256 "$pinned_receipt_sha"
+            --github-receipt-sha256 "$receipt_sha"
