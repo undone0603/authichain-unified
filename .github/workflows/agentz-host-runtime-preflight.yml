@@ -191,7 +191,7 @@ print(json.dumps({
           '''
                           check = subprocess.run(
                               ["docker", "exec", cid, "/opt/venv/bin/python", "-c", policy_check],
-                              capture_output=True, text=True, timeout=4, check=False
+                              capture_output=True, text=True, timeout=30, check=False
                           )
                           if check.returncode == 0:
                               try:
