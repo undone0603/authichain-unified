@@ -72,11 +72,29 @@ class IdentityTests(unittest.TestCase):
                 s = identity.identity_status(self.NOW)
         self.assertEqual(s["key_possession"]["status"], "unproven")
 
-    def test_reports_whether_it_trusts_its_own_signatures(self):
+    def test_agentz_never_trusts_its_own_signatures_even_if_configured(self):
         with mock.patch.dict(os.environ, {"AGENTZ_TRUSTED_ISSUERS": identity.DID_KEY}, clear=True):
-            self.assertTrue(identity.identity_status(self.NOW)["trusts_own_signatures"])
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertFalse(identity.identity_status(self.NOW)["trusts_own_signatures"])
+            status = identity.identity_status(self.NOW)
+        self.assertFalse(status["trusts_own_signatures"])
+        self.assertEqual(
+            status["self_signing_authorization"]["status"],
+            "not_independently_approved",
+        )
+
+    def test_key_possession_does_not_establish_signing_authority(self):
+        key = Ed25519PrivateKey.generate()
+        did = identity.did_key_from_pem(_pem(key))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(identity, "DID_KEY", did):
+            Path(d, identity.KEY_FILE).write_bytes(_pem(key))
+            with mock.patch.dict(os.environ, {"AGENTZ_KEY_DIR": d, "AGENTZ_TRUSTED_ISSUERS": did}, clear=True):
+                status = identity.identity_status(self.NOW)
+        self.assertEqual(status["key_possession"]["status"], "proven")
+        self.assertTrue(status["can_sign_as_self"])
+        self.assertFalse(status["trusts_own_signatures"])
+        self.assertEqual(
+            status["self_signing_authorization"]["status"],
+            "not_independently_approved",
+        )
 
     def test_identity_is_read_from_the_published_roster(self):
         pub = identity.published_identity()
