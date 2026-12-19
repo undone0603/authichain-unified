@@ -15,16 +15,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     env:
-      # The Claw Worker accepts its existing OPENCLAW_API_KEY or AGENTZ_API_KEY.
-      # AGENT_SECRET is the documented shared value used for the AgentZ API.
-      CLAW_HEALTH_BEARER: ${{ secrets.AGENTZ_API_KEY || secrets.OPENCLAW_API_KEY || secrets.AGENT_SECRET }}
+      # Claw's bridge caller key is distinct from AgentZ's upstream read/run/master keys.
+      CLAW_HEALTH_BEARER: ${{ secrets.AGENTZ_BRIDGE_API_KEY || secrets.OPENCLAW_API_KEY }}
     steps:
       - name: GET authenticated downstream health
         shell: bash
         run: |
           set -euo pipefail
           if [ -z "${CLAW_HEALTH_BEARER:-}" ]; then
-            echo "::error::Missing AGENTZ_API_KEY, OPENCLAW_API_KEY, or AGENT_SECRET repository secret."
+            echo "::error::Missing AGENTZ_BRIDGE_API_KEY or OPENCLAW_API_KEY repository secret."
             exit 1
           fi
 
