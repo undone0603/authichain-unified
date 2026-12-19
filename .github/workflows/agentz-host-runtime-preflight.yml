@@ -87,12 +87,60 @@ jobs:
                                              capture_output=True, text=True, timeout=4, check=False)
                       image_meta = json.loads(image.stdout)[0] if image.returncode == 0 else {}
                       labels = (image_meta.get("Config") or {}).get("Labels") or {}
+                      policy_mounts = [
+                          m for m in details.get("Mounts", [])
+                          if str(m.get("Destination", "")).rstrip("/") == "/run/agentz/containment.json"
+                      ]
+                      policy_mount = policy_mounts[0] if len(policy_mounts) == 1 else None
+                      policy_mount_readonly = bool(policy_mount and not policy_mount.get("RW", True))
+                      policy_verified = False
+                      policy_halt = None
+                      policy_allow_count = None
+                      if policy_mount_readonly:
+                          policy_check = r\'''import json, os, stat, time
+p = "/run/agentz/containment.json"
+s = os.lstat(p)
+v = os.statvfs(p)
+x = json.loads(open(p, "r", encoding="utf-8").read())
+a = x.get("allowed")
+valid = (
+    stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not (s.st_mode & 0o222)
+    and bool(v.f_flag & os.ST_RDONLY)
+    and set(x) == {"version", "halt", "expires_at", "allowed"}
+    and type(x.get("version")) is int and x["version"] == 1
+    and type(x.get("halt")) is bool and x["halt"] is True
+    and type(x.get("expires_at")) is int and x["expires_at"] > int(time.time())
+    and isinstance(a, list) and len(a) == 0
+)
+print(json.dumps({
+    "valid": valid, "uid": s.st_uid, "mode": stat.S_IMODE(s.st_mode),
+    "mount_readonly": bool(v.f_flag & os.ST_RDONLY),
+    "halt": x.get("halt"), "allow_count": len(a) if isinstance(a, list) else None
+}, sort_keys=True))
+\'''
+                          check = subprocess.run(
+                              ["docker", "exec", cid, "/opt/venv/bin/python", "-c", policy_check],
+                              capture_output=True, text=True, timeout=4, check=False
+                          )
+                          if check.returncode == 0:
+                              try:
+                                  policy_result = json.loads(check.stdout)
+                                  policy_verified = policy_result.get("valid") is True
+                                  policy_halt = policy_result.get("halt")
+                                  policy_allow_count = policy_result.get("allow_count")
+                              except (ValueError, TypeError):
+                                  pass
                       matches.append({
                           "container_id_short": cid[:12],
                           "container_image_id": image_id,
                           "image_source_revision_label": labels.get("org.opencontainers.image.revision"),
                           "container_started_at_utc": details.get("State", {}).get("StartedAt"),
                           "app_source_mount_shadowed": shadowed,
+                          "containment_policy_mount_present": policy_mount is not None,
+                          "containment_policy_mount_readonly": policy_mount_readonly,
+                          "containment_policy_verified": policy_verified,
+                          "containment_policy_halted": policy_halt,
+                          "containment_policy_allow_count": policy_allow_count,
                       })
                   return {"container_probe": "unique-pid-namespace-match", **matches[0]} if len(matches) == 1 else {
                       "container_probe": "no-unique-matching-container",
@@ -118,6 +166,11 @@ jobs:
               "boot_id": None,
               "container_probe": "not-inspected",
               "container_image_id": None,
+              "containment_policy_mount_present": False,
+              "containment_policy_mount_readonly": False,
+              "containment_policy_verified": False,
+              "containment_policy_halted": None,
+              "containment_policy_allow_count": None,
               "image_source_revision_label": None,
               "image_identity_matched_to_protected_build": False,
               "attestation_signed": False,
@@ -215,9 +268,14 @@ jobs:
               report["health_http_status"] == 200 and
               report["health_json_valid"] and
               report["health_response_sha256"] and
-              report["process_identity_stable"]
+              report["process_identity_stable"] and
+              report["containment_policy_mount_present"] is True and
+              report["containment_policy_mount_readonly"] is True and
+              report["containment_policy_verified"] is True and
+              report["containment_policy_halted"] is True and
+              report["containment_policy_allow_count"] == 0
           ):
-              report["result"] = "LOCAL_ORIGIN_HEALTH_PROVEN"
+              report["result"] = "LOCAL_ORIGIN_HEALTH_AND_DENY_ALL_POLICY_PROVEN"
           # Observing a Docker image ID is not a protected-build attestation
           # until an independent verifier matches the source and archive.
           print("AGENTZ_RUNTIME_PREFLIGHT=" + json.dumps(report, sort_keys=True))
