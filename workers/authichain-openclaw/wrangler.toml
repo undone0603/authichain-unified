@@ -27,7 +27,7 @@ zone_name = "authichain.com"
 #   SLACK_SIGNING_SECRET  — if using the Slack channel webhook
 #
 # Bind the four secrets via the owner-approved scoped-key workflow:
-# AGENTZ_API_URL, AGENTZ_API_KEY (bridge), AGENTZ_API_READ_KEY, AGENTZ_API_RUN_KEY.
+# AGENTZ_API_URL, AGENTZ_BRIDGE_API_KEY (bridge), AGENTZ_API_READ_KEY, AGENTZ_API_RUN_KEY.
 
 [vars]
 OPENCLAW_API_VERSION = "1"
