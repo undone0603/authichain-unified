@@ -11,7 +11,7 @@
 # (gh has no --body-file; do not put the value on argv via -b "$(cat …)"),
 # and write the value to AGENT_SECRET_OUT for an owner-controlled host setup.
 # (the Actions UI cannot read the secret back).
-# If empty and no PAT, fail — owner must set AGENT_SECRET in repo settings
+# If empty and no PAT, fail — owner must set AGENT_SECRET for host setup
 # (do not paste into chat). Do not mint a throwaway key that the next run
 # would rotate.
 #
@@ -27,7 +27,7 @@ fi
 umask 077
 mkdir -p "$(dirname "$AGENT_SECRET_OUT")"
 
-# A blank / whitespace-only Actions secret must not bind claw.
+# A blank / whitespace-only Actions secret must not be exported to the host setup.
 # Keep the original value if it has any non-whitespace (do not trim a real key).
 if [ -n "${AGENT_SECRET:-}" ] && [ -n "${AGENT_SECRET//[[:space:]]/}" ]; then
   printf '%s' "$AGENT_SECRET" > "$AGENT_SECRET_OUT"
