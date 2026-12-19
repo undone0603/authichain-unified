@@ -1,0 +1,119 @@
+name: Reference Verification Protocol CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "protocol/**"
+      - ".github/workflows/reference-protocol-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: reference-protocol-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  protocol:
+    name: Offline reference kit checks
+    # Match the repository's existing trusted-runner policy for release checks.
+    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: protocol
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Verify Node runtime
+        run: |
+          node --version
+          node -e "const major=Number(process.versions.node.split('.')[0]); if (major < 18) process.exit(1);"
+
+      - name: Syntax-check new runtime modules
+        run: |
+          node --check reference-validation.mjs
+          node --check notarial-evidence.mjs
+          node --check bin/authichain-reference.mjs
+          node --check bin/authichain-verify.mjs
+
+      - name: Test offline reference and notarial modules
+        run: npm test
+
+      - name: Run existing protocol conformance suite
+        run: npm run test:conformance
+
+      - name: Validate shipped JSON contracts and examples
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const paths = [
+            'schemas/reference-validation-receipt-v1.schema.json',
+            'schemas/investigator-reference-decision-v1.schema.json',
+            'schemas/notarial-evidence-manifest-v1.schema.json',
+            'schemas/reference-receipt-status-v1.schema.json',
+            'schemas/reference-trusted-keys-v1.schema.json',
+            'examples/reference-decision.synthetic.json',
+            'examples/reference-trusted-keys.empty.json',
+            'package.json'
+          ];
+          for (const path of paths) JSON.parse(readFileSync(path, 'utf8'));
+          const { validateInvestigatorDecision } = await import('./reference-validation.mjs');
+          validateInvestigatorDecision(JSON.parse(readFileSync('examples/reference-decision.synthetic.json', 'utf8')));
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (pkg.version !== '0.2.0') throw new Error('unexpected package version');
+          if (!pkg.bin['authichain-reference']) throw new Error('reference CLI missing from package bin map');
+          for (const file of [
+            'reference-validation.mjs',
+            'reference-validation.d.ts',
+            'bin/authichain-reference.mjs',
+            'schemas/investigator-reference-decision-v1.schema.json',
+            'schemas/reference-receipt-status-v1.schema.json',
+            'schemas/reference-trusted-keys-v1.schema.json',
+            'workflows/reference-verification-v1.md'
+          ]) if (!pkg.files.includes(file)) throw new Error('package files missing ' + file);
+          console.log('validated', paths.length, 'JSON files and runtime package metadata');
+          NODE
+
+      - name: Verify npm tarball contents (dry run only)
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/reference-kit-pack.json"
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const report = JSON.parse(readFileSync(process.env.PACK_REPORT || process.env.RUNNER_TEMP + '/reference-kit-pack.json', 'utf8'))[0];
+          const files = new Set(report.files.map(file => file.path));
+          for (const required of [
+            'bin/authichain-reference.mjs',
+            'reference-validation.mjs',
+            'reference-validation.d.ts',
+            'notarial-evidence.mjs',
+            'schemas/investigator-reference-decision-v1.schema.json',
+            'schemas/reference-validation-receipt-v1.schema.json',
+            'schemas/notarial-evidence-manifest-v1.schema.json'
+          ]) if (!files.has(required)) throw new Error('tarball missing ' + required);
+          for (const file of files) {
+            if (/\.acv$|private-case|verifier-ed25519|\.pem$/i.test(file)) {
+              throw new Error('private runtime artifact accidentally packaged: ' + file);
+            }
+          }
+          console.log('verified npm tarball metadata:', report.filename, 'files:', files.size);
+          NODE
+
+      - name: Clean workspace (self-hosted)
+        if: always()
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws/protocol"
+          find . -mindepth 1 -type d \( -name node_modules -o -name dist -o -name build \) -prune -exec rm -rf -- {} +

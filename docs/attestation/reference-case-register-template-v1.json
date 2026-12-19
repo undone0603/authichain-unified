@@ -1,0 +1,109 @@
+{
+  "schema": "https://authichain.com/schemas/reference-case-register/v1",
+  "version": "1.0",
+  "case_id": null,
+  "case_status": "NOT_STARTED_NO_VERIFIER_APPOINTED",
+  "beneficiary_side_coordinator": {
+    "role": "human-reference-verification-coordinator",
+    "independent_of_beneficiary": false,
+    "authority": [
+      "coordinate_private_submissions",
+      "perform_redacted_preliminary_consistency_review",
+      "preserve_non_identifying_case_chronology",
+      "handoff_to_independent_verifier"
+    ],
+    "prohibited_claims": [
+      "independent_identity_verification",
+      "final_reference_certification"
+    ]
+  },
+  "independent_verifier": {
+    "appointment": "pending",
+    "independence_review": "not_started",
+    "confidentiality_terms": "not_reviewed",
+    "identity_check_method": "not_supplied",
+    "distinctness_check": "not_started",
+    "permitted_signing_purpose": "human-reference-validation",
+    "signing_key_registration": "not_registered",
+    "conflict_disclosure": "not_supplied"
+  },
+  "confidential_intake": {
+    "channel": "not_approved",
+    "encryption_and_access_review": "not_started",
+    "retention_and_deletion_terms": "not_reviewed",
+    "consent_wording": "not_approved",
+    "direct_to_verifier_only": true
+  },
+  "attestation_slots": [
+    {
+      "slot": "REF-01",
+      "invitation": "not_started",
+      "submission_to_verifier": "not_received",
+      "relationship_basis": "unknown",
+      "coordinator_review": "not_reviewed",
+      "verifier_identity_resolution": "pending",
+      "verifier_distinctness_result": "pending",
+      "consent_status": "pending",
+      "exceptions": []
+    },
+    {
+      "slot": "REF-02",
+      "invitation": "not_started",
+      "submission_to_verifier": "not_received",
+      "relationship_basis": "unknown",
+      "coordinator_review": "not_reviewed",
+      "verifier_identity_resolution": "pending",
+      "verifier_distinctness_result": "pending",
+      "consent_status": "pending",
+      "exceptions": []
+    },
+    {
+      "slot": "REF-03",
+      "invitation": "not_started",
+      "submission_to_verifier": "not_received",
+      "relationship_basis": "unknown",
+      "coordinator_review": "not_reviewed",
+      "verifier_identity_resolution": "pending",
+      "verifier_distinctness_result": "pending",
+      "consent_status": "pending",
+      "exceptions": []
+    }
+  ],
+  "evidence_custody": {
+    "identity_material_custodian": "unassigned",
+    "identity_material_received_by_authichain": false,
+    "identity_material_received_in_chat": false,
+    "private_evidence_packet": "not_created",
+    "secret_salt": "not_created",
+    "evidence_commitment": null,
+    "non_identifying_evidence_index": [],
+    "append_only_event_log": []
+  },
+  "independent_review": {
+    "handoff": "not_ready",
+    "aggregate_receipt": null,
+    "current_lifecycle_status": "unknown",
+    "external_technical_review": "not_started",
+    "procurement_acceptance": "not_established"
+  },
+  "notes": [
+    "This is a blank workflow template, not evidence that any human was contacted or verified.",
+    "Do not add names, email addresses, phone numbers, identity-document data, identity hashes, or unredacted statements to this file.",
+    "A pending value is not a pass. Three invitations are not three attestations.",
+    "Only the independent verifier may confirm identity and distinctness or issue the final receipt.",
+    "A notary attests to the investigator signer's identity/execution/oath only; the notary does not validate participant identity, relationship, evidence sufficiency, or underlying truth.",
+    "The notarial instrument, notary identity and commission-check record remain in the independent verifier's confidential custody; only an aggregate salted commitment may reach AuthiChain."
+  ],
+  "notarial_execution": {
+    "status": "not_started",
+    "jurisdiction": "US-MI",
+    "act_type": "jurat",
+    "separate_from_investigator": true,
+    "notary_conflict_review": "not_started",
+    "commission_status_check": "not_started",
+    "no_fee_confirmation": "not_received",
+    "exact_instrument_digest": null,
+    "manifest": "not_created",
+    "private_instrument_custodian": "unassigned"
+  }
+}

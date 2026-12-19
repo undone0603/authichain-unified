@@ -1,5 +1,16 @@
 # Changelog — authichain-verify
 
+## 0.2.0 — offline investigator reference-verification runtime (release candidate)
+
+- Add `authichain-reference` CLI for key generation, exact-byte jurat manifests, encrypted local evidence packets, strict investigator-decision validation, Ed25519 aggregate receipt issuance, signed 24-hour status snapshots, revocation, and offline recipient verification.
+- Add a non-identifying investigator decision contract requiring three individually checked attestations, cross-attestor non-coordination/dependency review, a clear verifier conflict review, and a separately commissioned notary's completed jurat.
+- Add strict schemas for investigator decisions, status snapshots, and caller-curated trusted-key registries.
+- Add a no-dependency local encrypted case-packet container (AES-256-GCM + scrypt) and require successful authentication before receipt issuance.
+- Bind the verifier key ID to the SHA-256 fingerprint of its Ed25519 public key. Verification fails closed for absent/untrusted keys, missing purpose authorization, invalid signatures, expired receipts, revoked receipts, stale status snapshots, and mismatched status bindings.
+- Add native Node.js test coverage for investigator decision gating, PII/extra-field rejection, Ed25519 receipt/status checks, revocation, status freshness, and secret-salt validation.
+- Add the no-charge notarized-instrument byte-integrity utility and TypeScript declarations.
+- This is a source-branch release candidate only. The published npm 0.1.1 package remains unchanged until an owner-run manual publish workflow is explicitly dispatched after review and CI.
+
 ## Unreleased
 
 Verifier additions (RES-73). No version bump here; publishing stays a separate, owner-run step (`npm-publish-verify.yml` is manual only).
