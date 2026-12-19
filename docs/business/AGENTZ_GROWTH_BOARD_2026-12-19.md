@@ -164,3 +164,12 @@ Targets are activity quotas for learning and discovery, not forecasts or proof o
 7. Keep DPP $299/$10 inconsistency and MCP public offer omission as release-gated blockers, not marketing tasks.
 
 **First real growth milestone remains one buyer accepting a clearly bounded $250 outcome and settling payment. The operating system is now designed to create several evidence-based chances for that event while preserving every approval, cost and trust boundary.**
+
+
+## Historical route recovery supplement (2026-12-19)
+
+The latest 13-account research board is not the entire historical acquisition universe. Use the consolidated recovery ledger for the recovered direct ITAD buyer routes, prior ITAD outreach, MCP/A2A cohorts, 33 battery leads, old DPP brand batch, referral partners, public procurement, grants, marketplaces, aviation route, suppressed contacts, and quarantined demo data:
+
+[AGENTZ_HISTORICAL_ROUTE_RECOVERY_2026-12-19.md](AGENTZ_HISTORICAL_ROUTE_RECOVERY_2026-12-19.md)
+
+Airtable AuthiChain Operations retains the underlying source records. Do not duplicate historic contacts into a fresh outbound queue. All contacted/no-reply buyers remain inbound-only; explicit DNC/no-fit/expired records remain closed. The Funding Pipeline was refreshed with Michigan Founders Fund Winter 2027 (Jan. 7, 2027; eligibility unverified) and Yes/Detroit Innovation Challenge (Jan. 5, 2027; weak technical fit). These are research routes, not submitted applications or awards.
