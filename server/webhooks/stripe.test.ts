@@ -633,7 +633,7 @@ describe("handleStripeWebhook — checkout.session.completed", () => {
 
   it("retries a failed Starter growth write after the idempotent catalog grant", async () => {
     const session = {
-      id: "cs_starter_growth_retry",
+      id: "Cs_Starter_Growth_Retry",
       mode: "payment",
       payment_status: "paid",
       amount_total: 2900,
@@ -661,9 +661,10 @@ describe("handleStripeWebhook — checkout.session.completed", () => {
     expect(growthRecordRpc).toHaveBeenCalledTimes(1);
 
     const firstArgs = growthRecordRpc.mock.calls[0]?.[1];
+    const { hashEmail } = await import("../../src/lib/growth/emit");
     expect(firstArgs).toMatchObject({
       p_event: "purchase_starter_succeeded",
-      p_idempotency_key: expect.stringMatching(/^[a-f0-9]{64}$/),
+      p_idempotency_key: await hashEmail(session.id),
     });
 
     // Stripe may retry an already-claimed event. Provisioning uses the same
