@@ -22,7 +22,7 @@ test("does not make a network call if any required secret is absent", async () =
 test("does not fall back to the legacy bridge key for AgentZ upstream reads", async () => {
   const legacyOnly = {
     AGENTZ_API_URL: env.AGENTZ_API_URL,
-    AGENTZ_API_KEY: "legacy-bridge-key",
+    AGENTZ_BRIDGE_API_KEY: "legacy-bridge-key",
     CF_ACCESS_CLIENT_ID: env.CF_ACCESS_CLIENT_ID,
     CF_ACCESS_CLIENT_SECRET: env.CF_ACCESS_CLIENT_SECRET,
   };
