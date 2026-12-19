@@ -936,7 +936,7 @@ describe("stripe-webhook checkout grant", () => {
 
     state.event = sessionEvent({ price: STARTER, id: "Cs_Analytics_Retry" });
     const second = installFetch({
-      prior: "cs_analytics_retry",
+      prior: "Cs_Analytics_Retry",
       grantLimit: 100,
       growthEventKeys: first.growthEventKeys,
     });
@@ -954,7 +954,7 @@ describe("stripe-webhook checkout grant", () => {
 
     state.event = sessionEvent({ price: STARTER, id: "Cs_Analytics_Retry" });
     const third = installFetch({
-      prior: "cs_analytics_retry",
+      prior: "Cs_Analytics_Retry",
       grantLimit: 100,
       growthEventKeys: second.growthEventKeys,
     });
