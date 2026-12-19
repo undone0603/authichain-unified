@@ -47,7 +47,11 @@ interface Bindings {
   OPENCLAW_GATEWAY_URL: string;
   OPENCLAW_API_KEY: string;
   AGENTZ_API_URL: string;
-  AGENTZ_API_KEY: string;
+  /** Caller-to-bridge key used only for AgentZ callbacks. */
+  AGENTZ_API_KEY?: string;
+  /** Separate least-privilege upstream credentials. No legacy-key fallback. */
+  AGENTZ_API_READ_KEY?: string;
+  AGENTZ_API_RUN_KEY?: string;
   /** Cloudflare Access service token. Both must be set or neither is sent. */
   CF_ACCESS_CLIENT_ID?: string;
   CF_ACCESS_CLIENT_SECRET?: string;
@@ -161,9 +165,12 @@ app.get("/gateway/status", c => {
 async function agentzFetch(
   env: Bindings,
   path: string,
+  scope: "read" | "run",
   options: RequestInit = {}
 ): Promise<Response> {
   const base = env.AGENTZ_API_URL.replace(/\/$/, "");
+  const token = scope === "read" ? env.AGENTZ_API_READ_KEY : env.AGENTZ_API_RUN_KEY;
+  if (!token) throw new Error(`AgentZ ${scope} token not configured`);
   const timeout = parseInt(env.AGENTZ_TIMEOUT_MS || "30000", 10);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -173,7 +180,7 @@ async function agentzFetch(
       ...options,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${env.AGENTZ_API_KEY}`,
+        Authorization: `Bearer ${token}`,
         ...(options.headers as Record<string, string> | undefined),
         ...cloudflareAccessHeaders(env),
       },
@@ -349,7 +356,7 @@ async function dispatchWorkflow(c: any, workflowId: string, args: string[]) {
     parsed.live
   );
   try {
-    const res = await agentzFetch(c.env, path, {
+    const res = await agentzFetch(c.env, path, "run", {
       method: "POST",
       body: JSON.stringify({
         mode,
@@ -388,7 +395,7 @@ async function dispatchArchitectCycle(c: any, args: string[]) {
   });
   const path = withModeQuery(AGENTZ_PATHS.architectCycle, mode, parsed.live);
   try {
-    const res = await agentzFetch(c.env, path, {
+    const res = await agentzFetch(c.env, path, "run", {
       method: "POST",
       body: JSON.stringify({
         mode,
@@ -435,7 +442,7 @@ async function dispatchArchitectCycle(c: any, args: string[]) {
 
 async function listAgents(c: any) {
   try {
-    const res = await agentzFetch(c.env, AGENTZ_PATHS.agents);
+    const res = await agentzFetch(c.env, AGENTZ_PATHS.agents, "read");
     const data = (await res.json()) as {
       agents?: Array<{ name: string; system_prompt?: string }>;
     };
@@ -456,7 +463,7 @@ async function listAgents(c: any) {
 
 async function listWorkflows(c: any) {
   try {
-    const res = await agentzFetch(c.env, AGENTZ_PATHS.workflows);
+    const res = await agentzFetch(c.env, AGENTZ_PATHS.workflows, "read");
     const data = (await res.json()) as {
       workflows?: Array<{ id: string; title: string }>;
     };
@@ -584,7 +591,7 @@ app.post("/architect/cycle", async c => {
   );
 
   try {
-    const res = await agentzFetch(c.env, path, {
+    const res = await agentzFetch(c.env, path, "run", {
       method: "POST",
       body: JSON.stringify({
         mode,
