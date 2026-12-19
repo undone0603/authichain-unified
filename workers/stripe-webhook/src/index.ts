@@ -449,7 +449,8 @@ export default {
           email,
           session.id
         );
-        if (!purchaseRecorded) return grantRetry("purchase analytics write failed");
+        if (!purchaseRecorded)
+          return grantRetry("purchase analytics write failed");
 
         // Non-founder first-sale alert (observability only; never blocks grant)
         if (
