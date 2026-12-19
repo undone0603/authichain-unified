@@ -1,7 +1,8 @@
 name: AgentZ host read-only runtime preflight
 
-# Manual only, protected-main only. No checkout, secrets, keys, DNS, deploy,
-# process control, outbound networking or writes to the AgentZ host.
+# Manual only, protected-main only. No checkout, DNS, deploy, process control,
+# outbound networking or writes to the AgentZ host. AgentZ scope-token values
+# are used only in-memory for loopback auth probes and never emitted or persisted.
 on:
   workflow_dispatch:
 
@@ -97,6 +98,8 @@ jobs:
                       policy_nonroot = False
                       policy_halt = None
                       policy_allow_count = None
+                      scope_verified = False
+                      cors_restricted = False
                       if policy_mount_readonly:
                           policy_check = r'''import json, os, stat, time, urllib.request, urllib.error
 from pathlib import Path
@@ -197,6 +200,8 @@ print(json.dumps({
                                   policy_nonroot = policy_result.get("euid", 0) != 0
                                   policy_halt = policy_result.get("halt")
                                   policy_allow_count = policy_result.get("allow_count")
+                                  scope_verified = policy_result.get("scope_boundaries_verified") is True
+                                  cors_restricted = policy_result.get("cors_restricted") is True
                               except (ValueError, TypeError):
                                   pass
                       matches.append({
@@ -211,6 +216,8 @@ print(json.dumps({
                           "containment_policy_nonroot": policy_nonroot,
                           "containment_policy_halted": policy_halt,
                           "containment_policy_allow_count": policy_allow_count,
+                          "scoped_token_boundaries_verified": scope_verified,
+                          "restricted_cors_verified": cors_restricted,
                       })
                   return {"container_probe": "unique-pid-namespace-match", **matches[0]} if len(matches) == 1 else {
                       "container_probe": "no-unique-matching-container",
@@ -221,7 +228,7 @@ print(json.dumps({
 
           report = {
               "schema": "authichain.agentz.local-runtime-preflight/1",
-              "probe_scope": "read-only-loopback-no-secret-access",
+              "probe_scope": "read-only-loopback-scoped-auth-no-secret-output",
               "github_run_id": os.getenv("GITHUB_RUN_ID"),
               "workflow_sha_not_runtime_sha": os.getenv("GITHUB_SHA"),
               "runner_name": os.getenv("RUNNER_NAME"),
@@ -242,6 +249,8 @@ print(json.dumps({
               "containment_policy_nonroot": False,
               "containment_policy_halted": None,
               "containment_policy_allow_count": None,
+              "scoped_token_boundaries_verified": False,
+              "restricted_cors_verified": False,
               "image_source_revision_label": None,
               "image_identity_matched_to_protected_build": False,
               "attestation_signed": False,
@@ -345,12 +354,14 @@ print(json.dumps({
               report["containment_policy_verified"] is True and
               report["containment_policy_nonroot"] is True and
               report["containment_policy_halted"] is True and
-              report["containment_policy_allow_count"] == 0
+              report["containment_policy_allow_count"] == 0 and
+              report["scoped_token_boundaries_verified"] is True and
+              report["restricted_cors_verified"] is True
           ):
-              report["result"] = "LOCAL_ORIGIN_HEALTH_AND_DENY_ALL_POLICY_PROVEN"
+              report["result"] = "LOCAL_ORIGIN_HEALTH_POLICY_SCOPES_AND_CORS_PROVEN"
           # Observing a Docker image ID is not a protected-build attestation
           # until an independent verifier matches the source and archive.
           print("AGENTZ_RUNTIME_PREFLIGHT=" + json.dumps(report, sort_keys=True))
-          if report["result"] != "LOCAL_ORIGIN_HEALTH_PROVEN":
+          if report["result"] != "LOCAL_ORIGIN_HEALTH_POLICY_SCOPES_AND_CORS_PROVEN":
               raise SystemExit(1)
           PY
