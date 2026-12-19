@@ -18,6 +18,7 @@ export interface Env {
 
 function supabaseAuthHeaders(env: Env): Record<string, string> {
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not configured");
   return {
     apikey: key,
     // sb_secret_* keys are not JWTs; legacy service_role keys remain JWTs.
@@ -168,30 +169,35 @@ async function supabaseRpc(
   }
 }
 
-async function sha256Hex(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value.toLowerCase().trim());
+async function sha256HexExact(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest))
     .map(b => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
+async function sha256Hex(value: string): Promise<string> {
+  return sha256HexExact(value.toLowerCase().trim());
+}
+
 /**
- * Record the loop purchase event (LOOP-03 contract,
- * docs/growth/2026-09-28-first-dollar-loops.md). This is the only event that
- * proves revenue, and every kill criterion counts NON-founder purchases only,
- * so the founder flag is set here rather than inferred later.
+ * Record the loop purchase event using the durable Stripe Checkout Session ID
+ * as the idempotency identity. A failed write returns false so Stripe retries;
+ * a retry after an already-granted catalog receipt writes the same event key
+ * and the database's unique index prevents duplicate purchase rows.
  *
- * Only a SHA-256 digest of the email is sent. Never throws: a missed analytics
- * write must not cause Stripe to retry a webhook that already granted credits.
+ * Only a SHA-256 digest of the email is sent. The raw session ID is hashed
+ * before it is sent as the idempotency key.
  */
 async function recordPurchaseEvent(
   env: Env,
   plan: string | null | undefined,
-  email: string | null | undefined
-): Promise<void> {
+  email: string | null | undefined,
+  sessionId: string
+): Promise<boolean> {
   const identity = loopForPlan(plan);
-  if (!identity) return; // creator, qron_launch, strainchain_farm have no loop.
+  if (!identity) return true; // Plans without a growth loop need no analytics row.
   try {
     const body: Record<string, unknown> = {
       p_event: identity.purchaseEvent,
@@ -199,11 +205,12 @@ async function recordPurchaseEvent(
       p_sku: plan,
       p_founder: isFounderEmail(email),
       p_occurred_at: new Date().toISOString(),
+      p_idempotency_key: await sha256HexExact(sessionId),
     };
     if (email) body.p_email_hash = await sha256Hex(email);
 
     const res = await fetch(
-      `${env.SUPABASE_URL}/rest/v1/rpc/growth_record_event`,
+      `${env.SUPABASE_URL}/rest/v1/rpc/growth_record_event_idempotent`,
       {
         method: "POST",
         headers: {
@@ -213,16 +220,17 @@ async function recordPurchaseEvent(
         body: JSON.stringify(body),
       }
     );
-    if (!res.ok) {
-      console.error(
-        JSON.stringify({
-          evt: "growth_event_failed",
-          event: identity.purchaseEvent,
-          status: res.status,
-          detail: await res.text(),
-        })
-      );
-    }
+    if (res.ok) return true;
+
+    console.error(
+      JSON.stringify({
+        evt: "growth_event_failed",
+        event: identity.purchaseEvent,
+        status: res.status,
+        detail: await res.text(),
+      })
+    );
+    return false;
   } catch (err) {
     console.error(
       JSON.stringify({
@@ -231,6 +239,7 @@ async function recordPurchaseEvent(
         detail: err instanceof Error ? err.message : String(err),
       })
     );
+    return false;
   }
 }
 
@@ -434,7 +443,13 @@ export default {
         //
         // Pass grant?.plan, never a starter fallback: an unmapped price must
         // not record purchase_starter_succeeded, the first-dollar kill metric.
-        await recordPurchaseEvent(env, grant?.plan ?? null, email);
+        const purchaseRecorded = await recordPurchaseEvent(
+          env,
+          grant?.plan ?? null,
+          email,
+          session.id
+        );
+        if (!purchaseRecorded) return grantRetry("purchase analytics write failed");
 
         // Non-founder first-sale alert (observability only; never blocks grant)
         if (
@@ -465,7 +480,7 @@ export default {
       const sub = event.data.object as Stripe.Subscription;
       const customerId = typeof sub.customer === "string" ? sub.customer : null;
       if (customerId) {
-        await supabaseUpdate(
+        const updated = await supabaseUpdate(
           env,
           "profiles",
           { stripe_customer_id: customerId },
@@ -474,6 +489,7 @@ export default {
             updated_at: new Date().toISOString(),
           }
         );
+        if (!updated) return grantRetry("subscription profile update failed");
       }
     }
 
@@ -498,7 +514,7 @@ export default {
             generations_used: 0,
           })
         );
-        await supabaseUpdate(
+        const updated = await supabaseUpdate(
           env,
           "profiles",
           { stripe_customer_id: customerId },
@@ -509,6 +525,7 @@ export default {
             updated_at: new Date().toISOString(),
           }
         );
+        if (!updated) return grantRetry("subscription period update failed");
       }
     }
 
@@ -517,7 +534,7 @@ export default {
       const customerId =
         typeof invoice.customer === "string" ? invoice.customer : null;
       if (customerId) {
-        await supabaseUpdate(
+        const updated = await supabaseUpdate(
           env,
           "profiles",
           { stripe_customer_id: customerId },
@@ -526,6 +543,7 @@ export default {
             updated_at: new Date().toISOString(),
           }
         );
+        if (!updated) return grantRetry("past_due profile update failed");
       }
     }
 
