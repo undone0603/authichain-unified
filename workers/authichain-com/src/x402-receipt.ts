@@ -34,6 +34,8 @@
  *
  * Optional:
  *   RECEIPT_RPC_URL          https JSON-RPC for Base (default mainnet.base.org).
+ *   RECEIPT_RPC_FALLBACK_URLS optional comma-separated https Base JSON-RPCs tried
+ *                            in order (max 2) when the primary read fails (CD-35).
  *   RECEIPT_LOGS_RPC_URL     https JSON-RPC used only for the eth_getLogs
  *                            funding lookback (default base-rpc.publicnode.com).
  *   RECEIPT_LOOKBACK_BLOCKS  payTo -> payer funding lookback, default
@@ -48,7 +50,9 @@
 import {
   BASE_USDC_ASSET,
   BASE_USDC_EIP712,
+  decodeFacilitatorPaymentPayload,
   encodeX402HeaderJson,
+  facilitatorErrorSuffix,
   parsePaymentHeader,
   paymentResponseHeaders,
   readPaymentProofHeader,
@@ -57,6 +61,7 @@ import {
   verifyPaymentProof,
   X402_MAX_TIMEOUT_SECONDS,
   type PaymentRequirement,
+  type SettlementResult,
 } from "../../../src/lib/x402";
 import {
   claimReplay,
@@ -96,8 +101,20 @@ export const RECEIPT_VERDICTS = [
 ] as const;
 export type ReceiptVerdict = (typeof RECEIPT_VERDICTS)[number];
 
+// Receipt description, 496 chars: Marketing's shortened copy
+// cdp-bazaar-description-500.txt (sha256 deb9f4c5...), within CDP's
+// 500-char description limit (CFA-1054 F1054-1 / Research B1). Used on the
+// 402 resource and, through it, on the CDP settle payload.
 export const RECEIPT_DESCRIPTION =
-  "Signed receipt for one Base USDC payment to your own x402 payTo. Prove you control the payTo with an EIP-191 personal_sign signature; requests about other wallets are refused before payment. Public Base chain data only. Verdicts: settled, not found, mismatch, observed onchain pattern. A receipt states chain facts at a block; it does not prove buyer independence, service delivery or identity.";
+  "Ed25519-signed JWS receipt for one Base USDC payment to your own x402 payTo ($0.01 / 10000 atomic per call, no subscription). Requires EIP-191 personal_sign proof of payTo control; reads public Base chain data before charging. Returns a JWS verifiable at https://authichain.com/.well-known/jwks.json with up to 7 checks, 4 verdicts (settled, not found, mismatch, observed onchain pattern), and does_not_prove limits: states chain facts only, not buyer independence, service delivery, or identity.";
+export const RECEIPT_SERVICE_NAME = "AuthiChain x402 Receipt";
+export const RECEIPT_TAGS = [
+  "receipt",
+  "x402",
+  "verification",
+  "base",
+  "usdc",
+] as const;
 
 export const RECEIPT_DOES_NOT_PROVE = [
   "buyer independence from seller",
@@ -130,12 +147,17 @@ export type ReceiptEnv = {
   RECEIPT_SIGNING_KID?: string;
   RECEIPT_JWKS_URL?: string;
   RECEIPT_RPC_URL?: string;
+  RECEIPT_RPC_FALLBACK_URLS?: string;
   RECEIPT_LOGS_RPC_URL?: string;
   RECEIPT_LOOKBACK_BLOCKS?: string;
   X402_PAY_TO?: string;
   X402_FACILITATOR_URL?: string;
   PAYAI_API_KEY_ID?: string;
   PAYAI_API_KEY_SECRET?: string;
+  /** Coinbase CDP API key id (secret). Receipt settles through CDP only. */
+  CDP_API_KEY_ID?: string;
+  /** Coinbase CDP API key secret (secret): Ed25519 base64 or EC P-256 PEM. */
+  CDP_API_KEY_SECRET?: string;
   X402_REPLAY_KV?: ReplayStore;
 };
 
@@ -145,6 +167,8 @@ export type ReceiptOptions = {
   replayStore?: ReplayStore | null;
   /** Test seam: replace facilitator settlement. */
   settle?: typeof settlePayment;
+  /** Test seam: fetch used for the CDP facilitator call (no live calls in tests). */
+  cdpFetch?: typeof fetch;
 };
 
 const JSON_HEADERS = {
@@ -200,6 +224,39 @@ export function receiptLogsRpcUrl(raw?: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** CD-35 follow-up: max fallback RPCs tried after the primary. */
+export const RECEIPT_MAX_FALLBACK_RPCS = 2;
+
+/**
+ * Parse RECEIPT_RPC_FALLBACK_URLS (comma-separated). Unset or blank -> [] (the
+ * single-RPC behavior). Any non-https or unparsable entry -> null so the
+ * caller answers 503 before claiming replay. Duplicates and the primary are
+ * dropped; at most RECEIPT_MAX_FALLBACK_RPCS entries are kept.
+ */
+export function receiptRpcFallbackUrls(
+  raw?: string,
+  primaryUrl?: string
+): string[] | null {
+  const value = (raw || "").trim();
+  if (!value) return [];
+  const out: string[] = [];
+  for (const part of value.split(",")) {
+    const entry = part.trim();
+    if (!entry) continue;
+    let normalized: string;
+    try {
+      const u = new URL(entry);
+      if (u.protocol !== "https:") return null;
+      normalized = u.toString();
+    } catch {
+      return null;
+    }
+    if (normalized === primaryUrl || out.includes(normalized)) continue;
+    out.push(normalized);
+  }
+  return out.slice(0, RECEIPT_MAX_FALLBACK_RPCS);
 }
 
 // ---------------------------------------------------------- signing key
@@ -476,10 +533,71 @@ type RpcReceipt = {
   logs: RpcLog[];
 };
 
-export class ChainReadError extends Error {}
+export type ChainReadInfo = {
+  method?: string;
+  /** Hostname only; never the full URL (the path can hold an API key). */
+  rpcHost?: string;
+  httpStatus?: number;
+  rpcErrorCode?: number | string;
+  reason:
+    "network_error" | "http_error" | "non_json" | "rpc_error" | "not_base";
+};
+
+export class ChainReadError extends Error {
+  constructor(
+    message: string,
+    readonly info: ChainReadInfo
+  ) {
+    super(message);
+    this.name = "ChainReadError";
+  }
+}
+
+function rpcHostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "invalid_url";
+  }
+}
+
+export type ChainReadLogStage =
+  "primary_failed" | "fallback_failed" | "all_failed";
+
+const HEX_LONG_RE = /0x[0-9a-fA-F]{40,}/g;
+const URL_IN_TEXT_RE = /https?:\/\/\S+/gi;
+const LOG_MESSAGE_MAX = 120;
+
+/**
+ * One sanitized console.warn JSON line for a failed chain read. Carries the
+ * RPC hostname, method, HTTP status and JSON-RPC code only: never headers,
+ * secrets, tx hashes, payer, payTo, the payment header or a full URL.
+ */
+export function logChainReadError(e: unknown, stage: ChainReadLogStage): void {
+  const raw = e instanceof Error ? e.message : String(e);
+  const message = raw
+    .replace(HEX_LONG_RE, "0x…")
+    .replace(URL_IN_TEXT_RE, "[url]")
+    .slice(0, LOG_MESSAGE_MAX);
+  const info = e instanceof ChainReadError ? e.info : undefined;
+  console.warn(
+    JSON.stringify({
+      event: "x402_receipt_chain_read_error",
+      stage,
+      rpcHost: info?.rpcHost ?? null,
+      method: info?.method ?? null,
+      httpStatus: info?.httpStatus ?? null,
+      rpcErrorCode: info?.rpcErrorCode ?? null,
+      errorName: e instanceof Error ? e.name : "NonError",
+      reason: info?.reason ?? null,
+      message,
+    })
+  );
+}
 
 export function rpcClient(url: string, fetchImpl: typeof fetch) {
   let id = 0;
+  const rpcHost = rpcHostOf(url);
   return async function rpc<T>(method: string, params: unknown[]): Promise<T> {
     let res: Response;
     try {
@@ -489,16 +607,45 @@ export function rpcClient(url: string, fetchImpl: typeof fetch) {
         body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
       });
     } catch {
-      throw new ChainReadError(`${method}: network_error`);
+      throw new ChainReadError(`${method}: network_error`, {
+        method,
+        rpcHost,
+        reason: "network_error",
+      });
     }
-    if (!res.ok) throw new ChainReadError(`${method}: http_${res.status}`);
+    if (!res.ok)
+      throw new ChainReadError(`${method}: http_${res.status}`, {
+        method,
+        rpcHost,
+        httpStatus: res.status,
+        reason: "http_error",
+      });
     let j: { result?: T; error?: unknown };
     try {
       j = (await res.json()) as { result?: T; error?: unknown };
     } catch {
-      throw new ChainReadError(`${method}: non_json`);
+      throw new ChainReadError(`${method}: non_json`, {
+        method,
+        rpcHost,
+        httpStatus: res.status,
+        reason: "non_json",
+      });
     }
-    if (j.error !== undefined) throw new ChainReadError(`${method}: rpc_error`);
+    if (j.error !== undefined) {
+      const code = (j.error as { code?: unknown } | null)?.code;
+      const rpcErrorCode =
+        typeof code === "number" ||
+        (typeof code === "string" && code.length <= 16)
+          ? code
+          : undefined;
+      throw new ChainReadError(`${method}: rpc_error`, {
+        method,
+        rpcHost,
+        httpStatus: res.status,
+        rpcErrorCode,
+        reason: "rpc_error",
+      });
+    }
     return j.result as T;
   };
 }
@@ -565,7 +712,11 @@ export async function readChainFacts(input: {
     !/^0x[0-9a-fA-F]+$/.test(chainIdHex) ||
     BigInt(chainIdHex) !== 8453n
   ) {
-    throw new ChainReadError("eth_chainId: not_base");
+    throw new ChainReadError("eth_chainId: not_base", {
+      method: "eth_chainId",
+      rpcHost: rpcHostOf(input.rpcUrl),
+      reason: "not_base",
+    });
   }
   const headBlock = hexToNumber(headHex);
   if (!receipt) return { found: false, headBlock };
@@ -1096,8 +1247,8 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
       url: resource,
       description: RECEIPT_DESCRIPTION,
       mimeType: "application/json" as const,
-      serviceName: "AuthiChain" as const,
-      tags: ["receipt", "x402", "verification", "base", "usdc"],
+      serviceName: RECEIPT_SERVICE_NAME,
+      tags: [...RECEIPT_TAGS],
     },
     accepts: [
       {
@@ -1217,7 +1368,7 @@ export function receiptOpenApiPaths(): Record<string, unknown> {
           "409": err("payment_proof_already_used"),
           "413": err("request_too_large"),
           "503": err(
-            "receipt_signing_not_configured, payments_not_configured, chain_read_unavailable or replay_store_unavailable. Refused before settlement."
+            "receipt_signing_not_configured, payments_not_configured, receipt_cdp_not_configured, receipt_cdp_credentials_invalid, chain_read_unavailable or replay_store_unavailable. Refused before settlement."
           ),
         },
       },
@@ -1256,6 +1407,332 @@ async function readBoundedText(request: Request): Promise<string | null> {
     offset += chunk.byteLength;
   }
   return new TextDecoder().decode(bytes);
+}
+
+// ------------------------------------------------- CDP facilitator (Lane C)
+//
+// Coinbase CDP Bazaar indexes a resource only after a settle that goes through
+// the CDP facilitator and whose paymentPayload carries extensions.bazaar.
+// Receipt settlement therefore goes to CDP directly, with its own URL and its
+// own credentials. The shared X402_FACILITATOR_URL (and the PayAI keys) used by
+// the other x402 routes are not read or changed here.
+//
+// Fail closed: if CDP_API_KEY_ID / CDP_API_KEY_SECRET are not bound, the paid
+// request answers 503 receipt_cdp_not_configured, and if the bound CDP secret
+// cannot be imported as a signing key it answers 503
+// receipt_cdp_credentials_invalid. Both happen BEFORE any replay claim, chain
+// read or settle. There is no fallback to PayAI or to dev-mode settlement.
+
+export const RECEIPT_CDP_FACILITATOR_URL =
+  "https://api.cdp.coinbase.com/platform/v2/x402";
+/** F1054-5: a hung CDP call is aborted; the result is 402 and the marker released. */
+export const RECEIPT_CDP_TIMEOUT_MS = 15000;
+
+function cdpB64url(data: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < data.byteLength; i++)
+    binary += String.fromCharCode(data[i]);
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function cdpB64Decode(s: string): Uint8Array<ArrayBuffer> {
+  const raw = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function pemBody(pem: string): Uint8Array<ArrayBuffer> {
+  return cdpB64Decode(
+    pem
+      .replace(/-----BEGIN [^-]+-----/, "")
+      .replace(/-----END [^-]+-----/, "")
+      .replace(/\s+/g, "")
+  );
+}
+
+function cdpConcat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.byteLength;
+  }
+  return out;
+}
+
+type CdpKey = { alg: "EdDSA" | "ES256"; key: CryptoKey };
+
+/**
+ * CDP API key secrets are either an Ed25519 key (base64 of the 32-byte seed or
+ * the 64-byte seed+public key) or an EC P-256 key in PEM (PKCS#8 or SEC1).
+ */
+async function importCdpKey(secret: string): Promise<CdpKey> {
+  const subtle = crypto.subtle;
+  if (secret.includes("BEGIN")) {
+    let der = pemBody(secret);
+    if (/BEGIN EC PRIVATE KEY/.test(secret)) {
+      // Wrap SEC1 ECPrivateKey in a PKCS#8 PrivateKeyInfo for P-256.
+      const algId = Uint8Array.from([
+        0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06,
+        0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07,
+      ]);
+      const inner = cdpConcat(
+        algId,
+        Uint8Array.from([0x04, der.byteLength]),
+        der
+      );
+      // SEC1 keys with a public key are > 127 bytes: use long-form length.
+      const content = cdpConcat(Uint8Array.from([0x02, 0x01, 0x00]), inner);
+      const len =
+        content.byteLength < 128
+          ? Uint8Array.from([content.byteLength])
+          : Uint8Array.from([0x81, content.byteLength]);
+      if (content.byteLength > 255) throw new Error("cdp_secret_format");
+      der = cdpConcat(Uint8Array.from([0x30]), len, content);
+    }
+    const key = await subtle.importKey(
+      "pkcs8",
+      der,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"]
+    );
+    return { alg: "ES256", key };
+  }
+  const raw = cdpB64Decode(secret);
+  if (raw.byteLength !== 32 && raw.byteLength !== 64)
+    throw new Error("cdp_secret_format");
+  const pkcs8 = cdpConcat(
+    Uint8Array.from([
+      0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70,
+      0x04, 0x22, 0x04, 0x20,
+    ]),
+    raw.subarray(0, 32)
+  );
+  const key = await subtle.importKey(
+    "pkcs8",
+    pkcs8,
+    { name: "Ed25519" },
+    false,
+    ["sign"]
+  );
+  return { alg: "EdDSA", key };
+}
+
+export function receiptCdpCredentials(
+  env: Pick<ReceiptEnv, "CDP_API_KEY_ID" | "CDP_API_KEY_SECRET">
+): { keyId: string; secret: string } | null {
+  const keyId = (env.CDP_API_KEY_ID || "").trim();
+  const secret = (env.CDP_API_KEY_SECRET || "").trim().replace(/\\n/g, "\n");
+  return keyId && secret ? { keyId, secret } : null;
+}
+
+/**
+ * Bearer JWT for one CDP request. The method and URL are bound into the token
+ * (`uris`), with a fresh nonce per call. Same shape as the CDP JWT already
+ * used by the Signal server (agentz-dex-terminal src/x402.mjs).
+ */
+export async function receiptCdpAuthorization(
+  method: string,
+  url: string,
+  creds: { keyId: string; secret: string },
+  nowSeconds: number = Math.floor(Date.now() / 1000)
+): Promise<string> {
+  const { alg, key } = await importCdpKey(creds.secret);
+  const target = new URL(url);
+  const nonce = new Uint8Array(16);
+  crypto.getRandomValues(nonce);
+  const enc = new TextEncoder();
+  const header = cdpB64url(
+    enc.encode(
+      JSON.stringify({
+        alg,
+        kid: creds.keyId,
+        typ: "JWT",
+        nonce: Array.from(nonce, b => b.toString(16).padStart(2, "0")).join(""),
+      })
+    )
+  );
+  const payload = cdpB64url(
+    enc.encode(
+      JSON.stringify({
+        sub: creds.keyId,
+        iss: "cdp",
+        nbf: nowSeconds,
+        exp: nowSeconds + 120,
+        uris: [`${method.toUpperCase()} ${target.host}${target.pathname}`],
+      })
+    )
+  );
+  const message = `${header}.${payload}`;
+  const sig = await crypto.subtle.sign(
+    alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : { name: "Ed25519" },
+    key,
+    enc.encode(message)
+  );
+  return `Bearer ${message}.${cdpB64url(new Uint8Array(sig))}`;
+}
+
+/** Server-owned Bazaar discovery declaration (same object as the 402 quote). */
+export function receiptBazaarExtension(
+  resource: string,
+  payTo: string
+): Record<string, unknown> {
+  return receiptPaymentRequired(resource, payTo).v2.extensions.bazaar as Record<
+    string,
+    unknown
+  >;
+}
+
+/**
+ * Build the CDP /settle body. Always x402 v2. The server attaches its own
+ * resource descriptor and extensions.bazaar; a client-supplied
+ * extensions.bazaar or resource descriptor never replaces them. Other client
+ * extensions are kept.
+ */
+export function receiptCdpSettleBody(
+  proofHeader: string,
+  resource: string,
+  payTo: string
+): Record<string, unknown> | null {
+  const decoded = decodeFacilitatorPaymentPayload(proofHeader);
+  if (!decoded || typeof decoded !== "object" || Array.isArray(decoded))
+    return null;
+  const raw = { ...(decoded as Record<string, unknown>) };
+  const clientExt =
+    raw.extensions &&
+    typeof raw.extensions === "object" &&
+    !Array.isArray(raw.extensions)
+      ? { ...(raw.extensions as Record<string, unknown>) }
+      : {};
+  const quote = receiptPaymentRequired(resource, payTo).v2;
+  const bazaar = quote.extensions.bazaar as { info: unknown };
+  const paymentPayload: Record<string, unknown> = {
+    ...raw,
+    x402Version: 2,
+    resource: { ...quote.resource },
+    extensions: { ...clientExt, bazaar: quote.extensions.bazaar },
+  };
+  if (paymentPayload.accepted && typeof paymentPayload.accepted === "object") {
+    paymentPayload.accepted = {
+      ...(paymentPayload.accepted as Record<string, unknown>),
+      network: RECEIPT_NETWORK,
+    };
+  } else {
+    // F1054-2: a v1 client payload has no `accepted`. Build it from the
+    // server requirement so the v2 payload CDP receives is complete.
+    paymentPayload.accepted = {
+      scheme: "exact",
+      network: RECEIPT_NETWORK,
+      amount: RECEIPT_AMOUNT_ATOMIC,
+      asset: BASE_USDC_ASSET,
+      payTo,
+      maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
+      extra: { ...BASE_USDC_EIP712 },
+    };
+  }
+  // v2 paymentPayload carries scheme/network inside `accepted`, not at the
+  // top level; drop the v1 top-level fields (e.g. network "base").
+  delete paymentPayload.scheme;
+  delete paymentPayload.network;
+  return {
+    x402Version: 2,
+    paymentPayload,
+    paymentRequirements: {
+      scheme: "exact",
+      network: RECEIPT_NETWORK,
+      amount: RECEIPT_AMOUNT_ATOMIC,
+      asset: BASE_USDC_ASSET,
+      payTo,
+      maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
+      extra: { ...BASE_USDC_EIP712 },
+      // Missing schema field: the sibling v1 settle requirement carries
+      // outputSchema = bazaar.info (buildPaymentRequired); Receipt did not.
+      outputSchema: bazaar.info,
+    },
+  };
+}
+
+export async function settleReceiptViaCdp(
+  proofHeader: string,
+  env: ReceiptEnv,
+  resource: string,
+  payTo: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<SettlementResult> {
+  const creds = receiptCdpCredentials(env);
+  if (!creds)
+    return {
+      settled: false,
+      trustless: true,
+      reason: "receipt_cdp_not_configured",
+    };
+  const body = receiptCdpSettleBody(proofHeader, resource, payTo);
+  if (!body)
+    return {
+      settled: false,
+      trustless: true,
+      reason: "invalid_payment_payload",
+    };
+  const url = `${RECEIPT_CDP_FACILITATOR_URL}/settle`;
+  let authorization: string;
+  try {
+    authorization = await receiptCdpAuthorization("POST", url, creds);
+  } catch {
+    return {
+      settled: false,
+      trustless: true,
+      reason: "receipt_cdp_credentials_invalid",
+    };
+  }
+  try {
+    const res = await fetchImpl(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: authorization,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(RECEIPT_CDP_TIMEOUT_MS),
+    });
+    if (!res.ok)
+      return {
+        settled: false,
+        trustless: true,
+        reason: `facilitator_http_${res.status}${await facilitatorErrorSuffix(res)}`,
+      };
+    const j = (await res.json()) as {
+      success?: boolean;
+      txHash?: string;
+      transaction?: string;
+      errorReason?: string;
+      error?: string;
+    };
+    const txHash = j.transaction ?? j.txHash;
+    // CDP settlement_pending (or success without a transaction) is not paid.
+    if (
+      j.success &&
+      typeof txHash === "string" &&
+      /^0x[0-9a-fA-F]{64}$/.test(txHash)
+    )
+      return { settled: true, trustless: true, txHash };
+    return {
+      settled: false,
+      trustless: true,
+      reason: j.errorReason ?? j.error ?? "settle_failed",
+    };
+  } catch (err) {
+    return {
+      settled: false,
+      trustless: true,
+      reason: err instanceof Error ? err.message : "settle_error",
+    };
+  }
 }
 
 function hydrateSettleEnv(env: ReceiptEnv | undefined): void {
@@ -1327,6 +1804,25 @@ export async function tryHandleX402Receipt(
     return json(402, quote.v2, quote.headers);
   }
 
+  // Fail closed before any replay claim, chain read or settle: without CDP
+  // credentials Receipt cannot settle through CDP, and it never falls back to
+  // PayAI or dev mode. The unpaid 402 quote is still served.
+  if (!opts.settle) {
+    const cdpCreds = receiptCdpCredentials(env);
+    if (!cdpCreds) {
+      return json(503, { error: "receipt_cdp_not_configured", settled: false });
+    }
+    // F1054-4: a malformed CDP secret also fails closed before the replay
+    // claim and chain read.
+    try {
+      await importCdpKey(cdpCreds.secret);
+    } catch {
+      return json(503, {
+        error: "receipt_cdp_credentials_invalid",
+        settled: false,
+      });
+    }
+  }
   hydrateSettleEnv(env);
   const requirement = receiptRequirement(resource, payTo);
   const proof = parsePaymentHeader(proofHeader);
@@ -1365,7 +1861,11 @@ export async function tryHandleX402Receipt(
 
   const rpcUrl = receiptRpcUrl(env.RECEIPT_RPC_URL);
   const logsRpcUrl = receiptLogsRpcUrl(env.RECEIPT_LOGS_RPC_URL);
-  if (!rpcUrl || !logsRpcUrl)
+  const fallbackUrls = receiptRpcFallbackUrls(
+    env.RECEIPT_RPC_FALLBACK_URLS,
+    rpcUrl ?? undefined
+  );
+  if (!rpcUrl || !logsRpcUrl || fallbackUrls === null)
     return json(503, { error: "chain_read_unavailable", settled: false });
 
   const store =
@@ -1377,17 +1877,39 @@ export async function tryHandleX402Receipt(
   if (claim) return json(claim.status, claim.body);
 
   const fetchImpl = opts.fetchImpl ?? fetch;
-  let facts: ChainFacts;
-  try {
-    facts = await readChainFacts({
-      rpcUrl,
-      logsRpcUrl,
-      fetchImpl,
-      tx: parsed.request.tx,
-      payTo: parsed.request.payTo,
-      lookbackBlocks: receiptLookbackBlocks(env.RECEIPT_LOOKBACK_BLOCKS),
-    });
-  } catch {
+  // CD-35 follow-up: retry the WHOLE read on the next RPC (never per call, so
+  // receipt/tx/block/head/chainId always come from one provider). Only a
+  // ChainReadError moves on; "not found" is a valid result, not a failure.
+  const rpcAttempts = [rpcUrl, ...fallbackUrls];
+  let facts: ChainFacts | undefined;
+  let usedRpcUrl = rpcUrl;
+  for (let i = 0; i < rpcAttempts.length; i++) {
+    try {
+      facts = await readChainFacts({
+        rpcUrl: rpcAttempts[i],
+        logsRpcUrl,
+        fetchImpl,
+        tx: parsed.request.tx,
+        payTo: parsed.request.payTo,
+        lookbackBlocks: receiptLookbackBlocks(env.RECEIPT_LOOKBACK_BLOCKS),
+      });
+      usedRpcUrl = rpcAttempts[i];
+      break;
+    } catch (e) {
+      const last = i === rpcAttempts.length - 1;
+      const retryable = e instanceof ChainReadError;
+      logChainReadError(
+        e,
+        last || !retryable
+          ? "all_failed"
+          : i === 0
+            ? "primary_failed"
+            : "fallback_failed"
+      );
+      if (last || !retryable) break;
+    }
+  }
+  if (!facts) {
     await releaseReplay(store, keys);
     return json(503, { error: "chain_read_unavailable", settled: false });
   }
@@ -1396,12 +1918,22 @@ export async function tryHandleX402Receipt(
     request: parsed.request,
     facts,
     verdict,
-    rpcUrl,
+    rpcUrl: usedRpcUrl,
     now,
   });
 
+  // Lane C: Receipt settles through the Coinbase CDP facilitator (Bazaar
+  // indexing), never through the shared X402_FACILITATOR_URL / PayAI path.
   const settle = opts.settle ?? settlePayment;
-  const settlement = await settle(proofHeader, requirement);
+  const settlement = opts.settle
+    ? await settle(proofHeader, requirement)
+    : await settleReceiptViaCdp(
+        proofHeader,
+        env,
+        resource,
+        payTo,
+        opts.cdpFetch ?? fetch
+      );
   if (
     !settlement.settled ||
     (!settlement.trustless && !nonTrustlessAllowed())

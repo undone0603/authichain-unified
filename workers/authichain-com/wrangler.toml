@@ -237,6 +237,9 @@ RECEIPT_JWKS_URL = "https://authichain.com/.well-known/jwks.json"
 # receipt route answer 503 chain_read_unavailable. mainnet.base.org returns null.
 # Rollback: delete this line (code default is also mainnet.base.org).
 RECEIPT_RPC_URL = "https://mainnet.base.org"
+# CD-35 follow-up: non-Cloudflare-fronted fallbacks for the non-logs receipt reads.
+# Tried in order only when the primary read throws; max 2. Rollback: delete this line.
+RECEIPT_RPC_FALLBACK_URLS = "https://base.gateway.tenderly.co,https://base.api.pocket.network"
 # CD-35 split RPC: mainnet.base.org returns 429 on eth_getLogs; publicnode serves it.
 # Only the funding-lookback eth_getLogs calls use this URL.
 RECEIPT_LOGS_RPC_URL = "https://base-rpc.publicnode.com"
@@ -264,6 +267,14 @@ simple = { limit = 10, period = 60 }
 [[kv_namespaces]]
 binding = "X402_REPLAY_KV"
 id = "ab391dc529884161bd84707d7627a9f0"
+
+# Private sample passports, GET /x/<token> (src/sample-passport-route.ts).
+# Namespace authichain-sample-passports, created 2026-12-13, $0. Keys are put
+# by a human with --ttl 2592000 (30 days); see SAMPLE-PASSPORTS.md.
+# Rollback: delete this block (the route then answers only the standard 404).
+[[kv_namespaces]]
+binding = "SAMPLE_PASSPORT_KV"
+id = "eca61e8724df4dd2a3aa1122e408aae0"
 
 # Optional email opt-in from the free checks (email_optins, migrations/0001 + 0002 country/unsub).
 # Existing AuthiChain-owned D1, $0. Rollback: delete this block.

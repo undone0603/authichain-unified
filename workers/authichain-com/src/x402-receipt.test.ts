@@ -21,15 +21,23 @@ import {
   RECEIPT_TYP,
   RECEIPT_VERDICTS,
   TRANSFER_TOPIC,
+  ChainReadError,
+  logChainReadError,
   loadReceiptSigner,
   receiptInputExample,
   receiptInputSchema,
   receiptLookbackBlocks,
   receiptOutputExample,
+  receiptOpenApiPaths,
   receiptOutputSchema,
+  RECEIPT_CDP_TIMEOUT_MS,
   receiptRequestMessage,
+  receiptRpcFallbackUrls,
   receiptRpcUrl,
   receiptLogsRpcUrl,
+  RECEIPT_DESCRIPTION,
+  RECEIPT_SERVICE_NAME,
+  receiptCdpSettleBody,
   rfc7638Thumbprint,
   tryHandleX402Receipt,
   type ReceiptEnv,
@@ -1170,6 +1178,479 @@ describe("CD-35 split RPC: eth_getLogs lookback on RECEIPT_LOGS_RPC_URL", () => 
   });
 });
 
+// ---------------------------------------------------------------------------
+// CD-35 follow-up: ordered RECEIPT_RPC_FALLBACK_URLS + sanitized chain-read log
+// ---------------------------------------------------------------------------
+
+const FB1 = "https://base.gateway.tenderly.co/";
+const FB2 = "https://base.api.pocket.network/";
+const FALLBACKS =
+  "https://base.gateway.tenderly.co,https://base.api.pocket.network";
+
+type RouteBehavior =
+  "ok" | "network" | number | { rpcError: { code: number; message: string } };
+
+/** One fake fetch that routes by URL; "ok" delegates to chainFetch. */
+function routedFetch(
+  payTo: string,
+  routes: Record<string, RouteBehavior>,
+  chainOpts: ChainOpts = {},
+  failOnlyMethod?: string
+) {
+  const chain = chainFetch(payTo, chainOpts);
+  const seen: Array<{ url: string; method: string }> = [];
+  const impl = vi.fn(
+    async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      const method = (JSON.parse(String(init?.body)) as { method: string })
+        .method;
+      seen.push({ url: u, method });
+      const b = routes[u] ?? "ok";
+      const applies = failOnlyMethod === undefined || failOnlyMethod === method;
+      if (b === "ok" || !applies)
+        return (chain.impl as unknown as typeof fetch)(url, init);
+      if (b === "network") throw new TypeError("fetch failed");
+      if (typeof b === "number")
+        return new Response("blocked", {
+          status: b,
+          headers: { "x-secret-header": "should-never-be-logged" },
+        });
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, error: b.rpcError }),
+        {
+          status: 200,
+        }
+      );
+    }
+  );
+  const urls = (u: string) => seen.filter(c => c.url === u);
+  return { impl: impl as unknown as typeof fetch, spy: impl, seen, urls };
+}
+
+async function fallbackCall(
+  routes: Record<string, RouteBehavior>,
+  o: {
+    chain?: ChainOpts;
+    env?: Partial<ReceiptEnv>;
+    failOnlyMethod?: string;
+  } = {}
+) {
+  const { env } = await configuredEnv({
+    RECEIPT_RPC_FALLBACK_URLS: FALLBACKS,
+    ...(o.env ?? {}),
+  });
+  const me = owner();
+  const net = routedFetch(me.address, routes, o.chain ?? {}, o.failOnlyMethod);
+  const settle = okSettle();
+  const store = kvStub();
+  const res = (await tryHandleX402Receipt(
+    post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+    env,
+    { fetchImpl: net.impl, now: NOW, settle, replayStore: store }
+  ))!;
+  return { res, net, settle, store };
+}
+
+function firstBatch(calls: Array<{ method: string }>) {
+  return ["eth_getTransactionReceipt", "eth_blockNumber", "eth_chainId"].every(
+    m => calls.some(c => c.method === m)
+  );
+}
+
+function warnSpy() {
+  return vi.spyOn(console, "warn").mockImplementation(() => undefined);
+}
+
+describe("CD-35 follow-up: ordered RECEIPT_RPC_FALLBACK_URLS", () => {
+  it("1. unknown tx, primary HTTP 403: fallback 1 answers 'not found'; fallback 2 never called", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net } = await fallbackCall(
+        { [PRIMARY_RPC]: 403 },
+        {
+          chain: { receipt: "none" },
+          failOnlyMethod: "eth_getTransactionReceipt",
+        }
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as any;
+      expect(body.receipt.payload.verdict).toBe("not found");
+      expect(body.receipt.payload.source.rpc).toBe("base.gateway.tenderly.co");
+      expect(firstBatch(net.urls(PRIMARY_RPC))).toBe(true);
+      expect(firstBatch(net.urls(FB1))).toBe(true);
+      expect(net.urls(FB2)).toHaveLength(0);
+      const stages = warn.mock.calls.map(
+        c => (JSON.parse(String(c[0])) as { stage: string }).stage
+      );
+      expect(stages).toEqual(["primary_failed"]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("2. primary network error, fallback 1 HTTP 429: fallback 2 serves the read", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net } = await fallbackCall(
+        { [PRIMARY_RPC]: "network", [FB1]: 429 },
+        { chain: { receipt: "none" } }
+      );
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).receipt.payload.source.rpc).toBe(
+        "base.api.pocket.network"
+      );
+      expect(firstBatch(net.urls(FB2))).toBe(true);
+      const stages = warn.mock.calls.map(
+        c => (JSON.parse(String(c[0])) as { stage: string }).stage
+      );
+      expect(stages).toEqual(["primary_failed", "fallback_failed"]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("3. found settled tx, primary fails: every non-logs read on fallback 1, eth_getLogs only on the logs RPC", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net } = await fallbackCall({ [PRIMARY_RPC]: 503 });
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).receipt.payload.source.rpc).toBe(
+        "base.gateway.tenderly.co"
+      );
+      const onFb1 = net.urls(FB1).map(c => c.method);
+      for (const m of [
+        "eth_getTransactionReceipt",
+        "eth_getTransactionByHash",
+        "eth_getBlockByNumber",
+        "eth_blockNumber",
+        "eth_chainId",
+      ])
+        expect(onFb1).toContain(m);
+      expect(onFb1).not.toContain("eth_getLogs");
+      const logs = net.seen.filter(c => c.method === "eth_getLogs");
+      expect(logs.length).toBeGreaterThan(0);
+      expect(logs.every(c => c.url === LOGS_RPC)).toBe(true);
+      // Primary only saw the first batch (second batch never ran there).
+      expect(net.urls(PRIMARY_RPC).map(c => c.method)).not.toContain(
+        "eth_getTransactionByHash"
+      );
+      expect(net.urls(FB2)).toHaveLength(0);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("4. primary 'not found' (null receipt) is a valid answer: fallback never called, no warning", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net } = await fallbackCall(
+        {},
+        { chain: { receipt: "none" } }
+      );
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).receipt.payload.verdict).toBe(
+        "not found"
+      );
+      expect(net.urls(FB1)).toHaveLength(0);
+      expect(net.urls(FB2)).toHaveLength(0);
+      expect(net.seen.every(c => c.url === PRIMARY_RPC)).toBe(true);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("5. all RPCs fail: 503 chain_read_unavailable, not settled, replay marker released, all_failed warning", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net, settle, store } = await fallbackCall({
+        [PRIMARY_RPC]: 403,
+        [FB1]: "network",
+        [FB2]: 502,
+      });
+      expect(res.status).toBe(503);
+      expect((await res.json()) as any).toEqual({
+        error: "chain_read_unavailable",
+        settled: false,
+      });
+      expect(settle).not.toHaveBeenCalled();
+      expect(store.m.size).toBe(0);
+      expect(net.urls(PRIMARY_RPC).length).toBeGreaterThan(0);
+      expect(net.urls(FB1).length).toBeGreaterThan(0);
+      expect(net.urls(FB2).length).toBeGreaterThan(0);
+      const logged = warn.mock.calls.map(
+        c => JSON.parse(String(c[0])) as Record<string, unknown>
+      );
+      expect(logged.map(l => l.stage)).toEqual([
+        "primary_failed",
+        "fallback_failed",
+        "all_failed",
+      ]);
+      const last = logged[2];
+      expect(last).toMatchObject({
+        event: "x402_receipt_chain_read_error",
+        rpcHost: "base.api.pocket.network",
+        httpStatus: 502,
+        errorName: "ChainReadError",
+        reason: "http_error",
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("5b. all fail and no fallback configured: unchanged single-RPC 503 with one all_failed warning", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net, store } = await fallbackCall(
+        { [PRIMARY_RPC]: 502 },
+        { env: { RECEIPT_RPC_FALLBACK_URLS: undefined } }
+      );
+      expect(res.status).toBe(503);
+      expect(store.m.size).toBe(0);
+      expect(net.seen.every(c => c.url === PRIMARY_RPC)).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(
+        (JSON.parse(String(warn.mock.calls[0][0])) as { stage: string }).stage
+      ).toBe("all_failed");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("5c. a wrong-chain primary (not_base) falls back; not_base is logged with host only", async () => {
+    const warn = warnSpy();
+    try {
+      const me = owner();
+      const { env } = await configuredEnv({
+        RECEIPT_RPC_FALLBACK_URLS: FALLBACKS,
+      });
+      const wrong = chainFetch(me.address, { receipt: "none", chainId: "0x1" });
+      const good = chainFetch(me.address, { receipt: "none" });
+      const impl = vi.fn(
+        async (url: string | URL | Request, init?: RequestInit) =>
+          String(url) === PRIMARY_RPC
+            ? (wrong.impl as unknown as typeof fetch)(url, init)
+            : (good.impl as unknown as typeof fetch)(url, init)
+      );
+      const res = (await tryHandleX402Receipt(
+        post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+        env,
+        {
+          fetchImpl: impl as unknown as typeof fetch,
+          now: NOW,
+          settle: okSettle(),
+          replayStore: kvStub(),
+        }
+      ))!;
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).receipt.payload.source.rpc).toBe(
+        "base.gateway.tenderly.co"
+      );
+      expect(JSON.parse(String(warn.mock.calls[0][0]))).toMatchObject({
+        stage: "primary_failed",
+        rpcHost: "mainnet.base.org",
+        method: "eth_chainId",
+        reason: "not_base",
+        httpStatus: null,
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("6. log sanitation: exact key set, no hex hashes/addresses, headers, payment header or full URL", async () => {
+    const warn = warnSpy();
+    try {
+      const hash64 = "0x" + "ab".repeat(32);
+      const addr40 = "0x" + "cd".repeat(20);
+      const header = paymentHeader();
+      const me = owner();
+      const { env } = await configuredEnv({
+        RECEIPT_RPC_FALLBACK_URLS: FALLBACKS,
+      });
+      const chain = chainFetch(me.address, { receipt: "none" });
+      const impl = vi.fn(
+        async (url: string | URL | Request, init?: RequestInit) => {
+          if (String(url) === PRIMARY_RPC)
+            return new Response(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                error: {
+                  code: -32000,
+                  message: "tx " + hash64 + " from " + addr40,
+                },
+              }),
+              { status: 200, headers: { "x-secret-header": "s3cret" } }
+            );
+          return (chain.impl as unknown as typeof fetch)(url, init);
+        }
+      );
+      const res = (await tryHandleX402Receipt(
+        post(signedBody(me.sk, me.address), { "X-PAYMENT": header }),
+        env,
+        {
+          fetchImpl: impl as unknown as typeof fetch,
+          now: NOW,
+          settle: okSettle(),
+          replayStore: kvStub(),
+        }
+      ))!;
+      expect(res.status).toBe(200);
+      expect(warn).toHaveBeenCalled();
+      const allowed = [
+        "errorName",
+        "event",
+        "httpStatus",
+        "message",
+        "method",
+        "reason",
+        "rpcErrorCode",
+        "rpcHost",
+        "stage",
+      ];
+      for (const call of warn.mock.calls) {
+        expect(call).toHaveLength(1);
+        const line = String(call[0]);
+        const parsedLine = JSON.parse(line) as Record<string, unknown>;
+        expect(Object.keys(parsedLine).sort()).toEqual(allowed);
+        expect(parsedLine).toMatchObject({
+          event: "x402_receipt_chain_read_error",
+          rpcHost: "mainnet.base.org",
+          reason: "rpc_error",
+          rpcErrorCode: -32000,
+          httpStatus: 200,
+        });
+        expect(line).not.toMatch(/0x[0-9a-fA-F]{40,}/);
+        expect(line).not.toContain(hash64);
+        expect(line).not.toContain(addr40);
+        expect(line).not.toContain(header);
+        expect(line).not.toContain(TX);
+        expect(line).not.toContain(me.address);
+        expect(line).not.toContain(me.address.toLowerCase());
+        expect(line).not.toMatch(/x-secret-header|s3cret|https?:\/\//i);
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("6b. logChainReadError masks long hex and URLs, truncates to 120 chars, nulls fields for a non-ChainReadError", () => {
+    const warn = warnSpy();
+    try {
+      logChainReadError(
+        new Error(
+          "boom 0x" +
+            "ef".repeat(32) +
+            " https://rpc.example/v1/KEY123 " +
+            "x".repeat(300)
+        ),
+        "all_failed"
+      );
+      const line = String(warn.mock.calls[0][0]);
+      const j = JSON.parse(line) as Record<string, unknown>;
+      expect((j.message as string).length).toBeLessThanOrEqual(120);
+      expect(j.message).toContain("boom 0x…");
+      expect(line).not.toMatch(/0x[0-9a-fA-F]{40,}/);
+      expect(line).not.toContain("KEY123");
+      expect(j).toMatchObject({
+        event: "x402_receipt_chain_read_error",
+        stage: "all_failed",
+        errorName: "Error",
+        rpcHost: null,
+        method: null,
+        httpStatus: null,
+        rpcErrorCode: null,
+        reason: null,
+      });
+      const ce = new ChainReadError("eth_chainId: not_base", {
+        method: "eth_chainId",
+        rpcHost: "mainnet.base.org",
+        reason: "not_base",
+      });
+      expect(ce.name).toBe("ChainReadError");
+      expect(ce.info.reason).toBe("not_base");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("7. an invalid fallback entry is rejected with 503 before any chain read or replay claim", async () => {
+    for (const bad of [
+      "http://insecure.example",
+      "https://ok.example,not a url",
+    ]) {
+      const { env } = await configuredEnv({ RECEIPT_RPC_FALLBACK_URLS: bad });
+      const me = owner();
+      const chain = chainFetch(me.address);
+      const settle = okSettle();
+      const store = kvStub();
+      const put = vi.spyOn(store, "put");
+      const res = (await tryHandleX402Receipt(
+        post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+        env,
+        { fetchImpl: chain.impl, now: NOW, settle, replayStore: store }
+      ))!;
+      expect(res.status).toBe(503);
+      expect((await res.json()) as any).toEqual({
+        error: "chain_read_unavailable",
+        settled: false,
+      });
+      expect(chain.spy).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+      expect(store.m.size).toBe(0);
+      expect(settle).not.toHaveBeenCalled();
+    }
+  });
+
+  it("8. receiptRpcFallbackUrls: unset/blank -> [], dedupes, drops the primary, caps at 2, rejects non-https", () => {
+    expect(receiptRpcFallbackUrls(undefined)).toEqual([]);
+    expect(receiptRpcFallbackUrls("")).toEqual([]);
+    expect(receiptRpcFallbackUrls("  ,  ")).toEqual([]);
+    expect(receiptRpcFallbackUrls(FALLBACKS)).toEqual([FB1, FB2]);
+    expect(
+      receiptRpcFallbackUrls(
+        "https://mainnet.base.org, https://a.example, https://a.example/ ,https://b.example,https://c.example",
+        "https://mainnet.base.org/"
+      )
+    ).toEqual(["https://a.example/", "https://b.example/"]);
+    expect(receiptRpcFallbackUrls("http://x.example")).toBeNull();
+    expect(receiptRpcFallbackUrls("https://a.example,nope")).toBeNull();
+  });
+
+  it("8b. unset RECEIPT_RPC_FALLBACK_URLS: a primary failure behaves exactly like before (503, one RPC only)", async () => {
+    const warn = warnSpy();
+    try {
+      const { res, net, settle } = await fallbackCall(
+        { [PRIMARY_RPC]: 403 },
+        { env: { RECEIPT_RPC_FALLBACK_URLS: "" } }
+      );
+      expect(res.status).toBe(503);
+      expect(settle).not.toHaveBeenCalled();
+      expect(net.seen.every(c => c.url === PRIMARY_RPC)).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("9. wrangler.toml pins the two fallbacks and keeps the primary and logs RPC pins", () => {
+    const toml = readFileSync(
+      join(import.meta.dirname, "..", "wrangler.toml"),
+      "utf8"
+    );
+    expect(toml).toMatch(
+      /^RECEIPT_RPC_FALLBACK_URLS = "https:\/\/base\.gateway\.tenderly\.co,https:\/\/base\.api\.pocket\.network"$/m
+    );
+    expect(toml).toMatch(/^RECEIPT_RPC_URL = "https:\/\/mainnet\.base\.org"$/m);
+    expect(toml).toMatch(
+      /^RECEIPT_LOGS_RPC_URL = "https:\/\/base-rpc\.publicnode\.com"$/m
+    );
+    expect(toml).toMatch(/^FEATURE_ENABLED = "false"$/m);
+    expect(toml).toMatch(/^READINESS_SIGNING_ENABLED = "false"$/m);
+  });
+});
+
 describe("OpenAPI", () => {
   it("GET /openapi.json documents POST /api/x402/receipt with x-payment-info and full schemas", async () => {
     const res = (await tryHandleX402(
@@ -1283,5 +1764,576 @@ describe("gate fixes (Research #2849)", () => {
     expect(res.status).toBe(413);
     expect(sent).toBeLessThan(64);
     expect(settle).not.toHaveBeenCalled();
+  });
+});
+
+import {
+  createPrivateKey,
+  createPublicKey,
+  verify as nodeVerify,
+} from "node:crypto";
+
+// ---------------------------------------------------- Lane C: CDP Bazaar
+
+const CDP_SETTLE_URL = "https://api.cdp.coinbase.com/platform/v2/x402/settle";
+const RESOURCE = "https://authichain.com/api/x402/receipt";
+const RESEARCH_DESCRIPTION =
+  "Ed25519-signed JWS receipt for one Base USDC payment to your own x402 payTo ($0.01 / 10000 atomic per call, no subscription). Requires EIP-191 personal_sign proof of payTo control; reads public Base chain data before charging. Returns a JWS verifiable at https://authichain.com/.well-known/jwks.json with up to 7 checks, 4 verdicts (settled, not found, mismatch, observed onchain pattern), and does_not_prove limits: states chain facts only, not buyer independence, service delivery, or identity.";
+const RESEARCH_TAGS = ["receipt", "x402", "verification", "base", "usdc"];
+const SETTLE_TX = "0x" + "ef".repeat(32);
+
+async function cdpEd25519() {
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array(
+    (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer
+  );
+  const seed = pkcs8.subarray(pkcs8.byteLength - 32);
+  return {
+    secret: Buffer.from(seed).toString("base64"),
+    publicKey: pair.publicKey,
+  };
+}
+
+async function cdpEc(format: "pkcs8" | "sec1") {
+  const pair = (await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"]
+  )) as CryptoKeyPair;
+  const jwk = (await crypto.subtle.exportKey(
+    "jwk",
+    pair.privateKey
+  )) as JsonWebKey;
+  const key = createPrivateKey({ key: jwk as any, format: "jwk" });
+  const pem =
+    format === "pkcs8"
+      ? (key.export({ type: "pkcs8", format: "pem" }) as string)
+      : (key.export({ type: "sec1", format: "pem" }) as string);
+  return {
+    secret: pem,
+    publicKey: pair.publicKey,
+    nodePublic: createPublicKey(key),
+  };
+}
+
+type CdpCall = { url: string; init: RequestInit };
+
+function cdpFetchStub(
+  reply: () => Response = () =>
+    new Response(
+      JSON.stringify({
+        success: true,
+        transaction: SETTLE_TX,
+        network: "eip155:8453",
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    )
+) {
+  const calls: CdpCall[] = [];
+  const impl = vi.fn(
+    async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return reply();
+    }
+  );
+  return { impl: impl as unknown as typeof fetch, calls, spy: impl };
+}
+
+async function cdpPaidCall(o: {
+  creds?: Record<string, string>;
+  payment?: Record<string, unknown>;
+  reply?: () => Response;
+  chain?: ChainOpts;
+}) {
+  const { env } = await configuredEnv(o.creds ?? {});
+  const me = owner();
+  const chain = chainFetch(me.address, o.chain ?? {});
+  const cdp = cdpFetchStub(o.reply);
+  const store = kvStub();
+  const res = (await tryHandleX402Receipt(
+    post(signedBody(me.sk, me.address), {
+      "PAYMENT-SIGNATURE": paymentHeader(o.payment ?? {}),
+    }),
+    env,
+    {
+      fetchImpl: chain.impl,
+      cdpFetch: cdp.impl,
+      now: NOW,
+      replayStore: store,
+    }
+  ))!;
+  return { res, chain, cdp, env, store };
+}
+
+function decodeJwt(auth: string) {
+  const token = auth.replace(/^Bearer /, "");
+  const [h, p, s] = token.split(".");
+  return {
+    signingInput: Buffer.from(h + "." + p),
+    header: JSON.parse(Buffer.from(b64urlDecode(h)).toString("utf8")),
+    claims: JSON.parse(Buffer.from(b64urlDecode(p)).toString("utf8")),
+    sig: Buffer.from(b64urlDecode(s)),
+  };
+}
+
+describe("Lane C: Receipt 402 discovery metadata (Research-passed 7688ffab)", () => {
+  it("uses the Research-passed description, serviceName and tags, and keeps schema.properties", async () => {
+    const { env } = await configuredEnv();
+    const res = (await tryHandleX402Receipt(post({}), env))!;
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as any;
+    expect(RECEIPT_DESCRIPTION).toBe(RESEARCH_DESCRIPTION);
+    // F1054-1: CDP caps resource.description at 500 chars.
+    expect(RECEIPT_DESCRIPTION.length).toBe(496);
+    expect(RECEIPT_DESCRIPTION.length).toBeLessThanOrEqual(500);
+    expect(String(body.resource.description).length).toBeLessThanOrEqual(500);
+    // F1054-3: CDP Bazaar keeps at most 5 tags.
+    expect(body.resource.tags).toHaveLength(5);
+    expect(body.resource.tags.length).toBeLessThanOrEqual(5);
+    expect(body.resource.tags).not.toContain("payment-safety");
+    expect(body.resource).toMatchObject({
+      url: RESOURCE,
+      description: RESEARCH_DESCRIPTION,
+      mimeType: "application/json",
+      serviceName: "AuthiChain x402 Receipt",
+      tags: RESEARCH_TAGS,
+    });
+    expect(RECEIPT_SERVICE_NAME).toBe("AuthiChain x402 Receipt");
+    const bazaar = body.extensions.bazaar;
+    expect(bazaar.schema.properties.input.properties.body).toEqual(
+      receiptInputSchema()
+    );
+    expect(bazaar.schema.properties.output.properties.example).toEqual(
+      receiptOutputSchema()
+    );
+    expect(validate(bazaar.schema, bazaar.info)).toEqual([]);
+    const header = res.headers.get("PAYMENT-REQUIRED")!;
+    expect(header.length).toBeLessThan(16 * 1024);
+    expect(JSON.parse(Buffer.from(header, "base64").toString("utf8"))).toEqual(
+      body
+    );
+  });
+});
+
+describe("Lane C: Receipt settles through the Coinbase CDP facilitator", () => {
+  it("posts a v2 settle to CDP with a JWT bound to POST /platform/v2/x402/settle (Ed25519 key)", async () => {
+    const k = await cdpEd25519();
+    const { res, cdp } = await cdpPaidCall({
+      creds: {
+        CDP_API_KEY_ID: "test-cdp-key-id",
+        CDP_API_KEY_SECRET: k.secret,
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(cdp.calls).toHaveLength(1);
+    expect(cdp.calls[0].url).toBe(CDP_SETTLE_URL);
+    expect(cdp.calls[0].init.method).toBe("POST");
+    const headers = cdp.calls[0].init.headers as Record<string, string>;
+    const jwt = decodeJwt(headers.Authorization);
+    expect(jwt.header).toMatchObject({
+      alg: "EdDSA",
+      kid: "test-cdp-key-id",
+      typ: "JWT",
+    });
+    expect(jwt.header.nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(jwt.claims).toMatchObject({
+      sub: "test-cdp-key-id",
+      iss: "cdp",
+      uris: ["POST api.cdp.coinbase.com/platform/v2/x402/settle"],
+    });
+    expect(jwt.claims.exp - jwt.claims.nbf).toBe(120);
+    expect(
+      await crypto.subtle.verify(
+        { name: "Ed25519" },
+        k.publicKey,
+        jwt.sig,
+        jwt.signingInput
+      )
+    ).toBe(true);
+    const body = (await res.json()) as any;
+    expect(body.settlement.txHash).toBe(SETTLE_TX);
+  });
+
+  for (const format of ["pkcs8", "sec1"] as const) {
+    it(
+      "signs the CDP JWT with an EC P-256 " + format + " PEM secret (ES256)",
+      async () => {
+        const k = await cdpEc(format);
+        const { res, cdp } = await cdpPaidCall({
+          creds: {
+            CDP_API_KEY_ID: "ec-key-id",
+            CDP_API_KEY_SECRET: k.secret.replace(/\n/g, "\\n"),
+          },
+        });
+        expect(res.status).toBe(200);
+        const headers = cdp.calls[0].init.headers as Record<string, string>;
+        const jwt = decodeJwt(headers.Authorization);
+        expect(jwt.header.alg).toBe("ES256");
+        expect(jwt.sig.byteLength).toBe(64);
+        expect(
+          nodeVerify(
+            "sha256",
+            jwt.signingInput,
+            { key: k.nodePublic, dsaEncoding: "ieee-p1363" },
+            jwt.sig
+          )
+        ).toBe(true);
+      }
+    );
+  }
+
+  it("includes outputSchema (= bazaar.info) in paymentRequirements and v2 CAIP-2 requirements", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+    });
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    expect(sent.x402Version).toBe(2);
+    expect(sent.paymentRequirements).toMatchObject({
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "10000",
+      asset: BASE_USDC_ASSET,
+      payTo: TREASURY,
+      maxTimeoutSeconds: 60,
+    });
+    expect(sent.paymentRequirements.outputSchema).toEqual(
+      sent.paymentPayload.extensions.bazaar.info
+    );
+    expect(sent.paymentRequirements.outputSchema.input).toMatchObject({
+      type: "http",
+      method: "POST",
+    });
+  });
+
+  it("attaches server-side extensions.bazaar when the client omits it, with the Research-passed copy and schema.properties", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+    });
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    const bazaar = sent.paymentPayload.extensions.bazaar;
+    expect(bazaar).toBeTruthy();
+    expect(bazaar.schema.properties.input.properties.body).toEqual(
+      receiptInputSchema()
+    );
+    expect(bazaar.schema.properties.output.properties.example).toEqual(
+      receiptOutputSchema()
+    );
+    expect(
+      String(sent.paymentPayload.resource.description).length
+    ).toBeLessThanOrEqual(500);
+    expect(sent.paymentPayload.resource.tags).toHaveLength(5);
+    expect(sent.paymentPayload.resource).toMatchObject({
+      url: RESOURCE,
+      description: RESEARCH_DESCRIPTION,
+      serviceName: "AuthiChain x402 Receipt",
+      tags: RESEARCH_TAGS,
+    });
+    expect(sent.paymentPayload.payload.authorization.from).toBe(BUYER);
+  });
+
+  it("never lets a client-supplied bazaar, resource or extension replace the server discovery metadata", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+      payment: {
+        resource: { url: "https://evil.example/other", description: "spoof" },
+        extensions: {
+          bazaar: { info: { input: { type: "http", method: "GET" } } },
+          other: { keep: true },
+        },
+      },
+    });
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    expect(sent.paymentPayload.resource.url).toBe(RESOURCE);
+    expect(sent.paymentPayload.resource.description).toBe(RESEARCH_DESCRIPTION);
+    expect(
+      sent.paymentPayload.extensions.bazaar.schema.properties
+    ).toBeTruthy();
+    expect(sent.paymentPayload.extensions.bazaar.info.input.method).toBe(
+      "POST"
+    );
+    expect(sent.paymentPayload.extensions.other).toEqual({ keep: true });
+  });
+
+  it("leaves the shared X402_FACILITATOR_URL and PayAI path untouched", async () => {
+    const k = await cdpEd25519();
+    const before = process.env.X402_FACILITATOR_URL;
+    process.env.X402_FACILITATOR_URL = "https://facilitator.payai.network";
+    const globalFetch = vi.spyOn(globalThis, "fetch");
+    try {
+      const { res, cdp, env } = await cdpPaidCall({
+        creds: {
+          CDP_API_KEY_ID: "id",
+          CDP_API_KEY_SECRET: k.secret,
+          X402_FACILITATOR_URL: "https://facilitator.payai.network",
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(cdp.calls.map(c => c.url)).toEqual([CDP_SETTLE_URL]);
+      expect(globalFetch).not.toHaveBeenCalled();
+      expect(process.env.X402_FACILITATOR_URL).toBe(
+        "https://facilitator.payai.network"
+      );
+      expect(env.X402_FACILITATOR_URL).toBe(
+        "https://facilitator.payai.network"
+      );
+    } finally {
+      globalFetch.mockRestore();
+      if (before === undefined) delete process.env.X402_FACILITATOR_URL;
+      else process.env.X402_FACILITATOR_URL = before;
+    }
+  });
+
+  it("fails closed (503 receipt_cdp_not_configured) when CDP credentials are missing: no chain read, no settle, no PayAI fallback", async () => {
+    for (const creds of [
+      {},
+      { CDP_API_KEY_ID: "id" },
+      { CDP_API_KEY_SECRET: "c2VjcmV0" },
+      {
+        X402_FACILITATOR_URL: "https://facilitator.payai.network",
+        PAYAI_API_KEY_ID: "payai-id",
+      },
+    ]) {
+      const { res, chain, cdp } = await cdpPaidCall({ creds });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({
+        error: "receipt_cdp_not_configured",
+        settled: false,
+      });
+      expect(chain.spy).not.toHaveBeenCalled();
+      expect(cdp.spy).not.toHaveBeenCalled();
+    }
+  });
+
+  it("still serves the unpaid 402 quote when CDP credentials are missing", async () => {
+    const { env } = await configuredEnv();
+    const res = (await tryHandleX402Receipt(post({}), env))!;
+    expect(res.status).toBe(402);
+  });
+
+  it("fails closed when the CDP secret is malformed: 503 before replay claim, chain read or settle (F1054-4)", async () => {
+    const { res, cdp, chain, store } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: "not-a-key" },
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: "receipt_cdp_credentials_invalid",
+      settled: false,
+    });
+    expect(chain.spy).not.toHaveBeenCalled();
+    expect(cdp.spy).not.toHaveBeenCalled();
+    expect(store.m.size).toBe(0);
+  });
+
+  it("fails closed when CDP rejects the settle (HTTP error)", async () => {
+    const k = await cdpEd25519();
+    const { res } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+      reply: () =>
+        new Response(JSON.stringify({ errorReason: "unauthorized" }), {
+          status: 401,
+        }),
+    });
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as any;
+    expect(body.error).toBe("settlement_failed");
+    expect(body.reason).toBe("facilitator_http_401:unauthorized");
+    expect(body.receipt).toBeUndefined();
+  });
+
+  it("fails closed when CDP answers success:false or settlement_pending", async () => {
+    const k = await cdpEd25519();
+    for (const reply of [
+      { success: false, errorReason: "insufficient_funds" },
+      { success: true, errorReason: "settlement_pending" },
+      { success: true },
+    ]) {
+      const { res } = await cdpPaidCall({
+        creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+        reply: () => new Response(JSON.stringify(reply), { status: 200 }),
+      });
+      expect(res.status).toBe(402);
+      const body = (await res.json()) as any;
+      expect(body.error).toBe("settlement_failed");
+      expect(body.receipt).toBeUndefined();
+    }
+  });
+
+  it("builds the same CDP body through receiptCdpSettleBody for a v1 client payload", () => {
+    const v1 = Buffer.from(
+      JSON.stringify({
+        x402Version: 1,
+        scheme: "exact",
+        network: "base",
+        payload: { signature: "0xsig", authorization: { from: BUYER } },
+      })
+    ).toString("base64");
+    const body = receiptCdpSettleBody(v1, RESOURCE, TREASURY) as any;
+    expect(body.x402Version).toBe(2);
+    expect(body.paymentPayload.x402Version).toBe(2);
+    // F1054-2: v1 payloads get a full v2 `accepted` from the server requirement.
+    expect(body.paymentPayload.accepted).toEqual({
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "10000",
+      asset: BASE_USDC_ASSET,
+      payTo: TREASURY,
+      maxTimeoutSeconds: 60,
+      extra: { name: "USD Coin", version: "2" },
+    });
+    expect(body.paymentPayload.accepted.network).toBe("eip155:8453");
+    expect(body.paymentPayload).not.toHaveProperty("network");
+    expect(body.paymentPayload).not.toHaveProperty("scheme");
+    expect(
+      body.paymentPayload.extensions.bazaar.schema.properties
+    ).toBeTruthy();
+    expect(body.paymentRequirements.outputSchema).toEqual(
+      body.paymentPayload.extensions.bazaar.info
+    );
+    expect(receiptCdpSettleBody("bm90LWpzb24=", RESOURCE, TREASURY)).toBeNull();
+  });
+});
+
+describe("Lane C follow-up: CFA-1054 P3s", () => {
+  it("v2 client payload keeps its accepted fields (network normalized) and has no top-level network", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+    });
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    expect(sent.paymentPayload.accepted).toMatchObject({
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "10000",
+    });
+    expect(sent.paymentPayload).not.toHaveProperty("network");
+  });
+
+  it("a v1 payment header settles end to end through CDP with accepted built server-side", async () => {
+    const k = await cdpEd25519();
+    const { env } = await configuredEnv({
+      CDP_API_KEY_ID: "id",
+      CDP_API_KEY_SECRET: k.secret,
+    });
+    const me = owner();
+    const chain = chainFetch(me.address);
+    const cdp = cdpFetchStub();
+    const v1 = Buffer.from(
+      JSON.stringify({
+        x402Version: 1,
+        scheme: "exact",
+        network: "base",
+        payload: {
+          signature: "0xsig",
+          authorization: {
+            from: BUYER,
+            value: "10000",
+            nonce: "0x" + "77".repeat(32),
+            validBefore: String(Math.floor(NOW.getTime() / 1000) + 300),
+          },
+        },
+      })
+    ).toString("base64");
+    const res = (await tryHandleX402Receipt(
+      post(signedBody(me.sk, me.address), { "X-PAYMENT": v1 }),
+      env,
+      {
+        fetchImpl: chain.impl,
+        cdpFetch: cdp.impl,
+        now: NOW,
+        replayStore: kvStub(),
+      }
+    ))!;
+    expect(res.status).toBe(200);
+    expect(cdp.calls).toHaveLength(1);
+    const sent = JSON.parse(String(cdp.calls[0].init.body));
+    expect(sent.paymentPayload.accepted.network).toBe("eip155:8453");
+    expect(sent.paymentPayload.payload.signature).toBe("0xsig");
+    expect(sent.paymentPayload).not.toHaveProperty("network");
+  });
+
+  it("CDP settle fetch carries an abort timeout signal (F1054-5)", async () => {
+    const k = await cdpEd25519();
+    const { cdp } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+    });
+    expect(cdp.calls[0].init.signal).toBeInstanceOf(AbortSignal);
+    expect(RECEIPT_CDP_TIMEOUT_MS).toBe(15000);
+  });
+
+  it("CDP timeout/abort fails closed: 402, no receipt, replay marker released", async () => {
+    const k = await cdpEd25519();
+    const { res, store } = await cdpPaidCall({
+      creds: { CDP_API_KEY_ID: "id", CDP_API_KEY_SECRET: k.secret },
+      reply: () => {
+        throw new DOMException("The operation was aborted", "TimeoutError");
+      },
+    });
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as any;
+    expect(body.error).toBe("settlement_failed");
+    expect(body.receipt).toBeUndefined();
+    expect(store.m.size).toBe(0);
+  });
+
+  it("CDP failures release the replay marker, so the same proof is not locked out with 409 (F1054-7)", async () => {
+    const k = await cdpEd25519();
+    for (const reply of [
+      () =>
+        new Response(JSON.stringify({ errorReason: "unauthorized" }), {
+          status: 401,
+        }),
+      () =>
+        new Response(JSON.stringify({ success: false, errorReason: "x" }), {
+          status: 200,
+        }),
+      () =>
+        new Response(
+          JSON.stringify({ success: true, errorReason: "settlement_pending" }),
+          { status: 200 }
+        ),
+    ]) {
+      const { env } = await configuredEnv({
+        CDP_API_KEY_ID: "id",
+        CDP_API_KEY_SECRET: k.secret,
+      });
+      const me = owner();
+      const store = kvStub();
+      const proof = paymentHeader();
+      const call = async (cdpReply: () => Response) =>
+        (await tryHandleX402Receipt(
+          post(signedBody(me.sk, me.address), { "PAYMENT-SIGNATURE": proof }),
+          env,
+          {
+            fetchImpl: chainFetch(me.address).impl,
+            cdpFetch: cdpFetchStub(cdpReply).impl,
+            now: NOW,
+            replayStore: store,
+          }
+        ))!;
+      const first = await call(reply);
+      expect(first.status).toBe(402);
+      expect(store.m.size).toBe(0);
+      const retry = await call(
+        () =>
+          new Response(
+            JSON.stringify({ success: true, transaction: SETTLE_TX }),
+            { status: 200 }
+          )
+      );
+      expect(retry.status).toBe(200);
+    }
+  });
+
+  it("OpenAPI POST 503 text lists the CDP fail-closed errors (F1054-6)", () => {
+    const paths = receiptOpenApiPaths() as any;
+    const text = paths[RECEIPT_PATH].post.responses["503"].description;
+    expect(text).toContain("receipt_cdp_not_configured");
+    expect(text).toContain("receipt_cdp_credentials_invalid");
   });
 });
