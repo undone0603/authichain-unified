@@ -76,22 +76,23 @@ describe("agentz-tunnel-bringup.yml gh secret set", () => {
     expect(yml).toMatch(/skipped OPENCLAW_GATEWAY_URL/);
   });
 
-  it("refuses to bind claw when the resolved AGENT_SECRET file is empty", () => {
+  it("binds only distinct bridge/read/run secrets to Claw", () => {
     const yml = readFileSync(workflowPath, "utf8");
-    const start = yml.indexOf(
-      "- name: Put AGENTZ_API_URL + AGENTZ_API_KEY on authichain-openclaw"
-    );
+    const start = yml.indexOf("- name: Bind bridge key and scoped AgentZ upstream keys on authichain-openclaw");
     expect(start).toBeGreaterThan(-1);
     const rest = yml.slice(start);
-    const next = rest.search(/\n      - name: /);
+    const next = rest.search(/\\n      - name: /);
     const step = next === -1 ? rest : rest.slice(0, next);
-    expect(step).toMatch(/\[ ! -s "\$\{?AGENT_SECRET_OUT/);
-    expect(step).toMatch(/resolve-agent-secret\.sh/);
-    expect(step).toContain("AGENT_SECRET: ${{ secrets.AGENT_SECRET }}");
+    expect(step).toContain("AGENTZ_BRIDGE_API_KEY: ${{ secrets.AGENTZ_BRIDGE_API_KEY }}");
+    expect(step).toContain("AGENTZ_API_READ_KEY: ${{ secrets.AGENTZ_API_READ_KEY }}");
+    expect(step).toContain("AGENTZ_API_RUN_KEY: ${{ secrets.AGENTZ_API_RUN_KEY }}");
+    expect(step).not.toContain("secrets.AGENT_SECRET");
+    expect(step).not.toContain("resolve-agent-secret.sh");
+    expect(yml).not.toContain("agentz-agent-secret");
   });
 });
 
-describe("resolve-agent-secret.sh", () => {
+describe("legacy owner-only host master provisioning helper", () => {\n  it("is documented as host-only and never a Claw credential source", () => {\n    const src = readFileSync(resolvePath, "utf8");\n    expect(src).toContain("NOT used by Claw");\n    expect(src).toContain("owner-only");\n    expect(src).toContain("must never supply a Claw Worker credential");\n  });
   it("does not invoke gh with --body-file", () => {
     const src = readFileSync(resolvePath, "utf8");
     expect(src).not.toMatch(/gh secret set[^\n]*--body-file/);
