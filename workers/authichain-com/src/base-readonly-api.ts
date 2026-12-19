@@ -380,7 +380,7 @@ export class BaseReadOnlyClient {
     if (!["in", "out", "both"].includes(direction)) throw new BaseReadError("invalid_direction", "Direction must be in, out, or both.", 400);
     await this.assertBase();
     const padded = topicAddress(address);
-    const filters: unknown[] = [];
+    const filters: Promise<RpcLog[]>[] = [];
     if (direction === "in" || direction === "both") {
       filters.push(this.rpc<RpcLog[]>("eth_getLogs", [{
         address: tokenAddress, fromBlock: blockTag(fromBlock), toBlock: blockTag(toBlock),
