@@ -195,3 +195,33 @@ describe("wording sweep 2026-10-16: tiers and gap report CTAs", () => {
     expect(page).toContain("Add a model — $350");
   });
 });
+
+describe("battery gap-map result opt-in", () => {
+  const page = renderBatteryPassportPage();
+  const start = page.indexOf('id="gap-map"');
+  const end = page.indexOf('id="what-you-get"');
+  const section = page.slice(start, end);
+
+  it("keeps result delivery hidden until the browser has rendered a result", () => {
+    expect(section).toContain('id="gap-map-optin-form" hidden');
+    expect(section).toContain("Email me this gap summary and one practical next step");
+  });
+
+  it("requires an unticked, purpose-specific one-follow-up consent", () => {
+    expect(section).toContain('name="consent" type="checkbox" required');
+    expect(section).toContain("This authorizes one email only");
+    expect(section).toContain("BP-GAP-FOLLOWUP-v2");
+    expect(section).not.toMatch(/name="consent"[^>]*checked/);
+  });
+
+  it("sends only email and versioned minimal summary after form submission", () => {
+    expect(section).toContain('consent: optinForm.elements.namedItem("consent").checked ? "yes" : "no"');
+    expect(section).toContain('consent_version: "BP-GAP-FOLLOWUP-v2"');
+    expect(section).toContain('source: "battery-passport-gap-map"');
+    expect(section).toContain('product_interest: "battery_passport_gap_followup_v1"');
+    expect(section).toContain("consentVersion: \"BP-GAP-FOLLOWUP-v2\"");
+    expect(section).toContain("gapIds: gapIds.slice(0, 20)");
+    expect(section).not.toContain("statedWh: wh");
+    expect(section).not.toContain("model: model");
+  });
+});
