@@ -36,6 +36,12 @@ def probe(monkeypatch, tmp_path):
     registry: dict = {"policy_probe": _wf()}
     monkeypatch.setattr(core_runner, "load_registry", lambda *a, **k: registry)
     monkeypatch.setattr(wf_runner, "AUDIT_LOG_PATH", tmp_path / "runs.jsonl")
+    # These tests isolate the legacy risk/mode policy. Containment admission
+    # is exercised independently in test_owner_delegation and core-containment tests.
+    monkeypatch.setattr(wf_runner, "live_dispatch_denial", lambda *args: None)
+    from agentz.core import owner_delegation
+    monkeypatch.setattr(owner_delegation, "authorize_live_action", lambda *args, **kwargs: "agentz:" + "f"*64)
+    monkeypatch.setattr(owner_delegation, "transition_live_action", lambda *args, **kwargs: None)
     monkeypatch.delenv("AGENTZ_MODE", raising=False)
     monkeypatch.delenv("AGENTZ_PROTOCOL_VETO", raising=False)
     return types.SimpleNamespace(calls=calls, registry=registry, log=tmp_path / "runs.jsonl")
@@ -125,6 +131,8 @@ def test_core_execute_blocks_on_exhausted_budget(
 ):
     if isolate_legacy_gate:
         monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
+        from agentz.core import owner_delegation
+        monkeypatch.setattr(owner_delegation, "authorize_live_action", lambda *args, **kwargs: None)
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
     monkeypatch.setattr(core_runner, "_trigger_notifications", lambda *a: None)
     log = tmp_path / "core.jsonl"
@@ -208,6 +216,8 @@ def test_core_execute_unknown_risk_blocks_before_context_fetcher(
 ):
     if isolate_legacy_gate:
         monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
+        from agentz.core import owner_delegation
+        monkeypatch.setattr(owner_delegation, "authorize_live_action", lambda *args, **kwargs: None)
     calls = []
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
     monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: False))

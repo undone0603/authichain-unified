@@ -1,0 +1,4 @@
+-- Superseded: the replay claim store must NOT live in a separate database.
+-- Apply supabase/migrations/20261212190000_agentz_atomic_action_authorization.sql
+-- to the same Postgres database that owns public.founder_exit_actions.
+-- Do not apply an isolated replay schema or restore consume_delegation_once.

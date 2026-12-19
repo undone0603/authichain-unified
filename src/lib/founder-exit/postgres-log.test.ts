@@ -33,7 +33,7 @@ describe("founder exit replica evidence", () => {
     expect(evidence.dump_restore).toBe("pass");
     expect(evidence.interruption).toBe("pass");
     expect(evidence.final_state).toBe("succeeded");
-    expect(evidence.verification_status).toBe("verified");
+    expect(evidence.verification_status).toBe("observed_unverified");
     expect(evidence.side_effect_applications).toBe(1);
     expect(evidence.duplicate_side_effect).toBe("duplicate");
     expect(evidence.history_rewrite_rejected).toBe(true);
@@ -56,7 +56,7 @@ describe.skipIf(!databaseUrl)("founder exit postgres interruption", () => {
       expect(started.state).toBe("running");
       const finished = await finishInterruptedReplica(pool);
       expect(finished.final_state).toBe("succeeded");
-      expect(finished.verification_status).toBe("verified");
+      expect(finished.verification_status).toBe("observed_unverified");
       expect(finished.reconciled).toBe(1);
       expect(finished.side_effect_applications).toBe(1);
       expect(finished.duplicate_side_effect).toBe("duplicate");

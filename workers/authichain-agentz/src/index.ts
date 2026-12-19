@@ -17,6 +17,8 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  // Must match the immutable source SHA embedded in the container image.
+  AGENTZ_SOURCE_SHA?: string;
 }
 
 export class AgentZContainer extends Container<Env> {

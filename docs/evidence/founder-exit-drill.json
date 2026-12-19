@@ -20,7 +20,7 @@
   "duplicate_side_effects": 1,
   "recovery_outcome": "reconciled_existing_side_effect",
   "final_state": "succeeded",
-  "verification_status": "verified",
+  "verification_status": "observed_unverified",
   "file_restart_applications": 1,
   "revoked_agent_denied": true,
   "replacement_resumed": true,

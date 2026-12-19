@@ -56,6 +56,7 @@ FROM python:3.12-slim
 # Default image user. Host switch often runs as the laptop uid instead;
 # state dirs below are group 0 with g=u so `--group-add 0` can write them.
 ARG AGENTZ_UID=10001
+ARG AGENTZ_BUILD_SOURCE_SHA
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -91,8 +92,20 @@ RUN useradd --create-home --uid ${AGENTZ_UID} --shell /usr/sbin/nologin agentz \
     && chown -R agentz:agentz /opt/ms-playwright /home/agentz
 
 WORKDIR /app
+# The build must bind this image to the exact 40-character Git commit SHA.
+RUN python - <<'EOF'
+import json, os, re
+from pathlib import Path
+sha = os.environ.get("AGENTZ_BUILD_SOURCE_SHA", "")
+assert re.fullmatch(r"[0-9a-f]{40}", sha), "AGENTZ_BUILD_SOURCE_SHA must be the exact Git SHA"
+identity = Path("/app/agentz-build.json")
+identity.write_text(json.dumps({"source_sha": sha}, sort_keys=True) + "\n", encoding="utf-8")
+identity.chmod(0o444)
+EOF
 COPY --chown=agentz:agentz requirements-agentz.txt .
-COPY --chown=agentz:agentz agentz ./agentz
+COPY --chown=root:root agentz ./agentz
+RUN find /app/agentz -type d -exec chmod 0555 {} + \
+    && find /app/agentz -type f -exec chmod 0444 {} +
 # Published bot identities: agentz/core/identity.py reads this (GET /identity).
 # Root-owned and read-only (0444, dirs 0755) so the runtime user cannot edit the roster it serves.
 COPY --chown=root:root workers/authichain-com/src/bot-identities.ts ./workers/authichain-com/src/bot-identities.ts
