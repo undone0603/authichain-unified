@@ -24,10 +24,11 @@ TOOLS = [
 class Server:
     def __init__(self, delay=0.0, fail_first=0, status=503):
         self.delay, self.fail_first, self.status = delay, fail_first, status
-        self.calls, self.inflight, self.max_inflight = [], 0, 0
+        self.calls, self.requests, self.inflight, self.max_inflight = [], [], 0, 0
 
     async def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
+        self.requests.append(body)
         if body["method"] == "tools/list":
             return httpx.Response(200, json={"result": {"tools": TOOLS}})
         self.inflight += 1
@@ -96,6 +97,55 @@ def test_every_gate_refuses_before_the_network(call, code):
     r, calls, stats = run(go())
     assert r.ok is False and r.error == code
     assert calls == [] and stats.refused == 1
+
+
+def test_local_signature_uses_only_local_adapter_without_hosted_mcp():
+    async def fake_check(record, anchor, expected_subject):
+        return {
+            "signature_valid": False,
+            "reason": "signature_invalid",
+            "verdict": "invalid",
+        }
+
+    async def go():
+        s = Server()
+        import agentz.core.signature as signature_module
+        original = signature_module.check_scan_signature
+        signature_module.check_scan_signature = fake_check
+        try:
+            async with executor(s, concurrency=2) as ex:
+                result = await ex.submit(ToolCall(
+                    "agentz.scan.local_signature",
+                    {"record": {"proof": {}}, "anchor": None, "expected_subject": "urn:test:product"},
+                ))
+            return result, s.requests
+        finally:
+            signature_module.check_scan_signature = original
+
+    result, requests = run(go())
+    assert result.ok is True
+    assert result.result["signature_valid"] is False
+    assert requests == []
+
+
+def test_local_signature_rejects_arguments_that_could_trigger_scan_side_effects():
+    async def go():
+        s = Server()
+        async with executor(s) as ex:
+            result = await ex.submit(ToolCall(
+                "agentz.scan.local_signature",
+                {
+                    "record": {"proof": {}},
+                    "anchor": None,
+                    "expected_subject": "urn:test:product",
+                    "wallet": "0xabc",
+                },
+            ))
+        return result, s.requests
+
+    result, requests = run(go())
+    assert result.ok is False and result.error == "invalid_arguments"
+    assert requests == []
 
 
 def test_transient_failures_retry_and_are_counted():

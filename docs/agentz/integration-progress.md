@@ -18,8 +18,8 @@ secrets or sensitive outputs belong here.
 
 | Status | Count | Notes |
 | --- | --- | --- |
-| AVAILABLE | 11 | 7 free hosted MCP tools, the A2A agent card, the on-chain x402 revenue counter, the verify_request workflow, and the settlement proof |
-| INTEGRATION_READY | 4 | Control plane, taskmarket pick, reqbin REST MCP, local /scan verifier (owner pause lifted 2026-12-11; still not executable) |
+| AVAILABLE | 12 | 7 free hosted MCP tools, the A2A agent card, the on-chain x402 revenue counter, the verify_request workflow, the settlement proof, and the isolated local signature adapter (source branch; not deployed) |
+| INTEGRATION_READY | 3 | Control plane, taskmarket pick, reqbin REST MCP |
 | BLOCKED | 4 | Paid x402 verify, paid A2A evidence skill, x402 settlement, Stripe billing |
 | PROPOSED | 3 | StrainChain, GovChain, GS1 resolver. Not yet inspected deeply. |
 
@@ -206,10 +206,20 @@ secrets or sensitive outputs belong here.
   repo: "authichain-unified repo".
 - Lifted: the port 8000 runtime hold, and the owner pause on new
   host-executable verifier/signer features.
-- `agentz.scan.local_signature` (local /scan verifier) moves from BLOCKED to
-  INTEGRATION_READY. It stays `agentz_executable: false`: host-executable
-  capabilities stay non-executable in the registry, and it is not wired as a
-  registry-invocable adapter.
+- The owner-lift commit recorded the authorization boundary, not a
+  production-runtime acceptance. A follow-on feature branch
+  (`feat/agentz-local-signature-adapter-20261211`) wires the one-function
+  `agentz.scan.local_signature` adapter with `agentz_executable: true`.
+- That exception is limited to `check_scan_signature(record, anchor,
+  expected_subject)`: pinned Node 26.15.0 LTS Permission Model, default-deny
+  network access, exact reference-verifier read access, bounded JSON
+  input/output, fixed timeout and heap limit. It does not invoke `POST /scan`,
+  Supabase, QRON rewards, signing, payments or hosted MCP. The protected image
+  workflow now includes the verifier module. Node 26.15.0 is the 2026-12-09
+  security release; verify the published archive SHA-256 in the Docker build.
+- This is source-branch readiness only. The current Port 8000 image has not
+  been rebuilt or deployed from this branch; runtime verification remains a
+  separate operator/reviewer acceptance step.
 - Not changed: the financial rails blockers (paid x402 verify, paid A2A
   evidence skill, x402 settlement, Stripe billing) still need scoped
   authorization and signing authority.
