@@ -26,6 +26,7 @@ import {
 import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
 import { tryHandleX402Receipt } from "./x402-receipt";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
+import { tryHandleAuthorityRoute } from "./authority-routes";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
 import { tryHandleMcp } from "./mcp-routes";
@@ -3219,6 +3220,8 @@ interface Env {
   VERIFY_APP?: { fetch: (request: Request) => Promise<Response> };
   /** authichain-api Worker: public /api/v1/* REST endpoints (api-v1-routes.ts). */
   API_WORKER?: { fetch: (request: Request) => Promise<Response> };
+  /** Operator-controlled Ed25519 reviewer keys; missing/invalid means authority claims HOLD. */
+  AUTHORITY_REVIEWER_KEYS_JSON?: string;
   /** Test-only override. Live default is 4000ms. */
   APP_WORKER_TIMEOUT_MS?: string;
   STRIPE_SECRET_KEY?: string;
@@ -3476,6 +3479,8 @@ async function handleAuthichainCom(
     const appHost = tryHandleAppHost(request);
     if (appHost) return appHost;
     const p = url.pathname;
+    const authorityRoute = await tryHandleAuthorityRoute(request, env);
+    if (authorityRoute) return authorityRoute;
     // Private sample passports: apex host only, answered before any other
     // route so nothing downstream (sitemap, analytics, OG, caching) touches it.
     if (p.startsWith('/x/') && url.hostname === 'authichain.com') {
