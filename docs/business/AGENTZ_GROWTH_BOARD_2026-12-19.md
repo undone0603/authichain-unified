@@ -93,10 +93,11 @@ Public service descriptions establish fit hypotheses only. They do not establish
 No supplier registration, bid, application, account change, or procurement communication has been submitted.
 
 ### Inbound proof-building
-Prepare three small proof assets, each visibly and permanently labelled **SYNTHETIC DEMONSTRATION — NOT CUSTOMER WORK**:
-1. **ITAD evidence reconstruction:** fictional closed case with sample records, chronology, source-to-claim matrix, missing evidence vs confirmed discrepancy, and clear limits.
-2. **MCP/A2A interoperability report:** one local/synthetic endpoint with up to three synthetic tools, discovery/schema/invocation outcomes, reproducible failures, and what the test does not prove.
-3. **DPP evidence map:** a sample product record, source/provenance map, missing fields and limitation statement. Do not imply EU filing, registry access, legal advice, certification, or regulator approval.
+Three synthetic proof assets are now drafted in this branch, each visibly and permanently labelled **SYNTHETIC DEMONSTRATION — NOT CUSTOMER WORK**:
+1. [ITAD evidence reconstruction sample](./SYNTHETIC_ITAD_EVIDENCE_RECONSTRUCTION_SAMPLE.md): fictional closed case, source inventory, chronology, source-to-claim map, missing evidence versus confirmed documentary discrepancy, and explicit limits.
+2. [MCP interoperability review sample](./SYNTHETIC_MCP_INTEROPERABILITY_REPORT_SAMPLE.md): reserved `.invalid` endpoint, simulated discovery/schema/invocation outcomes, test taxonomy and limitations. No real endpoint was contacted.
+3. [DPP evidence map sample](./SYNTHETIC_DPP_EVIDENCE_MAP_SAMPLE.md): fictional product record, provenance map, data gaps, safe claim language and limitations.
+Do not imply EU filing, registry access, legal advice, certification, regulator approval, a real customer, or actual endpoint test results.
 
 Reuse the existing consent-first evidence-sharing rules in `docs/growth/CONSENTED_EVIDENCE_SHARING.md`. No customer names, real serials, confidential documents, endorsements, or screenshots without explicit permission. Do not describe synthetic examples as external acceptance.
 
@@ -149,7 +150,7 @@ Targets are activity quotas for learning and discovery, not forecasts or proof o
 - **Cloudflare:** read-only inspection confirms the production AuthiChain app and existing service paths. The custom MCP edge Worker has a public hostname but binds a D1 database named `authichain-staging-db`; Worker logs/traces are disabled. Keep any use of it as a buyer-facing proof endpoint on HOLD until environment purpose, data boundary and observability are independently verified.
 - **Supabase:** the connected organisation exposes the active `QRON-v2` project and one inactive older project. No Supabase data or schema was changed. No database retirement decision is implied.
 - **Notion:** the connected search returned a restricted-resource / unpaid-plan access error; no Notion content was read or changed. Do not pay to restore it without owner approval.
-- **Automation:** existing paused schedules and deployed Airtable workflows were inspected, not activated or modified. Do not turn old outreach automations on as a shortcut.
+- **Automation:** inventory shows 17 saved ChatGPT schedules: 14 paused and 3 active. The active set is daily “Advance AuthiChain recurring revenue”, hourly “Advance open-agent alliances”, and weekly “Weekly finances update”. The latest revenue run found no qualifying purchase and records that no messages, charges, or CRM changes occurred. The latest alliance run reports independent AMEP/A2A peer-project test evidence, not an AuthiChain customer or live AuthiChain integration; GIV-001 remains HOLD. The two growth prompts are heavily layered and include dated pricing/market snapshots. Schedules were inspected but not modified; no schedule was created or activated. Treat latest dated evidence as authoritative and do not inherit older stale price or prospect claims.
 - **Archived repo `authichain-protocol`:** inspected as historical source only. Its old prospect seeds and CRM TODO are not current buyer evidence. Do not copy its sample enterprise values into the real acquisition pipeline.
 
 ## Next execution order
@@ -157,7 +158,7 @@ Targets are activity quotas for learning and discovery, not forecasts or proof o
 1. Keep Motor City, Coinstore and GTS open for genuine inbound replies; no follow-up into silence.
 2. Do further source/role research on eLake, Tridence and Tech Defenders first because each has an explicit public partner/channel entry point.
 3. Qualify one or two direct ITAD accounts (Michigan Electronic Recycling and High Tech Recycling) for a real exception-case problem; do not pitch a duplicate certificate or routine sanitization report.
-4. Build the ITAD and MCP synthetic samples so a buyer can see a concrete deliverable before agreeing.
+4. Review and refine the three synthetic sample drafts in this branch so a buyer can see concrete deliverables without mistaking them for customer work.
 5. Review the Upwork listing for current availability and written-only acceptance only if the public page becomes accessible; no Connect spend or call.
 6. Verify MiSC eligibility and find one specific relevant SAM.gov opportunity; no registration or bid before the opportunity is credible.
 7. Keep DPP $299/$10 inconsistency and MCP public offer omission as release-gated blockers, not marketing tasks.
