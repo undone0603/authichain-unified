@@ -108,7 +108,7 @@ describe("bind-openclaw-agentz-secrets.sh", () => {
       for (const value of Object.values(scoped)) expect(combined).not.toContain(value);
       const calls = readFileSync(log, "utf8");
       expect(calls).toMatch(/secret put AGENTZ_API_URL --name authichain-openclaw/);
-      expect(calls).toMatch(/secret put AGENTZ_API_KEY --name authichain-openclaw/);
+      expect(calls).toMatch(/secret put AGENTZ_BRIDGE_API_KEY --name authichain-openclaw/);
       expect(calls).toMatch(/secret put AGENTZ_API_READ_KEY --name authichain-openclaw/);
       expect(calls).toMatch(/secret put AGENTZ_API_RUN_KEY --name authichain-openclaw/);
       for (const value of Object.values(scoped)) expect(calls).not.toContain(value);
