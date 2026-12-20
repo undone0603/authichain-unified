@@ -23,17 +23,33 @@ describe("AuthiChain Agent Store", () => {
   it("publishes a bounded catalog with free, paid, and human-reviewed services", async () => {
     const { catalog } = await fixture();
     expect(catalog.status).toBe("limited_live_mvp");
-    expect(catalog.services.map(service => service.service_id)).toContain("seal.verify");
-    expect(catalog.services.map(service => service.service_id)).toContain("mcp.a2a.review.250");
+    expect(catalog.services.map(service => service.service_id)).toContain(
+      "seal.verify"
+    );
+    expect(catalog.services.map(service => service.service_id)).toContain(
+      "mcp.a2a.review.250"
+    );
     expect(catalog.purchaseRules.quotes_are_binding).toBe(false);
     expect(catalog.purchaseRules.budget_is_payment_authorization).toBe(false);
   });
 
   it("quotes each existing x402 tier using canonical prices and atomic units", async () => {
     const { live, catalog } = await fixture();
-    const ping = quoteAgentService({ service_id: "seal.verify", tier: "ping", max_budget_usd: 0.01 }, catalog, live);
-    const verify = quoteAgentService({ service_id: "seal.verify", tier: "verify", max_budget_usd: 0.05 }, catalog, live);
-    const evidence = quoteAgentService({ service_id: "seal.verify", tier: "evidence", max_budget_usd: 0.1 }, catalog, live);
+    const ping = quoteAgentService(
+      { service_id: "seal.verify", tier: "ping", max_budget_usd: 0.01 },
+      catalog,
+      live
+    );
+    const verify = quoteAgentService(
+      { service_id: "seal.verify", tier: "verify", max_budget_usd: 0.05 },
+      catalog,
+      live
+    );
+    const evidence = quoteAgentService(
+      { service_id: "seal.verify", tier: "evidence", max_budget_usd: 0.1 },
+      catalog,
+      live
+    );
     expect(ping.body.price_usd).toBe(0.01);
     expect(ping.body.amount_atomic).toBe("10000");
     expect(verify.body.price_usd).toBe(live.pricePerCall.usd);
@@ -49,12 +65,12 @@ describe("AuthiChain Agent Store", () => {
     const unavailable = quoteAgentService(
       { service_id: "seal.verify" },
       buildAgentStoreCatalog(base),
-      base,
+      base
     );
     const underBudget = quoteAgentService(
       { service_id: "seal.verify", tier: "evidence", max_budget_usd: 0.05 },
       catalog,
-      live,
+      live
     );
     expect(unavailable.body.status).toBe("unavailable");
     expect(unavailable.body.payment_authorized).toBe(false);
@@ -66,7 +82,7 @@ describe("AuthiChain Agent Store", () => {
     const quote = quoteAgentService(
       { service_id: "mcp.a2a.review.250", max_budget_usd: 250 },
       catalog,
-      live,
+      live
     );
     expect(quote.body.status).toBe("manual_acceptance_required");
     expect(quote.body.price_usd).toBe(250);
@@ -80,7 +96,7 @@ describe("AuthiChain Agent Store", () => {
     const quote = quoteAgentService(
       { service_id: "dpp.workspace", max_budget_usd: 299 },
       catalog,
-      live,
+      live
     );
     expect(quote.body.status).toBe("human_checkout_only");
     expect(quote.body.payment_authorized).toBe(false);
@@ -89,10 +105,30 @@ describe("AuthiChain Agent Store", () => {
 
   it("rejects unknown services, tiers, extra terms, and invalid budgets", async () => {
     const { live, catalog } = await fixture();
-    expect(quoteAgentService({ service_id: "unknown" }, catalog, live).isError).toBe(true);
-    expect(quoteAgentService({ service_id: "seal.verify", tier: "rush" }, catalog, live).isError).toBe(true);
-    expect(quoteAgentService({ service_id: "seal.verify", auto_pay: true }, catalog, live).isError).toBe(true);
-    expect(quoteAgentService({ service_id: "seal.verify", max_budget_usd: -1 }, catalog, live).isError).toBe(true);
+    expect(
+      quoteAgentService({ service_id: "unknown" }, catalog, live).isError
+    ).toBe(true);
+    expect(
+      quoteAgentService(
+        { service_id: "seal.verify", tier: "rush" },
+        catalog,
+        live
+      ).isError
+    ).toBe(true);
+    expect(
+      quoteAgentService(
+        { service_id: "seal.verify", auto_pay: true },
+        catalog,
+        live
+      ).isError
+    ).toBe(true);
+    expect(
+      quoteAgentService(
+        { service_id: "seal.verify", max_budget_usd: -1 },
+        catalog,
+        live
+      ).isError
+    ).toBe(true);
   });
 
   it("renders a storefront and serves machine catalog plus quote-only REST", async () => {
@@ -101,7 +137,7 @@ describe("AuthiChain Agent Store", () => {
 
     const catalogResponse = await tryHandleAgentStore(
       new Request("https://authichain.com/.well-known/ai-store.json"),
-      {},
+      {}
     );
     expect(catalogResponse?.status).toBe(200);
 
@@ -109,12 +145,15 @@ describe("AuthiChain Agent Store", () => {
       new Request("https://authichain.com/api/agent-store/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ service_id: "mcp.a2a.review.250", max_budget_usd: 250 }),
+        body: JSON.stringify({
+          service_id: "mcp.a2a.review.250",
+          max_budget_usd: 250,
+        }),
       }),
-      {},
+      {}
     );
     expect(quoteResponse?.status).toBe(200);
-    const quote = await quoteResponse?.json() as Record<string, unknown>;
+    const quote = (await quoteResponse?.json()) as Record<string, unknown>;
     expect(quote.status).toBe("manual_acceptance_required");
   });
 
@@ -123,12 +162,14 @@ describe("AuthiChain Agent Store", () => {
       new Request("https://authichain.com/api/agent-store/quote", {
         method: "POST",
         body: JSON.stringify({ data: "x".repeat(9000) }),
-      }),
+      })
     );
     expect(tooLarge?.status).toBe(413);
 
     const wrongMethod = await tryHandleAgentStore(
-      new Request("https://authichain.com/api/agent-store/catalog", { method: "POST" }),
+      new Request("https://authichain.com/api/agent-store/catalog", {
+        method: "POST",
+      })
     );
     expect(wrongMethod?.status).toBe(405);
   });

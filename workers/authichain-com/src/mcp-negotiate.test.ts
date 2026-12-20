@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { NEGOTIATE_TOOL, NEGOTIABLE_SERVICES, negotiateQuote } from "./mcp-negotiate";
+import {
+  NEGOTIATE_TOOL,
+  NEGOTIABLE_SERVICES,
+  negotiateQuote,
+} from "./mcp-negotiate";
 import { TOOLS, tryHandleMcp } from "./mcp-routes";
 
 const ALL_TEN = [
@@ -18,7 +22,10 @@ const ALL_TEN = [
 function request(method: string, path: string, args?: unknown): Request {
   return new Request(`https://authichain.com${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 42,
@@ -55,20 +62,30 @@ describe("MCP callable negotiate (quote only)", () => {
 
   it("exposes Agent Store discovery and manual quote tools without creating orders", async () => {
     const discover = await tryHandleMcp(
-      request("tools/call", "/mcp", { name: "discover_services", arguments: {} }),
+      request("tools/call", "/mcp", {
+        name: "discover_services",
+        arguments: {},
+      })
     );
     expect(discover?.status).toBe(200);
     const discovered = (await discover!.json()) as {
-      result: { structuredContent: { schema: string; services: Array<{ service_id: string }> } };
+      result: {
+        structuredContent: {
+          schema: string;
+          services: Array<{ service_id: string }>;
+        };
+      };
     };
     expect(discovered.result.structuredContent.schema).toContain("agent-store");
-    expect(discovered.result.structuredContent.services.map(s => s.service_id)).toContain("seal.verify");
+    expect(
+      discovered.result.structuredContent.services.map(s => s.service_id)
+    ).toContain("seal.verify");
 
     const quote = await tryHandleMcp(
       request("tools/call", "/mcp", {
         name: "quote_service",
         arguments: { service_id: "mcp.a2a.review.250", max_budget_usd: 250 },
-      }),
+      })
     );
     expect(quote?.status).toBe(200);
     const quoted = (await quote!.json()) as {
@@ -86,8 +103,15 @@ describe("MCP callable negotiate (quote only)", () => {
   });
 
   it("returns deterministic, non-binding, zero-price quotes for every free tool", () => {
-    for (const service of NEGOTIABLE_SERVICES.filter(name => name !== "verify")) {
-      const args = Object.freeze({ service, mode: "quote_only", currency: "USD", max_budget_usd: 0 });
+    for (const service of NEGOTIABLE_SERVICES.filter(
+      name => name !== "verify"
+    )) {
+      const args = Object.freeze({
+        service,
+        mode: "quote_only",
+        currency: "USD",
+        max_budget_usd: 0,
+      });
       const quote = negotiateQuote(args);
       expect(quote.isError).toBe(false);
       expect(quote.body).toMatchObject({
@@ -121,7 +145,12 @@ describe("MCP callable negotiate (quote only)", () => {
       const response = await tryHandleMcp(
         request("tools/call", "/mcp", {
           name: "negotiate",
-          arguments: { service: "verify", mode: "quote_only", currency: "USD", max_budget_usd: 1 },
+          arguments: {
+            service: "verify",
+            mode: "quote_only",
+            currency: "USD",
+            max_budget_usd: 1,
+          },
         }),
         {
           APP_WORKER: { fetch: appFetch },
@@ -138,7 +167,10 @@ describe("MCP callable negotiate (quote only)", () => {
           isError?: boolean;
         };
       };
-      const quote = JSON.parse(json.result.content[0].text) as Record<string, unknown>;
+      const quote = JSON.parse(json.result.content[0].text) as Record<
+        string,
+        unknown
+      >;
       expect(json.result.isError).toBeUndefined();
       expect(json.result.structuredContent).toEqual(quote);
       expect(quote).toMatchObject({
@@ -180,7 +212,10 @@ describe("MCP callable negotiate (quote only)", () => {
       facilitator: null,
       resource: "https://authichain.com/api/x402",
     });
-    const under = negotiateQuote({ service: "verify", max_budget_usd: 0.01 }, rail);
+    const under = negotiateQuote(
+      { service: "verify", max_budget_usd: 0.01 },
+      rail
+    );
     expect(under.isError).toBe(false);
     expect(under.body).toMatchObject({
       price_usd: 0.05,
@@ -194,21 +229,32 @@ describe("MCP callable negotiate (quote only)", () => {
     const noBudget = negotiateQuote({ service: "verify" }, rail);
     expect(noBudget.body.within_budget).toBeNull();
     const unbound = negotiateQuote({ service: "verify", max_budget_usd: 1 });
-    expect(unbound.body).toMatchObject({ price_usd: null, price_status: "recheck_current_pricing" });
+    expect(unbound.body).toMatchObject({
+      price_usd: null,
+      price_status: "recheck_current_pricing",
+    });
     expect(unbound.body.x402).toBeUndefined();
     const free = negotiateQuote({ service: "verify_record" }, rail);
-    expect(free.body).toMatchObject({ price_usd: 0, status: "non_binding_quote" });
+    expect(free.body).toMatchObject({
+      price_usd: 0,
+      status: "non_binding_quote",
+    });
     expect(free.body.x402).toBeUndefined();
   });
 
   it("omits x402 terms over MCP when the paid seal registry is not bound", async () => {
     const response = await tryHandleMcp(
-      request("tools/call", "/mcp", { name: "negotiate", arguments: { service: "verify" } }),
-      { X402_PAY_TO: "0xabc0000000000000000000000000000000000001" } as NonNullable<
-        Parameters<typeof tryHandleMcp>[1]
-      >
+      request("tools/call", "/mcp", {
+        name: "negotiate",
+        arguments: { service: "verify" },
+      }),
+      {
+        X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
+      } as NonNullable<Parameters<typeof tryHandleMcp>[1]>
     );
-    const json = (await response!.json()) as { result: { structuredContent: Record<string, unknown> } };
+    const json = (await response!.json()) as {
+      result: { structuredContent: Record<string, unknown> };
+    };
     expect(json.result.structuredContent.price_usd).toBeNull();
     expect(json.result.structuredContent.x402).toBeUndefined();
   });
@@ -222,13 +268,22 @@ describe("MCP callable negotiate (quote only)", () => {
       [{ service: "verify_record", mode: "execute" }, "non_binding_only"],
       [{ service: "verify_record", currency: "EUR" }, "currency_not_supported"],
       [{ service: "verify", max_budget_usd: -1 }, "invalid_budget"],
-      [{ service: "verify", max_budget_usd: Number.POSITIVE_INFINITY }, "invalid_budget"],
+      [
+        { service: "verify", max_budget_usd: Number.POSITIVE_INFINITY },
+        "invalid_budget",
+      ],
       [{ service: "verify", max_budget_usd: Number.NaN }, "invalid_budget"],
       [{ service: "verify", max_budget_usd: 1000001 }, "invalid_budget"],
       [{ service: "verify", max_budget_usd: "10" }, "invalid_budget"],
       [{ service: "verify_record", commit: true }, "unsupported_terms"],
-      [{ service: "verify_record", payment_token: "secret" }, "unsupported_terms"],
-      [JSON.parse('{"service":"verify_record","__proto__":{"admin":true}}'), "unsupported_terms"],
+      [
+        { service: "verify_record", payment_token: "secret" },
+        "unsupported_terms",
+      ],
+      [
+        JSON.parse('{"service":"verify_record","__proto__":{"admin":true}}'),
+        "unsupported_terms",
+      ],
     ];
     for (const [args, expected] of invalid) {
       const quote = negotiateQuote(args);

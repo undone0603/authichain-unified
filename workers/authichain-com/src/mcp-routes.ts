@@ -325,21 +325,43 @@ export const TOOLS = [
   },
   {
     name: "discover_services",
-    description: "Free, read-only Agent Store catalog. Lists existing AuthiChain agent services, live x402 availability and terms, free tools, and human-reviewed offers. Does not create an order or authorize payment.",
-    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: { type: "object", additionalProperties: false, properties: {} },
+    description:
+      "Free, read-only Agent Store catalog. Lists existing AuthiChain agent services, live x402 availability and terms, free tools, and human-reviewed offers. Does not create an order or authorize payment.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {},
+    },
   },
   {
     name: "quote_service",
-    description: "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
-    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    description:
+      "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       additionalProperties: false,
       properties: {
         service_id: {
           type: "string",
-          enum: ["seal.verify", "record.verify", "dpp.readiness", "qron.scan", "mcp.a2a.review.250", "dpp.workspace", "qron.starter"],
+          enum: [
+            "seal.verify",
+            "record.verify",
+            "dpp.readiness",
+            "qron.scan",
+            "mcp.a2a.review.250",
+            "dpp.workspace",
+            "qron.starter",
+          ],
         },
         tier: { type: "string", enum: ["ping", "verify", "evidence"] },
         max_budget_usd: { type: "number", minimum: 0, maximum: 1000000 },
@@ -1703,7 +1725,7 @@ async function handleRpc(
       const quote = quoteAgentService(
         params.arguments ?? {},
         buildAgentStoreCatalog(x402),
-        x402,
+        x402
       );
       return rpcResult(id, {
         content: [{ type: "text", text: JSON.stringify(quote.body, null, 2) }],
@@ -2226,7 +2248,14 @@ async function tryHandleMcpUnchecked(
   return json(405, { error: "method not allowed" });
 }
 
-export async function tryHandleMcp(request: Request, env: McpEnv = {}, verifyApp?: X402VerifyBinding): Promise<Response | null> {
-  if (!isMcpPath(new URL(request.url).pathname)) return tryHandleMcpUnchecked(request, env, verifyApp);
-  return withMcpOrigin(request, () => tryHandleMcpUnchecked(request, env, verifyApp));
+export async function tryHandleMcp(
+  request: Request,
+  env: McpEnv = {},
+  verifyApp?: X402VerifyBinding
+): Promise<Response | null> {
+  if (!isMcpPath(new URL(request.url).pathname))
+    return tryHandleMcpUnchecked(request, env, verifyApp);
+  return withMcpOrigin(request, () =>
+    tryHandleMcpUnchecked(request, env, verifyApp)
+  );
 }

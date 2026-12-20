@@ -16,15 +16,15 @@ The quote API accepts only \`service_id\`, \`tier\`, \`currency\`, and \`max_bud
 
 ## Initial catalog
 
-| Service | Buyer / fulfillment | Price / status |
-|---|---|---|
-| \`seal.verify\` | AI agent / synchronous x402 API | Existing x402 tier schedule; available only when live registry binding is ready |
-| \`record.verify\` | AI agent / free MCP | Free reference verifier |
-| \`dpp.readiness\` | AI agent / free MCP | Free informational readiness check |
-| \`qron.scan\` | AI agent / free MCP | Free lookup of an existing presentation |
-| \`mcp.a2a.review.250\` | Agent or operator / human reviewed | $250 quote-only, manual acceptance |
-| \`dpp.workspace\` | Human operator / Stripe | Existing human checkout price and link from x402 catalog |
-| \`qron.starter\` | Human operator / Stripe | Existing human checkout price and link from x402 catalog |
+| Service                | Buyer / fulfillment                | Price / status                                                                  |
+| ---------------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
+| \`seal.verify\`        | AI agent / synchronous x402 API    | Existing x402 tier schedule; available only when live registry binding is ready |
+| \`record.verify\`      | AI agent / free MCP                | Free reference verifier                                                         |
+| \`dpp.readiness\`      | AI agent / free MCP                | Free informational readiness check                                              |
+| \`qron.scan\`          | AI agent / free MCP                | Free lookup of an existing presentation                                         |
+| \`mcp.a2a.review.250\` | Agent or operator / human reviewed | $250 quote-only, manual acceptance                                              |
+| \`dpp.workspace\`      | Human operator / Stripe            | Existing human checkout price and link from x402 catalog                        |
+| \`qron.starter\`       | Human operator / Stripe            | Existing human checkout price and link from x402 catalog                        |
 
 No second price registry is introduced. Paid x402 terms are read from the existing \`x402Catalog\` and health path. At request time, the HTTP 402 challenge returned by the paid resource is authoritative. Do not use catalog values as a substitute for the live challenge.
 

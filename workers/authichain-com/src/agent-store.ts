@@ -1,5 +1,13 @@
-import { x402Catalog, usdToAtomic, type X402CatalogBody } from "../../../src/lib/x402";
-import { SIGNAL_TIER_NAMES, tierPriceUsd, type SignalTier } from "../../../src/lib/x402-tiers";
+import {
+  x402Catalog,
+  usdToAtomic,
+  type X402CatalogBody,
+} from "../../../src/lib/x402";
+import {
+  SIGNAL_TIER_NAMES,
+  tierPriceUsd,
+  type SignalTier,
+} from "../../../src/lib/x402-tiers";
 import { healthEnv, type X402Env } from "./x402-routes";
 
 export const AGENT_STORE_VERSION = "0.1.0";
@@ -42,10 +50,14 @@ function rejected(error: string): QuoteResult {
 }
 
 function verifyAvailable(x402: X402CatalogBody): boolean {
-  return x402.ready === true && x402.paidVerify.bound === true && Boolean(x402.payTo);
+  return (
+    x402.ready === true && x402.paidVerify.bound === true && Boolean(x402.payTo)
+  );
 }
 
-export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog {
+export function buildAgentStoreCatalog(
+  x402: X402CatalogBody
+): AgentStoreCatalog {
   const tiers = SIGNAL_TIER_NAMES.map(tier => {
     const price = tierPriceUsd(tier, x402.pricePerCall.usd);
     return {
@@ -53,11 +65,12 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
       currency: "USDC",
       price_usd: price,
       amount_atomic: usdToAtomic(price),
-      scope: tier === "ping"
-        ? "Registry existence only; does not verify the signature."
-        : tier === "evidence"
-          ? "Signature/validity baseline plus a SHA-256 digest of the returned answer."
-          : "Signature/validity baseline; no real-world authenticity claim.",
+      scope:
+        tier === "ping"
+          ? "Registry existence only; does not verify the signature."
+          : tier === "evidence"
+            ? "Signature/validity baseline plus a SHA-256 digest of the returned answer."
+            : "Signature/validity baseline; no real-world authenticity claim.",
     };
   });
   const dppCheckout = x402.humanCheckout.dppPaymentLink ?? null;
@@ -67,7 +80,8 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
     schema: "https://authichain.com/schemas/agent-store/v0.1",
     version: AGENT_STORE_VERSION,
     name: "AuthiChain Agent Store",
-    description: "Machine-readable services for AI agents: free capabilities, live machine-payment terms, and non-binding quotes for human-reviewed work.",
+    description:
+      "Machine-readable services for AI agents: free capabilities, live machine-payment terms, and non-binding quotes for human-reviewed work.",
     status: "limited_live_mvp",
     origin: "https://authichain.com",
     discovery: {
@@ -87,10 +101,19 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
         buyer: "ai_agent",
         status: verifyAvailable(x402) ? "available" : "closed_until_rail_ready",
         fulfillment: "synchronous_api",
-        description: "Checks a registered seal identifier against the configured registry and returns the protocol signature/validity result. It does not authenticate the physical object or prove title.",
+        description:
+          "Checks a registered seal identifier against the configured registry and returns the protocol signature/validity result. It does not authenticate the physical object or prove title.",
         access: {
-          mcp: { url: "https://authichain.com/mcp", tool: "verify", tiers: ["ping", "verify", "evidence"] },
-          http: { method: "POST", url: "https://authichain.com/api/v1/agent-verify", payment_header: "X-PAYMENT or PAYMENT-SIGNATURE" },
+          mcp: {
+            url: "https://authichain.com/mcp",
+            tool: "verify",
+            tiers: ["ping", "verify", "evidence"],
+          },
+          http: {
+            method: "POST",
+            url: "https://authichain.com/api/v1/agent-verify",
+            payment_header: "X-PAYMENT or PAYMENT-SIGNATURE",
+          },
         },
         payment: {
           rail: "x402",
@@ -99,7 +122,8 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
           chain_id: x402.chainId,
           asset: x402.asset,
           pay_to: x402.payTo,
-          source_of_truth: "The HTTP 402 challenge and /api/x402/health are authoritative at call time.",
+          source_of_truth:
+            "The HTTP 402 challenge and /api/x402/health are authoritative at call time.",
         },
         tiers,
         limitations: [
@@ -117,8 +141,14 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
         fulfillment: "synchronous_mcp",
         price_usd: 0,
         currency: "USD",
-        access: { mcp: { url: "https://authichain.com/mcp/free", tool: "verify_record" } },
-        description: "Free reference verifier for a signed AuthiChain protocol record and optional anchor. It does not inspect a physical product.",
+        access: {
+          mcp: {
+            url: "https://authichain.com/mcp/free",
+            tool: "verify_record",
+          },
+        },
+        description:
+          "Free reference verifier for a signed AuthiChain protocol record and optional anchor. It does not inspect a physical product.",
       },
       {
         service_id: "dpp.readiness",
@@ -129,8 +159,14 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
         fulfillment: "synchronous_mcp",
         price_usd: 0,
         currency: "USD",
-        access: { mcp: { url: "https://authichain.com/mcp/free", tool: "dpp_readiness_check" } },
-        description: "Free informational readiness scoring and gap identification. Not legal advice, a passport, or a compliance certification.",
+        access: {
+          mcp: {
+            url: "https://authichain.com/mcp/free",
+            tool: "dpp_readiness_check",
+          },
+        },
+        description:
+          "Free informational readiness scoring and gap identification. Not legal advice, a passport, or a compliance certification.",
       },
       {
         service_id: "qron.scan",
@@ -141,8 +177,14 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
         fulfillment: "synchronous_mcp",
         price_usd: 0,
         currency: "USD",
-        access: { mcp: { url: "https://authichain.com/mcp/free", tool: "scan_living_qr" } },
-        description: "Reads an existing signed Living QR presentation. Does not create a QR or inspect a physical product.",
+        access: {
+          mcp: {
+            url: "https://authichain.com/mcp/free",
+            tool: "scan_living_qr",
+          },
+        },
+        description:
+          "Reads an existing signed Living QR presentation. Does not create a QR or inspect a physical product.",
       },
       {
         service_id: "mcp.a2a.review.250",
@@ -161,40 +203,51 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
           "Evidence-linked findings and reproducible checks",
           "Human authorization-boundary review",
         ],
-        acceptance: "Written scope acceptance and independently confirmed settled payment before work begins.",
-        description: "A fixed-price, human-reviewed service. Not an unattended order and not a certification.",
+        acceptance:
+          "Written scope acceptance and independently confirmed settled payment before work begins.",
+        description:
+          "A fixed-price, human-reviewed service. Not an unattended order and not a certification.",
       },
       {
         service_id: "dpp.workspace",
         name: "EU DPP Readiness Workspace",
         category: "human_checkout",
         buyer: "human_operator",
-        status: dppCheckout ? "human_checkout_available" : "checkout_not_published",
+        status: dppCheckout
+          ? "human_checkout_available"
+          : "checkout_not_published",
         fulfillment: "human_checkout",
         price_usd: x402.humanCheckout.dppUsd,
         currency: "USD",
         payment: { rail: "stripe", checkout: dppCheckout },
-        description: "Human-completed Stripe checkout for the DPP workspace. Agent discovery does not authorize a purchase.",
+        description:
+          "Human-completed Stripe checkout for the DPP workspace. Agent discovery does not authorize a purchase.",
       },
       {
         service_id: "qron.starter",
         name: "QRON Starter Pack",
         category: "human_checkout",
         buyer: "human_operator",
-        status: starterCheckout ? "human_checkout_available" : "checkout_not_published",
+        status: starterCheckout
+          ? "human_checkout_available"
+          : "checkout_not_published",
         fulfillment: "human_checkout",
         price_usd: x402.humanCheckout.starterUsd,
         currency: "USD",
         payment: { rail: "stripe", checkout: starterCheckout },
-        description: "Human-completed Stripe checkout. Not an AI-agent wallet purchase.",
+        description:
+          "Human-completed Stripe checkout. Not an AI-agent wallet purchase.",
       },
     ],
     purchaseRules: {
       quotes_are_binding: false,
       budget_is_payment_authorization: false,
-      paid_api_payment: "x402 exact; the live HTTP 402 challenge is authoritative",
-      manual_work: "written scope acceptance plus independently confirmed settled payment before work",
-      human_checkout: "a human completes Stripe checkout; an agent quote does not authorize it",
+      paid_api_payment:
+        "x402 exact; the live HTTP 402 challenge is authoritative",
+      manual_work:
+        "written scope acceptance plus independently confirmed settled payment before work",
+      human_checkout:
+        "a human completes Stripe checkout; an agent quote does not authorize it",
     },
     limits: [
       "This is a limited live catalog, not a general marketplace for arbitrary third-party services.",
@@ -207,39 +260,57 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
   };
 }
 
-export function quoteAgentService(input: unknown, catalog: AgentStoreCatalog, x402: X402CatalogBody): QuoteResult {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return rejected("arguments_must_be_object");
+export function quoteAgentService(
+  input: unknown,
+  catalog: AgentStoreCatalog,
+  x402: X402CatalogBody
+): QuoteResult {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    return rejected("arguments_must_be_object");
   const args = input as Record<string, unknown>;
   const allowed = ["service_id", "tier", "max_budget_usd"];
-  if (Object.keys(args).some(key => !allowed.includes(key))) return rejected("unsupported_terms");
-  if (typeof args.service_id !== "string") return rejected("service_id_required");
-  if (args.max_budget_usd !== undefined && (
-    typeof args.max_budget_usd !== "number" ||
-    !Number.isFinite(args.max_budget_usd) ||
-    args.max_budget_usd < 0 ||
-    args.max_budget_usd > 1000000
-  )) return rejected("invalid_budget");
+  if (Object.keys(args).some(key => !allowed.includes(key)))
+    return rejected("unsupported_terms");
+  if (typeof args.service_id !== "string")
+    return rejected("service_id_required");
+  if (
+    args.max_budget_usd !== undefined &&
+    (typeof args.max_budget_usd !== "number" ||
+      !Number.isFinite(args.max_budget_usd) ||
+      args.max_budget_usd < 0 ||
+      args.max_budget_usd > 1000000)
+  )
+    return rejected("invalid_budget");
 
-  const service = catalog.services.find(item => item.service_id === args.service_id);
+  const service = catalog.services.find(
+    item => item.service_id === args.service_id
+  );
   if (!service) return rejected("unknown_service");
   const budget = args.max_budget_usd as number | undefined;
 
   if (service.service_id === "seal.verify") {
     const tier = (args.tier ?? "verify") as SignalTier;
-    if (!(SIGNAL_TIER_NAMES as readonly string[]).includes(tier)) return rejected("unknown_tier");
+    if (!(SIGNAL_TIER_NAMES as readonly string[]).includes(tier))
+      return rejected("unknown_tier");
     const priceUsd = tierPriceUsd(tier, x402.pricePerCall.usd);
     const withinBudget = budget === undefined ? null : budget >= priceUsd;
     const available = verifyAvailable(x402);
     return {
       isError: false,
       body: {
-        status: !available ? "unavailable" : withinBudget === false ? "do_not_pay_budget_below_price" : "non_binding_quote",
+        status: !available
+          ? "unavailable"
+          : withinBudget === false
+            ? "do_not_pay_budget_below_price"
+            : "non_binding_quote",
         service_id: service.service_id,
         tier,
         price_usd: priceUsd,
         currency: "USDC",
         amount_atomic: usdToAtomic(priceUsd),
-        ...(budget !== undefined ? { max_budget_usd: budget, within_budget: withinBudget } : {}),
+        ...(budget !== undefined
+          ? { max_budget_usd: budget, within_budget: withinBudget }
+          : {}),
         x402: {
           scheme: "exact",
           network: x402.network,
@@ -248,7 +319,8 @@ export function quoteAgentService(input: unknown, catalog: AgentStoreCatalog, x4
           pay_to: x402.payTo,
           resource: "https://authichain.com/api/v1/agent-verify",
           mcp_tool: "verify",
-          authoritative_terms: "The HTTP 402 response at the requested resource is authoritative; re-check before signing.",
+          authoritative_terms:
+            "The HTTP 402 response at the requested resource is authoritative; re-check before signing.",
         },
         next_action: !available
           ? "do_not_pay_service_unavailable"
@@ -270,20 +342,26 @@ export function quoteAgentService(input: unknown, catalog: AgentStoreCatalog, x4
     return {
       isError: false,
       body: {
-        status: withinBudget === false ? "do_not_proceed_budget_below_price" : "manual_acceptance_required",
+        status:
+          withinBudget === false
+            ? "do_not_proceed_budget_below_price"
+            : "manual_acceptance_required",
         service_id: service.service_id,
         price_usd: price,
         currency: "USD",
-        ...(budget !== undefined ? { max_budget_usd: budget, within_budget: withinBudget } : {}),
+        ...(budget !== undefined
+          ? { max_budget_usd: budget, within_budget: withinBudget }
+          : {}),
         required_gates: [
           "buyer confirms the interoperability/evidence problem",
           "buyer confirms purchasing authority and $250 budget",
           "written scope acceptance",
           "independently confirmed settled payment",
         ],
-        next_action: withinBudget === false
-          ? "do_not_proceed_budget_below_price"
-          : "request_written_scope_and_buyer_authorization; no automated order or charge exists",
+        next_action:
+          withinBudget === false
+            ? "do_not_proceed_budget_below_price"
+            : "request_written_scope_and_buyer_authorization; no automated order or charge exists",
         binding: false,
         accepted: false,
         payment_authorized: false,
@@ -297,13 +375,21 @@ export function quoteAgentService(input: unknown, catalog: AgentStoreCatalog, x4
     return {
       isError: false,
       body: {
-        status: withinBudget === false ? "do_not_proceed_budget_below_price" : "human_checkout_only",
+        status:
+          withinBudget === false
+            ? "do_not_proceed_budget_below_price"
+            : "human_checkout_only",
         service_id: service.service_id,
         price_usd: price,
         currency: "USD",
-        ...(budget !== undefined ? { max_budget_usd: budget, within_budget: withinBudget } : {}),
-        checkout: (service.payment as { checkout?: string | null } | undefined)?.checkout ?? null,
-        next_action: "a human buyer must review terms and complete checkout; agent quote is not authorization",
+        ...(budget !== undefined
+          ? { max_budget_usd: budget, within_budget: withinBudget }
+          : {}),
+        checkout:
+          (service.payment as { checkout?: string | null } | undefined)
+            ?.checkout ?? null,
+        next_action:
+          "a human buyer must review terms and complete checkout; agent quote is not authorization",
         binding: false,
         accepted: false,
         payment_authorized: false,
@@ -345,37 +431,72 @@ function json(body: unknown, status = 200): Response {
 }
 
 function escapeHtml(value: unknown): string {
-  const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
-  return String(value ?? "").replace(/[&<>"']/g, char => entities[char] ?? char);
+  const entities: Record<string, string> = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  };
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    char => entities[char] ?? char
+  );
 }
 
 export function renderAgentStorePage(catalog: AgentStoreCatalog): string {
-  const cards = catalog.services.map(service => {
-    const price = typeof service.price_usd === "number"
-      ? (service.price_usd === 0 ? "Free" : "$" + service.price_usd.toFixed(2))
-      : "See live terms";
-    const currency = service.currency === "USDC" ? " USDC" : "";
-    return "<article><div class=\"meta\"><span>" + escapeHtml(service.category) +
-      "</span><span>" + escapeHtml(String(service.status ?? "unknown").replace(/_/g, " ")) +
-      "</span></div><h2>" + escapeHtml(service.name) + "</h2><p>" +
-      escapeHtml(service.description) + "</p><strong>" + price + currency +
-      "</strong></article>";
-  }).join("");
+  const cards = catalog.services
+    .map(service => {
+      const price =
+        typeof service.price_usd === "number"
+          ? service.price_usd === 0
+            ? "Free"
+            : "$" + service.price_usd.toFixed(2)
+          : "See live terms";
+      const currency = service.currency === "USDC" ? " USDC" : "";
+      return (
+        '<article><div class="meta"><span>' +
+        escapeHtml(service.category) +
+        "</span><span>" +
+        escapeHtml(String(service.status ?? "unknown").replace(/_/g, " ")) +
+        "</span></div><h2>" +
+        escapeHtml(service.name) +
+        "</h2><p>" +
+        escapeHtml(service.description) +
+        "</p><strong>" +
+        price +
+        currency +
+        "</strong></article>"
+      );
+    })
+    .join("");
   return [
-    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">",
-    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">",
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
     "<title>AuthiChain Agent Store</title>",
-    "<meta name=\"description\" content=\"Governed machine-readable services for AI agents.\">",
+    '<meta name="description" content="Governed machine-readable services for AI agents.">',
     "<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eef3fc;font:16px/1.6 system-ui,sans-serif}main{max-width:1040px;margin:0 auto;padding:48px 22px 72px}a{color:#9ed4ff}h1{font-size:clamp(2.2rem,6vw,4rem);line-height:1.05;margin:8px 0 18px}.eyebrow{color:#9ed4ff;text-transform:uppercase;letter-spacing:.12em;font-size:.8rem}.lede{max-width:760px;color:#c3ccda;font-size:1.15rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin:30px 0}.grid article{border:1px solid #304057;border-radius:16px;padding:20px;background:#131f31}.meta{display:flex;justify-content:space-between;gap:12px;color:#9aaabd;text-transform:uppercase;font-size:.72rem;letter-spacing:.06em}h2{font-size:1.22rem;line-height:1.25}.machine{border:1px solid #304057;border-radius:16px;padding:22px;background:#101a2b;margin-top:28px}.machine code{overflow-wrap:anywhere;color:#9ed4ff}.rule{color:#aeb9ca;font-size:.92rem}footer{border-top:1px solid #304057;margin-top:42px;padding-top:20px;color:#9aaabd;font-size:.9rem}</style>",
-    "</head><body><main><div class=\"eyebrow\">Machine-readable services · " + AGENT_STORE_VERSION + "</div>",
+    '</head><body><main><div class="eyebrow">Machine-readable services · ' +
+      AGENT_STORE_VERSION +
+      "</div>",
     "<h1>AuthiChain Agent Store</h1>",
-    "<p class=\"lede\">A digital service vending machine for AI agents. Discover capabilities, inspect prices and limits, request a non-binding quote, and use the supported payment rail only when the buyer has separately authorized it.</p>",
-    "<div class=\"grid\">" + cards + "</div>",
-    "<section class=\"machine\"><h2>Connect an agent</h2>",
-    "<p>Machine catalog: <a href=\"" + AGENT_STORE_WELL_KNOWN_PATH + "\"><code>" + AGENT_STORE_WELL_KNOWN_PATH + "</code></a> · API: <a href=\"" + AGENT_STORE_CATALOG_PATH + "\"><code>" + AGENT_STORE_CATALOG_PATH + "</code></a></p>",
+    '<p class="lede">A digital service vending machine for AI agents. Discover capabilities, inspect prices and limits, request a non-binding quote, and use the supported payment rail only when the buyer has separately authorized it.</p>',
+    '<div class="grid">' + cards + "</div>",
+    '<section class="machine"><h2>Connect an agent</h2>',
+    '<p>Machine catalog: <a href="' +
+      AGENT_STORE_WELL_KNOWN_PATH +
+      '"><code>' +
+      AGENT_STORE_WELL_KNOWN_PATH +
+      '</code></a> · API: <a href="' +
+      AGENT_STORE_CATALOG_PATH +
+      '"><code>' +
+      AGENT_STORE_CATALOG_PATH +
+      "</code></a></p>",
     "<p>MCP endpoint: <code>https://authichain.com/mcp</code></p>",
-    "<pre>tools: discover_services, quote_service\nPOST " + AGENT_STORE_QUOTE_PATH + "\n{\n  \"service_id\": \"seal.verify\",\n  \"tier\": \"verify\",\n  \"max_budget_usd\": 0.05\n}</pre>",
-    "<p class=\"rule\">Quotes are non-binding. A budget ceiling is not spending permission. For x402, the live 402 challenge is authoritative. Human-reviewed work requires a written scope and independently confirmed settled payment before fulfillment.</p></section>",
+    "<pre>tools: discover_services, quote_service\nPOST " +
+      AGENT_STORE_QUOTE_PATH +
+      '\n{\n  "service_id": "seal.verify",\n  "tier": "verify",\n  "max_budget_usd": 0.05\n}</pre>',
+    '<p class="rule">Quotes are non-binding. A budget ceiling is not spending permission. For x402, the live 402 challenge is authoritative. Human-reviewed work requires a written scope and independently confirmed settled payment before fulfillment.</p></section>',
     "<footer>AuthiChain is a brand. Service capability and payment status are reported per endpoint. A signed or paid result does not establish facts outside its stated verification scope.</footer>",
     "</main></body></html>",
   ].join("");
@@ -383,7 +504,8 @@ export function renderAgentStorePage(catalog: AgentStoreCatalog): string {
 
 async function readBoundedBody(request: Request): Promise<string | null> {
   const claimedLength = Number(request.headers.get("content-length") ?? 0);
-  if (Number.isFinite(claimedLength) && claimedLength > MAX_QUOTE_BODY_BYTES) return null;
+  if (Number.isFinite(claimedLength) && claimedLength > MAX_QUOTE_BODY_BYTES)
+    return null;
   const reader = request.body?.getReader();
   if (!reader) return "";
   const chunks: Uint8Array[] = [];
@@ -413,10 +535,11 @@ async function readBoundedBody(request: Request): Promise<string | null> {
 
 export async function tryHandleAgentStore(
   request: Request,
-  env?: X402Env,
+  env?: X402Env
 ): Promise<Response | null> {
   const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
-  const isCatalog = path === AGENT_STORE_CATALOG_PATH || path === AGENT_STORE_WELL_KNOWN_PATH;
+  const isCatalog =
+    path === AGENT_STORE_CATALOG_PATH || path === AGENT_STORE_WELL_KNOWN_PATH;
   const isQuote = path === AGENT_STORE_QUOTE_PATH;
   const isPage = path === AGENT_STORE_PAGE_PATH;
   if (!isCatalog && !isQuote && !isPage) return null;
@@ -431,28 +554,36 @@ export async function tryHandleAgentStore(
     });
   }
   if (isCatalog || isPage) {
-    if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
+    if (request.method !== "GET" && request.method !== "HEAD")
+      return json({ error: "method_not_allowed" }, 405);
     const catalog = buildAgentStoreCatalog(await x402Catalog(healthEnv(env)));
     if (isPage) {
-      return new Response(request.method === "HEAD" ? null : renderAgentStorePage(catalog), {
+      return new Response(
+        request.method === "HEAD" ? null : renderAgentStorePage(catalog),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "private, no-store",
+            "X-Robots-Tag": "index, follow",
+          },
+        }
+      );
+    }
+    return new Response(
+      request.method === "HEAD" ? null : JSON.stringify(catalog),
+      {
         status: 200,
         headers: {
-          "Content-Type": "text/html; charset=utf-8",
+          "Content-Type": "application/json; charset=utf-8",
           "Cache-Control": "private, no-store",
-          "X-Robots-Tag": "index, follow",
+          "CDN-Cache-Control": "no-store",
         },
-      });
-    }
-    return new Response(request.method === "HEAD" ? null : JSON.stringify(catalog), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "private, no-store",
-        "CDN-Cache-Control": "no-store",
-      },
-    });
+      }
+    );
   }
-  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (request.method !== "POST")
+    return json({ error: "method_not_allowed" }, 405);
   const raw = await readBoundedBody(request);
   if (raw === null) return json({ error: "request_too_large" }, 413);
   let input: unknown;
