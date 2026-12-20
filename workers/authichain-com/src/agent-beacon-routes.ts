@@ -18,7 +18,7 @@ const A2A_DIRECTORY_INDEX = "https://a2acards.com/registry/index.json";
 const MAX_CARD_BYTES = 64 * 1024;
 const MAX_SEARCH_LENGTH = 120;
 const MAX_CURSOR_LENGTH = 512;
-const MAX_A2A_CATALOG_BYTES = 2 * 1024 * 1024;
+const MAX_UPSTREAM_JSON_BYTES = 2 * 1024 * 1024;
 
 type JsonObject = Record<string, unknown>;
 type FetchLike = (
@@ -167,6 +167,48 @@ function methodNotAllowed(allow: string) {
   return json(405, { error: "method_not_allowed", allow }, { Allow: allow });
 }
 
+async function readResponseBytes(
+  response: Response,
+  maxBytes: number
+): Promise<Uint8Array | null> {
+  const declaredLength = Number(response.headers.get("content-length") ?? 0);
+  if (
+    Number.isFinite(declaredLength) &&
+    declaredLength > maxBytes
+  ) {
+    return null;
+  }
+  if (!response.body) return new Uint8Array(0);
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return null;
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 function safeExternalHttpsUrl(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 2048) return null;
   try {
@@ -256,9 +298,17 @@ async function fetchMcpRegistry(
     };
   }
 
+  const bytes = await readResponseBytes(response, MAX_UPSTREAM_JSON_BYTES);
+  if (!bytes) {
+    return {
+      ok: false,
+      status: 502,
+      reason: "registry_response_too_large_or_unreadable",
+    };
+  }
   let data: unknown;
   try {
-    data = await response.json();
+    data = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return { ok: false, status: 502, reason: "registry_invalid_json" };
   }
@@ -320,24 +370,11 @@ async function handleA2aCatalog(fetcher: FetchLike): Promise<Response> {
     });
   }
 
-  const declaredLength = Number(response.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_A2A_CATALOG_BYTES) {
+  const bytes = await readResponseBytes(response, MAX_UPSTREAM_JSON_BYTES);
+  if (!bytes) {
     return json(502, {
-      error: "a2a_catalog_too_large",
-      maxBytes: MAX_A2A_CATALOG_BYTES,
-    });
-  }
-
-  let bytes: ArrayBuffer;
-  try {
-    bytes = await response.arrayBuffer();
-  } catch {
-    return json(502, { error: "a2a_directory_read_failed" });
-  }
-  if (bytes.byteLength > MAX_A2A_CATALOG_BYTES) {
-    return json(502, {
-      error: "a2a_catalog_too_large",
-      maxBytes: MAX_A2A_CATALOG_BYTES,
+      error: "a2a_catalog_too_large_or_unreadable",
+      maxBytes: MAX_UPSTREAM_JSON_BYTES,
     });
   }
 
