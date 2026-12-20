@@ -1,4 +1,5 @@
 import {test} from "node:test";
+import {spawnSync} from "node:child_process";
 import assert from "node:assert/strict";
 import {
   assertAnonymousDenied,
@@ -7,6 +8,7 @@ import {
   assertNoAuthBypassSourceMatches,
   assertOnlyMainProtected,
   assertSupabaseTarget,
+  ANON_SERVICE_ROLE_FALLBACK_PATTERN,
 } from "./pre-migration-gates.mjs";
 
 const SHA="a".repeat(40);
@@ -20,6 +22,15 @@ test("rejects known production auth-bypass flags and anonymous service-role fall
   assert.equal(assertNoAuthBypassSourceMatches([]),true);
   assert.throws(()=>assertNoAuthBypassSourceMatches(["src/auth.ts"]),/auth-bypass flag/);
   assert.throws(()=>assertNoAuthBypassSourceMatches(["server/db.ts"]),/auth-bypass flag/);
+});
+
+test("the source-scan regex catches service-role/anon fallback in both directions",()=>{
+  const matches=(source)=>spawnSync("grep",["-E","-q",ANON_SERVICE_ROLE_FALLBACK_PATTERN],{
+    input:source,encoding:"utf8",
+  });
+  assert.equal(matches("process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY\n").status,0);
+  assert.equal(matches("process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY\n").status,0);
+  assert.equal(matches("const service = process.env.SUPABASE_SERVICE_ROLE_KEY;\nconst anon = process.env.SUPABASE_ANON_KEY\n").status,1);
 });
 
 test("accepts a project-matched direct Supabase database URL and REST URL",()=>{
