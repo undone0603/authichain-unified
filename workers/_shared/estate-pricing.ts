@@ -527,7 +527,7 @@ ${estateFooter(
       heading: "Estate",
       links: [
         { href: "https://authichain.govchain.us", label: "AuthiChain" },
-        { href: "https://qron.space/generate", label: "QRON generate" },
+        { href: "https://authichain.com/qron", label: "QRON generate" },
         { href: "https://govchain.us/onboard", label: "GovChain onboard" },
         {
           href: "https://strainchain.io/onboard",
