@@ -302,7 +302,8 @@
         "wsl-net-check.yml": "manual",
         "x402-smoke.yml": "manual",
         "anchor-polygon-record.yml": "manual",
-        "fulfillment-private-report.yml": "manual"
+        "fulfillment-private-report.yml": "manual",
+        "agentz-health-only-self-hosted.yml": "manual"
       }
     },
     "retired": {
