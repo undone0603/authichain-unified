@@ -7,6 +7,7 @@ import {
   validateProductionDbUrl,
   latestManualMainRun,
   scanAdminBypassFlags,
+  verifyAdminCredentialGuards,
 } from "./pre-migration-gate.mjs";
 
 const REF = "abcdefghijabcdefghij";
@@ -81,6 +82,12 @@ test("release gate requires the latest manual main run to succeed at the exact S
       SHA
     )
   );
+});
+
+test("active admin credential routes fail closed instead of bypassing authorization", () => {
+  const result = verifyAdminCredentialGuards(process.cwd());
+  assert.equal(result.result, "fail-closed credential checks present");
+  assert.equal(result.checked, 7);
 });
 
 test("auth bypass tripwire ignores comments and test fixtures but catches active identifiers", () => {
