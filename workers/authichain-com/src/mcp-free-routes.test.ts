@@ -165,6 +165,18 @@ describe("/mcp/free", () => {
       expect(body.result.structuredContent.error).toBe(
         "search_requires_three_characters"
       );
+
+      const badLimit = await freeRpc({
+        jsonrpc: "2.0",
+        id: 13,
+        method: "tools/call",
+        params: { name: "discover_agents", arguments: { limit: 21 } },
+      });
+      const badLimitBody = JSON.parse(badLimit.text);
+      expect(badLimitBody.result.isError).toBe(true);
+      expect(badLimitBody.result.structuredContent.error).toBe(
+        "limit_must_be_between_1_and_20"
+      );
       expect(requests).toBe(0);
     } finally {
       globalThis.fetch = realFetch;
