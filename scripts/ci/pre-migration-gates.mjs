@@ -26,16 +26,11 @@ export const UNSAFE_AUTH_BYPASS_PATTERN = new RegExp(
   "i",
 );
 
-const SERVICE_ROLE_KEY_ACCESS = String.raw`(?:\\bSUPABASE_SERVICE_ROLE_KEY\\b|\\benvVar\\s*\\(\\s*["']SUPABASE_SERVICE_ROLE_KEY["']\\s*\\))`;
-const ANON_KEY_ACCESS = String.raw`(?:\\bSUPABASE_ANON_KEY\\b|\\bNEXT_PUBLIC_SUPABASE_ANON_KEY\\b)`;
-
-// Match the entire logical-OR expression, not one physical source line. The
-// bounded, semicolon-delimited window catches quoted envVar(...) access and
-// arbitrarily wrapped chains without letting a match span whole functions.
-export const ANON_SERVICE_ROLE_FALLBACK_PATTERN = new RegExp(
-  String.raw`(?:${SERVICE_ROLE_KEY_ACCESS}[^;]{0,2048}?\\|\\|[^;]{0,2048}?${ANON_KEY_ACCESS}|${ANON_KEY_ACCESS}[^;]{0,2048}?\\|\\|[^;]{0,2048}?${SERVICE_ROLE_KEY_ACCESS})`,
-  "i",
-);
+// A service credential must never fall back to an anonymous credential.
+// Recognize both direct variable access and envVar("SUPABASE_SERVICE_ROLE_KEY"),
+// and allow the logical-OR chain to wrap across source lines.
+export const ANON_SERVICE_ROLE_FALLBACK_PATTERN =
+  /(?:\bSUPABASE_SERVICE_ROLE_KEY\b|\benvVar\s*\(\s*["']SUPABASE_SERVICE_ROLE_KEY["']\s*\))[^;]{0,2048}?\|\|[^;]{0,2048}?(?:\bSUPABASE_ANON_KEY\b|\bNEXT_PUBLIC_SUPABASE_ANON_KEY\b)|(?:\bSUPABASE_ANON_KEY\b|\bNEXT_PUBLIC_SUPABASE_ANON_KEY\b)[^;]{0,2048}?\|\|[^;]{0,2048}?(?:\bSUPABASE_SERVICE_ROLE_KEY\b|\benvVar\s*\(\s*["']SUPABASE_SERVICE_ROLE_KEY["']\s*\))/i;
 
 export const PRODUCTION_SOURCE_SCAN_EXCLUDES = Object.freeze({
   exactFiles: [
@@ -51,12 +46,12 @@ export const PRODUCTION_SOURCE_SCAN_EXCLUDES = Object.freeze({
 
 export function shouldScanProductionSource(filePath) {
   if (typeof filePath !== "string" || !filePath) return false;
-  const normalized = filePath.replace(/\\\\/g, "/").replace(/^\\.\\//, "");
+  const normalized = filePath.replace(/\\/g, "/").replace(/^\.\//, "");
   if (PRODUCTION_SOURCE_SCAN_EXCLUDES.exactFiles.includes(normalized)) return false;
   const segments = normalized.split("/");
   if (segments.some(segment => PRODUCTION_SOURCE_SCAN_EXCLUDES.directoryNames.includes(segment))) return false;
   if (PRODUCTION_SOURCE_SCAN_EXCLUDES.extensions.some(extension => normalized.toLowerCase().endsWith(extension))) return false;
-  if (/\\.(?:test|spec)\\.[^/]+$/i.test(normalized)) return false;
+  if (/\.(?:test|spec)\.[^/]+$/i.test(normalized)) return false;
   return true;
 }
 
