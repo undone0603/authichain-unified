@@ -32,6 +32,9 @@ describe("Agent Beacon discovery", () => {
     expect(descriptor.discovery.mcpSearch.endpoint).toBe(
       "/api/beacon/v1/mcp"
     );
+    expect(descriptor.discovery.a2aCatalog.endpoint).toBe(
+      "/api/beacon/v1/a2a/catalog"
+    );
     expect(descriptor.trustModel.registryListingImpliesReachability).toBe(
       false
     );
@@ -118,6 +121,53 @@ describe("Agent Beacon discovery", () => {
       independentReproduction: "not_established",
     });
     expect(body.servers).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("proxies only the fixed A2A community catalog and keeps its evidence unverified", async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://a2acards.com/registry/index.json");
+      expect(init?.method).toBe("GET");
+      expect(init?.redirect).toBe("error");
+      return Response.json({
+        cards: [
+          {
+            name: "Example A2A agent",
+            cardUrl: "https://agent.example.org/.well-known/agent-card.json",
+          },
+        ],
+      });
+    });
+    const response = await tryHandleAgentBeacon(
+      request("/api/beacon/v1/a2a/catalog"),
+      { fetcher }
+    );
+    expect(response?.status).toBe(200);
+    const body = await response!.json();
+    expect(body.source.id).toBe("a2a-cards-directory");
+    expect(body.evidence).toMatchObject({
+      communityDirectoryListed: true,
+      officialA2aRegistry: false,
+      endpointReachability: "not_tested",
+      a2aTaskHandshake: "not_tested",
+      independentReproduction: "not_established",
+    });
+    expect(body.catalog.cards).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects A2A catalog upstream failures without trying listed agent endpoints", async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json({ error: "unavailable" }, { status: 503 })
+    );
+    const response = await tryHandleAgentBeacon(
+      request("/api/beacon/v1/a2a/catalog"),
+      { fetcher }
+    );
+    expect(response?.status).toBe(502);
+    expect((await response!.json()).error).toBe(
+      "a2a_directory_upstream_error"
+    );
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
