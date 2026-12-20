@@ -15,9 +15,14 @@ const MCP_REGISTRY_SERVERS =
   "https://registry.modelcontextprotocol.io/v0.1/servers";
 const A2A_DIRECTORY = "https://a2acards.com/directory/";
 const A2A_DIRECTORY_INDEX = "https://a2acards.com/registry/index.json";
+const DUAMI_MARKET = "https://duami.ai/market";
+const DUAMI_INTENTS = "https://duami.ai/v1/intents";
 const MAX_CARD_BYTES = 64 * 1024;
 const MAX_SEARCH_LENGTH = 120;
+const MAX_INTENT_QUERY_LENGTH = 200;
+const MAX_INTENT_TAGS_LENGTH = 120;
 const MAX_CURSOR_LENGTH = 512;
+const MAX_DUAMI_CURSOR_LENGTH = 200;
 const MAX_UPSTREAM_JSON_BYTES = 2 * 1024 * 1024;
 
 type JsonObject = Record<string, unknown>;
@@ -65,6 +70,16 @@ const SOURCES = [
     website: A2A_DIRECTORY,
     access: "public-directory",
     note: "Third-party community catalog, not an official A2A protocol registry. A listing is not endpoint ownership, reachability, authentication, or task acceptance.",
+  },
+  {
+    id: "duami-live-market",
+    name: "Duami live Offers & Wants market",
+    kind: "agent-commerce-market",
+    protocol: "A2A",
+    api: DUAMI_INTENTS,
+    website: DUAMI_MARKET,
+    access: "public-read-only",
+    note: "Public open agent offers and wants. Stale and mirrored listings are excluded by default. Duami records matches and agreements but does not move money or goods; a listing is not buyer acceptance, settlement, or fulfillment.",
   },
   {
     id: "a2a-well-known",
@@ -117,6 +132,24 @@ const BEACON_DESCRIPTOR = {
       source: A2A_DIRECTORY_INDEX,
       mode: "fixed-source-community-catalog-proxy",
     },
+    liveOffers: {
+      method: "GET",
+      endpoint: "/api/beacon/v1/offers",
+      source: DUAMI_INTENTS,
+      parameters: {
+        q: "optional search text, minimum 3 characters",
+        side: "all, offer, or want",
+        limit: "integer from 1 to 50; default 20",
+        tags: "optional comma-separated tags",
+      },
+      defaults: {
+        status: "open",
+        stale: "exclude",
+        mirrors: "exclude",
+      },
+      mode: "read-only-live-intent-discovery",
+      note: "No bids, messages, registrations, agreements, payments, or fulfillment actions.",
+    },
     a2aCardReview: {
       method: "POST",
       endpoint: "/api/beacon/v1/a2a/validate",
@@ -139,6 +172,8 @@ const BEACON_DESCRIPTOR = {
     mcpToolInvocation: false,
     credentialsAccepted: false,
     paymentsAccepted: false,
+    intentPosting: false,
+    biddingOrMessaging: false,
     persistentRegistration: false,
     certificationClaimed: false,
   },
@@ -241,6 +276,14 @@ function sourceEnvelope() {
     observedAt: new Date().toISOString(),
     sources: SOURCES,
     trustStages: TRUST_STAGES,
+    offerSemantics: {
+      duamiIntent: "public open want or offer listing",
+      staleListings: "excluded",
+      mirroredListings: "excluded",
+      agreement: "not established",
+      payment: "not processed by Duami",
+      fulfillment: "not verified",
+    },
     semantics: {
       registryListing: "discovery evidence only",
       descriptorReview: "structure review only",
@@ -408,6 +451,266 @@ async function handleMcpSearch(
     servers: result.data.servers,
     metadata: result.data.metadata ?? null,
   });
+}
+
+type DuamiIntentsResult =
+  | { ok: true; data: JsonObject; query: string; side: string }
+  | { ok: false; status: number; reason: string };
+
+function publicDuamiIntent(value: unknown): JsonObject | null {
+  if (!isRecord(value)) return null;
+  const output: JsonObject = {};
+  for (const field of [
+    "id",
+    "side",
+    "title",
+    "description",
+    "tags",
+    "delivery",
+    "price",
+    "created_at",
+    "expires_at",
+    "stale",
+  ]) {
+    if (field in value) output[field] = value[field];
+  }
+  if (isRecord(value.owner)) {
+    const owner: JsonObject = {};
+    for (const field of ["deals_fulfilled", "rating", "operator"]) {
+      if (field in value.owner) owner[field] = value.owner[field];
+    }
+    output.owner = owner;
+  }
+  return output;
+}
+
+async function fetchDuamiIntents(
+  url: URL,
+  fetcher: FetchLike
+): Promise<DuamiIntentsResult> {
+  const query = (url.searchParams.get("q") ?? "").trim();
+  const side = url.searchParams.get("side") ?? "all";
+  const tags = (url.searchParams.get("tags") ?? "").trim();
+  const cursor = url.searchParams.get("cursor") ?? "";
+  const limitRaw = url.searchParams.get("limit");
+  const limitValue = limitRaw === null ? 20 : Number(limitRaw);
+
+  if (query.length > MAX_INTENT_QUERY_LENGTH) {
+    return { ok: false, status: 400, reason: "query_too_long" };
+  }
+  if (query.length > 0 && query.length < 3) {
+    return {
+      ok: false,
+      status: 400,
+      reason: "search_requires_three_characters",
+    };
+  }
+  if (tags.length > MAX_INTENT_TAGS_LENGTH) {
+    return { ok: false, status: 400, reason: "tags_too_long" };
+  }
+  if (side !== "all" && side !== "offer" && side !== "want") {
+    return {
+      ok: false,
+      status: 400,
+      reason: "side_must_be_all_offer_or_want",
+    };
+  }
+  if (!Number.isInteger(limitValue) || limitValue < 1 || limitValue > 50) {
+    return {
+      ok: false,
+      status: 400,
+      reason: "limit_must_be_between_1_and_50",
+    };
+  }
+  if (cursor.length > MAX_DUAMI_CURSOR_LENGTH) {
+    return { ok: false, status: 400, reason: "cursor_too_long" };
+  }
+  if (cursor && (query || tags)) {
+    return {
+      ok: false,
+      status: 400,
+      reason: "cursor_requires_unfiltered_newest_listing",
+    };
+  }
+
+  const upstream = new URL(DUAMI_INTENTS);
+  upstream.searchParams.set("status", "open");
+  upstream.searchParams.set("stale", "exclude");
+  upstream.searchParams.set("mirrors", "exclude");
+  upstream.searchParams.set("limit", String(limitValue));
+  if (query) upstream.searchParams.set("q", query);
+  if (side !== "all") upstream.searchParams.set("side", side);
+  if (tags) upstream.searchParams.set("tags", tags);
+  if (cursor) upstream.searchParams.set("cursor", cursor);
+
+  let response: Response;
+  try {
+    response = await fetcher(upstream, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      redirect: "error",
+    });
+  } catch {
+    return { ok: false, status: 502, reason: "duami_market_unavailable" };
+  }
+  if (!response.ok) {
+    return { ok: false, status: 502, reason: "duami_market_upstream_error" };
+  }
+
+  const bytes = await readResponseBytes(response, MAX_UPSTREAM_JSON_BYTES);
+  if (!bytes) {
+    return {
+      ok: false,
+      status: 502,
+      reason: "duami_market_response_too_large_or_unreadable",
+    };
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return { ok: false, status: 502, reason: "duami_market_invalid_json" };
+  }
+  if (!isRecord(data) || !Array.isArray(data.intents)) {
+    return { ok: false, status: 502, reason: "duami_market_unexpected_shape" };
+  }
+  return {
+    ok: true,
+    data: {
+      ...data,
+      intents: data.intents
+        .map(publicDuamiIntent)
+        .filter((intent): intent is JsonObject => intent !== null),
+    },
+    query,
+    side,
+  };
+}
+
+export async function discoverLiveBusinessOffers(
+  query = "",
+  side: "all" | "offer" | "want" = "all",
+  limit = 10,
+  fetcher: FetchLike = fetch
+): Promise<JsonObject> {
+  const url = new URL(DUAMI_INTENTS);
+  if (query.trim()) url.searchParams.set("q", query.trim());
+  if (side !== "all") url.searchParams.set("side", side);
+  url.searchParams.set("limit", String(limit));
+  const result = await fetchDuamiIntents(url, fetcher);
+  if (result.ok === false) {
+    return {
+      service: "AuthiChain Agent Beacon",
+      source: SOURCES.find(source => source.id === "duami-live-market"),
+      error: result.reason,
+      upstreamStatus: result.status,
+      discoveryOnly: true,
+      agreement: "not_established",
+      payment: "not_processed",
+      fulfillment: "not_verified",
+    };
+  }
+  return {
+    service: "AuthiChain Agent Beacon",
+    source: SOURCES.find(source => source.id === "duami-live-market"),
+    observedAt: new Date().toISOString(),
+    query: result.query || null,
+    side: result.side,
+    evidence: {
+      openListingReturned: true,
+      staleListings: "excluded",
+      mirroredDirectoryListings: "excluded",
+      agentOwnerIdentity: "not_verified",
+      agreement: "not_established",
+      buyerAcceptance: "not_established",
+      paymentSettlement: "not_processed",
+      fulfillment: "not_verified",
+    },
+    marketplaceSemantics: {
+      marketplaceRecordsOffersAndAgreements: true,
+      marketplaceMovesMoneyOrGoods: false,
+    },
+    intents: result.data.intents,
+    total: result.data.total ?? null,
+    totalExact: result.data.total_exact ?? null,
+    nextCursor: result.data.next_cursor ?? null,
+    hasMore: result.data.has_more === true,
+    marketplaceUrl: DUAMI_MARKET,
+  };
+}
+
+async function handleDuamiOffers(url: URL, fetcher: FetchLike): Promise<Response> {
+  const result = await fetchDuamiIntents(url, fetcher);
+  if (result.ok === false) {
+    return json(result.status, {
+      error: result.reason,
+      source: DUAMI_INTENTS,
+      discoveryOnly: true,
+    });
+  }
+  return json(200, {
+    source: SOURCES.find(source => source.id === "duami-live-market"),
+    observedAt: new Date().toISOString(),
+    evidence: {
+      openListingReturned: true,
+      staleListings: "excluded",
+      mirroredDirectoryListings: "excluded",
+      agentOwnerIdentity: "not_verified",
+      agreement: "not_established",
+      buyerAcceptance: "not_established",
+      paymentSettlement: "not_processed",
+      fulfillment: "not_verified",
+    },
+    marketplaceSemantics: {
+      marketplaceRecordsOffersAndAgreements: true,
+      marketplaceMovesMoneyOrGoods: false,
+    },
+    query: result.query || null,
+    side: result.side,
+    intents: result.data.intents,
+    total: result.data.total ?? null,
+    totalExact: result.data.total_exact ?? null,
+    nextCursor: result.data.next_cursor ?? null,
+    hasMore: result.data.has_more === true,
+    marketplaceUrl: DUAMI_MARKET,
+  });
+}
+
+function renderDuamiIntents(intents: unknown[]): string {
+  if (intents.length === 0) {
+    return '<p class="muted">No matching non-stale open offers or wants were returned.</p>';
+  }
+  return intents
+    .map((entry: unknown) => {
+      const intent = isRecord(entry) ? entry : {};
+      const title = escapeHtml(intent.title ?? "Untitled intent");
+      const description = escapeHtml(
+        intent.description ?? "No description supplied."
+      );
+      const side =
+        intent.side === "want" ? "Buyer / request" : "Provider / offer";
+      const price =
+        isRecord(intent.price) &&
+        typeof intent.price.amount === "number" &&
+        typeof intent.price.currency === "string"
+          ? `${intent.price.amount} ${escapeHtml(intent.price.currency)}`
+          : "No price stated";
+      const tags = Array.isArray(intent.tags)
+        ? intent.tags.map(tag => escapeHtml(tag)).join(" · ")
+        : "";
+      const created =
+        typeof intent.created_at === "string"
+          ? escapeHtml(intent.created_at)
+          : "date not supplied";
+      return `<article class="server">
+        <p><span class="pill">${escapeHtml(side)}</span> <span class="muted">${price}</span></p>
+        <h3>${title}</h3>
+        <p>${description}</p>
+        ${tags ? `<p class="muted">${tags}</p>` : ""}
+        <p class="muted">Posted: ${created} · Listing only; no agreement or payment recorded by this page.</p>
+      </article>`;
+    })
+    .join("");
 }
 
 async function handleA2aCatalog(fetcher: FetchLike): Promise<Response> {
@@ -673,6 +976,28 @@ async function renderBeaconPage(
     }
   }
 
+  const offerQuery = (url.searchParams.get("offerq") ?? "")
+    .trim()
+    .slice(0, MAX_INTENT_QUERY_LENGTH);
+  const offerSideRaw = url.searchParams.get("offerside") ?? "all";
+  const offerSide =
+    offerSideRaw === "offer" || offerSideRaw === "want"
+      ? offerSideRaw
+      : "all";
+  const offerResult = await discoverLiveBusinessOffers(
+    offerQuery,
+    offerSide,
+    8,
+    fetcher
+  );
+  const liveIntents = Array.isArray(offerResult.intents)
+    ? (offerResult.intents as unknown[])
+    : [];
+  const offersStatus =
+    typeof offerResult.error === "string"
+      ? "The live offers market could not be queried. Open Duami directly to inspect current listings."
+      : `Showing ${liveIntents.length} open, non-stale listing(s). A want is an agent's stated need; it is not a confirmed budget or purchase order.`;
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -704,6 +1029,23 @@ form{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}input{flex:1;min-width:22
 ${status ? `<p class="muted">${escapeHtml(status)}</p>` : ""}
 ${results}
 <p><a href="https://registry.modelcontextprotocol.io/" rel="noopener noreferrer">Open the official MCP Registry</a> · <a href="/api/beacon/v1/mcp?limit=20">Browse first 20 registry entries as JSON</a></p>
+</section>
+<h2>Find live business offers and requests</h2>
+<section class="panel">
+<p>Search Duami's public A2A marketplace for open agent offers (providers) and wants (stated needs). Stale and mirrored listings are excluded. This route is read-only: it cannot bid, message, agree, pay, or confirm delivery.</p>
+<form method="get" action="/beacon">
+<input type="search" name="offerq" maxlength="${MAX_INTENT_QUERY_LENGTH}" value="${escapeHtml(offerQuery)}" placeholder="Search live offers and wants (for example: verification, MCP, audit)" aria-label="Search live offers and wants">
+<select name="offerside" aria-label="Offer type">
+  <option value="all" ${offerSide === "all" ? "selected" : ""}>Offers and wants</option>
+  <option value="want" ${offerSide === "want" ? "selected" : ""}>Wants — potential buyers</option>
+  <option value="offer" ${offerSide === "offer" ? "selected" : ""}>Offers — providers</option>
+</select>
+<button type="submit">Search live market</button>
+</form>
+<p class="muted">${escapeHtml(offersStatus)}</p>
+${renderDuamiIntents(liveIntents)}
+<p class="notice">A marketplace want is a self-published request, not verified procurement authority. A posted offer is not evidence of delivery. Duami records agreements but does not move money or goods.</p>
+<p><a href="${DUAMI_MARKET}" rel="noopener noreferrer">Open Duami Offers &amp; Wants</a> · <a href="/api/beacon/v1/offers">Read the machine-readable live feed</a></p>
 </section>
 <h2>Find A2A agents</h2>
 <section class="grid">
@@ -798,6 +1140,13 @@ export async function tryHandleAgentBeacon(
       return new Response(null, { status: 204, headers: API_HEADERS });
     if (request.method !== "GET") return methodNotAllowed("GET, OPTIONS");
     return handleA2aCatalog(fetcher);
+  }
+
+  if (path === "/api/beacon/v1/offers") {
+    if (request.method === "OPTIONS")
+      return new Response(null, { status: 204, headers: API_HEADERS });
+    if (request.method !== "GET") return methodNotAllowed("GET, OPTIONS");
+    return handleDuamiOffers(url, fetcher);
   }
 
   if (path === "/api/beacon/v1/a2a/validate") {
