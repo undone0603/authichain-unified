@@ -476,7 +476,7 @@ function publicDuamiIntent(value: unknown): JsonObject | null {
   }
   if (isRecord(value.owner)) {
     const owner: JsonObject = {};
-    for (const field of ["deals_fulfilled", "rating", "operator"]) {
+    for (const field of ["deals_fulfilled", "rating"]) {
       if (field in value.owner) owner[field] = value.owner[field];
     }
     output.owner = owner;
