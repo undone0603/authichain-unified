@@ -2395,7 +2395,7 @@ function estatePillars() {
     "Estate pillars",
     "Sister brands convert on paths that already work. No invented customer logos.",
     [
-      { title: "QRON", body: "Living QR codes that still scan. Generate on qron.space/generate — the first-dollar path for packaging and labels." },
+      { title: "QRON", body: "QRON Living QR workflows. Start with a 20-minute discovery call at authichain.com/qron." },
       { title: "GovChain", body: "Federal contract intelligence intake. Start on govchain.us/onboard. This page does not promise a live government mint." },
       { title: "StrainChain", body: "Seed-to-sale provenance and genetics passports. Start on strainchain.io/onboard. Totals are derived from lab panels, not transcribed." },
     ],
