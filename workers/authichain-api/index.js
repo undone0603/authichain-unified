@@ -302,8 +302,12 @@ async function supaPost(table, body) {
 // SECURITY DEFINER functions from
 // supabase/migrations/20260925180000_authichain_api_self_serve_keys.sql.
 async function supaRpc(fn, args, key) {
-  // SECURITY DEFINER writes must never be invoked with the public anon key.
-  if (typeof key !== "string" || key.length === 0) {
+  // Only these two SECURITY DEFINER writers require service role. Lookup
+  // and other read RPCs intentionally continue through the anon/RLS path.
+  const requiresServiceRole =
+    fn === "authichain_api_create_key" ||
+    fn === "authichain_api_capture_lead";
+  if (requiresServiceRole && (typeof key !== "string" || key.length === 0)) {
     return {
       ok: false,
       status: 503,
