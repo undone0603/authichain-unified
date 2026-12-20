@@ -48,7 +48,7 @@ export const GROWTH_LOOPS: GrowthLoop[] = [
     sku: "starter",
     primaryCta: "https://authichain.com/checkout/starter",
     trigger:
-      "Anonymous visitor hits qron.space/generate or authichain.com/generate.",
+      "Anonymous visitor reaches the AuthiChain QRON entry point at authichain.com/qron.",
     mechanism:
       "Generation requires a signed-in account with credits. Unauthenticated submissions are counted and routed to Starter Pack checkout ($29 for 100 one-time generations). Work email is required before Stripe session creation.",
     estimatedCvr:
