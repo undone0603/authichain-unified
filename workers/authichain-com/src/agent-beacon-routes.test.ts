@@ -171,6 +171,25 @@ describe("Agent Beacon discovery", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("caps the A2A catalog response even when the upstream omits content-length", async () => {
+    const oversized = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(2 * 1024 * 1024 + 1));
+          controller.close();
+        },
+      })
+    );
+    const response = await tryHandleAgentBeacon(
+      request("/api/beacon/v1/a2a/catalog"),
+      { fetcher: async () => oversized }
+    );
+    expect(response?.status).toBe(502);
+    expect((await response!.json()).error).toBe(
+      "a2a_catalog_too_large_or_unreadable"
+    );
+  });
+
   it("rejects undersized search strings and invalid bounds before network access", async () => {
     const fetcher = vi.fn();
     const short = await tryHandleAgentBeacon(
