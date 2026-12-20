@@ -1,216 +1,109 @@
-export const EVIDENCE_KIT_SCHEMA = "org.authichain.open-product-evidence-kit/v1";
-export const MAX_EVIDENCE_FILES = 50;
-export const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
-
-export interface EvidenceFile {
-  name: string;
-  size: number;
-  type: string;
-  lastModified?: number;
-  arrayBuffer(): Promise<ArrayBuffer>;
-}
-
-export interface EvidenceDetails {
-  title: string;
-  subject: string;
-  claim: string;
-  source: string;
-}
-
-export interface EvidenceManifestFile {
-  archivePath: string;
-  fileName: string;
-  sizeBytes: number;
-  mediaType: string;
-  lastModified?: string;
-  sha256: string;
-}
-
-export interface EvidenceManifest {
-  schema: typeof EVIDENCE_KIT_SCHEMA;
-  createdAt: string;
-  title: string;
-  subject: string;
-  claim: string;
-  source: string;
-  limitations: string[];
-  files: EvidenceManifestFile[];
-}
-
-export interface EvidenceSigningIdentity {
-  privateKey: CryptoKey;
-  publicKeyRaw: Uint8Array;
-  fingerprint: string;
-  privateKeyFile: string;
-}
-
-export interface EvidenceSignatureRecord {
-  schema: "org.authichain.open-evidence-envelope/signature/v1";
-  algorithm: "Ed25519";
-  signerPublicKeyRawBase64: string;
-  signerFingerprint: string;
-  manifestSha256: string;
-  signatureBase64: string;
-}
-
-export interface CreatedEvidenceKit {
-  blob: Blob;
-  manifest: EvidenceManifest;
-  bundleSha256: string;
-  signerFingerprint: string;
-}
-
-export interface EvidenceVerification {
-  status: "MATCH" | "MISMATCH";
-  signatureStatus:
-    | "VALID_TRUSTED_KEY"
-    | "VALID_UNPINNED_KEY"
-    | "KEY_FINGERPRINT_MISMATCH"
-    | "INVALID_SIGNATURE"
-    | "UNSIGNED";
-  signerFingerprint?: string;
-  bundleSha256: string;
-  fileCount: number;
-  issues: string[];
-}
+export const EVIDENCE_PACK_SPEC_VERSION = "1.0";
+export const MAX_ARTIFACT_SIZE_BYTES = 50 * 1024 * 1024;
+export const MAX_PACK_SIZE_BYTES = 100 * 1024 * 1024;
+export const MAX_ARTIFACT_COUNT = 500;
+export const MAX_ZIP_ENTRIES = 520;
+export const MAX_COMPRESSION_RATIO = 100;
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
+const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
+const ATTESTATION_NAME_PATTERN = /^attestations\/[a-f0-9]{8}\.sigstore\.json$/;
 
-function cleanText(value: string, maxLength: number): string {
-  return value.trim().slice(0, maxLength);
+export interface EvidencePackMetadata {
+  title: string;
+  subject: string;
+  description: string;
 }
 
-function safeFileName(value: string): string {
-  const cleaned = value
-    .normalize("NFKC")
-    .replace(/[\\/]/g, "_")
-    .replace(/[\u0000-\u001f\u007f]/g, "")
-    .replace(/\.\./g, "_")
-    .replace(/[^a-zA-Z0-9._ -]/g, "_")
-    .trim()
-    .replace(/^\.+/, "")
-    .slice(0, 100);
-  return cleaned || "evidence-file";
+export interface EvidencePackArtifact {
+  type: "embedded" | "reference";
+  path?: string;
+  digest?: string;
+  size?: number;
+  content_type?: string;
+  display_name?: string;
+  description?: string;
+  collected_at?: string;
+  schema?: string;
+  controls?: string[];
+  name?: string;
+  uri?: string;
+  access?: Record<string, unknown>;
 }
 
-const SIGNING_KEY_SCHEMA = "org.authichain.open-evidence-envelope/signing-key/v1";
-const SIGNATURE_SCHEMA = "org.authichain.open-evidence-envelope/signature/v1";
-
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    const encoded = JSON.stringify(value);
-    if (typeof encoded !== "string") throw new Error("Cannot canonicalize this value.");
-    return encoded;
-  }
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const record = value as Record<string, unknown>;
-  return `{${Object.keys(record).sort().filter((key) => record[key] !== undefined)
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+export interface EvidencePackManifest {
+  spec_version: "1.0";
+  stream: string;
+  generated_at: string;
+  pack_digest: string;
+  sources: Array<{
+    name: string;
+    version?: string;
+    source?: string;
+    commit?: string;
+    binary_digest?: string;
+    artifacts?: number;
+  }>;
+  artifacts: EvidencePackArtifact[];
+  provenance?: Record<string, unknown>;
+  profiles?: Array<{ source: string; digest?: string }>;
+  overlays?: Array<{ source: string; digest?: string }>;
 }
 
-function encodeBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  }
-  return btoa(binary);
+export interface CreatedEvidencePack {
+  blob: Blob;
+  manifest: EvidencePackManifest;
+  packDigest: string;
+  artifactCount: number;
+  byteLength: number;
 }
 
-function decodeBase64(value: string): Uint8Array {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
-    throw new Error("Invalid base64 key or signature data.");
-  }
-  const binary = atob(value);
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+export interface EvidencePackVerification {
+  status: "VALID" | "INVALID";
+  conformanceClaim: "NOT_CLAIMED";
+  packDigest?: string;
+  externallyPinnedDigest: "NOT_PROVIDED" | "MATCH" | "MISMATCH";
+  artifactCount: number;
+  attestationCount: number;
+  attestationStatus: "NOT_PRESENT" | "PRESENT_NOT_VERIFIED";
+  issues: string[];
+  warnings: string[];
 }
 
-export function formatKeyFingerprint(fingerprint: string): string {
-  return fingerprint.toLowerCase().match(/.{1,4}/g)?.join(":") ?? fingerprint;
+interface ZipOutputEntry {
+  path: string;
+  bytes: Uint8Array;
+  crc: number;
+  directory: boolean;
 }
 
-export async function createEvidenceSigningIdentity(): Promise<EvidenceSigningIdentity> {
-  if (!globalThis.crypto?.subtle) {
-    throw new Error("This browser does not provide secure Web Crypto.");
-  }
-  let pair: CryptoKeyPair;
-  try {
-    pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
-  } catch {
-    throw new Error("This browser does not support Ed25519 signing. Use a current browser over HTTPS; no weaker fallback is enabled.");
-  }
-  const publicKeyRaw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
-  const privateKeyPkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
-  const fingerprint = await sha256(publicKeyRaw);
-  const privateKeyFile = JSON.stringify({
-    schema: SIGNING_KEY_SCHEMA,
-    algorithm: "Ed25519",
-    privateKeyPkcs8Base64: encodeBase64(privateKeyPkcs8),
-    publicKeyRawBase64: encodeBase64(publicKeyRaw),
-    fingerprint,
-    warning: "SECRET: this unencrypted file controls this signing identity. Never share it or upload it. Store it in an encrypted password manager or offline secure storage.",
-  }, null, 2) + "\n";
-  return { privateKey: pair.privateKey, publicKeyRaw, fingerprint, privateKeyFile };
+interface ZipInputEntry {
+  path: string;
+  bytes: Uint8Array;
+  directory: boolean;
+  compressedSize: number;
+  uncompressedSize: number;
+  compressionMethod: number;
+  crc: number;
 }
 
-export async function importEvidenceSigningIdentity(json: string): Promise<EvidenceSigningIdentity> {
-  let record: Record<string, unknown>;
-  try {
-    record = JSON.parse(json) as Record<string, unknown>;
-  } catch {
-    throw new Error("The signing-key file is not valid JSON.");
-  }
-  if (
-    record.schema !== SIGNING_KEY_SCHEMA ||
-    record.algorithm !== "Ed25519" ||
-    typeof record.privateKeyPkcs8Base64 !== "string" ||
-    typeof record.publicKeyRawBase64 !== "string" ||
-    typeof record.fingerprint !== "string"
-  ) {
-    throw new Error("This is not a supported Open Evidence Envelope signing-key file.");
-  }
-  const publicKeyRaw = decodeBase64(record.publicKeyRawBase64);
-  if (publicKeyRaw.length !== 32) throw new Error("The Ed25519 public key must be 32 bytes.");
-  const fingerprint = await sha256(publicKeyRaw);
-  if (fingerprint !== record.fingerprint) throw new Error("The signing-key fingerprint does not match its public key.");
-  const privateKey = await crypto.subtle.importKey(
-    "pkcs8",
-    decodeBase64(record.privateKeyPkcs8Base64),
-    { name: "Ed25519" },
-    true,
-    ["sign"]
-  );
-  const publicKey = await crypto.subtle.importKey("raw", publicKeyRaw, { name: "Ed25519" }, true, ["verify"]);
-  const challenge = crypto.getRandomValues(new Uint8Array(32));
-  const signature = await crypto.subtle.sign({ name: "Ed25519" }, privateKey, challenge);
-  const paired = await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature, challenge);
-  if (!paired) throw new Error("The private and public keys do not form a valid pair.");
-  return { privateKey, publicKeyRaw, fingerprint, privateKeyFile: json };
+function write16(view: DataView, offset: number, value: number): void {
+  view.setUint16(offset, value, true);
 }
 
-async function signManifest(
-  manifest: EvidenceManifest,
-  identity: EvidenceSigningIdentity
-): Promise<EvidenceSignatureRecord> {
-  const bytes = encoder.encode(canonicalJson(manifest));
-  const signature = await crypto.subtle.sign({ name: "Ed25519" }, identity.privateKey, bytes);
-  return {
-    schema: SIGNATURE_SCHEMA,
-    algorithm: "Ed25519",
-    signerPublicKeyRawBase64: encodeBase64(identity.publicKeyRaw),
-    signerFingerprint: identity.fingerprint,
-    manifestSha256: await sha256(bytes),
-    signatureBase64: encodeBase64(new Uint8Array(signature)),
-  };
+function write32(view: DataView, offset: number, value: number): void {
+  view.setUint32(offset, value >>> 0, true);
 }
 
-async function sha256(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.length);
-  copy.set(bytes);
-  const digest = await crypto.subtle.digest("SHA-256", copy);
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0")
-  ).join("");
+function read16(view: DataView, offset: number): number {
+  if (offset < 0 || offset + 2 > view.byteLength) throw new Error("ZIP is truncated.");
+  return view.getUint16(offset, true);
+}
+
+function read32(view: DataView, offset: number): number {
+  if (offset < 0 || offset + 4 > view.byteLength) throw new Error("ZIP is truncated.");
+  return view.getUint32(offset, true);
 }
 
 const crcTable = (() => {
@@ -227,89 +120,340 @@ const crcTable = (() => {
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-  }
+  for (const byte of bytes) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function write16(view: DataView, offset: number, value: number): void {
-  view.setUint16(offset, value, true);
+async function sha256(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.length);
+  copy.set(bytes);
+  const result = await crypto.subtle.digest("SHA-256", copy);
+  return Array.from(new Uint8Array(result), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function write32(view: DataView, offset: number, value: number): void {
-  view.setUint32(offset, value >>> 0, true);
+function compareUtf8(a: string, b: string): number {
+  const left = encoder.encode(a);
+  const right = encoder.encode(b);
+  const length = Math.min(left.length, right.length);
+  for (let i = 0; i < length; i += 1) {
+    if (left[i] !== right[i]) return left[i]! - right[i]!;
+  }
+  return left.length - right.length;
+}
+
+export async function computeEvidencePackDigest(artifacts: EvidencePackArtifact[]): Promise<string> {
+  const embedded = artifacts
+    .filter((artifact) => artifact.type === "embedded")
+    .map((artifact) => {
+      if (!artifact.path || !artifact.digest || !SHA256_PATTERN.test(artifact.digest)) {
+        throw new Error("An embedded artifact has a missing or invalid path/digest.");
+      }
+      return { path: artifact.path, digest: artifact.digest };
+    })
+    .sort((a, b) => compareUtf8(a.path, b.path));
+  const canonical = embedded.map((item) => `${item.path}\t${item.digest}\n`).join("");
+  return `sha256:${await sha256(encoder.encode(canonical))}`;
+}
+
+function isWellFormedUnicode(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const unit = value.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function validateEvidencePackPath(path: string, directory = false): string | null {
+  if (!path) return "empty_path";
+  if (!isWellFormedUnicode(path)) return "invalid_unicode";
+  if (path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return "invalid_character";
+  if (path.normalize("NFC") !== path) return "not_nfc";
+  if (path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.startsWith("//")) return "absolute_path";
+  if (encoder.encode(path).length > 240) return "path_too_long";
+  const isDirectory = directory && path.endsWith("/");
+  if (!directory && path.endsWith("/")) return "trailing_slash";
+  const cleanPath = isDirectory ? path.slice(0, -1) : path;
+  if (!cleanPath) return "empty_path";
+  const segments = cleanPath.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) return "invalid_segment";
+  for (const segment of segments) {
+    if (encoder.encode(segment).length > 80) return "segment_too_long";
+    if (segment.endsWith(".") || segment.endsWith(" ")) return "trailing_dot_or_space";
+    const base = segment.split(".", 1)[0]!.toLowerCase();
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(base)) return "reserved_name";
+  }
+  return null;
+}
+
+/** Reject duplicate JSON object keys before JSON.parse applies last-value-wins semantics. */
+function assertStrictJson(text: string): void {
+  let index = 0;
+  const fail = (): never => { throw new Error("Manifest JSON is malformed or contains duplicate object keys."); };
+  const whitespace = () => { while (/[\u0009\u000a\u000d\u0020]/.test(text[index] ?? "")) index += 1; };
+  const parseString = (): string => {
+    const start = index;
+    if (text[index] !== '"') return fail();
+    index += 1;
+    while (index < text.length) {
+      const char = text[index]!;
+      if (char === '"') {
+        index += 1;
+        try { return JSON.parse(text.slice(start, index)) as string; } catch { return fail(); }
+      }
+      if (char === "\\") {
+        index += 1;
+        if (index >= text.length) return fail();
+        const escape = text[index]!;
+        if (escape === "u") {
+          if (!/^[0-9a-fA-F]{4}$/.test(text.slice(index + 1, index + 5))) return fail();
+          index += 5;
+          continue;
+        }
+        if (!'"\\/bfnrt'.includes(escape)) return fail();
+      } else if (char.charCodeAt(0) < 0x20) return fail();
+      index += 1;
+    }
+    return fail();
+  };
+  const parseValue = (): void => {
+    whitespace();
+    const char = text[index];
+    if (char === "{") {
+      index += 1;
+      whitespace();
+      const keys = new Set<string>();
+      if (text[index] === "}") { index += 1; return; }
+      while (index < text.length) {
+        whitespace();
+        const key = parseString();
+        if (keys.has(key)) fail();
+        keys.add(key);
+        whitespace();
+        if (text[index++] !== ":") fail();
+        parseValue();
+        whitespace();
+        if (text[index] === "}") { index += 1; return; }
+        if (text[index++] !== ",") fail();
+      }
+      fail();
+    }
+    if (char === "[") {
+      index += 1;
+      whitespace();
+      if (text[index] === "]") { index += 1; return; }
+      while (index < text.length) {
+        parseValue();
+        whitespace();
+        if (text[index] === "]") { index += 1; return; }
+        if (text[index++] !== ",") fail();
+      }
+      fail();
+    }
+    if (char === '"') { parseString(); return; }
+    if (char === "t" && text.slice(index, index + 4) === "true") { index += 4; return; }
+    if (char === "f" && text.slice(index, index + 5) === "false") { index += 5; return; }
+    if (char === "n" && text.slice(index, index + 4) === "null") { index += 4; return; }
+    const number = text.slice(index).match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/);
+    if (number) {
+      const value = Number(number[0]);
+      if (!Number.isFinite(value)) fail();
+      index += number[0].length;
+      return;
+    }
+    fail();
+  };
+  parseValue();
+  whitespace();
+  if (index !== text.length) fail();
+}
+
+function hasOnlyKeys(value: Record<string, unknown>, allowed: string[], where: string): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) throw new Error(`Unsupported manifest field ${where}.${key}.`);
+  }
+}
+
+function expectString(value: unknown, where: string, nonEmpty = false): string {
+  if (typeof value !== "string" || (nonEmpty && !value.trim())) {
+    throw new Error(`${where} must be ${nonEmpty ? "a non-empty " : "a "}string.`);
+  }
+  return value;
+}
+
+function expectInteger(value: unknown, where: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${where} must be a non-negative safe integer.`);
+  }
+  return value;
+}
+
+function validateTimestamp(value: unknown, where: string): void {
+  const timestamp = expectString(value, where);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(timestamp)) {
+    throw new Error(`${where} must use YYYY-MM-DDTHH:MM:SSZ.`);
+  }
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 19) + "Z" !== timestamp) {
+    throw new Error(`${where} is not a real UTC calendar time.`);
+  }
+}
+
+function validateReferenceUri(uri: string): void {
+  let parsed: URL;
+  try { parsed = new URL(uri); } catch { throw new Error("Referenced artifact URI is invalid."); }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.hash) {
+    throw new Error("Referenced artifact URI must be HTTPS and must not include userinfo or a fragment.");
+  }
+}
+
+function validateManifest(value: unknown): EvidencePackManifest {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Manifest must be a JSON object.");
+  const manifest = value as Record<string, unknown>;
+  hasOnlyKeys(manifest, ["spec_version", "stream", "generated_at", "pack_digest", "sources", "artifacts", "provenance", "profiles", "overlays"], "manifest");
+  if (manifest.spec_version !== EVIDENCE_PACK_SPEC_VERSION) throw new Error("Unsupported Evidence Pack spec_version.");
+  expectString(manifest.stream, "stream", true);
+  validateTimestamp(manifest.generated_at, "generated_at");
+  if (typeof manifest.pack_digest !== "string" || !SHA256_PATTERN.test(manifest.pack_digest)) throw new Error("pack_digest must be sha256: followed by 64 lowercase hexadecimal characters.");
+  if (!Array.isArray(manifest.sources) || !Array.isArray(manifest.artifacts)) throw new Error("sources and artifacts must be arrays.");
+  if (manifest.artifacts.length > MAX_ARTIFACT_COUNT) throw new Error("Artifact count exceeds this browser tool's configured limit.");
+  for (const [index, item] of manifest.sources.entries()) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`sources[${index}] must be an object.`);
+    const source = item as Record<string, unknown>;
+    hasOnlyKeys(source, ["name", "version", "source", "commit", "binary_digest", "artifacts"], `sources[${index}]`);
+    expectString(source.name, `sources[${index}].name`, true);
+    for (const field of ["version", "source", "commit"] as const) if (source[field] !== undefined) expectString(source[field], `sources[${index}].${field}`);
+    if (source.binary_digest !== undefined && (typeof source.binary_digest !== "string" || !SHA256_PATTERN.test(source.binary_digest))) throw new Error(`sources[${index}].binary_digest is invalid.`);
+    if (source.artifacts !== undefined) expectInteger(source.artifacts, `sources[${index}].artifacts`);
+  }
+
+  const paths = new Set<string>();
+  for (const [index, item] of manifest.artifacts.entries()) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`artifacts[${index}] must be an object.`);
+    const artifact = item as Record<string, unknown>;
+    if (artifact.type === "embedded") {
+      hasOnlyKeys(artifact, ["type", "path", "digest", "size", "content_type", "display_name", "description", "collected_at", "schema", "controls"], `artifacts[${index}]`);
+      const path = expectString(artifact.path, `artifacts[${index}].path`, true);
+      const pathIssue = validateEvidencePackPath(path);
+      if (pathIssue) throw new Error(`Invalid artifact path ${path}: ${pathIssue}.`);
+      if (!path.startsWith("artifacts/")) throw new Error(`Embedded artifact path must start with artifacts/: ${path}.`);
+      const canonical = path.toLowerCase();
+      if (paths.has(canonical)) throw new Error(`Duplicate artifact path (Windows-canonical): ${path}.`);
+      paths.add(canonical);
+      if (typeof artifact.digest !== "string" || !SHA256_PATTERN.test(artifact.digest)) throw new Error(`artifacts[${index}].digest is invalid.`);
+      const size = expectInteger(artifact.size, `artifacts[${index}].size`);
+      if (size > MAX_ARTIFACT_SIZE_BYTES) throw new Error(`Artifact ${path} exceeds this browser tool's configured per-file limit.`);
+      for (const field of ["content_type", "display_name", "description", "collected_at", "schema"] as const) if (artifact[field] !== undefined) expectString(artifact[field], `artifacts[${index}].${field}`);
+      if (artifact.controls !== undefined && (!Array.isArray(artifact.controls) || !artifact.controls.every((entry) => typeof entry === "string"))) throw new Error(`artifacts[${index}].controls must be an array of strings.`);
+    } else if (artifact.type === "reference") {
+      hasOnlyKeys(artifact, ["type", "name", "uri", "access", "digest"], `artifacts[${index}]`);
+      expectString(artifact.name, `artifacts[${index}].name`, true);
+      const uri = expectString(artifact.uri, `artifacts[${index}].uri`, true);
+      validateReferenceUri(uri);
+      if (artifact.digest !== undefined && (typeof artifact.digest !== "string" || !SHA256_PATTERN.test(artifact.digest))) throw new Error(`artifacts[${index}].digest is invalid.`);
+      if (artifact.access !== undefined && (!artifact.access || typeof artifact.access !== "object" || Array.isArray(artifact.access))) throw new Error(`artifacts[${index}].access must be an object.`);
+    } else {
+      throw new Error(`artifacts[${index}].type must be embedded or reference.`);
+    }
+  }
+
+  if (manifest.provenance !== undefined && (!manifest.provenance || typeof manifest.provenance !== "object" || Array.isArray(manifest.provenance))) throw new Error("provenance must be an object.");
+  for (const field of ["profiles", "overlays"] as const) {
+    if (manifest[field] !== undefined) {
+      const list = manifest[field];
+      if (!Array.isArray(list)) throw new Error(`${field} must be an array.`);
+      for (const [index, entry] of list.entries()) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${field}[${index}] must be an object.`);
+        const ref = entry as Record<string, unknown>;
+        hasOnlyKeys(ref, ["source", "digest"], `${field}[${index}]`);
+        expectString(ref.source, `${field}[${index}].source`, true);
+        if (ref.digest !== undefined && (typeof ref.digest !== "string" || !SHA256_PATTERN.test(ref.digest))) throw new Error(`${field}[${index}].digest is invalid.`);
+      }
+    }
+  }
+  return value as EvidencePackManifest;
+}
+
+function safeFileName(value: string): string {
+  let result = value.normalize("NFC")
+    .replace(/[\\/]/g, "_")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/[^\p{L}\p{N}._ -]/gu, "_")
+    .trim()
+    .replace(/^\.+/, "")
+    .replace(/[. ]+$/g, "");
+  if (!result) result = "evidence-file";
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(result)) result = `_${result}`;
+  while (encoder.encode(result).length > 70) result = Array.from(result).slice(0, -1).join("");
+  return result || "evidence-file";
 }
 
 function dosDateTime(date: Date): { date: number; time: number } {
-  const year = Math.max(1980, date.getFullYear());
+  const year = Math.max(1980, date.getUTCFullYear());
   return {
-    date:
-      ((year - 1980) << 9) |
-      ((date.getMonth() + 1) << 5) |
-      date.getDate(),
-    time:
-      (date.getHours() << 11) |
-      (date.getMinutes() << 5) |
-      Math.floor(date.getSeconds() / 2),
+    date: ((year - 1980) << 9) | ((date.getUTCMonth() + 1) << 5) | date.getUTCDate(),
+    time: (date.getUTCHours() << 11) | (date.getUTCMinutes() << 5) | Math.floor(date.getUTCSeconds() / 2),
   };
 }
 
-interface ZipEntry {
-  path: string;
-  bytes: Uint8Array;
-  crc: number;
-}
-
-function makeZip(entries: ZipEntry[], createdAt: Date): Uint8Array {
-  const localParts: Uint8Array[] = [];
-  const centralParts: Uint8Array[] = [];
-  const timestamp = dosDateTime(createdAt);
-  let localOffset = 0;
+function makeZip(entries: ZipOutputEntry[], createdAt: Date): Uint8Array {
+  if (entries.length > MAX_ZIP_ENTRIES) throw new Error("ZIP entry count exceeds this browser tool's limit.");
+  const parts: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  const stamp = dosDateTime(createdAt);
+  let offset = 0;
 
   for (const entry of entries) {
     const name = encoder.encode(entry.path);
+    if (name.length > 0xffff) throw new Error("ZIP path is too long.");
     const local = new Uint8Array(30 + name.length);
     const localView = new DataView(local.buffer);
     write32(localView, 0, 0x04034b50);
     write16(localView, 4, 20);
     write16(localView, 6, 0x0800);
     write16(localView, 8, 0);
-    write16(localView, 10, timestamp.time);
-    write16(localView, 12, timestamp.date);
+    write16(localView, 10, stamp.time);
+    write16(localView, 12, stamp.date);
     write32(localView, 14, entry.crc);
     write32(localView, 18, entry.bytes.length);
     write32(localView, 22, entry.bytes.length);
     write16(localView, 26, name.length);
     write16(localView, 28, 0);
     local.set(name, 30);
-    localParts.push(local, entry.bytes);
+    parts.push(local, entry.bytes);
 
-    const central = new Uint8Array(46 + name.length);
-    const centralView = new DataView(central.buffer);
-    write32(centralView, 0, 0x02014b50);
-    write16(centralView, 4, 20);
-    write16(centralView, 6, 20);
-    write16(centralView, 8, 0x0800);
-    write16(centralView, 10, 0);
-    write16(centralView, 12, timestamp.time);
-    write16(centralView, 14, timestamp.date);
-    write32(centralView, 16, entry.crc);
-    write32(centralView, 20, entry.bytes.length);
-    write32(centralView, 24, entry.bytes.length);
-    write16(centralView, 28, name.length);
-    write16(centralView, 30, 0);
-    write16(centralView, 32, 0);
-    write16(centralView, 34, 0);
-    write16(centralView, 36, 0);
-    write32(centralView, 38, 0);
-    write32(centralView, 42, localOffset);
-    central.set(name, 46);
-    centralParts.push(central);
-    localOffset += local.length + entry.bytes.length;
+    const header = new Uint8Array(46 + name.length);
+    const view = new DataView(header.buffer);
+    write32(view, 0, 0x02014b50);
+    write16(view, 4, (3 << 8) | 20);
+    write16(view, 6, 20);
+    write16(view, 8, 0x0800);
+    write16(view, 10, 0);
+    write16(view, 12, stamp.time);
+    write16(view, 14, stamp.date);
+    write32(view, 16, entry.crc);
+    write32(view, 20, entry.bytes.length);
+    write32(view, 24, entry.bytes.length);
+    write16(view, 28, name.length);
+    write16(view, 30, 0);
+    write16(view, 32, 0);
+    write16(view, 34, 0);
+    write16(view, 36, 0);
+    const mode = entry.directory ? 0o040755 : 0o100644;
+    write32(view, 38, ((mode << 16) | (entry.directory ? 0x10 : 0)) >>> 0);
+    write32(view, 42, offset);
+    header.set(name, 46);
+    central.push(header);
+    offset += local.length + entry.bytes.length;
   }
 
-  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+  const centralSize = central.reduce((sum, part) => sum + part.length, 0);
+  if (offset > 0xffffffff || centralSize > 0xffffffff) throw new Error("ZIP64 is not supported by this browser-size profile.");
   const end = new Uint8Array(22);
   const endView = new DataView(end.buffer);
   write32(endView, 0, 0x06054b50);
@@ -318,324 +462,280 @@ function makeZip(entries: ZipEntry[], createdAt: Date): Uint8Array {
   write16(endView, 8, entries.length);
   write16(endView, 10, entries.length);
   write32(endView, 12, centralSize);
-  write32(endView, 16, localOffset);
+  write32(endView, 16, offset);
   write16(endView, 20, 0);
 
-  const all = [...localParts, ...centralParts, end];
+  const all = [...parts, ...central, end];
   const result = new Uint8Array(all.reduce((sum, part) => sum + part.length, 0));
-  let offset = 0;
-  for (const part of all) {
-    result.set(part, offset);
-    offset += part.length;
-  }
+  let cursor = 0;
+  for (const part of all) { result.set(part, cursor); cursor += part.length; }
   return result;
 }
 
-export async function createEvidenceKit(
-  selectedFiles: EvidenceFile[],
-  details: EvidenceDetails,
-  identity: EvidenceSigningIdentity,
-  createdAt = new Date()
-): Promise<CreatedEvidenceKit> {
-  if (selectedFiles.length === 0) {
-    throw new Error("Choose at least one evidence file.");
+async function decompressEntry(method: number, compressed: Uint8Array, expectedSize: number): Promise<Uint8Array> {
+  if (method === 0) {
+    if (compressed.length !== expectedSize) throw new Error("Stored ZIP entry size mismatch.");
+    return compressed.slice();
   }
-  if (selectedFiles.length > MAX_EVIDENCE_FILES) {
-    throw new Error(`Choose no more than ${MAX_EVIDENCE_FILES} files.`);
-  }
-
-  const totalSize = selectedFiles.reduce((sum, file) => sum + file.size, 0);
-  if (totalSize > MAX_TOTAL_BYTES) {
-    throw new Error("The selected files exceed the 100 MB kit limit.");
-  }
-
-  const manifestFiles: EvidenceManifestFile[] = [];
-  const zipEntries: ZipEntry[] = [];
-
-  for (const [index, file] of selectedFiles.entries()) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (bytes.length !== file.size) {
-      throw new Error(`The file size changed while reading ${file.name}.`);
+  if (method !== 8) throw new Error(`Unsupported ZIP compression method ${method}.`);
+  if (typeof DecompressionStream === "undefined") throw new Error("This browser cannot safely decompress Deflate ZIP entries. Use a current browser.");
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw" as CompressionFormat));
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const item = await reader.read();
+      if (item.done) break;
+      total += item.value.length;
+      if (total > MAX_PACK_SIZE_BYTES || total > expectedSize) {
+        await reader.cancel();
+        throw new Error("Decompressed ZIP entry exceeds declared or configured size.");
+      }
+      chunks.push(item.value);
     }
-    const archivePath = `evidence/${String(index + 1).padStart(4, "0")}-${safeFileName(file.name)}`;
-    manifestFiles.push({
-      archivePath,
-      fileName: file.name.slice(0, 255),
-      sizeBytes: bytes.length,
-      mediaType: file.type || "application/octet-stream",
-      ...(file.lastModified
-        ? { lastModified: new Date(file.lastModified).toISOString() }
-        : {}),
-      sha256: await sha256(bytes),
-    });
-    zipEntries.push({ path: archivePath, bytes, crc: crc32(bytes) });
+  } finally {
+    reader.releaseLock();
   }
-
-  const manifest: EvidenceManifest = {
-    schema: EVIDENCE_KIT_SCHEMA,
-    createdAt: createdAt.toISOString(),
-    title: cleanText(details.title, 160) || "Product evidence",
-    subject: cleanText(details.subject, 500),
-    claim: cleanText(details.claim, 2000),
-    source: cleanText(details.source, 500),
-    limitations: [
-      "A matching hash shows that the file bytes match this manifest. It does not prove who created the file or when.",
-      "A signature or hash does not prove that a statement is true, that a product is genuine, or that a physical item matches a record.",
-      "This kit is not an independent appraisal, certification, legal opinion, or regulatory compliance decision.",
-      "A signature proves control of its private key, not the truth of any statement.",
-    ],
-    files: manifestFiles,
-  };
-
-  const manifestBytes = encoder.encode(JSON.stringify(manifest, null, 2) + "\n");
-  const signatureRecord = await signManifest(manifest, identity);
-  const signatureBytes = encoder.encode(JSON.stringify(signatureRecord, null, 2) + "\n");
-  const readmeBytes = encoder.encode(
-    [
-      "OPEN EVIDENCE ENVELOPE",
-      "",
-      "This kit contains original files, a SHA-256 manifest and an Ed25519 signature.",
-      "The signature verifies against the public key included in manifest.sig.json.",
-      "A valid signature proves the holder of that private key signed this manifest.",
-      "It does NOT identify the signer unless you independently trust the key fingerprint.",
-      "Share the signer fingerprint through a separate trusted channel and compare it",
-      "with the fingerprint shown by the verifier. A self-included key is not a trust anchor.",
-      "",
-      "A matching file hash proves byte-for-byte integrity relative to the signed manifest.",
-      "It does not prove authorship of source files, truth of statements, product authenticity,",
-      "physical identity, legal compliance, or when a file was created.",
-      "",
-      "The manifest's createdAt is the creator's computer clock, not a trusted timestamp.",
-      "The browser tool is designed to process the files locally; do not use it for secret",
-      "material unless you have independently inspected and trust the application code.",
-      "",
-    ].join("\n")
-  );
-  const signatureEntryBytes = signatureBytes;
-
-  const allEntries: ZipEntry[] = [
-    { path: "manifest.json", bytes: manifestBytes, crc: crc32(manifestBytes) },
-    { path: "manifest.sig.json", bytes: signatureEntryBytes, crc: crc32(signatureEntryBytes) },
-    { path: "README.txt", bytes: readmeBytes, crc: crc32(readmeBytes) },
-    ...zipEntries,
-  ];
-  const zipBytes = makeZip(allEntries, createdAt);
-  return {
-    blob: new Blob([zipBytes], { type: "application/zip" }),
-    manifest,
-    bundleSha256: await sha256(zipBytes),
-    signerFingerprint: identity.fingerprint,
-  };
+  if (total !== expectedSize) throw new Error("Deflate ZIP entry size does not match its central directory record.");
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length; }
+  return result;
 }
 
-interface ParsedZipEntry {
-  path: string;
-  bytes: Uint8Array;
-  crc: number;
-}
-
-function readZipEntries(bytes: Uint8Array): Map<string, ParsedZipEntry> {
+async function readZip(bytes: Uint8Array): Promise<Map<string, ZipInputEntry>> {
+  if (bytes.length > MAX_PACK_SIZE_BYTES) throw new Error("Pack exceeds this browser tool's 100 MB file limit.");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const minEnd = Math.max(0, bytes.length - 65_557);
-  let endOffset = -1;
-
+  let eocd = -1;
   for (let offset = bytes.length - 22; offset >= minEnd; offset -= 1) {
-    if (view.getUint32(offset, true) === 0x06054b50) {
-      endOffset = offset;
-      break;
-    }
+    if (read32(view, offset) === 0x06054b50) { eocd = offset; break; }
   }
-  if (endOffset < 0) throw new Error("This is not a supported evidence kit ZIP.");
+  if (eocd < 0) throw new Error("File is not a supported ZIP archive.");
+  const disk = read16(view, eocd + 4);
+  const centralDisk = read16(view, eocd + 6);
+  const diskEntries = read16(view, eocd + 8);
+  const count = read16(view, eocd + 10);
+  const centralSize = read32(view, eocd + 12);
+  const centralOffset = read32(view, eocd + 16);
+  const commentLength = read16(view, eocd + 20);
+  if (eocd + 22 + commentLength !== bytes.length || disk !== 0 || centralDisk !== 0 || diskEntries !== count) throw new Error("Multi-disk or malformed ZIP archives are not supported.");
+  if (count === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) throw new Error("ZIP64 archives exceed this browser-size profile.");
+  if (count > MAX_ZIP_ENTRIES || centralOffset + centralSize > eocd) throw new Error("ZIP directory exceeds configured limits or is malformed.");
 
-  const diskNumber = view.getUint16(endOffset + 4, true);
-  const centralDisk = view.getUint16(endOffset + 6, true);
-  const entriesOnDisk = view.getUint16(endOffset + 8, true);
-  const entryCount = view.getUint16(endOffset + 10, true);
-  const centralSize = view.getUint32(endOffset + 12, true);
-  const centralOffset = view.getUint32(endOffset + 16, true);
-
-  if (
-    diskNumber !== 0 ||
-    centralDisk !== 0 ||
-    entriesOnDisk !== entryCount ||
-    entryCount > MAX_EVIDENCE_FILES + 3 ||
-    centralOffset + centralSize > endOffset
-  ) {
-    throw new Error("The evidence kit ZIP structure is unsupported.");
-  }
-
-  const entries = new Map<string, ParsedZipEntry>();
+  const output = new Map<string, ZipInputEntry>();
+  const exactPaths = new Set<string>();
+  const canonicalPaths = new Set<string>();
   let cursor = centralOffset;
+  let totalUncompressed = 0;
 
-  for (let index = 0; index < entryCount; index += 1) {
-    if (cursor + 46 > bytes.length || view.getUint32(cursor, true) !== 0x02014b50) {
-      throw new Error("The evidence kit ZIP directory is malformed.");
-    }
-    const flags = view.getUint16(cursor + 8, true);
-    const method = view.getUint16(cursor + 10, true);
-    const expectedCrc = view.getUint32(cursor + 16, true);
-    const compressedSize = view.getUint32(cursor + 20, true);
-    const uncompressedSize = view.getUint32(cursor + 24, true);
-    const nameLength = view.getUint16(cursor + 28, true);
-    const extraLength = view.getUint16(cursor + 30, true);
-    const commentLength = view.getUint16(cursor + 32, true);
-    const localOffset = view.getUint32(cursor + 42, true);
-    const entryEnd = cursor + 46 + nameLength + extraLength + commentLength;
+  for (let index = 0; index < count; index += 1) {
+    if (read32(view, cursor) !== 0x02014b50) throw new Error("ZIP central directory is malformed.");
+    const madeBy = read16(view, cursor + 4);
+    const flags = read16(view, cursor + 8);
+    const method = read16(view, cursor + 10);
+    const crc = read32(view, cursor + 16);
+    const compressedSize = read32(view, cursor + 20);
+    const uncompressedSize = read32(view, cursor + 24);
+    const nameLength = read16(view, cursor + 28);
+    const extraLength = read16(view, cursor + 30);
+    const commentSize = read16(view, cursor + 32);
+    const startDisk = read16(view, cursor + 34);
+    const externalAttributes = read32(view, cursor + 38);
+    const localOffset = read32(view, cursor + 42);
+    const centralEnd = cursor + 46 + nameLength + extraLength + commentSize;
+    if (centralEnd > eocd || startDisk !== 0) throw new Error("Malformed or multi-disk ZIP entry.");
+    if ((flags & 0x0001) !== 0 || (flags & 0x0040) !== 0) throw new Error("Encrypted ZIP entries are not supported.");
+    if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) throw new Error("ZIP64 entry exceeds this browser-size profile.");
 
-    if (entryEnd > bytes.length || (flags & 1) !== 0 || method !== 0) {
-      throw new Error("Encrypted or compressed ZIP entries are not supported.");
-    }
-    const path = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
-    if (!path || path.startsWith("/") || path.includes("..") || entries.has(path)) {
-      throw new Error("The evidence kit contains an unsafe or duplicate path.");
-    }
-    if (
-      localOffset + 30 > bytes.length ||
-      view.getUint32(localOffset, true) !== 0x04034b50
-    ) {
-      throw new Error("The evidence kit ZIP entry header is malformed.");
+    let path: string;
+    try { path = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength)); }
+    catch { throw new Error("ZIP contains a path that is not valid UTF-8."); }
+    const isDirectory = path.endsWith("/");
+    const pathIssue = validateEvidencePackPath(path, isDirectory);
+    if (pathIssue) throw new Error(`Unsafe ZIP entry path: ${pathIssue}.`);
+    if (exactPaths.has(path)) throw new Error(`Duplicate ZIP entry path: ${path}.`);
+    exactPaths.add(path);
+    const canonical = path.toLowerCase();
+    if (canonicalPaths.has(canonical)) throw new Error(`ZIP has a cross-platform path collision: ${path}.`);
+    canonicalPaths.add(canonical);
+    if (path.startsWith("__MACOSX/") || path.split("/").some((segment) => segment.startsWith("._"))) throw new Error("AppleDouble metadata entries are not supported.");
+
+    const os = madeBy >>> 8;
+    const mode = externalAttributes >>> 16;
+    const type = mode & 0xf000;
+    if ((os === 3 || os === 19) && type !== 0 && type !== 0x8000 && type !== 0x4000) throw new Error("ZIP contains a symlink, device, or special file entry.");
+    if ((os === 3 || os === 19) && type === 0x4000 && !isDirectory) throw new Error("ZIP directory attributes do not match its path.");
+    if ((os === 3 || os === 19) && type === 0x8000 && isDirectory) throw new Error("ZIP file attributes do not match its path.");
+    if (isDirectory && (compressedSize !== 0 || uncompressedSize !== 0)) throw new Error("ZIP directory entries must be empty.");
+    if (uncompressedSize > MAX_ARTIFACT_SIZE_BYTES && !isDirectory) throw new Error("ZIP entry exceeds this browser tool's 50 MB per-artifact limit.");
+    totalUncompressed += uncompressedSize;
+    if (totalUncompressed > MAX_PACK_SIZE_BYTES) throw new Error("ZIP exceeds this browser tool's 100 MB uncompressed pack limit.");
+    if (!isDirectory && uncompressedSize > 0) {
+      const ratio = compressedSize === 0 ? Infinity : uncompressedSize / compressedSize;
+      if (ratio > MAX_COMPRESSION_RATIO) throw new Error("ZIP compression ratio exceeds the 100:1 safety limit.");
     }
 
-    const localNameLength = view.getUint16(localOffset + 26, true);
-    const localExtraLength = view.getUint16(localOffset + 28, true);
-    const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
-    const dataEnd = dataOffset + compressedSize;
-    if (
-      dataEnd > centralOffset ||
-      compressedSize !== uncompressedSize ||
-      dataEnd > bytes.length
-    ) {
-      throw new Error("The evidence kit ZIP entry has an invalid size.");
-    }
+    if (read32(view, localOffset) !== 0x04034b50) throw new Error("ZIP local entry header is malformed.");
+    const localFlags = read16(view, localOffset + 6);
+    const localMethod = read16(view, localOffset + 8);
+    const localNameLength = read16(view, localOffset + 26);
+    const localExtraLength = read16(view, localOffset + 28);
+    if (localFlags !== flags || localMethod !== method) throw new Error("ZIP local and central entry headers do not agree.");
+    const localNameBytes = bytes.subarray(localOffset + 30, localOffset + 30 + localNameLength);
+    let localName: string;
+    try { localName = decoder.decode(localNameBytes); } catch { throw new Error("ZIP local entry name is not valid UTF-8."); }
+    if (localName !== path) throw new Error("ZIP local and central entry paths do not match.");
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    const dataEnd = dataStart + compressedSize;
+    if (dataStart < 0 || dataEnd > centralOffset || dataEnd > bytes.length) throw new Error("ZIP entry data is outside its allowed bounds.");
+    const compressed = bytes.subarray(dataStart, dataEnd);
+    const content = isDirectory ? new Uint8Array() : await decompressEntry(method, compressed, uncompressedSize);
+    if (crc32(content) !== crc) throw new Error(`ZIP CRC check failed for ${path}.`);
 
-    const data = bytes.slice(dataOffset, dataEnd);
-    if (crc32(data) !== expectedCrc) {
-      throw new Error(`ZIP checksum failed for ${path}.`);
-    }
-    entries.set(path, { path, bytes: data, crc: expectedCrc });
-    cursor = entryEnd;
+    output.set(path, { path, bytes: content, directory: isDirectory, compressedSize, uncompressedSize, compressionMethod: method, crc });
+    cursor = centralEnd;
   }
-
-  if (cursor !== centralOffset + centralSize) {
-    throw new Error("The evidence kit ZIP directory size is inconsistent.");
-  }
-  return entries;
+  if (cursor !== centralOffset + centralSize) throw new Error("ZIP central directory length is inconsistent.");
+  return output;
 }
 
-export async function verifyEvidenceKit(
-  input: ArrayBuffer | Uint8Array,
-  trustedFingerprint?: string
-): Promise<EvidenceVerification> {
-  const bytes =
-    input instanceof Uint8Array ? new Uint8Array(input) : new Uint8Array(input);
-  const bundleSha256 = await sha256(bytes);
-  const entries = readZipEntries(bytes);
-  const manifestEntry = entries.get("manifest.json");
-  if (!manifestEntry) throw new Error("This ZIP does not contain manifest.json.");
-
-  let manifest: EvidenceManifest;
-  try {
-    manifest = JSON.parse(decoder.decode(manifestEntry.bytes)) as EvidenceManifest;
-  } catch {
-    throw new Error("The evidence kit manifest is not valid JSON.");
-  }
-  if (
-    manifest.schema !== EVIDENCE_KIT_SCHEMA ||
-    !Array.isArray(manifest.files) ||
-    manifest.files.length > MAX_EVIDENCE_FILES
-  ) {
-    throw new Error("The evidence kit manifest has an unsupported schema.");
-  }
-
-  const issues: string[] = [];
-  const expectedPaths = new Set<string>();
-
-  for (const item of manifest.files) {
-    if (
-      !item ||
-      typeof item.archivePath !== "string" ||
-      !item.archivePath.startsWith("evidence/") ||
-      typeof item.sha256 !== "string" ||
-      !/^[a-f0-9]{64}$/.test(item.sha256) ||
-      !Number.isSafeInteger(item.sizeBytes) ||
-      item.sizeBytes < 0
-    ) {
-      issues.push("The manifest contains a malformed file entry.");
+function validateArchiveLayout(entries: Map<string, ZipInputEntry>): { manifest: ZipInputEntry; artifactFiles: Map<string, ZipInputEntry>; attestations: string[] } {
+  const manifest = entries.get("manifest.json");
+  if (!manifest || manifest.directory) throw new Error("Evidence Pack is missing a root manifest.json file.");
+  let artifactsFolderPresent = false;
+  const artifactFiles = new Map<string, ZipInputEntry>();
+  const attestations: string[] = [];
+  for (const [path, entry] of entries) {
+    if (path === "manifest.json") continue;
+    if (path === "artifacts/" && entry.directory) { artifactsFolderPresent = true; continue; }
+    if (path.startsWith("artifacts/")) {
+      if (entry.directory) { artifactsFolderPresent = true; continue; }
+      artifactsFolderPresent = true;
+      artifactFiles.set(path, entry);
       continue;
     }
-
-    expectedPaths.add(item.archivePath);
-    const entry = entries.get(item.archivePath);
-    if (!entry) {
-      issues.push(`Missing file: ${item.fileName || item.archivePath}`);
-      continue;
-    }
-    if (entry.bytes.length !== item.sizeBytes) {
-      issues.push(`Size mismatch: ${item.fileName || item.archivePath}`);
-      continue;
-    }
-    if ((await sha256(entry.bytes)) !== item.sha256) {
-      issues.push(`SHA-256 mismatch: ${item.fileName || item.archivePath}`);
-    }
-  }
-
-  for (const path of entries.keys()) {
-    if (path.startsWith("evidence/") && !expectedPaths.has(path)) {
-      issues.push(`Unlisted evidence file: ${path}`);
-    }
-  }
-
-  let signatureStatus: EvidenceVerification["signatureStatus"] = "UNSIGNED";
-  let signerFingerprint: string | undefined;
-  const signatureEntry = entries.get("manifest.sig.json");
-  if (signatureEntry) {
-    try {
-      const signatureRecord = JSON.parse(decoder.decode(signatureEntry.bytes)) as EvidenceSignatureRecord;
-      if (
-        signatureRecord.schema !== SIGNATURE_SCHEMA ||
-        signatureRecord.algorithm !== "Ed25519" ||
-        typeof signatureRecord.signerPublicKeyRawBase64 !== "string" ||
-        typeof signatureRecord.signerFingerprint !== "string" ||
-        typeof signatureRecord.manifestSha256 !== "string" ||
-        typeof signatureRecord.signatureBase64 !== "string"
-      ) throw new Error("Malformed signature record.");
-      const publicKeyRaw = decodeBase64(signatureRecord.signerPublicKeyRawBase64);
-      if (publicKeyRaw.length !== 32) throw new Error("Malformed Ed25519 public key.");
-      signerFingerprint = await sha256(publicKeyRaw);
-      const manifestBytes = encoder.encode(canonicalJson(manifest));
-      const manifestDigest = await sha256(manifestBytes);
-      if (
-        signerFingerprint !== signatureRecord.signerFingerprint ||
-        manifestDigest !== signatureRecord.manifestSha256
-      ) {
-        signatureStatus = "INVALID_SIGNATURE";
-      } else {
-        const publicKey = await crypto.subtle.importKey(
-          "raw", publicKeyRaw, { name: "Ed25519" }, false, ["verify"]
-        );
-        const valid = await crypto.subtle.verify(
-          { name: "Ed25519" }, publicKey,
-          decodeBase64(signatureRecord.signatureBase64), manifestBytes
-        );
-        if (!valid) signatureStatus = "INVALID_SIGNATURE";
-        else if (trustedFingerprint) {
-          const normalizedTrusted = trustedFingerprint.toLowerCase().replace(/[^a-f0-9]/g, "");
-          signatureStatus = normalizedTrusted === signerFingerprint
-            ? "VALID_TRUSTED_KEY"
-            : "KEY_FINGERPRINT_MISMATCH";
-        } else signatureStatus = "VALID_UNPINNED_KEY";
+    if (path === "attestations/" && entry.directory) continue;
+    if (path.startsWith("attestations/")) {
+      if (entry.directory || path.slice("attestations/".length).includes("/") || !ATTESTATION_NAME_PATTERN.test(path)) {
+        throw new Error("Attestations must be direct children of attestations/ named {identity-hash}.sigstore.json.");
       }
-    } catch {
-      signatureStatus = "INVALID_SIGNATURE";
+      attestations.push(path);
+      continue;
     }
+    throw new Error(`Unsupported top-level ZIP entry: ${path}.`);
   }
+  if (!artifactsFolderPresent) throw new Error("Evidence Pack is missing its required artifacts/ area.");
+  return { manifest, artifactFiles, attestations };
+}
+
+export async function createEvidencePack(
+  selectedFiles: Array<{ name: string; size: number; type: string; arrayBuffer(): Promise<ArrayBuffer> }>,
+  metadata: EvidencePackMetadata,
+  createdAt = new Date()
+): Promise<CreatedEvidencePack> {
+  if (selectedFiles.length === 0) throw new Error("Choose at least one evidence file.");
+  if (selectedFiles.length > MAX_ARTIFACT_COUNT) throw new Error(`Choose no more than ${MAX_ARTIFACT_COUNT} files.`);
+  let totalBytes = 0;
+  const artifacts: EvidencePackArtifact[] = [];
+  const zipEntries: ZipOutputEntry[] = [];
+  const names = new Set<string>();
+
+  for (const [index, file] of selectedFiles.entries()) {
+    if (file.size > MAX_ARTIFACT_SIZE_BYTES) throw new Error(`${file.name} exceeds the 50 MB per-file limit.`);
+    totalBytes += file.size;
+    if (totalBytes > MAX_PACK_SIZE_BYTES) throw new Error("Selected evidence exceeds the 100 MB pack limit.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length !== file.size) throw new Error(`File size changed while reading ${file.name}.`);
+    const displayName = file.name.slice(0, 255);
+    const safeName = safeFileName(file.name);
+    const path = `artifacts/${String(index + 1).padStart(4, "0")}-${safeName}`;
+    const canonical = path.toLowerCase();
+    if (names.has(canonical)) throw new Error(`Two selected filenames collide on Windows: ${file.name}.`);
+    names.add(canonical);
+    const digest = `sha256:${await sha256(bytes)}`;
+    artifacts.push({ type: "embedded", path, digest, size: bytes.length, content_type: file.type || "application/octet-stream", display_name: displayName });
+    zipEntries.push({ path, bytes, crc: crc32(bytes), directory: false });
+  }
+
+  const packDigest = await computeEvidencePackDigest(artifacts);
+  const generatedAt = createdAt.toISOString().replace(/\.\d{3}Z$/, "Z");
+  const manifest: EvidencePackManifest = {
+    spec_version: "1.0",
+    stream: `local/${crypto.randomUUID()}`,
+    generated_at: generatedAt,
+    pack_digest: packDigest,
+    sources: [],
+    artifacts,
+  };
+  const manifestBytes = encoder.encode(JSON.stringify(manifest, null, 2) + "\n");
+  const zip: ZipOutputEntry[] = [
+    { path: "manifest.json", bytes: manifestBytes, crc: crc32(manifestBytes), directory: false },
+    { path: "artifacts/", bytes: new Uint8Array(), crc: 0, directory: true },
+    ...zipEntries,
+  ];
+  const zipBytes = makeZip(zip, createdAt);
+  if (zipBytes.length > MAX_PACK_SIZE_BYTES) throw new Error("Resulting Evidence Pack exceeds the 100 MB file limit.");
+  return { blob: new Blob([zipBytes], { type: "application/zip" }), manifest, packDigest, artifactCount: artifacts.length, byteLength: zipBytes.length };
+}
+
+export async function verifyEvidencePack(
+  input: ArrayBuffer | Uint8Array,
+  filename = "evidence.epack",
+  expectedPackDigest = ""
+): Promise<EvidencePackVerification> {
+  const issues: string[] = [];
+  const warnings: string[] = [
+    "Level 1 integrity does not authenticate the publisher, prove when the pack was created, or establish that its claims are true.",
+    "A publisher can replace both artifacts and the unsigned manifest. Compare pack_digest through a separate trusted channel when you need to detect replacement.",
+  ];
+  if (!filename.toLowerCase().endsWith(".epack")) throw new Error("Evidence Pack files must use the .epack extension.");
+  const bytes = input instanceof Uint8Array ? new Uint8Array(input) : new Uint8Array(input);
+  const entries = await readZip(bytes);
+  const layout = validateArchiveLayout(entries);
+  let manifest: EvidencePackManifest;
+  try {
+    const text = decoder.decode(layout.manifest.bytes);
+    assertStrictJson(text);
+    manifest = validateManifest(JSON.parse(text) as unknown);
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : "Could not parse the Evidence Pack manifest.");
+  }
+
+  const expectedArtifacts = new Set<string>();
+  for (const artifact of manifest.artifacts) {
+    if (artifact.type !== "embedded") continue;
+    const path = artifact.path!;
+    expectedArtifacts.add(path);
+    const entry = layout.artifactFiles.get(path);
+    if (!entry) { issues.push(`Missing embedded artifact: ${path}`); continue; }
+    if (entry.bytes.length !== artifact.size) { issues.push(`Size mismatch: ${path}`); continue; }
+    const computed = `sha256:${await sha256(entry.bytes)}`;
+    if (computed !== artifact.digest) issues.push(`SHA-256 mismatch: ${path}`);
+  }
+  for (const path of layout.artifactFiles.keys()) if (!expectedArtifacts.has(path)) issues.push(`Unlisted artifact in ZIP: ${path}`);
+
+  const computedPackDigest = await computeEvidencePackDigest(manifest.artifacts);
+  if (computedPackDigest !== manifest.pack_digest) issues.push("pack_digest does not match the canonical artifact list.");
+  const expected = expectedPackDigest.trim().toLowerCase();
+  let externallyPinnedDigest: EvidencePackVerification["externallyPinnedDigest"] = "NOT_PROVIDED";
+  if (expected) {
+    const normalized = expected.startsWith("sha256:") ? expected : `sha256:${expected}`;
+    externallyPinnedDigest = normalized === computedPackDigest ? "MATCH" : "MISMATCH";
+    if (externallyPinnedDigest === "MISMATCH") issues.push("The pack digest does not match the reference supplied separately.");
+  }
+  if (layout.attestations.length > 0) warnings.push("Sigstore attestation files are present but are NOT verified by this browser tool. Use the official epack verifier with an explicit expected signer identity for Level 2 verification.");
 
   return {
-    status: issues.length === 0 ? "MATCH" : "MISMATCH",
-    signatureStatus,
-    ...(signerFingerprint ? { signerFingerprint } : {}),
-    bundleSha256,
-    fileCount: manifest.files.length,
+    status: issues.length === 0 ? "VALID" : "INVALID",
+    conformanceClaim: "NOT_CLAIMED",
+    packDigest: computedPackDigest,
+    externallyPinnedDigest,
+    artifactCount: expectedArtifacts.size,
+    attestationCount: layout.attestations.length,
+    attestationStatus: layout.attestations.length ? "PRESENT_NOT_VERIFIED" : "NOT_PRESENT",
     issues,
+    warnings,
   };
 }
