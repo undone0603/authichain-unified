@@ -32,7 +32,9 @@ export const FREE_TOOL_NAMES = [
   "discover_agents",
 ] as const;
 
-const FREE_DESCRIPTIONS: Partial<Record<(typeof FREE_TOOL_NAMES)[number], string>> = {
+const FREE_DESCRIPTIONS: Partial<
+  Record<(typeof FREE_TOOL_NAMES)[number], string>
+> = {
   scan_living_qr:
     "Free. Scan a stored Living QR. GET https://authichain.com/qron/r/{object_id} returns AuthiChain Verification Decision v1. This host verifies the signature. A missing id is presentation_not_found. It does not inspect a physical product.",
 };
@@ -52,7 +54,8 @@ const BEACON_TOOL = {
     properties: {
       query: {
         type: "string",
-        description: "Optional MCP Registry search string; use at least three characters when supplied.",
+        description:
+          "Optional MCP Registry search string; use at least three characters when supplied.",
       },
       limit: {
         type: "integer",
@@ -113,7 +116,12 @@ async function handleFreeRpc(
   request: Request,
   env: Parameters<typeof tryHandleMcp>[1]
 ): Promise<Response> {
-  let body: { jsonrpc?: string; id?: unknown; method?: string; params?: unknown };
+  let body: {
+    jsonrpc?: string;
+    id?: unknown;
+    method?: string;
+    params?: unknown;
+  };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -139,7 +147,9 @@ async function handleFreeRpc(
   if (method === "ping") return rpcResult(id, {});
   if (method === "tools/list") return rpcResult(id, { tools: FREE_TOOLS });
   if (method === "tools/call") {
-    const name = String((body.params as { name?: unknown } | undefined)?.name ?? "");
+    const name = String(
+      (body.params as { name?: unknown } | undefined)?.name ?? ""
+    );
     if (!(FREE_TOOL_NAMES as readonly string[]).includes(name)) {
       return rpcError(
         id,
@@ -148,8 +158,9 @@ async function handleFreeRpc(
       );
     }
     if (name === "discover_agents") {
-      const args = (body.params as { arguments?: Record<string, unknown> } | undefined)
-        ?.arguments ?? {};
+      const args =
+        (body.params as { arguments?: Record<string, unknown> } | undefined)
+          ?.arguments ?? {};
       const query = typeof args.query === "string" ? args.query.trim() : "";
       const limit = typeof args.limit === "number" ? args.limit : 10;
       const discovery =
@@ -161,9 +172,7 @@ async function handleFreeRpc(
               discoveryOnly: true,
             };
       return rpcResult(id, {
-        content: [
-          { type: "text", text: JSON.stringify(discovery, null, 2) },
-        ],
+        content: [{ type: "text", text: JSON.stringify(discovery, null, 2) }],
         structuredContent: discovery,
         ...(typeof discovery.error === "string" ? { isError: true } : {}),
       });
@@ -173,10 +182,16 @@ async function handleFreeRpc(
     url.pathname = "/mcp";
     const delegated = new Request(url.toString(), {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
       body: JSON.stringify(body),
     });
-    return (await tryHandleMcp(delegated, env)) ?? rpcError(id, "internal error", -32603);
+    return (
+      (await tryHandleMcp(delegated, env)) ??
+      rpcError(id, "internal error", -32603)
+    );
   }
   return rpcError(id, `Method not found: ${method}`);
 }
@@ -202,7 +217,10 @@ async function tryHandleMcpFreeUnchecked(
   if (request.method === "HEAD") {
     return new Response(null, {
       status: 204,
-      headers: { "Cache-Control": "private, no-store", "CDN-Cache-Control": "no-store" },
+      headers: {
+        "Cache-Control": "private, no-store",
+        "CDN-Cache-Control": "no-store",
+      },
     });
   }
   if (request.method === "GET") {
@@ -225,7 +243,11 @@ async function tryHandleMcpFreeUnchecked(
   return json(405, { error: "method not allowed" });
 }
 
-export async function tryHandleMcpFree(request: Request, env: Parameters<typeof tryHandleMcp>[1] = {}): Promise<Response | null> {
-  if (!isMcpFreePath(new URL(request.url).pathname)) return tryHandleMcpFreeUnchecked(request, env);
+export async function tryHandleMcpFree(
+  request: Request,
+  env: Parameters<typeof tryHandleMcp>[1] = {}
+): Promise<Response | null> {
+  if (!isMcpFreePath(new URL(request.url).pathname))
+    return tryHandleMcpFreeUnchecked(request, env);
   return withMcpOrigin(request, () => tryHandleMcpFreeUnchecked(request, env));
 }
