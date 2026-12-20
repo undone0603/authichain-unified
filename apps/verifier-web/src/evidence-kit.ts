@@ -1,0 +1,448 @@
+export const EVIDENCE_KIT_SCHEMA = "org.authichain.open-product-evidence-kit/v1";
+export const MAX_EVIDENCE_FILES = 50;
+export const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
+
+export interface EvidenceFile {
+  name: string;
+  size: number;
+  type: string;
+  lastModified?: number;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+export interface EvidenceDetails {
+  title: string;
+  subject: string;
+  claim: string;
+  source: string;
+}
+
+export interface EvidenceManifestFile {
+  archivePath: string;
+  fileName: string;
+  sizeBytes: number;
+  mediaType: string;
+  lastModified?: string;
+  sha256: string;
+}
+
+export interface EvidenceManifest {
+  schema: typeof EVIDENCE_KIT_SCHEMA;
+  createdAt: string;
+  title: string;
+  subject: string;
+  claim: string;
+  source: string;
+  limitations: string[];
+  files: EvidenceManifestFile[];
+}
+
+export interface CreatedEvidenceKit {
+  blob: Blob;
+  manifest: EvidenceManifest;
+  bundleSha256: string;
+}
+
+export interface EvidenceVerification {
+  status: "MATCH" | "MISMATCH";
+  bundleSha256: string;
+  fileCount: number;
+  issues: string[];
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function cleanText(value: string, maxLength: number): string {
+  return value.trim().slice(0, maxLength);
+}
+
+function safeFileName(value: string): string {
+  const cleaned = value
+    .normalize("NFKC")
+    .replace(/[\\/]/g, "_")
+    .replace(/[\\u0000-\\u001f\\u007f]/g, "")
+    .replace(/\\.\\./g, "_")
+    .replace(/[^a-zA-Z0-9._ -]/g, "_")
+    .trim()
+    .replace(/^\\.+/, "")
+    .slice(0, 100);
+  return cleaned || "evidence-file";
+}
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.length);
+  copy.set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", copy);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+}
+
+const crcTable = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let value = n;
+    for (let bit = 0; bit < 8; bit += 1) {
+      value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    }
+    table[n] = value >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function write16(view: DataView, offset: number, value: number): void {
+  view.setUint16(offset, value, true);
+}
+
+function write32(view: DataView, offset: number, value: number): void {
+  view.setUint32(offset, value >>> 0, true);
+}
+
+function dosDateTime(date: Date): { date: number; time: number } {
+  const year = Math.max(1980, date.getFullYear());
+  return {
+    date:
+      ((year - 1980) << 9) |
+      ((date.getMonth() + 1) << 5) |
+      date.getDate(),
+    time:
+      (date.getHours() << 11) |
+      (date.getMinutes() << 5) |
+      Math.floor(date.getSeconds() / 2),
+  };
+}
+
+interface ZipEntry {
+  path: string;
+  bytes: Uint8Array;
+  crc: number;
+}
+
+function makeZip(entries: ZipEntry[], createdAt: Date): Uint8Array {
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  const timestamp = dosDateTime(createdAt);
+  let localOffset = 0;
+
+  for (const entry of entries) {
+    const name = encoder.encode(entry.path);
+    const local = new Uint8Array(30 + name.length);
+    const localView = new DataView(local.buffer);
+    write32(localView, 0, 0x04034b50);
+    write16(localView, 4, 20);
+    write16(localView, 6, 0x0800);
+    write16(localView, 8, 0);
+    write16(localView, 10, timestamp.time);
+    write16(localView, 12, timestamp.date);
+    write32(localView, 14, entry.crc);
+    write32(localView, 18, entry.bytes.length);
+    write32(localView, 22, entry.bytes.length);
+    write16(localView, 26, name.length);
+    write16(localView, 28, 0);
+    local.set(name, 30);
+    localParts.push(local, entry.bytes);
+
+    const central = new Uint8Array(46 + name.length);
+    const centralView = new DataView(central.buffer);
+    write32(centralView, 0, 0x02014b50);
+    write16(centralView, 4, 20);
+    write16(centralView, 6, 20);
+    write16(centralView, 8, 0x0800);
+    write16(centralView, 10, 0);
+    write16(centralView, 12, timestamp.time);
+    write16(centralView, 14, timestamp.date);
+    write32(centralView, 16, entry.crc);
+    write32(centralView, 20, entry.bytes.length);
+    write32(centralView, 24, entry.bytes.length);
+    write16(centralView, 28, name.length);
+    write16(centralView, 30, 0);
+    write16(centralView, 32, 0);
+    write16(centralView, 34, 0);
+    write16(centralView, 36, 0);
+    write32(centralView, 38, 0);
+    write32(centralView, 42, localOffset);
+    central.set(name, 46);
+    centralParts.push(central);
+    localOffset += local.length + entry.bytes.length;
+  }
+
+  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22);
+  const endView = new DataView(end.buffer);
+  write32(endView, 0, 0x06054b50);
+  write16(endView, 4, 0);
+  write16(endView, 6, 0);
+  write16(endView, 8, entries.length);
+  write16(endView, 10, entries.length);
+  write32(endView, 12, centralSize);
+  write32(endView, 16, localOffset);
+  write16(endView, 20, 0);
+
+  const all = [...localParts, ...centralParts, end];
+  const result = new Uint8Array(all.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of all) {
+    result.set(part, offset);
+    offset += part.length;
+  }
+  return result;
+}
+
+export async function createEvidenceKit(
+  selectedFiles: EvidenceFile[],
+  details: EvidenceDetails,
+  createdAt = new Date()
+): Promise<CreatedEvidenceKit> {
+  if (selectedFiles.length === 0) {
+    throw new Error("Choose at least one evidence file.");
+  }
+  if (selectedFiles.length > MAX_EVIDENCE_FILES) {
+    throw new Error(`Choose no more than ${MAX_EVIDENCE_FILES} files.`);
+  }
+
+  const totalSize = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+  if (totalSize > MAX_TOTAL_BYTES) {
+    throw new Error("The selected files exceed the 100 MB kit limit.");
+  }
+
+  const manifestFiles: EvidenceManifestFile[] = [];
+  const zipEntries: ZipEntry[] = [];
+
+  for (const [index, file] of selectedFiles.entries()) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length !== file.size) {
+      throw new Error(`The file size changed while reading ${file.name}.`);
+    }
+    const archivePath = `evidence/${String(index + 1).padStart(4, "0")}-${safeFileName(file.name)}`;
+    manifestFiles.push({
+      archivePath,
+      fileName: file.name.slice(0, 255),
+      sizeBytes: bytes.length,
+      mediaType: file.type || "application/octet-stream",
+      ...(file.lastModified
+        ? { lastModified: new Date(file.lastModified).toISOString() }
+        : {}),
+      sha256: await sha256(bytes),
+    });
+    zipEntries.push({ path: archivePath, bytes, crc: crc32(bytes) });
+  }
+
+  const manifest: EvidenceManifest = {
+    schema: EVIDENCE_KIT_SCHEMA,
+    createdAt: createdAt.toISOString(),
+    title: cleanText(details.title, 160) || "Product evidence",
+    subject: cleanText(details.subject, 500),
+    claim: cleanText(details.claim, 2000),
+    source: cleanText(details.source, 500),
+    limitations: [
+      "A matching hash shows that the file bytes match this manifest. It does not prove who created the file or when.",
+      "A signature or hash does not prove that a statement is true, that a product is genuine, or that a physical item matches a record.",
+      "This kit is not an independent appraisal, certification, legal opinion, or regulatory compliance decision.",
+      "The manifest is not issuer-signed. Anyone who can edit the kit can also replace its manifest.",
+    ],
+    files: manifestFiles,
+  };
+
+  const manifestBytes = encoder.encode(JSON.stringify(manifest, null, 2) + "\n");
+  const readmeBytes = encoder.encode(
+    [
+      "OPEN PRODUCT EVIDENCE KIT",
+      "",
+      "This kit contains the original evidence files and a SHA-256 manifest.",
+      "Use the free verifier at https://verify.authichain.com/ to check that",
+      "the included file bytes match the manifest.",
+      "",
+      "A match proves file integrity relative to this manifest only. It does",
+      "not prove authorship, truth, product authenticity, physical identity,",
+      "or regulatory compliance. The manifest is not issuer-signed.",
+      "",
+      "No evidence files are uploaded by the browser tool that created this kit.",
+      "",
+    ].join("\n")
+  );
+
+  const allEntries: ZipEntry[] = [
+    { path: "manifest.json", bytes: manifestBytes, crc: crc32(manifestBytes) },
+    { path: "README.txt", bytes: readmeBytes, crc: crc32(readmeBytes) },
+    ...zipEntries,
+  ];
+  const zipBytes = makeZip(allEntries, createdAt);
+  return {
+    blob: new Blob([zipBytes], { type: "application/zip" }),
+    manifest,
+    bundleSha256: await sha256(zipBytes),
+  };
+}
+
+interface ParsedZipEntry {
+  path: string;
+  bytes: Uint8Array;
+  crc: number;
+}
+
+function readZipEntries(bytes: Uint8Array): Map<string, ParsedZipEntry> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const minEnd = Math.max(0, bytes.length - 65_557);
+  let endOffset = -1;
+
+  for (let offset = bytes.length - 22; offset >= minEnd; offset -= 1) {
+    if (view.getUint32(offset, true) === 0x06054b50) {
+      endOffset = offset;
+      break;
+    }
+  }
+  if (endOffset < 0) throw new Error("This is not a supported evidence kit ZIP.");
+
+  const diskNumber = view.getUint16(endOffset + 4, true);
+  const centralDisk = view.getUint16(endOffset + 6, true);
+  const entriesOnDisk = view.getUint16(endOffset + 8, true);
+  const entryCount = view.getUint16(endOffset + 10, true);
+  const centralSize = view.getUint32(endOffset + 12, true);
+  const centralOffset = view.getUint32(endOffset + 16, true);
+
+  if (
+    diskNumber !== 0 ||
+    centralDisk !== 0 ||
+    entriesOnDisk !== entryCount ||
+    entryCount > MAX_EVIDENCE_FILES + 2 ||
+    centralOffset + centralSize > endOffset
+  ) {
+    throw new Error("The evidence kit ZIP structure is unsupported.");
+  }
+
+  const entries = new Map<string, ParsedZipEntry>();
+  let cursor = centralOffset;
+
+  for (let index = 0; index < entryCount; index += 1) {
+    if (cursor + 46 > bytes.length || view.getUint32(cursor, true) !== 0x02014b50) {
+      throw new Error("The evidence kit ZIP directory is malformed.");
+    }
+    const flags = view.getUint16(cursor + 8, true);
+    const method = view.getUint16(cursor + 10, true);
+    const expectedCrc = view.getUint32(cursor + 16, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const uncompressedSize = view.getUint32(cursor + 24, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const entryEnd = cursor + 46 + nameLength + extraLength + commentLength;
+
+    if (entryEnd > bytes.length || (flags & 1) !== 0 || method !== 0) {
+      throw new Error("Encrypted or compressed ZIP entries are not supported.");
+    }
+    const path = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
+    if (!path || path.startsWith("/") || path.includes("..") || entries.has(path)) {
+      throw new Error("The evidence kit contains an unsafe or duplicate path.");
+    }
+    if (
+      localOffset + 30 > bytes.length ||
+      view.getUint32(localOffset, true) !== 0x04034b50
+    ) {
+      throw new Error("The evidence kit ZIP entry header is malformed.");
+    }
+
+    const localNameLength = view.getUint16(localOffset + 26, true);
+    const localExtraLength = view.getUint16(localOffset + 28, true);
+    const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
+    const dataEnd = dataOffset + compressedSize;
+    if (
+      dataEnd > centralOffset ||
+      compressedSize !== uncompressedSize ||
+      dataEnd > bytes.length
+    ) {
+      throw new Error("The evidence kit ZIP entry has an invalid size.");
+    }
+
+    const data = bytes.slice(dataOffset, dataEnd);
+    if (crc32(data) !== expectedCrc) {
+      throw new Error(`ZIP checksum failed for ${path}.`);
+    }
+    entries.set(path, { path, bytes: data, crc: expectedCrc });
+    cursor = entryEnd;
+  }
+
+  if (cursor !== centralOffset + centralSize) {
+    throw new Error("The evidence kit ZIP directory size is inconsistent.");
+  }
+  return entries;
+}
+
+export async function verifyEvidenceKit(
+  input: ArrayBuffer | Uint8Array
+): Promise<EvidenceVerification> {
+  const bytes =
+    input instanceof Uint8Array ? new Uint8Array(input) : new Uint8Array(input);
+  const bundleSha256 = await sha256(bytes);
+  const entries = readZipEntries(bytes);
+  const manifestEntry = entries.get("manifest.json");
+  if (!manifestEntry) throw new Error("This ZIP does not contain manifest.json.");
+
+  let manifest: EvidenceManifest;
+  try {
+    manifest = JSON.parse(decoder.decode(manifestEntry.bytes)) as EvidenceManifest;
+  } catch {
+    throw new Error("The evidence kit manifest is not valid JSON.");
+  }
+  if (
+    manifest.schema !== EVIDENCE_KIT_SCHEMA ||
+    !Array.isArray(manifest.files) ||
+    manifest.files.length > MAX_EVIDENCE_FILES
+  ) {
+    throw new Error("The evidence kit manifest has an unsupported schema.");
+  }
+
+  const issues: string[] = [];
+  const expectedPaths = new Set<string>();
+
+  for (const item of manifest.files) {
+    if (
+      !item ||
+      typeof item.archivePath !== "string" ||
+      !item.archivePath.startsWith("evidence/") ||
+      typeof item.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(item.sha256) ||
+      !Number.isSafeInteger(item.sizeBytes) ||
+      item.sizeBytes < 0
+    ) {
+      issues.push("The manifest contains a malformed file entry.");
+      continue;
+    }
+
+    expectedPaths.add(item.archivePath);
+    const entry = entries.get(item.archivePath);
+    if (!entry) {
+      issues.push(`Missing file: ${item.fileName || item.archivePath}`);
+      continue;
+    }
+    if (entry.bytes.length !== item.sizeBytes) {
+      issues.push(`Size mismatch: ${item.fileName || item.archivePath}`);
+      continue;
+    }
+    if ((await sha256(entry.bytes)) !== item.sha256) {
+      issues.push(`SHA-256 mismatch: ${item.fileName || item.archivePath}`);
+    }
+  }
+
+  for (const path of entries.keys()) {
+    if (path.startsWith("evidence/") && !expectedPaths.has(path)) {
+      issues.push(`Unlisted evidence file: ${path}`);
+    }
+  }
+
+  return {
+    status: issues.length === 0 ? "MATCH" : "MISMATCH",
+    bundleSha256,
+    fileCount: manifest.files.length,
+    issues,
+  };
+}
