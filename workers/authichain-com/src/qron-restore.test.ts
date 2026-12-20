@@ -13,15 +13,18 @@ describe("Qron restoration sales redirect", () => {
     expect(response?.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it("sends legacy Qron subpaths to the same lowest-friction destination", () => {
-    const response = tryHandleQronRestoreRedirect(
-      new Request("https://authichain.com/qron/generate?campaign=old")
-    );
-    expect(response?.status).toBe(302);
-    expect(response?.headers.get("location")).toContain(
-      "https://authichain.com/pricing?"
-    );
-    expect(response?.headers.get("location")).not.toContain("campaign=old");
+  it("leaves application and Living QR subpaths to their existing routes", () => {
+    for (const path of [
+      "/qron/generate",
+      "/qron/example",
+      "/qron/r/qron%3Aurl%3Adeadbeef",
+    ]) {
+      expect(
+        tryHandleQronRestoreRedirect(
+          new Request("https://authichain.com" + path)
+        )
+      ).toBeNull();
+    }
   });
 
   it("supports HEAD without a response body", async () => {

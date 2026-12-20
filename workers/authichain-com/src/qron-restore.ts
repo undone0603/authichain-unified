@@ -20,7 +20,7 @@ export function tryHandleQronRestoreRedirect(
   if (url.hostname.toLowerCase() !== "authichain.com") return null;
 
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  if (path !== QRON_PATH && !path.startsWith(QRON_PATH + "/")) return null;
+  if (path !== QRON_PATH) return null;
 
   const headers = new Headers({
     Location: PRICING_DESTINATION,
