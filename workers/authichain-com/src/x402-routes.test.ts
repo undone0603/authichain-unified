@@ -300,6 +300,40 @@ describe("tryHandleX402", () => {
     expect(JSON.stringify(body)).not.toContain("txHash");
   });
 
+  it("POST /api/a2a message/send aliases v0.3 to SendMessage and does not settle", async () => {
+    const res = await tryHandleX402(
+      req("/api/a2a", {
+        method: "POST",
+        headers: { "content-type": "application/json", "A2A-Version": "0.3" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "v03-1",
+          method: "message/send",
+          params: {
+            message: {
+              role: "user",
+              parts: [{ kind: "text", text: "evidence" }],
+            },
+          },
+        }),
+      })
+    );
+    expect(res).not.toBeNull();
+    expect(res!.status).toBe(200);
+    const body = (await res!.json()) as {
+      result: {
+        kind: string;
+        status: { state: string };
+        artifacts: Array<{ parts: Array<{ kind: string; text: string }> }>;
+      };
+    };
+    expect(body.result.kind).toBe("task");
+    expect(body.result.status.state).toBe("completed");
+    expect(body.result.artifacts[0].parts[0].kind).toBe("text");
+    expect(body.result.artifacts[0].parts[0].text).toContain("does not settle");
+    expect(JSON.stringify(body)).not.toContain("txHash");
+  });
+
   it("does not disclose anonymous task history across A2A requests", async () => {
     const post = (method: string, params: Record<string, unknown>) =>
       req("/api/a2a", {

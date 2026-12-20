@@ -24,7 +24,9 @@ import {
   deliverDppCheckoutStarted,
 } from "./checkout-growth";
 import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
+import { tryHandleAgentStore } from "./agent-store";
 import { tryHandleX402Receipt } from "./x402-receipt";
+import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
 import { tryHandleMcp } from "./mcp-routes";
@@ -2968,6 +2970,7 @@ const dppHtml = (now: Date) => `<!DOCTYPE html>
       <a class="nav-link" href="/battery-passport">Battery example</a>
       <a class="nav-link" href="/docs">Docs</a>
       <a class="nav-link" href="/x402">Agent pay</a>
+      <a class="nav-link" href="/agent-store">Agent Store</a>
       <a class="btn btn-primary btn-sm" id="nav-dpp-cta" href="${escHtml(planPaymentLink("dpp_readiness") ?? "#hero")}">Open EU DPP Workspace — $299</a>
     </div>
   </nav>
@@ -3232,6 +3235,12 @@ interface Env {
   FEATURE_ENABLED?: string;
   /** Replay KV for x402. Not used for readiness-sign rate limits. */
   X402_REPLAY_KV?: ReplayStore;
+  /** Read-only Base evidence API bearer token. Secret; unset keeps API disabled. */
+  BASE_READ_API_TOKEN?: string;
+  /** Optional HTTPS Base JSON-RPC URL for read-only evidence API. */
+  BASE_READ_RPC_URL?: string;
+  /** Optional distinct HTTPS RPC host for cross-provider evidence comparison. */
+  BASE_READ_SECONDARY_RPC_URL?: string;
   /** Private sample pages for GET /x/<token> (sample-passport-route.ts). Unbound: the route is a 404. */
   SAMPLE_PASSPORT_KV?: SamplePassportKv;
   /** Workers Rate Limiting binding. POST /api/agentz/readiness-sign fails closed if unset. */
@@ -3539,6 +3548,8 @@ async function handleAuthichainCom(
         { loc: 'https://authichain.com/docs/dpp-architecture', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/docs/examples', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/x402', freq: 'weekly', pri: '0.8' },
+        { loc: 'https://authichain.com/agent-store', freq: 'weekly', pri: '0.85' },
+        { loc: 'https://authichain.com/.well-known/ai-store.json', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/.well-known/x402', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/blog/eu-dpp-manufacturer', freq: 'weekly', pri: '0.85' },
         ...icpSeoSitemapUrls().map((loc) => ({ loc, freq: 'weekly', pri: '0.82' })),
@@ -3731,10 +3742,15 @@ async function handleAuthichainCom(
     // otherwise proxies to APP_WORKER, whose route table does not own this path.
     const certificateRegistry = await tryHandleCertificateRegistry(request, env);
     if (certificateRegistry) return certificateRegistry;
+    // Base Read-Only Evidence API: GET-only, bearer-authenticated, no signing or writes.
+    const baseReadApi = await handleBaseReadOnlyApi(request, env);
+    if (baseReadApi) return baseReadApi;
     // CD-23: paid receipt (POST /api/x402/receipt). 503 before any quote
     // until RECEIPT_SIGNING_KEY + RECEIPT_SIGNING_KID + RECEIPT_JWKS_URL are set.
     const x402Receipt = await tryHandleX402Receipt(request, env);
     if (x402Receipt) return x402Receipt;
+    const agentStore = await tryHandleAgentStore(request, env);
+    if (agentStore) return agentStore;
     const x402 = await tryHandleX402(request, env, env.VERIFY_APP);
     if (x402) return x402;
     // /mcp/free: free-only sibling for the marketplace plugin (Advisor ruling B).
