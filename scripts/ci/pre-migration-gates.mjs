@@ -44,7 +44,7 @@ function verifyProductionSourceHasNoKnownBypass(execImpl = spawnSync) {
   for (const pattern of patterns) {
     const result = execImpl("git", [
       "grep", "-nI", "-E", "-i", "-l", pattern, "--",
-      "src", "server", "workers", ".github/workflows",
+      "src", "server", "workers", ".github",
     ], {
       cwd: process.cwd(),
       encoding: "utf8",
@@ -99,6 +99,12 @@ export function assertOnlyMainProtected(branches) {
   guard(Array.isArray(branches) && branches.length === 1 &&
     branches[0]?.name === "main" && branches[0]?.protected === true,
     "production-supabase must be deployable only from protected main");
+  return true;
+}
+
+export function assertReleaseMatchesMain(releaseSha, mainSha, workflow) {
+  guard(SHA.test(mainSha || "") && SHA.test(releaseSha || "") && releaseSha === mainSha,
+    workflow + " release SHA does not match current protected main");
   return true;
 }
 
@@ -270,20 +276,27 @@ export async function runDatabaseEnvironmentGate(env = process.env, fetchImpl = 
 export async function runReleaseAndRuntimeGate(env = process.env, fetchImpl = fetch) {
   assertGitHubContext(env);
 
-  const [comRun, appRun] = await Promise.all([
+  const [mainBranch, comRun, appRun] = await Promise.all([
+    githubGet("/branches/main", env.GITHUB_TOKEN, fetchImpl),
     readLatestWorkflowRun(WORKFLOWS.authichainCom, env.GITHUB_TOKEN, fetchImpl),
     readLatestWorkflowRun(WORKFLOWS.authichainApp, env.GITHUB_TOKEN, fetchImpl),
   ]);
+  const mainSha = mainBranch?.commit?.sha;
+  guard(mainBranch?.protected === true && SHA.test(mainSha || ""),
+    "current protected main SHA is unavailable");
+  assertReleaseMatchesMain(comRun.sha, mainSha, WORKFLOWS.authichainCom);
+  assertReleaseMatchesMain(appRun.sha, mainSha, WORKFLOWS.authichainApp);
 
   await verifyNoAnonymousAccessAndServerConnections({
     url: env.RUNTIME_ATTESTATION_URL,
     token: env.RUNTIME_ATTESTATION_KEY,
-    appSha: appRun.sha,
+    appSha: mainSha,
     fetchImpl,
   });
 
   return {
     releases: {
+      current_main_sha: mainSha,
       authichain_com: {run: comRun.runNumber, sha: comRun.sha},
       authichain_app: {run: appRun.runNumber, sha: appRun.sha},
     },
