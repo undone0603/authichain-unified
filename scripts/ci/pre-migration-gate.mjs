@@ -103,7 +103,7 @@ export function latestManualMainRun(payload, workflow, expectedSha) {
     ? payload.workflow_runs.filter(
         run =>
           run?.event === "workflow_dispatch" &&
-          run?.head_branch === "main" &&
+          run?.head_branch === "main"
       )
     : [];
   rows.sort(
