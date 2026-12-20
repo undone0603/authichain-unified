@@ -143,10 +143,14 @@ async function verifySupabaseRest({url, anonKey, fetchImpl}) {
 async function verifyEnvironmentAndBranch({token, fetchImpl}) {
   const env = await githubGet(
     "/environments/" + SUPABASE_ENVIRONMENT, token, fetchImpl);
-  assertSupabaseEnvironmentPolicy(env);
+  const adminBypass = assertSupabaseEnvironmentPolicy(env, {
+    disabled: process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED,
+    evidenceSha256: process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256,
+    verifiedAt: process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT,
+  });
   const mainBranch = await githubGet("/branches/main", token, fetchImpl);
   assertMainProtected([mainBranch]);
-  return true;
+  return adminBypass;
 }
 
 async function verifyNoAnonymousAccessAndServerConnections({
@@ -209,7 +213,7 @@ export async function runPreMigrationGates(env = process.env, fetchImpl = fetch)
   });
 
   // Gate 2: protected main only, at least one required reviewer, no admin bypass.
-  await verifyEnvironmentAndBranch({token: env.GITHUB_TOKEN, fetchImpl});
+  const environmentEvidence = await verifyEnvironmentAndBranch({token: env.GITHUB_TOKEN, fetchImpl});
 
   // Gate 3: the latest main release run for each Worker must be successful.
   // The current authichain-com run is excluded because this gate runs inside it;
@@ -234,7 +238,10 @@ export async function runPreMigrationGates(env = process.env, fetchImpl = fetch)
     status: "PRE_MIGRATION_GATES_PASSED",
     database: "read_only_identity_and_acl_verified",
     supabase_rest: "reachable_without_404",
-    environment: "protected_main_required_reviewers_admin_bypass_false",
+    environment: {
+      branch_policy: "protected_main_required_reviewers",
+      administrator_bypass: environmentEvidence.adminBypassEvidence,
+    },
     releases: {
       authichain_com: {run: comRun.runNumber, sha: comRun.sha},
       authichain_app: {run: appRun.runNumber, sha: appRun.sha},
