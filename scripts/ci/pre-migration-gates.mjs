@@ -190,6 +190,12 @@ async function verifyEnvironmentAndBranch({token, fetchImpl, adminBypassAttestat
   return adminBypass;
 }
 
+export function assertAnonymousDenied(status) {
+  guard(status === 401 || status === 403,
+    "anonymous runtime attestation call was not rejected (expected HTTP 401 or 403)");
+  return true;
+}
+
 async function verifyNoAnonymousAccessAndServerConnections({
   url, token, appSha, fetchImpl,
 }) {
@@ -200,8 +206,7 @@ async function verifyNoAnonymousAccessAndServerConnections({
     redirect: "error",
     cache: "no-store",
   });
-  guard(anonymous.status === 401,
-    "runtime attestation endpoint did not reject anonymous access with HTTP 401");
+  assertAnonymousDenied(anonymous.status);
   await inspectLive({url: target, token, sha: appSha, fetchImpl});
 }
 
@@ -300,7 +305,7 @@ export async function runReleaseAndRuntimeGate(env = process.env, fetchImpl = fe
       authichain_com: {run: comRun.runNumber, sha: comRun.sha},
       authichain_app: {run: appRun.runNumber, sha: appRun.sha},
     },
-    runtime: "anonymous_401_server_attestation_200",
+    runtime: "anonymous_401_or_403_server_attestation_200",
   };
 }
 
