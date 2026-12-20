@@ -164,3 +164,30 @@ def test_run_saves_checkpoint():
     assert result["status"] == "ok"
     assert ctx.state["current_account_mfa_state"] == "UNKNOWN"
     assert ctx.state["report_sha256"] == "b" * 64
+
+
+def test_message_digest_is_for_sanitized_content(tmp_path):
+    raw = "Prove MFA disabled. Bearer abcdefghijklmnop 123456"
+    report = workflow.collect_evidence(
+        raw,
+        evidence_dir=tmp_path,
+        fetcher=good_observation,
+        now=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    expected = workflow.sha256_bytes(workflow.sanitize_message(raw).encode("utf-8"))
+    assert report["submitted_message_sha256"] == expected
+    assert "abcdefghijklmnop" not in report["submitted_message"]
+    assert "123456" not in report["submitted_message"]
+
+
+def test_non_object_a2a_card_is_rejected(tmp_path):
+    def list_card(url):
+        body = b"[]"
+        return {
+            "url": url, "status": 200, "ok": True,
+            "content_type": "application/json", "byte_length": len(body),
+            "sha256": workflow.sha256_bytes(body), "body": body,
+        }
+    result = workflow.inspect_authichain_a2a(list_card)
+    assert result["status"] == "INVALID_CARD"
+    assert result["task_sent"] is False
