@@ -248,9 +248,20 @@ jobs:
             fi
           done
 
-      - name: Verify QRON traffic lands on the AuthiChain discovery-call form
+      - name: Verify QRON alias redirects to the AuthiChain discovery-call form
         run: |
           set -euo pipefail
+          redirect="$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code} %{redirect_url}' https://authichain.com/qron)"
+          code="${redirect%% *}"
+          location="${redirect#* }"
+          case "$code" in
+            30[0-9]) ;;
+            *) echo "::error::AuthiChain /qron returned $code instead of a redirect"; exit 1 ;;
+          esac
+          case "$location" in
+            "https://authichain.com/book?utm_source=qron_space&utm_medium=redirect&utm_campaign=qron_restore") ;;
+            *) echo "::error::AuthiChain /qron redirected to an unexpected target"; exit 1 ;;
+          esac
           url="https://authichain.com/book?utm_source=qron_space&utm_medium=redirect&utm_campaign=qron_restore"
           body="$(mktemp)"
           trap 'rm -f "$body"' EXIT
@@ -263,4 +274,4 @@ jobs:
             echo "::error::AuthiChain QRON booking page missing expected call-to-action"
             exit 1
           fi
-          echo "QRON booking CTA verified on authichain.com/book (source attribution preserved)"
+          echo "QRON alias and discovery-call page verified on authichain.com (source attribution preserved)"
