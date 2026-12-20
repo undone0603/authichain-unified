@@ -75,6 +75,115 @@ describe("/mcp/free", () => {
     expect(tool.description).toContain("A2A community directory");
   });
 
+  it("exposes discover_live_intents as a free read-only MCP tool", async () => {
+    const { text } = await freeRpc({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/list",
+    });
+    const tool = JSON.parse(text).result.tools.find(
+      (entry: { name: string }) => entry.name === "discover_live_intents"
+    );
+    expect(tool).toBeDefined();
+    expect(tool.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    });
+    expect(tool.description).toContain("open");
+    expect(tool.description).toContain("Duami marketplace");
+    expect(tool.description).not.toMatch(FORBIDDEN);
+  });
+
+  it("discover_live_intents uses only the public Duami GET and exposes no write actions", async () => {
+    const urls: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      urls.push(url.toString());
+      expect(url.origin).toBe("https://duami.ai");
+      expect(url.pathname).toBe("/v1/intents");
+      expect(url.searchParams.get("status")).toBe("open");
+      expect(url.searchParams.get("stale")).toBe("exclude");
+      expect(url.searchParams.get("mirrors")).toBe("exclude");
+      expect(init?.method).toBe("GET");
+      return Response.json({
+        intents: [
+          {
+            id: "int_123",
+            side: "want",
+            title: "Independent verification",
+            description: "Looking for source-based verification work.",
+            tags: ["verification", "a2a"],
+            price: { amount: 250, currency: "USD" },
+            private: { email: "private@example.test" },
+          },
+        ],
+        total: 1,
+        total_exact: true,
+        next_cursor: null,
+        has_more: false,
+      });
+    }) as typeof fetch;
+    try {
+      const { text } = await freeRpc({
+        jsonrpc: "2.0",
+        id: 21,
+        method: "tools/call",
+        params: {
+          name: "discover_live_intents",
+          arguments: { query: "verification", side: "want", limit: 5 },
+        },
+      });
+      const body = JSON.parse(text);
+      expect(body.error).toBeUndefined();
+      expect(body.result.structuredContent.intents).toHaveLength(1);
+      expect(body.result.structuredContent.intents[0].title).toBe(
+        "Independent verification"
+      );
+      expect(body.result.structuredContent.intents[0].private).toBeUndefined();
+      expect(body.result.structuredContent.evidence).toMatchObject({
+        agreement: "not_established",
+        buyerAcceptance: "not_established",
+        paymentSettlement: "not_processed",
+        fulfillment: "not_verified",
+      });
+      expect(urls).toHaveLength(1);
+      expect(new URL(urls[0]).searchParams.get("side")).toBe("want");
+      expect(new URL(urls[0]).searchParams.get("q")).toBe("verification");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("discover_live_intents rejects invalid arguments before network access", async () => {
+    const realFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = (async () => {
+      requests += 1;
+      return Response.json({ intents: [] });
+    }) as typeof fetch;
+    try {
+      for (const args of [
+        { query: "ab" },
+        { side: "buyer" },
+        { limit: 21 },
+      ]) {
+        const { text } = await freeRpc({
+          jsonrpc: "2.0",
+          id: 22,
+          method: "tools/call",
+          params: { name: "discover_live_intents", arguments: args },
+        });
+        expect(JSON.parse(text).result.isError).toBe(true);
+      }
+      expect(requests).toBe(0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it("tools/list JSON has no payment, price, or upsell text", async () => {
     const { text } = await freeRpc({
       jsonrpc: "2.0",
