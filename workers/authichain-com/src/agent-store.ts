@@ -17,7 +17,7 @@ import {
   type QuickCheckEnv,
 } from "./quickcheck-orders";
 
-export const AGENT_STORE_VERSION = "0.1.0";
+export const AGENT_STORE_VERSION = "0.2.0";
 export const AGENT_STORE_CATALOG_PATH = "/api/agent-store/catalog";
 export const AGENT_STORE_WELL_KNOWN_PATH = "/.well-known/ai-store.json";
 export const AGENT_STORE_PAGE_PATH = "/agent-store";
@@ -88,7 +88,7 @@ export function buildAgentStoreCatalog(
     version: AGENT_STORE_VERSION,
     name: "AuthiChain Agent Store",
     description:
-      "Machine-readable services for AI agents: free capabilities, live machine-payment terms, and non-binding quotes for human-reviewed work.",
+      "Machine-readable services for AI agents: free capabilities, live payment terms, signed $29 QuickCheck purchases, and non-binding quotes for human-reviewed work.",
     status: "limited_live_mvp",
     origin: "https://authichain.com",
     discovery: {
@@ -564,7 +564,7 @@ export function renderAgentStorePage(catalog: AgentStoreCatalog): string {
       AGENT_STORE_VERSION +
       "</div>",
     "<h1>AuthiChain Agent Store</h1>",
-    '<p class="lede">A digital service vending machine for AI agents. Discover capabilities, inspect prices and limits, request a non-binding quote, and use the supported payment rail only when the buyer has separately authorized it.</p>',
+    '<p class="lede">A digital service vending machine for AI agents. Discover capabilities, inspect prices and limits, request non-binding quotes, or buy the $29 MCP/A2A QuickCheck with an exact signed Base USDC mandate.</p>',
     '<div class="grid">' + cards + "</div>",
     '<section class="machine"><h2>Connect an agent</h2>',
     '<p>Machine catalog: <a href="' +
