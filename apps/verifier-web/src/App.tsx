@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent, type CSSProperties } from "react";
 import {
   createEvidenceKit,
   createEvidenceSigningIdentity,
@@ -31,18 +31,18 @@ function normalizeFingerprint(value: string): string {
   return value.trim().toLowerCase().replace(/[^a-f0-9]/g, "");
 }
 
-const panel: React.CSSProperties = {
+const panel: CSSProperties = {
   border: "1px solid #d8dee8",
   borderRadius: 14,
   padding: 20,
   background: "#fff",
 };
-const field: React.CSSProperties = {
+const field: CSSProperties = {
   display: "grid",
   gap: 6,
   marginBottom: 14,
 };
-const input: React.CSSProperties = {
+const input: CSSProperties = {
   width: "100%",
   boxSizing: "border-box",
   border: "1px solid #aab4c3",
@@ -50,7 +50,7 @@ const input: React.CSSProperties = {
   padding: "10px 12px",
   font: "inherit",
 };
-const primaryButton: React.CSSProperties = {
+const primaryButton: CSSProperties = {
   border: 0,
   borderRadius: 8,
   background: "#142c45",
@@ -60,7 +60,7 @@ const primaryButton: React.CSSProperties = {
   fontWeight: 650,
   cursor: "pointer",
 };
-const secondaryButton: React.CSSProperties = {
+const secondaryButton: CSSProperties = {
   border: "1px solid #8796a9",
   borderRadius: 8,
   background: "#fff",
@@ -305,7 +305,7 @@ export default function App() {
 
         <footer style={{ marginTop: 22, color: "#53667e", fontSize: 13, lineHeight: 1.6 }}>
           <p><strong>Privacy note:</strong> The intended design performs hashing, signing, and ZIP creation in the browser without an upload endpoint. Because this is a web application, inspect and trust the code delivered to your browser before using it with sensitive material. For highly sensitive evidence, use a reviewed offline copy.</p>
-          <p>Open format · Offline-capable design · No account · No charge · No tracking requirement</p>
+          <p>Open format · Local processing · No account · No charge</p>
         </footer>
       </div>
     </main>
