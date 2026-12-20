@@ -20,8 +20,43 @@ export const WORKFLOWS = {
 const SHA = /^[a-f0-9]{40}$/;
 const REF = /^[a-z0-9]{20}$/;
 
+const UNSAFE_AUTH_BYPASS_PATTERN =
+  "(^|[^A-Za-z0-9_])(SKIP_AUTH|SKIP_AUTHENTICATION|ALLOW_ADMIN|ALLOW_ADMIN_BYPASS|AUTH_BYPASS|BYPASS_AUTH|DISABLE_AUTH|x-admin-bypass)([^A-Za-z0-9_]|$)";
+const ANON_SERVICE_ROLE_FALLBACK_PATTERN =
+  "SUPABASE_SERVICE_ROLE_KEY[[:space:]]*\\|\\|[^;\\n]*(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE)|" +
+  "(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE)[^;\\n]*\\|\\|[[:space:]]*SUPABASE_SERVICE_ROLE_KEY";
+
 function guard(ok, message) {
   if (!ok) throw new Error("pre-migration gate: " + message);
+}
+
+export function assertNoAuthBypassSourceMatches(matches) {
+  guard(Array.isArray(matches) && matches.length === 0,
+    "production source/workflows contain a known auth-bypass flag or anonymous service-role fallback");
+  return true;
+}
+
+function verifyProductionSourceHasNoKnownBypass(execImpl = spawnSync) {
+  const patterns = [
+    UNSAFE_AUTH_BYPASS_PATTERN,
+    ANON_SERVICE_ROLE_FALLBACK_PATTERN,
+  ];
+  for (const pattern of patterns) {
+    const result = execImpl("git", [
+      "grep", "-nI", "-E", "-i", "-l", pattern, "--",
+      "src", "server", "workers", ".github/workflows",
+    ], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (result.status === 1 && !result.stdout) continue;
+    if (result.status !== 0 || typeof result.stdout !== "string")
+      throw new Error("pre-migration gate: source bypass scan could not be completed");
+    const matches = result.stdout.trim().split("\\n").filter(Boolean);
+    assertNoAuthBypassSourceMatches(matches);
+  }
+  return true;
 }
 
 export function assertSupabaseTarget({
@@ -205,6 +240,7 @@ export async function runDatabaseEnvironmentGate(env = process.env, fetchImpl = 
     anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   });
   verifyReadOnlyDatabaseIdentity(env);
+  verifyProductionSourceHasNoKnownBypass();
   await verifySupabaseRest({
     url: env.NEXT_PUBLIC_SUPABASE_URL,
     anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
