@@ -15,7 +15,7 @@ Canonical repo: https://github.com/undone0603/authichain-unified
 | Host | Job | Public CTA |
 | --- | --- | --- |
 | authichain.com | protocol, verify, certs, billing | https://authichain.com/verify and https://authichain.com/dapp |
-| qron.space | Living QR studio | https://qron.space/generate |
+| authichain.com | QRON Living QR entry | https://authichain.com/qron (20-minute discovery-call request) |
 | govchain.us | contractor pursue + document seals | https://govchain.us/onboard |
 | strainchain.io | cannabis jar / COA packs | https://strainchain.io/onboard |
 
