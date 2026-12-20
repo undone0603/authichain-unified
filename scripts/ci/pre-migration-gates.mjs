@@ -6,8 +6,9 @@
  * performed here. The only database command delegates to the repository's
  * existing PGOPTIONS=default_transaction_read_only=on attestation script.
  */
+import {createHash} from "node:crypto";
+import {appendFileSync, readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
-import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {assertPolicy as assertSupabaseEnvironmentPolicy} from "./verify-dpp-release-env.mjs";
 import {inspectLive, validateEndpoint} from "./verify-runtime-attestation-live.mjs";
@@ -91,6 +92,18 @@ function guard(ok, message) {
   if (!ok) throw new Error("pre-migration gate: " + message);
 }
 
+export function safeDatabaseIdentityFingerprint(systemIdentifier, databaseName) {
+  guard(
+    /^[1-9][0-9]{15,19}$/.test(systemIdentifier || "") &&
+      /^[a-z][a-z0-9_]{0,62}$/.test(databaseName || ""),
+    "independent database identity pins are malformed",
+  );
+  return "sha256:" + createHash("sha256")
+    .update(systemIdentifier + ":" + databaseName)
+    .digest("hex")
+    .slice(0, 20);
+}
+
 export function assertNoAuthBypassSourceMatches(matches) {
   guard(Array.isArray(matches) && matches.length === 0,
     "production source/workflows contain a known auth-bypass flag or anonymous service-role fallback");
@@ -154,6 +167,8 @@ export function assertSupabaseTarget({
   try { db = new URL(dbUrl); } catch {
     throw new Error("pre-migration gate: production DB URL is malformed");
   }
+  guard(!db.search && !db.hash,
+    "production DB URL must not contain query parameters or fragments");
   const direct = db.hostname === "db." + expectedRef + ".supabase.co" &&
     db.username === "postgres";
   const pooler = db.hostname.endsWith(".pooler.supabase.com") &&
@@ -185,6 +200,14 @@ export function assertOnlyMainProtected(branches) {
 export function assertReleaseMatchesMain(releaseSha, mainSha, workflow) {
   guard(SHA.test(mainSha || "") && SHA.test(releaseSha || "") && releaseSha === mainSha,
     workflow + " release SHA does not match current protected main");
+  return true;
+}
+
+export function assertDispatchMatchesMain(dispatchSha, mainSha) {
+  guard(
+    SHA.test(dispatchSha || "") && SHA.test(mainSha || "") && dispatchSha === mainSha,
+    "workflow dispatch SHA does not match current protected main",
+  );
   return true;
 }
 
@@ -277,7 +300,7 @@ export function assertAnonymousDenied(status) {
 }
 
 async function verifyNoAnonymousAccessAndServerConnections({
-  url, token, appSha, fetchImpl,
+  url, token, appSha, expectedIdentity, fetchImpl,
 }) {
   const target = validateEndpoint(url);
   const anonymous = await fetchImpl(target, {
@@ -287,7 +310,7 @@ async function verifyNoAnonymousAccessAndServerConnections({
     cache: "no-store",
   });
   assertAnonymousDenied(anonymous.status);
-  await inspectLive({url: target, token, sha: appSha, fetchImpl});
+  await inspectLive({url: target, token, sha: appSha, expectedIdentity, fetchImpl});
 }
 
 function verifyReadOnlyDatabaseIdentity(env, execFileSync = spawnSync) {
@@ -331,6 +354,10 @@ export async function runDatabaseEnvironmentGate(env = process.env, fetchImpl = 
     anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   });
   verifyReadOnlyDatabaseIdentity(env);
+  const databaseIdentityFingerprint = safeDatabaseIdentityFingerprint(
+    env.RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER,
+    env.RUNTIME_EXPECTED_DATABASE_NAME,
+  );
   verifyProductionSourceHasNoKnownBypass();
   await verifySupabaseRest({
     url: env.NEXT_PUBLIC_SUPABASE_URL,
@@ -350,6 +377,7 @@ export async function runDatabaseEnvironmentGate(env = process.env, fetchImpl = 
 
   return {
     database: "read_only_identity_and_acl_verified",
+    database_identity_fingerprint: databaseIdentityFingerprint,
     supabase_rest: "reachable_without_404",
     environment: {
       branch_policy: "protected_main_required_reviewers",
@@ -369,6 +397,7 @@ export async function runReleaseAndRuntimeGate(env = process.env, fetchImpl = fe
   const mainSha = mainBranch?.commit?.sha;
   guard(mainBranch?.protected === true && SHA.test(mainSha || ""),
     "current protected main SHA is unavailable");
+  assertDispatchMatchesMain(env.DISPATCH_SHA, mainSha);
   assertReleaseMatchesMain(comRun.sha, mainSha, WORKFLOWS.authichainCom);
   assertReleaseMatchesMain(appRun.sha, mainSha, WORKFLOWS.authichainApp);
 
@@ -376,6 +405,7 @@ export async function runReleaseAndRuntimeGate(env = process.env, fetchImpl = fe
     url: env.RUNTIME_ATTESTATION_URL,
     token: env.RUNTIME_ATTESTATION_KEY,
     appSha: mainSha,
+    expectedIdentity: env.EXPECTED_DATABASE_IDENTITY_FINGERPRINT,
     fetchImpl,
   });
 
@@ -391,7 +421,11 @@ export async function runReleaseAndRuntimeGate(env = process.env, fetchImpl = fe
 
 export async function runPreMigrationGates(env = process.env, fetchImpl = fetch) {
   const database = await runDatabaseEnvironmentGate(env, fetchImpl);
-  const runtime = await runReleaseAndRuntimeGate(env, fetchImpl);
+  const runtime = await runReleaseAndRuntimeGate({
+    ...env,
+    EXPECTED_DATABASE_IDENTITY_FINGERPRINT:
+      env.EXPECTED_DATABASE_IDENTITY_FINGERPRINT || database.database_identity_fingerprint,
+  }, fetchImpl);
   return {
     status: "PRE_MIGRATION_GATES_PASSED",
     ...database,
@@ -416,6 +450,16 @@ if (process.argv[1] &&
   } else {
     run().then(result => {
       console.log(JSON.stringify(result));
+      if (mode === "database" && process.env.GITHUB_OUTPUT) {
+        guard(
+          /^sha256:[a-f0-9]{20}$/.test(result.database_identity_fingerprint || ""),
+          "database identity fingerprint output is missing or malformed",
+        );
+        appendFileSync(
+          process.env.GITHUB_OUTPUT,
+          "identity_fingerprint=" + result.database_identity_fingerprint + "\n",
+        );
+      }
     }).catch(error => {
       console.error("::error::" + (error instanceof Error ? error.message : "pre-migration gate failed"));
       process.exitCode = 1;
