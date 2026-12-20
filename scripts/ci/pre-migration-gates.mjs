@@ -140,14 +140,10 @@ async function verifySupabaseRest({url, anonKey, fetchImpl}) {
     "Supabase REST endpoint is not reachable (HTTP " + response.status + ")");
 }
 
-async function verifyEnvironmentAndBranch({token, fetchImpl}) {
+async function verifyEnvironmentAndBranch({token, fetchImpl, adminBypassAttestation}) {
   const env = await githubGet(
     "/environments/" + SUPABASE_ENVIRONMENT, token, fetchImpl);
-  const adminBypass = assertSupabaseEnvironmentPolicy(env, {
-    disabled: process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED,
-    evidenceSha256: process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256,
-    verifiedAt: process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT,
-  });
+  const adminBypass = assertSupabaseEnvironmentPolicy(env, adminBypassAttestation);
   const mainBranch = await githubGet("/branches/main", token, fetchImpl);
   assertMainProtected([mainBranch]);
   return adminBypass;
@@ -213,7 +209,15 @@ export async function runPreMigrationGates(env = process.env, fetchImpl = fetch)
   });
 
   // Gate 2: protected main only, at least one required reviewer, no admin bypass.
-  const environmentEvidence = await verifyEnvironmentAndBranch({token: env.GITHUB_TOKEN, fetchImpl});
+  const environmentEvidence = await verifyEnvironmentAndBranch({
+    token: env.GITHUB_TOKEN,
+    fetchImpl,
+    adminBypassAttestation: {
+      disabled: env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED,
+      evidenceSha256: env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256,
+      verifiedAt: env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT,
+    },
+  });
 
   // Gate 3: the latest main release run for each Worker must be successful.
   // The current authichain-com run is excluded because this gate runs inside it;
