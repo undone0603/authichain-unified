@@ -1486,4 +1486,6 @@ workflows:
       messages, or changes account security. Public documentation is not
       account-specific proof. The result must leave the actual MFA enrollment
       state UNKNOWN unless separate authorized account-specific evidence is
-      supplied and independently reviewed.
+      supplied and independently reviewed. Live dispatch remains blocked until
+      the exact parameter schema is admitted by the shared containment gate and
+      an operator-owned root policy explicitly admits this workflow/handler.
