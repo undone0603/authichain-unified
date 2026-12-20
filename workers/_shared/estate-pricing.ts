@@ -404,7 +404,7 @@ function pricingPage(origin: PricingOrigin): PricingPage {
     plansNote: "Only plans with a Stripe price or Payment Link are listed.",
     ctaTitle: "Generate a Living QR",
     ctaLede:
-      "qron.space/generate is proxied to the AuthiChain app. That is the first-dollar path for this brand — Starter $29.",
+      "QRON visitors start on AuthiChain at /qron, which routes them to the 20-minute discovery-call request. The QRON Starter Pack remains a separate $29 product.",
     footerStart: [
       { href: "/generate", label: "Generate Living QR" },
       {
