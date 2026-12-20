@@ -89,6 +89,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test -f scripts/ci/autonomous-release-gate.mjs
           test -f scripts/ci/verify-dpp-release-env.mjs
+          test -f scripts/ci/pre-migration-gate.mjs
+          test -f scripts/ci/pre-migration-gate.test.mjs
+          test -f scripts/ci/verify-runtime-attestation-live.test.mjs
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         if: ${{ inputs.rollback_version == '' }}
         with:
@@ -107,7 +110,7 @@ jobs:
             . "$HOME/.nvm/nvm.sh"
             nvm use 22 >/dev/null
           fi
-          node --test scripts/ci/autonomous-release-gate.test.mjs scripts/ci/verify-dpp-release-env.test.mjs scripts/ci/protected-dpp-release.test.mjs scripts/ci/verify-runtime-attestation-bootstrap.test.mjs scripts/ci/verify-dpp-main-quality.test.mjs scripts/ci/worker-release-receipt.test.mjs
+          node --test scripts/ci/autonomous-release-gate.test.mjs scripts/ci/verify-dpp-release-env.test.mjs scripts/ci/pre-migration-gate.test.mjs scripts/ci/verify-runtime-attestation-live.test.mjs scripts/ci/protected-dpp-release.test.mjs scripts/ci/verify-runtime-attestation-bootstrap.test.mjs scripts/ci/verify-dpp-main-quality.test.mjs scripts/ci/worker-release-receipt.test.mjs
           node scripts/ci/autonomous-release-gate.mjs
           node scripts/ci/verify-dpp-release-env.mjs
       # GitHub 'Main quality gate' is intentionally skipped on main pushes;
