@@ -17,7 +17,7 @@ function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function isDate(value) {
-  return typeof value === "string" && ISO_DATE.test(value) && Number.isFinite(Date.parse(value));
+  return typeof value === "string" && ISO_DATE.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 19) === value.slice(0, 19);
 }
 function hasOnlyKeys(value, allowed) {
   return Object.keys(value).every((key) => allowed.has(key));
