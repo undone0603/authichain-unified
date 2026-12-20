@@ -11,6 +11,7 @@
  *
  * AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL
  * AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF
+ * EXPECTED_SUPABASE_REF (independent dispatch/configuration pin)
  * RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER
  * RUNTIME_EXPECTED_DATABASE_NAME
  * RUNTIME_ATTESTATION_URL
@@ -214,8 +215,11 @@ async function verifyWorkflowRelease({ repo, token, workflow, expectedSha, fetch
 
 function verifyReadOnlyDatabase(env, root, execImpl = execFileSync) {
   const projectRef = required(env, "AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF");
+  const expectedRef = required(env, "EXPECTED_SUPABASE_REF");
+  if (expectedRef !== projectRef)
+    throw new Error("independent Supabase project pin does not match protected secret");
   const dbUrl = required(env, "AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL");
-  validateProductionDbUrl(dbUrl, projectRef);
+  validateProductionDbUrl(dbUrl, expectedRef);
   required(env, "RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER");
   required(env, "RUNTIME_EXPECTED_DATABASE_NAME");
   // Existing script pins the URL to the expected Supabase ref, sets
@@ -229,7 +233,7 @@ function verifyReadOnlyDatabase(env, root, execImpl = execFileSync) {
         cwd: root,
         env: {
           ...env,
-          EXPECTED_SUPABASE_REF: projectRef,
+          EXPECTED_SUPABASE_REF: expectedRef,
         },
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
@@ -261,10 +265,13 @@ export async function runPreMigrationGate({
     throw new Error("EXPECTED_SHA must be a full lowercase main commit SHA");
 
   const projectRef = required(env, "AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF");
+  const expectedRef = required(env, "EXPECTED_SUPABASE_REF");
+  if (expectedRef !== projectRef)
+    throw new Error("independent Supabase project pin does not match protected secret");
   required(env, "AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL");
   validateProductionDbUrl(
     env.AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL,
-    projectRef
+    expectedRef
   );
 
   const findings = scanAdminBypassFlags(root);
