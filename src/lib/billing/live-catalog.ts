@@ -271,6 +271,6 @@ export function liveBypassLink(id: PlanId): string | undefined {
 }
 
 export function publicCheckoutHref(id: PublicPlanId): string {
-  if (id === "free") return "https://qron.space/generate";
+  if (id === "free") return "https://authichain.com/qron";
   return `https://authichain.com/checkout/${id}`;
 }
