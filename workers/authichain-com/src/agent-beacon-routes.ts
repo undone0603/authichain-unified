@@ -54,8 +54,7 @@ const SOURCES = [
     api: MCP_REGISTRY_SERVERS,
     website: "https://registry.modelcontextprotocol.io/",
     access: "public-read-only",
-    note:
-      "Official metadata registry. A listing is not evidence that the remote endpoint is reachable or that an MCP handshake succeeds.",
+    note: "Official metadata registry. A listing is not evidence that the remote endpoint is reachable or that an MCP handshake succeeds.",
   },
   {
     id: "a2a-cards-directory",
@@ -65,8 +64,7 @@ const SOURCES = [
     api: A2A_DIRECTORY_INDEX,
     website: A2A_DIRECTORY,
     access: "public-directory",
-    note:
-      "Third-party community catalog, not an official A2A protocol registry. A listing is not endpoint ownership, reachability, authentication, or task acceptance.",
+    note: "Third-party community catalog, not an official A2A protocol registry. A listing is not endpoint ownership, reachability, authentication, or task acceptance.",
   },
   {
     id: "a2a-well-known",
@@ -76,8 +74,7 @@ const SOURCES = [
     template: "https://{agent-domain}/.well-known/agent-card.json",
     specification: "https://a2a-protocol.org/latest/specification/",
     access: "per-agent",
-    note:
-      "Direct card discovery is performed by the agent operator's domain. The Beacon does not fetch arbitrary card URLs in this release.",
+    note: "Direct card discovery is performed by the agent operator's domain. The Beacon does not fetch arbitrary card URLs in this release.",
   },
 ] as const;
 
@@ -156,7 +153,11 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
-function json(status: number, body: unknown, extra: Record<string, string> = {}) {
+function json(
+  status: number,
+  body: unknown,
+  extra: Record<string, string> = {}
+) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...API_HEADERS, ...extra },
@@ -172,10 +173,7 @@ async function readResponseBytes(
   maxBytes: number
 ): Promise<Uint8Array | null> {
   const declaredLength = Number(response.headers.get("content-length") ?? 0);
-  if (
-    Number.isFinite(declaredLength) &&
-    declaredLength > maxBytes
-  ) {
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     return null;
   }
   if (!response.body) return new Uint8Array(0);
@@ -265,7 +263,11 @@ async function fetchMcpRegistry(
     return { ok: false, status: 400, reason: "search_too_long" };
   }
   if (search.length > 0 && search.length < 3) {
-    return { ok: false, status: 400, reason: "search_requires_three_characters" };
+    return {
+      ok: false,
+      status: 400,
+      reason: "search_requires_three_characters",
+    };
   }
   if (cursor.length > MAX_CURSOR_LENGTH) {
     return { ok: false, status: 400, reason: "cursor_too_long" };
@@ -467,10 +469,10 @@ function reviewA2aCard(payload: unknown): JsonObject {
     if (!isRecord(entry)) return false;
     return Boolean(
       safeExternalHttpsUrl(entry.url) &&
-        ["JSONRPC", "HTTP+JSON", "GRPC"].includes(
-          String(entry.protocolBinding ?? "").toUpperCase()
-        ) &&
-        String(entry.protocolVersion ?? "") === "1.0"
+      ["JSONRPC", "HTTP+JSON", "GRPC"].includes(
+        String(entry.protocolBinding ?? "").toUpperCase()
+      ) &&
+      String(entry.protocolVersion ?? "") === "1.0"
     );
   });
 
@@ -547,14 +549,16 @@ function validRegistryRemote(value: unknown): string | null {
 
 function renderMcpRows(servers: unknown[]): string {
   if (servers.length === 0) {
-    return "<p class=\"muted\">No matching MCP servers were returned by the registry.</p>";
+    return '<p class="muted">No matching MCP servers were returned by the registry.</p>';
   }
   return servers
     .map((entry: unknown) => {
       const record = isRecord(entry) ? entry : {};
       const server = isRecord(record.server) ? record.server : {};
       const meta = isRecord(record._meta) ? record._meta : {};
-      const official = isRecord(meta["io.modelcontextprotocol.registry/official"])
+      const official = isRecord(
+        meta["io.modelcontextprotocol.registry/official"]
+      )
         ? meta["io.modelcontextprotocol.registry/official"]
         : {};
       const remotes = Array.isArray(server.remotes) ? server.remotes : [];
@@ -572,7 +576,7 @@ function renderMcpRows(servers: unknown[]): string {
         <h3>${escapeHtml(server.title ?? server.name ?? "Unnamed MCP server")}</h3>
         <p>${escapeHtml(server.description ?? "No description supplied.")}</p>
         <p class="muted">Registry name: <code>${escapeHtml(server.name ?? "not supplied")}</code> · Version: <code>${escapeHtml(server.version ?? "not supplied")}</code> · Registry status: <code>${escapeHtml(official.status ?? "not supplied")}</code></p>
-        ${links ? `<p><strong>Advertised remote endpoints</strong></p><ul>${links}</ul>` : "<p class=\"muted\">No remote endpoint is advertised in this record.</p>"}
+        ${links ? `<p><strong>Advertised remote endpoints</strong></p><ul>${links}</ul>` : '<p class="muted">No remote endpoint is advertised in this record.</p>'}
         <p class="muted">Listing only. Endpoint reachability and MCP handshake have not been tested by the Beacon.</p>
       </article>`;
     })
@@ -583,11 +587,14 @@ async function renderBeaconPage(
   url: URL,
   fetcher: FetchLike
 ): Promise<Response> {
-  const search = (url.searchParams.get("q") ?? "").trim().slice(0, MAX_SEARCH_LENGTH);
+  const search = (url.searchParams.get("q") ?? "")
+    .trim()
+    .slice(0, MAX_SEARCH_LENGTH);
   let results = "";
   let status = "";
   if (search.length > 0 && search.length < 3) {
-    status = "Enter at least three characters to search the official MCP Registry.";
+    status =
+      "Enter at least three characters to search the official MCP Registry.";
   } else if (search) {
     const registryUrl = new URL(url.toString());
     registryUrl.pathname = "/api/beacon/v1/mcp";
@@ -600,7 +607,8 @@ async function renderBeaconPage(
       status = `The official MCP Registry returned ${servers.length} record(s). Registry listing does not mean the endpoint is reachable or that a handshake passed.`;
       results = renderMcpRows(servers);
     } else {
-      status = "The official MCP Registry could not be queried. Try again later or open the source registry directly.";
+      status =
+        "The official MCP Registry could not be queried. Try again later or open the source registry directly.";
     }
   }
 
@@ -700,11 +708,9 @@ export async function tryHandleAgentBeacon(
     return json(200, BEACON_DESCRIPTOR);
   }
 
-  if (
-    path === "/api/beacon/v1/sources" ||
-    path === "/api/beacon/v1/health"
-  ) {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: API_HEADERS });
+  if (path === "/api/beacon/v1/sources" || path === "/api/beacon/v1/health") {
+    if (request.method === "OPTIONS")
+      return new Response(null, { status: 204, headers: API_HEADERS });
     if (request.method !== "GET") return methodNotAllowed("GET, OPTIONS");
     if (path.endsWith("/health")) {
       return json(200, {
@@ -720,19 +726,22 @@ export async function tryHandleAgentBeacon(
   }
 
   if (path === "/api/beacon/v1/mcp") {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: API_HEADERS });
+    if (request.method === "OPTIONS")
+      return new Response(null, { status: 204, headers: API_HEADERS });
     if (request.method !== "GET") return methodNotAllowed("GET, OPTIONS");
     return handleMcpSearch(url, fetcher);
   }
 
   if (path === "/api/beacon/v1/a2a/catalog") {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: API_HEADERS });
+    if (request.method === "OPTIONS")
+      return new Response(null, { status: 204, headers: API_HEADERS });
     if (request.method !== "GET") return methodNotAllowed("GET, OPTIONS");
     return handleA2aCatalog(fetcher);
   }
 
   if (path === "/api/beacon/v1/a2a/validate") {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: API_HEADERS });
+    if (request.method === "OPTIONS")
+      return new Response(null, { status: 204, headers: API_HEADERS });
     if (request.method !== "POST") return methodNotAllowed("POST, OPTIONS");
     return handleA2aCardReview(request);
   }

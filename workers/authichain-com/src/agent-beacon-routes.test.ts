@@ -29,9 +29,7 @@ describe("Agent Beacon discovery", () => {
     expect(response?.status).toBe(200);
     const descriptor = await response!.json();
     expect(descriptor.name).toBe("AuthiChain Agent Beacon");
-    expect(descriptor.discovery.mcpSearch.endpoint).toBe(
-      "/api/beacon/v1/mcp"
-    );
+    expect(descriptor.discovery.mcpSearch.endpoint).toBe("/api/beacon/v1/mcp");
     expect(descriptor.discovery.a2aCatalog.endpoint).toBe(
       "/api/beacon/v1/a2a/catalog"
     );
@@ -57,9 +55,7 @@ describe("Agent Beacon discovery", () => {
     ]);
     expect(sources.sources[1].kind).toBe("community-directory");
 
-    const health = await tryHandleAgentBeacon(
-      request("/api/beacon/v1/health")
-    );
+    const health = await tryHandleAgentBeacon(request("/api/beacon/v1/health"));
     expect(await health!.json()).toMatchObject({
       status: "ok",
       networkProbes: 0,
@@ -69,41 +65,45 @@ describe("Agent Beacon discovery", () => {
   });
 
   it("proxies bounded read-only search to the fixed official MCP Registry origin", async () => {
-    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const upstream = input instanceof URL ? input : new URL(String(input));
-      expect(upstream.origin).toBe("https://registry.modelcontextprotocol.io");
-      expect(upstream.pathname).toBe("/v0.1/servers");
-      expect(upstream.searchParams.get("search")).toBe("filesystem");
-      expect(upstream.searchParams.get("limit")).toBe("5");
-      expect(upstream.searchParams.get("cursor")).toBe("opaque-next");
-      expect(init?.method).toBe("GET");
-      expect(init?.redirect).toBe("error");
-      return Response.json({
-        servers: [
-          {
-            server: {
-              name: "io.example/filesystem",
-              title: "Example Filesystem",
-              description: "Read-only sample server",
-              version: "1.0.0",
-              remotes: [
-                {
-                  type: "streamable-http",
-                  url: "https://mcp.example.org/mcp",
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const upstream = input instanceof URL ? input : new URL(String(input));
+        expect(upstream.origin).toBe(
+          "https://registry.modelcontextprotocol.io"
+        );
+        expect(upstream.pathname).toBe("/v0.1/servers");
+        expect(upstream.searchParams.get("search")).toBe("filesystem");
+        expect(upstream.searchParams.get("limit")).toBe("5");
+        expect(upstream.searchParams.get("cursor")).toBe("opaque-next");
+        expect(init?.method).toBe("GET");
+        expect(init?.redirect).toBe("error");
+        return Response.json({
+          servers: [
+            {
+              server: {
+                name: "io.example/filesystem",
+                title: "Example Filesystem",
+                description: "Read-only sample server",
+                version: "1.0.0",
+                remotes: [
+                  {
+                    type: "streamable-http",
+                    url: "https://mcp.example.org/mcp",
+                  },
+                ],
+              },
+              _meta: {
+                "io.modelcontextprotocol.registry/official": {
+                  status: "active",
+                  isLatest: true,
                 },
-              ],
-            },
-            _meta: {
-              "io.modelcontextprotocol.registry/official": {
-                status: "active",
-                isLatest: true,
               },
             },
-          },
-        ],
-        metadata: { count: 1, nextCursor: "opaque-next" },
-      });
-    });
+          ],
+          metadata: { count: 1, nextCursor: "opaque-next" },
+        });
+      }
+    );
 
     const response = await tryHandleAgentBeacon(
       request(
@@ -125,19 +125,21 @@ describe("Agent Beacon discovery", () => {
   });
 
   it("proxies only the fixed A2A community catalog and keeps its evidence unverified", async () => {
-    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      expect(String(input)).toBe("https://a2acards.com/registry/index.json");
-      expect(init?.method).toBe("GET");
-      expect(init?.redirect).toBe("error");
-      return Response.json({
-        cards: [
-          {
-            name: "Example A2A agent",
-            cardUrl: "https://agent.example.org/.well-known/agent-card.json",
-          },
-        ],
-      });
-    });
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(String(input)).toBe("https://a2acards.com/registry/index.json");
+        expect(init?.method).toBe("GET");
+        expect(init?.redirect).toBe("error");
+        return Response.json({
+          cards: [
+            {
+              name: "Example A2A agent",
+              cardUrl: "https://agent.example.org/.well-known/agent-card.json",
+            },
+          ],
+        });
+      }
+    );
     const response = await tryHandleAgentBeacon(
       request("/api/beacon/v1/a2a/catalog"),
       { fetcher }
@@ -165,9 +167,7 @@ describe("Agent Beacon discovery", () => {
       { fetcher }
     );
     expect(response?.status).toBe(502);
-    expect((await response!.json()).error).toBe(
-      "a2a_directory_upstream_error"
-    );
+    expect((await response!.json()).error).toBe("a2a_directory_upstream_error");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
@@ -216,7 +216,8 @@ describe("Agent Beacon discovery", () => {
     const failed = await tryHandleAgentBeacon(
       request("/api/beacon/v1/mcp?search=calendar"),
       {
-        fetcher: async () => Response.json({ error: "offline" }, { status: 503 }),
+        fetcher: async () =>
+          Response.json({ error: "offline" }, { status: 503 }),
       }
     );
     expect(failed?.status).toBe(502);
@@ -229,9 +230,7 @@ describe("Agent Beacon discovery", () => {
       }
     );
     expect(malformed?.status).toBe(502);
-    expect((await malformed!.json()).error).toBe(
-      "registry_unexpected_shape"
-    );
+    expect((await malformed!.json()).error).toBe("registry_unexpected_shape");
   });
 
   it("renders MCP results as escaped text and labels them as listings, not handshakes", async () => {
@@ -352,9 +351,7 @@ describe("Agent Beacon A2A descriptor review", () => {
   });
 
   it("returns null for unrelated routes and rejects unsupported methods", async () => {
-    expect(
-      await tryHandleAgentBeacon(request("/unrelated"))
-    ).toBeNull();
+    expect(await tryHandleAgentBeacon(request("/unrelated"))).toBeNull();
 
     const method = await tryHandleAgentBeacon(
       request("/api/beacon/v1/mcp", { method: "POST" })
