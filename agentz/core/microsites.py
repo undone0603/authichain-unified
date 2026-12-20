@@ -47,7 +47,7 @@ def microsite_slug(raw: Any) -> Optional[str]:
 
 # Signal-raising CTAs. Copy reuses approved strings from worker-app/dynamic-pages.ts
 # (/generate page); links go to existing routes only (no new SKU or price).
-FREE_SAMPLE_URL = "https" + "://" + "qron.space/generate?utm_source=agentz&utm_medium=microsite"
+FREE_SAMPLE_URL = "https" + "://" + "authichain.com/qron?utm_source=agentz&utm_medium=microsite"
 STARTER_URL = "https" + "://" + "authichain." + "com/checkout/starter?src=agentz_microsite"
 
 
