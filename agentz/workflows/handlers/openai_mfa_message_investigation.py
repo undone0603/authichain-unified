@@ -215,8 +215,15 @@ def inspect_authichain_a2a(fetcher=fetch_public_document) -> dict[str, Any]:
             "sha256": observation.get("sha256"),
             "task_sent": False,
         }
-    interfaces = card.get("supportedInterfaces") if isinstance(card, dict) else []
-    skills = card.get("skills") if isinstance(card, dict) else []
+    if not isinstance(card, dict):
+        return {
+            "status": "INVALID_CARD",
+            "url": AUTHICHAIN_AGENT_CARD,
+            "sha256": observation.get("sha256"),
+            "task_sent": False,
+        }
+    interfaces = card.get("supportedInterfaces")
+    skills = card.get("skills")
     skill_ids = [
         str(item.get("id"))
         for item in skills
@@ -332,7 +339,9 @@ def collect_evidence(
         "workflow_id": "openai_mfa_message_investigation",
         "observed_at": now.astimezone(timezone.utc).isoformat(),
         "submitted_message": submitted,
-        "submitted_message_sha256": sha256_bytes(message.encode("utf-8")),
+        # Hash only the sanitized text; avoid a stable digest of likely secrets
+        # from the original untrusted request.
+        "submitted_message_sha256": sha256_bytes(submitted.encode("utf-8")),
         "execution": {
             "network_access": "unauthenticated GET only to fixed allowlisted public pages",
             "credentials_read": False,
