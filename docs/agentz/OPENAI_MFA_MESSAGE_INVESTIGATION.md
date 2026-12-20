@@ -25,7 +25,13 @@ The AgentZ workflow API accepts a message in its request body:
 
 Or call the workflow with the matching \`workflow_id\` and \`parameters.message\`
 through an authenticated AgentZ workflow client. The ordinary local CLI does
-not take a message parameter; do not run it without one.
+not take a message parameter. More importantly, the current shared containment
+gate denies all parameterized live workflows, and the laptop runner currently
+has no root-owned `/run/agentz/containment.json` operator policy. Therefore the
+message-bearing live API invocation is **not currently admitted**. Do not call
+the handler directly to bypass the shared runner. Live execution requires a
+separately reviewed, exact-workflow parameter admission change and a valid
+root-owned operator-policy entry.
 
 ## Evidence collected
 
@@ -42,7 +48,9 @@ not take a message parameter; do not run it without one.
 Only fixed allowlisted URLs are fetched, with unauthenticated HTTPS GETs,
 bounded response sizes and redirects refused. No browser profile, cookie,
 token, API key, wallet, account session, paid service, A2A task, email, or
-account mutation is used.
+account mutation is used. The live run attempted on 2026-12-20 was stopped by
+the shared containment gate before handler import; no public request or report
+write occurred.
 
 ## Evidence interpretation
 
