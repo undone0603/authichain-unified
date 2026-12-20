@@ -25,6 +25,7 @@ import {
 } from "./checkout-growth";
 import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
 import { tryHandleAgentStore } from "./agent-store";
+import { tryHandleQronRestoreRedirect } from "./qron-restore";
 import { tryHandleX402Receipt } from "./x402-receipt";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
@@ -3473,6 +3474,8 @@ async function handleAuthichainCom(
       url.hostname = 'authichain.com';
       return Response.redirect(url.toString(), 301);
     }
+    const qronRestore = tryHandleQronRestoreRedirect(request);
+    if (qronRestore) return qronRestore;
     const hostMicrosite = tryHandleMicrosite(request);
     if (hostMicrosite && url.hostname !== 'authichain.com' && url.hostname !== 'authichain.govchain.us') return hostMicrosite;
     const appHost = tryHandleAppHost(request);
