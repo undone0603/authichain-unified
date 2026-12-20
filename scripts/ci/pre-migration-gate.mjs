@@ -20,7 +20,7 @@
  * EXPECTED_SHA=<exact current main commit>
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assertPolicy } from "./verify-dpp-release-env.mjs";
