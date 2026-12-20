@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { NEGOTIATE_TOOL, NEGOTIABLE_SERVICES, negotiateQuote } from "./mcp-negotiate";
 import { TOOLS, tryHandleMcp } from "./mcp-routes";
 
-const ALL_EIGHT = [
+const ALL_TEN = [
   "get_pricing",
+  "discover_services",
+  "quote_service",
   "verify",
   "query_provenance",
   "verify_attestation",
@@ -27,10 +29,10 @@ function request(method: string, path: string, args?: unknown): Request {
 }
 
 describe("MCP callable negotiate (quote only)", () => {
-  it("advertises exactly eight unique tools and a strict read-only schema", async () => {
+  it("advertises exactly ten unique tools and a strict read-only schema", async () => {
     expect(NEGOTIABLE_SERVICES).toHaveLength(7);
-    expect(TOOLS.map(t => t.name)).toEqual(ALL_EIGHT);
-    expect(new Set(TOOLS.map(t => t.name)).size).toBe(8);
+    expect(TOOLS.map(t => t.name)).toEqual(ALL_TEN);
+    expect(new Set(TOOLS.map(t => t.name)).size).toBe(10);
     expect(NEGOTIATE_TOOL.inputSchema).toMatchObject({
       type: "object",
       additionalProperties: false,
@@ -47,8 +49,40 @@ describe("MCP callable negotiate (quote only)", () => {
       const body = (await response!.json()) as {
         result: { tools: Array<{ name: string }> };
       };
-      expect(body.result.tools.map(t => t.name)).toEqual(ALL_EIGHT);
+      expect(body.result.tools.map(t => t.name)).toEqual(ALL_TEN);
     }
+  });
+
+  it("exposes Agent Store discovery and manual quote tools without creating orders", async () => {
+    const discover = await tryHandleMcp(
+      request("tools/call", "/mcp", { name: "discover_services", arguments: {} }),
+    );
+    expect(discover?.status).toBe(200);
+    const discovered = (await discover!.json()) as {
+      result: { structuredContent: { schema: string; services: Array<{ service_id: string }> } };
+    };
+    expect(discovered.result.structuredContent.schema).toContain("agent-store");
+    expect(discovered.result.structuredContent.services.map(s => s.service_id)).toContain("seal.verify");
+
+    const quote = await tryHandleMcp(
+      request("tools/call", "/mcp", {
+        name: "quote_service",
+        arguments: { service_id: "mcp.a2a.review.250", max_budget_usd: 250 },
+      }),
+    );
+    expect(quote?.status).toBe(200);
+    const quoted = (await quote!.json()) as {
+      result: { structuredContent: Record<string, unknown> };
+    };
+    expect(quoted.result.structuredContent).toMatchObject({
+      status: "manual_acceptance_required",
+      price_usd: 250,
+      binding: false,
+      accepted: false,
+      payment_authorized: false,
+      settled: false,
+      side_effects: false,
+    });
   });
 
   it("returns deterministic, non-binding, zero-price quotes for every free tool", () => {
