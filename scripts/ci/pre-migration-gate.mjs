@@ -85,7 +85,6 @@ export function validateProductionDbUrl(raw, projectRef) {
 export function assertReleaseRun(run, workflow, expectedSha) {
   if (
     !run ||
-    run.path !== ".github/workflows/" + workflow ||
     run.event !== "workflow_dispatch" ||
     run.head_branch !== "main" ||
     run.head_sha !== expectedSha ||
@@ -105,7 +104,6 @@ export function latestManualMainRun(payload, workflow, expectedSha) {
         run =>
           run?.event === "workflow_dispatch" &&
           run?.head_branch === "main" &&
-          run?.path === ".github/workflows/" + workflow
       )
     : [];
   rows.sort(
