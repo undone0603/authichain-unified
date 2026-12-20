@@ -9,6 +9,7 @@ Public entry points:
 - Discovery sources: `GET /api/beacon/v1/sources`
 - Federated A2A community catalog: `GET /api/beacon/v1/a2a/catalog`
 - Official MCP Registry search: `GET /api/beacon/v1/mcp?search=<term>&limit=20`
+- MCP-native agent discovery: `https://authichain.com/mcp/free` tool `discover_agents`
 - Offline A2A card review: `POST /api/beacon/v1/a2a/validate`
 - Health: `GET /api/beacon/v1/health`
 
@@ -38,6 +39,10 @@ The service distinguishes these stages:
 8. operator_consent_recorded — the operator's permitted scope was recorded.
 
 These stages are not interchangeable. The current release implements MCP registry listing and offline A2A descriptor review. It does **not** assert endpoint reachability, A2A task acceptance, MCP tools/list success for discovered targets, independent reproduction, or operator consent.
+
+## MCP-native discovery
+
+Agents that speak MCP can call the free read-only tool `discover_agents` on `https://authichain.com/mcp/free`. It searches only the fixed official MCP Registry origin and returns the A2A community catalog location and its evidence limitations. The optional search query must contain at least three characters; the result limit is enforced server-side from 1 to 20. It does not contact listed endpoints, call their MCP tools, or send A2A tasks. The tool is available on the free-only MCP surface; the paid/legacy MCP tool inventory is unchanged.
 
 ## API behavior
 
