@@ -170,4 +170,48 @@ describe("A2A JSON-RPC", () => {
     expect((canceled.body as { error: { code: number } }).error.code).toBe(-32002);
     expect(store.get(id)?.status.state).toBe("TASK_STATE_COMPLETED");
   });
+
+  it("aliases A2A v0.3 message/send to SendMessage with v0.3 task shape", () => {
+    const store = memoryA2aStore();
+    const res = handleA2aJsonRpc(
+      call("message/send", {
+        message: {
+          messageId: "m-v03",
+          role: "user",
+          parts: [{ kind: "text", text: "hello from v0.3" }],
+        },
+      }),
+      { store, now: NOW, a2aVersion: "0.3" }
+    );
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      result: {
+        id: string;
+        contextId: string;
+        kind: string;
+        status: { state: string; timestamp: string };
+        history: Array<{ role: string; parts: Array<{ kind: string; text: string }> }>;
+        artifacts: Array<{ parts: Array<{ kind: string; text: string }> }>;
+      };
+    };
+    expect(body.result.kind).toBe("task");
+    expect(body.result.status.state).toBe("completed");
+    expect(body.result.history[0].role).toBe("user");
+    expect(body.result.history[1].role).toBe("agent");
+    expect(body.result.history[0].parts[0]).toEqual({
+      kind: "text",
+      text: "hello from v0.3",
+    });
+    expect(body.result.artifacts[0].parts[0].kind).toBe("text");
+    expect(body.result.artifacts[0].parts[0].text).toContain("does not settle");
+    expect(store.get(body.result.id)?.status.state).toBe("TASK_STATE_COMPLETED");
+
+    const unsupported = handleA2aJsonRpc(
+      call("message/send", {
+        message: { parts: [{ kind: "text", text: "hi" }] },
+      }),
+      { store, now: NOW, a2aVersion: "0.2" }
+    );
+    expect((unsupported.body as { error: { code: number } }).error.code).toBe(-32009);
+  });
 });
