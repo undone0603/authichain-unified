@@ -144,9 +144,8 @@ async function verifyEnvironmentAndBranch({token, fetchImpl}) {
   const env = await githubGet(
     "/environments/" + SUPABASE_ENVIRONMENT, token, fetchImpl);
   assertSupabaseEnvironmentPolicy(env);
-  const branches = await githubGet("/branches?protected=true&per_page=100",
-    token, fetchImpl);
-  assertMainProtected(branches);
+  const mainBranch = await githubGet("/branches/main", token, fetchImpl);
+  assertMainProtected([mainBranch]);
   return true;
 }
 
