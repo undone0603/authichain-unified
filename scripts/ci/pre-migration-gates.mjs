@@ -183,17 +183,20 @@ function verifyReadOnlyDatabaseIdentity(env, execFileSync = spawnSync) {
   return true;
 }
 
-export async function runPreMigrationGates(env = process.env, fetchImpl = fetch) {
+function assertGitHubContext(env) {
   guard(env.REPOSITORY === REPOSITORY,
     "unexpected repository context");
   guard(typeof env.GITHUB_TOKEN === "string" && env.GITHUB_TOKEN.length > 0,
     "GitHub read token unavailable");
+}
+
+export async function runDatabaseEnvironmentGate(env = process.env, fetchImpl = fetch) {
+  assertGitHubContext(env);
   guard(REF.test(env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF || "") &&
     REF.test(env.EXPECTED_SUPABASE_REF || "") &&
     env.EXPECTED_SUPABASE_REF === env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF,
     "protected and independently dispatched Supabase project refs must match");
 
-  // Gate 1: exact DB/REST target, read-only PostgreSQL identity, REST 404 check.
   assertSupabaseTarget({
     dbUrl: env.AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL,
     projectRef: env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF,
@@ -208,7 +211,6 @@ export async function runPreMigrationGates(env = process.env, fetchImpl = fetch)
     fetchImpl,
   });
 
-  // Gate 2: protected main only, at least one required reviewer, no admin bypass.
   const environmentEvidence = await verifyEnvironmentAndBranch({
     token: env.GITHUB_TOKEN,
     fetchImpl,
@@ -219,18 +221,24 @@ export async function runPreMigrationGates(env = process.env, fetchImpl = fetch)
     },
   });
 
-  // Gate 3: the latest main release run for each Worker must be successful.
-  // The current authichain-com run is excluded because this gate runs inside it;
-  // the latest completed prior run must still be successful.
+  return {
+    database: "read_only_identity_and_acl_verified",
+    supabase_rest: "reachable_without_404",
+    environment: {
+      branch_policy: "protected_main_required_reviewers",
+      administrator_bypass: environmentEvidence.adminBypassEvidence,
+    },
+  };
+}
+
+export async function runReleaseAndRuntimeGate(env = process.env, fetchImpl = fetch) {
+  assertGitHubContext(env);
+
   const [comRun, appRun] = await Promise.all([
-    readLatestWorkflowRun(WORKFLOWS.authichainCom, env.GITHUB_TOKEN,
-      fetchImpl, {currentRunId: env.GITHUB_RUN_ID, excludeCurrent: true}),
-    readLatestWorkflowRun(WORKFLOWS.authichainApp, env.GITHUB_TOKEN,
-      fetchImpl),
+    readLatestWorkflowRun(WORKFLOWS.authichainCom, env.GITHUB_TOKEN, fetchImpl),
+    readLatestWorkflowRun(WORKFLOWS.authichainApp, env.GITHUB_TOKEN, fetchImpl),
   ]);
 
-  // Gate 4: anonymous caller gets 401; the operator key gets 200 and verifies
-  // both real application DB paths against the latest successful app SHA.
   await verifyNoAnonymousAccessAndServerConnections({
     url: env.RUNTIME_ATTESTATION_URL,
     token: env.RUNTIME_ATTESTATION_KEY,
@@ -239,28 +247,44 @@ export async function runPreMigrationGates(env = process.env, fetchImpl = fetch)
   });
 
   return {
-    status: "PRE_MIGRATION_GATES_PASSED",
-    database: "read_only_identity_and_acl_verified",
-    supabase_rest: "reachable_without_404",
-    environment: {
-      branch_policy: "protected_main_required_reviewers",
-      administrator_bypass: environmentEvidence.adminBypassEvidence,
-    },
     releases: {
       authichain_com: {run: comRun.runNumber, sha: comRun.sha},
       authichain_app: {run: appRun.runNumber, sha: appRun.sha},
     },
     runtime: "anonymous_401_server_attestation_200",
+  };
+}
+
+export async function runPreMigrationGates(env = process.env, fetchImpl = fetch) {
+  const database = await runDatabaseEnvironmentGate(env, fetchImpl);
+  const runtime = await runReleaseAndRuntimeGate(env, fetchImpl);
+  return {
+    status: "PRE_MIGRATION_GATES_PASSED",
+    ...database,
+    ...runtime,
     migrations_executed: false,
   };
 }
 
 if (process.argv[1] &&
     import.meta.url === pathToFileURL(process.argv[1]).href) {
-  runPreMigrationGates().then(result => {
-    console.log(JSON.stringify(result));
-  }).catch(error => {
-    console.error("::error::" + (error instanceof Error ? error.message : "pre-migration gate failed"));
+  const mode = process.argv[2] || "all";
+  const run = mode === "database"
+    ? runDatabaseEnvironmentGate
+    : mode === "runtime"
+      ? runReleaseAndRuntimeGate
+      : mode === "all"
+        ? runPreMigrationGates
+        : null;
+  if (!run) {
+    console.error("::error::mode must be database, runtime, or all");
     process.exitCode = 1;
-  });
+  } else {
+    run().then(result => {
+      console.log(JSON.stringify(result));
+    }).catch(error => {
+      console.error("::error::" + (error instanceof Error ? error.message : "pre-migration gate failed"));
+      process.exitCode = 1;
+    });
+  }
 }
