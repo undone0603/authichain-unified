@@ -4,14 +4,14 @@ import { TOOLS, tryHandleMcp } from "./mcp-routes";
 
 const ALL_TEN = [
   "get_pricing",
-  "discover_services",
-  "quote_service",
   "verify",
   "query_provenance",
   "verify_attestation",
   "verify_record",
   "dpp_readiness_check",
   "scan_living_qr",
+  "discover_services",
+  "quote_service",
   "negotiate",
 ];
 
