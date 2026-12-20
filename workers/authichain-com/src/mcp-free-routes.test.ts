@@ -124,7 +124,9 @@ describe("/mcp unchanged", () => {
       id: number;
       result: { tools: Array<{ name: string }> };
     };
-    // The original seven tool schemas must not change when adding a new tool.
+    // Agent Store adds two read-only tools to /mcp. The original seven
+    // service schemas remain byte-for-byte stable; /mcp/free has its own
+    // separate fixed allowlist and is tested above.
     expect(body.result.tools.map(t => t.name)).toEqual([
       "get_pricing",
       "verify",
@@ -133,13 +135,17 @@ describe("/mcp unchanged", () => {
       "verify_record",
       "dpp_readiness_check",
       "scan_living_qr",
+      "discover_services",
+      "quote_service",
       "negotiate",
     ]);
     const originalSeven = {
       ...body,
       result: {
         ...body.result,
-        tools: body.result.tools.filter(t => t.name !== "negotiate"),
+        tools: body.result.tools.filter(
+          t => !["discover_services", "quote_service", "negotiate"].includes(t.name),
+        ),
       },
     };
     expect(JSON.stringify(originalSeven)).toMatchSnapshot();
