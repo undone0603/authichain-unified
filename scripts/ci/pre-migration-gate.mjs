@@ -175,6 +175,45 @@ export function scanAdminBypassFlags(root) {
   return findings;
 }
 
+/**
+ * Explicit audit of the two active shared-admin credential handlers. X-Admin-Key
+ * is a credential carrier, not an automatic bypass: it must match a separately
+ * configured secret and the route must fail closed when that secret is absent.
+ */
+export function verifyAdminCredentialGuards(root) {
+  const files = {
+    helper: "src/lib/admin-key.ts",
+    helperTests: "src/lib/admin-key.test.ts",
+    adminRoute: "src/lib/require-admin-request.ts",
+    gateway: "workers/authichain-api-gateway/src/index.ts",
+  };
+  const read = name => {
+    const path = files[name];
+    try {
+      return readFileSync(join(root, path), "utf8");
+    } catch {
+      throw new Error("required admin credential control file is missing: " + path);
+    }
+  };
+  const helper = read("helper");
+  const tests = read("helperTests");
+  const route = read("adminRoute");
+  const gateway = read("gateway");
+  const requiredMarkers = [
+    ["minimum-length boundary", helper.includes("MIN_ADMIN_KEY_LENGTH = 16")],
+    ["unset-secret fail-closed branch", helper.includes("if (!expected || expected.length < MIN_ADMIN_KEY_LENGTH) return false;")],
+    ["constant-time comparison", helper.includes("return constantTimeEqual(presented, expected);")],
+    ["explicit shared-key admin route guard", route.includes("if (checkAdminKey(request)) return null;")],
+    ["session-role fallback", route.includes("requireAdmin(await createClient())")],
+    ["shared-key failure tests", tests.includes("fails closed when ADMIN_DASHBOARD_KEY is unset or too short") && tests.includes("refuses a missing, empty or wrong key")],
+    ["gateway admin-secret requirement", gateway.includes("if (!env.ADMIN_SECRET || !timingSafeEqual(adminKey, env.ADMIN_SECRET))")],
+  ];
+  const missing = requiredMarkers.filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length)
+    throw new Error("admin credential guard verification failed: " + missing.join(", "));
+  return { checked: requiredMarkers.length, result: "fail-closed credential checks present" };
+}
+
 async function githubJson(url, token, fetchImpl) {
   const response = await fetchImpl(url, {
     method: "GET",
@@ -274,6 +313,7 @@ export async function runPreMigrationGate({
     expectedRef
   );
 
+  const adminCredentialGuards = verifyAdminCredentialGuards(root);
   const findings = scanAdminBypassFlags(root);
   if (findings.length) {
     throw new Error(
@@ -314,6 +354,7 @@ export async function runPreMigrationGate({
     releases: releaseRuns,
     database_url_identity: "validated",
     environment_policy: "main-only + required reviewer + no admin bypass",
+    admin_credential_guards: adminCredentialGuards,
     auth_probe: "anonymous 401; server Bearer 200; two database paths matched",
     migration_executed: false,
   };
