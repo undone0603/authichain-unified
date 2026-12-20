@@ -3548,7 +3548,7 @@ async function handleAuthichainCom(
       return assetResponse(FAVICON_SVG);
     }
     if (p === '/sitemap.xml') {
-      // Only URLs this worker (or APP_WORKER) actually serves. /about, /book,
+      // Only URLs this worker or a bound app/edge service actually serves. /about, /book,
       // /authichain, /authichain/technology and /authichain/pilots were listed
       // here for months with no handler in this worker. /book is now an
       // explicit VERIFY_APP service-binding route and is listed below.
