@@ -455,6 +455,10 @@ app.include_router(sse_router)
 from agentz.api.voice_vision import router as voice_vision_router
 app.include_router(voice_vision_router)
 
+# Signed, read-only paid MCP/A2A review executor (separate from reference model).
+from agentz.api.paid_review import router as paid_review_router
+app.include_router(paid_review_router)
+
 
 # --- Local AgentZ browser executor (read-only, allowlisted) ---
 class BrowserTaskInput(BaseModel):

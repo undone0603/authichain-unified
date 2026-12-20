@@ -78,6 +78,17 @@ OAuth setup and the explicit boundary excluding browser automations and paid act
 
 See `../docs/launch-governor.md` and `../docs/technical-reference/` for API and workflow details.
 
+
+### MCP protocol guidance
+
+Before adding or changing an AgentZ MCP client, read
+[Official MCP Protocol Guidance](knowledge/MCP_PROTOCOL_GUIDANCE.md).
+It distinguishes the current 2026-07-28 stateless protocol from legacy
+handshake servers, records the verified Microsoft Learn documentation route,
+and defines AgentZ's discovery, allowlist, authorization, and evidence rules.
+A successful MCP test does not establish production deployment or external
+business approval.
+
 ## Running the API
 
 `uvicorn agentz.api.main:app` from the repo root.

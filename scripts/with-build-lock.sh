@@ -18,4 +18,7 @@ if ! flock -w "$wait_s" 9; then
   exit 1
 fi
 echo "[build-lock] acquired"
+# build-with-retry.sh skips its own flock when this is set, so OpenNext's
+# inner `pnpm build` does not wait on the lock this process already holds.
+export AUTHICHAIN_BUILD_LOCK_HELD=1
 exec "$@"
