@@ -202,15 +202,18 @@ function normalizeCloserSegment(seg?: string | null): string {
 }
 
 /**
- * Live closer execute: standalone closer-proposals defaults ON unless
- * CLOSER_EXECUTE=false; phase=all defaults OFF (enqueue only) unless
- * CLOSER_EXECUTE=true so `all` never unexpectedly blasts proposal emails.
+ * Sending closer proposals is a separate live side effect. It is disabled
+ * unless CLOSER_EXECUTE is explicitly "true"; selecting a phase is not consent.
  */
+export function isCloserExecutionEnabled(
+  dryRun: boolean,
+  explicitFlag: string | undefined,
+): boolean {
+  return !dryRun && explicitFlag === "true";
+}
+
 function closerExecuteEnabled(): boolean {
-  if (isDryRun) return false;
-  if (process.env.CLOSER_EXECUTE === "true") return true;
-  if (process.env.CLOSER_EXECUTE === "false") return false;
-  return PHASE === "closer-proposals";
+  return isCloserExecutionEnabled(isDryRun, process.env.CLOSER_EXECUTE);
 }
 
 const CLOSER_BLOCKED_STATUSES = new Set([
