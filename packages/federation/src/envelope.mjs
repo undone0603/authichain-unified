@@ -67,7 +67,7 @@ export function validateEnvelope(input) {
   if (input.consent.expires_at !== null && Date.parse(input.consent.expires_at) <= Date.parse(input.consent.granted_at)) return fail("$.consent.expires_at", "Expiry must be later than the grant.");
   if (typeof input.consent.consent_receipt !== "string" || !input.consent.consent_receipt.trim() || input.consent.consent_receipt.length > 512) return fail("$.consent.consent_receipt", "Consent receipt reference is required.");
   if (!isObject(input.payload)) return fail("$.payload", "Payload must be an object.");
-  const bytes = Buffer.byteLength(JSON.stringify(input), "utf8");
+  const bytes = new TextEncoder().encode(JSON.stringify(input)).byteLength;
   if (bytes > MAX_ENVELOPE_BYTES) return fail("$", "Envelope exceeds the 16 KiB limit.");
   return { valid: true, errors: [] };
 }
