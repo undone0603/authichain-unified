@@ -92,6 +92,8 @@ describe("mcp discovery", () => {
     const tools = new Map(data.result.tools.map(tool => [tool.name, tool]));
     for (const name of [
       "get_pricing",
+      "discover_services",
+      "quote_service",
       "query_provenance",
       "verify_attestation",
       "verify_record",
@@ -112,7 +114,7 @@ describe("mcp discovery", () => {
     );
   });
 
-  it("GET discovery and initialize distinguish seven free tools from paid x402 verification", async () => {
+  it("GET discovery and initialize distinguish nine free tools from paid x402 verification", async () => {
     const response = await tryHandleMcp(req("/mcp"));
     expect(response?.status).toBe(200);
     const discovery = (await response!.json()) as {
@@ -125,6 +127,8 @@ describe("mcp discovery", () => {
       "verify_record",
       "dpp_readiness_check",
       "scan_living_qr",
+      "discover_services",
+      "quote_service",
       "negotiate",
     ]);
     expect(discovery.pricing.freeTools).not.toContain("verify");
