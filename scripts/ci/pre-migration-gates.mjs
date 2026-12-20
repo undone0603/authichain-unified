@@ -60,10 +60,10 @@ export function assertSupabaseTarget({
   return {projectRef: expectedRef};
 }
 
-export function assertMainProtected(branches) {
-  guard(Array.isArray(branches) &&
-    branches.some(branch => branch?.name === "main" && branch.protected === true),
-    "production-supabase must be deployable from protected main");
+export function assertOnlyMainProtected(branches) {
+  guard(Array.isArray(branches) && branches.length === 1 &&
+    branches[0]?.name === "main" && branches[0]?.protected === true,
+    "production-supabase must be deployable only from protected main");
   return true;
 }
 
@@ -144,8 +144,8 @@ async function verifyEnvironmentAndBranch({token, fetchImpl, adminBypassAttestat
   const env = await githubGet(
     "/environments/" + SUPABASE_ENVIRONMENT, token, fetchImpl);
   const adminBypass = assertSupabaseEnvironmentPolicy(env, adminBypassAttestation);
-  const mainBranch = await githubGet("/branches/main", token, fetchImpl);
-  assertMainProtected([mainBranch]);
+  const protectedBranches = await githubGet("/branches?protected=true&per_page=100", token, fetchImpl);
+  assertOnlyMainProtected(protectedBranches);
   return adminBypass;
 }
 
