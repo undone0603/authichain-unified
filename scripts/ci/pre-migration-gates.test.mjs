@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
   assertLatestSuccessfulRun,
+  assertNoAuthBypassSourceMatches,
   assertOnlyMainProtected,
   assertSupabaseTarget,
 } from "./pre-migration-gates.mjs";
@@ -11,6 +12,12 @@ const REF="nhdnkzhtadfkkluiulhs";
 const run=(id,number,created,conclusion="success",status="completed")=>({
   id,run_number:number,head_branch:"main",head_sha:SHA,
   created_at:created,updated_at:created,status,conclusion,
+});
+
+test("rejects known production auth-bypass flags and anonymous service-role fallbacks",()=>{
+  assert.equal(assertNoAuthBypassSourceMatches([]),true);
+  assert.throws(()=>assertNoAuthBypassSourceMatches(["src/auth.ts"]),/auth-bypass flag/);
+  assert.throws(()=>assertNoAuthBypassSourceMatches(["server/db.ts"]),/auth-bypass flag/);
 });
 
 test("accepts a project-matched direct Supabase database URL and REST URL",()=>{
