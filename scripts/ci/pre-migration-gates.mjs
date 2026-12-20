@@ -53,7 +53,7 @@ function verifyProductionSourceHasNoKnownBypass(execImpl = spawnSync) {
     if (result.status === 1 && !result.stdout) continue;
     if (result.status !== 0 || typeof result.stdout !== "string")
       throw new Error("pre-migration gate: source bypass scan could not be completed");
-    const matches = result.stdout.trim().split("\\n").filter(Boolean);
+    const matches = result.stdout.trim().split("\n").filter(Boolean);
     assertNoAuthBypassSourceMatches(matches);
   }
   return true;
