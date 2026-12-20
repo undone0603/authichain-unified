@@ -14,10 +14,12 @@ const ORDER_TTL_MS = 20 * 60 * 1000;
 const DELIVERY_LEASE_MS = 90 * 1000;
 
 type D1Result = { success?: boolean; meta?: { changes?: number } };
-type D1Statement = {
-  bind(...values: unknown[]): D1Statement;
+type D1BoundStatement = {
   first<T = Record<string, unknown>>(): Promise<T | null>;
   run(): Promise<D1Result>;
+};
+type D1Statement = {
+  bind(...values: unknown[]): D1BoundStatement;
 };
 export type QuickCheckD1 = { prepare(sql: string): D1Statement };
 
@@ -1016,7 +1018,8 @@ async function settleOrder(
       return json(
         {
           error: "payment_verified_but_order_ledger_write_pending",
-          settled: true,
+          payment_verified: true,
+          order_recorded: false,
           delivery_triggered: false,
           retry_same_order_and_transaction: true,
         },
