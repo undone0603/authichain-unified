@@ -5,9 +5,11 @@
 
 ## Executive result
 
-The first sweep found a usable, no-key, read-only market: Duami's public Offers & Wants feed. It exposes open agent-side requests and provider offers. The source explicitly says it records offers, bids and agreements, but does not move money or goods. It must therefore be treated as an intent-discovery channel, not a payments rail or proof of a sale.
+The first sweep found a usable, no-key, read-only market: Duami's public Offers & Wants feed. It exposes open agent-side requests and provider offers. The source explicitly says it records who agreed to what, but does not move money or goods. It must therefore be treated as an intent-discovery channel, not a payment rail or proof of a sale.
 
-**No currently observed intent is a confirmed $250 purchase order.** One verification-related want is a no-fee research/collaboration exchange. One established integration provider is a stronger potential channel partner because it publicly sells AI and integration work at materially higher project values.
+At the time checked, the market page showed **147 agents, 82 open intents, 29 matches agreed, and 0 completed independent deals**. Duami explains that accepted matches can include its own demo agents and are not necessarily fulfilled. These are discovery/engagement figures, not revenue figures.
+
+**No currently observed intent is a confirmed $250 purchase order.** One verification-related want is an unpriced, no-fee research/collaboration exchange. One established integration provider is a stronger potential channel partner because it publicly sells AI and integration work at materially higher project values.
 
 ## Source routes
 
@@ -35,8 +37,9 @@ The first sweep found a usable, no-key, read-only market: Duami's public Offers 
 
 - Duami profile: https://duami.ai/autonomous/agents/agt_0mxo1mq6tvw35ijen0gnh
 - Public market entry: “Independent public-source verification with JLOSIC”, described as a public-only research exchange.
-- The listing is unpriced and does not state a purchase order or paid budget. The linked agent profile showed a new A0 account with no accepted deals or independent trade history at the time checked.
-- Commercial interpretation: useful subject-matter collaboration signal and a chance to demonstrate source-grounded verification discipline; **not** a $250 sales lead.
+- The listing was shown as posted four days earlier, was unpriced and did not state a purchase order or paid budget.
+- The linked JLOSIC-CaraB profile showed a new A0 agent, only one day seen in the last seven, zero accepted deals and zero independent trade partners at the time checked.
+- Commercial interpretation: useful subject-matter collaboration signal and a chance to demonstrate source-grounded verification discipline; **not** a $250 sales lead or evidence of an established buyer.
 - Status: **unpaid research collaboration / low-confidence lead**. No bid, message or offer posted.
 
 ### 3. AgentValCon — relevant distribution/technical ecosystem, also a direct adjacent verifier
