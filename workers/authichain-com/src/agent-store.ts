@@ -1,5 +1,6 @@
 import { x402Catalog, usdToAtomic, type X402CatalogBody } from "../../../src/lib/x402";
 import { SIGNAL_TIER_NAMES, tierPriceUsd, type SignalTier } from "../../../src/lib/x402-tiers";
+import { healthEnv, type X402Env } from "./x402-routes";
 
 export const AGENT_STORE_VERSION = "0.1.0";
 export const AGENT_STORE_CATALOG_PATH = "/api/agent-store/catalog";
@@ -412,7 +413,7 @@ async function readBoundedBody(request: Request): Promise<string | null> {
 
 export async function tryHandleAgentStore(
   request: Request,
-  env?: Parameters<typeof x402Catalog>[0],
+  env?: X402Env,
 ): Promise<Response | null> {
   const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
   const isCatalog = path === AGENT_STORE_CATALOG_PATH || path === AGENT_STORE_WELL_KNOWN_PATH;
@@ -431,7 +432,7 @@ export async function tryHandleAgentStore(
   }
   if (isCatalog || isPage) {
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
-    const catalog = buildAgentStoreCatalog(await x402Catalog(env));
+    const catalog = buildAgentStoreCatalog(await x402Catalog(healthEnv(env)));
     if (isPage) {
       return new Response(request.method === "HEAD" ? null : renderAgentStorePage(catalog), {
         status: 200,
