@@ -106,6 +106,11 @@ const BEACON_DESCRIPTOR = {
         cursor: "optional opaque registry cursor",
       },
     },
+    mcpClient: {
+      endpoint: "https://authichain.com/mcp/free",
+      tool: "discover_agents",
+      mode: "read-only-registry-discovery",
+    },
     a2aCatalog: {
       method: "GET",
       endpoint: "/api/beacon/v1/a2a/catalog",
@@ -318,6 +323,62 @@ async function fetchMcpRegistry(
     return { ok: false, status: 502, reason: "registry_unexpected_shape" };
   }
   return { ok: true, data };
+}
+
+export async function discoverMcpServers(
+  search = "",
+  limit = 10,
+  fetcher: FetchLike = fetch
+): Promise<JsonObject> {
+  const registryUrl = new URL(MCP_REGISTRY_SERVERS);
+  const query = search.trim();
+  if (query) registryUrl.searchParams.set("search", query);
+  registryUrl.searchParams.set("limit", String(limit));
+
+  const result = await fetchMcpRegistry(registryUrl, fetcher);
+  const a2aDirectory = {
+    kind: "community-directory",
+    directoryUrl: A2A_DIRECTORY,
+    catalogUrl: "https://authichain.com/api/beacon/v1/a2a/catalog",
+    sourceCatalogUrl: A2A_DIRECTORY_INDEX,
+    endpointReachability: "not_tested",
+    a2aTaskHandshake: "not_tested",
+    officialA2aRegistry: false,
+  };
+
+  if (result.ok === false) {
+    return {
+      service: "AuthiChain Agent Beacon",
+      query: query || null,
+      error: result.reason,
+      upstreamStatus: result.status,
+      source: SOURCES[0],
+      a2aDirectory,
+      discoveryOnly: true,
+      endpointReachability: "not_tested",
+      protocolHandshake: "not_tested",
+      independentReproduction: "not_established",
+    };
+  }
+
+  return {
+    service: "AuthiChain Agent Beacon",
+    query: query || null,
+    source: SOURCES[0],
+    observedAt: new Date().toISOString(),
+    evidence: {
+      registryListed: true,
+      registryStatus: "returned-by-official-registry",
+      endpointReachability: "not_tested",
+      protocolHandshake: "not_tested",
+      toolSchemas: "not_tested",
+      independentReproduction: "not_established",
+      operatorConsent: "not_established",
+    },
+    servers: result.data.servers,
+    metadata: result.data.metadata ?? null,
+    a2aDirectory,
+  };
 }
 
 async function handleMcpSearch(
