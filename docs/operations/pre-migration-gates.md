@@ -37,6 +37,8 @@ The runtime job reads these secrets only from the protected **production-cloudfl
 
 The two workflow jobs remain separate because GitHub makes secrets available only from the environment attached to each job; the design does not copy the bearer key into production-supabase.
 
+The regular Worker release preflight invokes the shared environment-policy helper before entering the protected environment and therefore does not receive environment-only attestation secrets. It continues to enforce the protected-branch and required-reviewer rules. This dedicated migration gate passes an explicit attestation object and fails closed when GitHub omits the administrator-bypass field; the ordinary release preflight does not substitute for this migration gate.
+
 ## Expected present blocker
 
 If Deploy authichain-app #13 remains the latest main-branch run and its production-supabase preflight is still failing with HTTP 404, this gate should fail at the release-state or REST-target check. Do not accept the previously deployed authichain-app version as evidence that the latest release passed.
