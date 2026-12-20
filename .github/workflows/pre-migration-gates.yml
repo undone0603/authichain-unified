@@ -22,6 +22,8 @@ jobs:
   database_gate:
     name: Verify production Supabase target, ACLs, and environment protections
     if: github.ref == 'refs/heads/main' && github.ref_protected
+    outputs:
+      identity_fingerprint: ${{ steps.verify.outputs.identity_fingerprint }}
     runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 12
     environment:
@@ -63,6 +65,7 @@ jobs:
       # This job sees only production-supabase secrets. It performs read-only
       # PostgreSQL checks with default_transaction_read_only=on and REST GETs.
       - name: Verify database and production-supabase protections
+        id: verify
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -80,6 +83,7 @@ jobs:
 
   runtime_gate:
     name: Verify Worker releases and anonymous/server credential boundary
+    needs: [database_gate]
     if: github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 12
@@ -109,6 +113,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          DISPATCH_SHA: ${{ github.sha }}
+          EXPECTED_DATABASE_IDENTITY_FINGERPRINT: ${{ needs.database_gate.outputs.identity_fingerprint }}
           RUNTIME_ATTESTATION_KEY: ${{ secrets.RUNTIME_ATTESTATION_KEY }}
           RUNTIME_ATTESTATION_URL: ${{ secrets.RUNTIME_ATTESTATION_URL }}
         run: node scripts/ci/pre-migration-gates.mjs runtime
