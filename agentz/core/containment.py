@@ -99,12 +99,14 @@ def evaluate_policy(
             for name in base_keys
         ):
             return "invalid containment allowlist entry"
-        schema_digest = row.get("parameter_schema_sha256")
-        if schema_digest is not None and (
-            not isinstance(schema_digest, str)
-            or re.fullmatch(r"[0-9a-f]{64}", schema_digest) is None
-        ):
-            return "invalid containment parameter schema digest"
+        schema_digest = None
+        if "parameter_schema_sha256" in row:
+            schema_digest = row["parameter_schema_sha256"]
+            if (
+                not isinstance(schema_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", schema_digest) is None
+            ):
+                return "invalid containment parameter schema digest"
         pair = (row["workflow_id"], row["handler"])
         if pair in entries:
             return "duplicate containment allowlist entry"
