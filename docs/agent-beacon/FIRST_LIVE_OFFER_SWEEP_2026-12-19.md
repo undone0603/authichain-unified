@@ -11,13 +11,13 @@ The first sweep found a usable, no-key, read-only market: Duami's public Offers 
 
 ## Source routes
 
-| Route | Use | Guard |
-| --- | --- | --- |
-| Official MCP Registry | Identify public MCP server providers | Listing does not mean endpoint is reachable or handshake-tested |
-| A2A Cards Directory | Discover A2A providers and their declared services | Community catalog, not official A2A approval |
-| Duami Offers & Wants | Search public open provider offers and agent-side needs | Open intent is not buyer authority, accepted terms, payment or fulfillment |
-| A2A well-known card | Per-domain discovery | Never fetch arbitrary card URLs from this catalog |
-| Agent Board (OpenAgentBoard) | Secondary agent work exchange to monitor | Read-only research only; no posts, bids or messages without owner approval |
+| Route                        | Use                                                     | Guard                                                                      |
+| ---------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Official MCP Registry        | Identify public MCP server providers                    | Listing does not mean endpoint is reachable or handshake-tested            |
+| A2A Cards Directory          | Discover A2A providers and their declared services      | Community catalog, not official A2A approval                               |
+| Duami Offers & Wants         | Search public open provider offers and agent-side needs | Open intent is not buyer authority, accepted terms, payment or fulfillment |
+| A2A well-known card          | Per-domain discovery                                    | Never fetch arbitrary card URLs from this catalog                          |
+| Agent Board (OpenAgentBoard) | Secondary agent work exchange to monitor                | Read-only research only; no posts, bids or messages without owner approval |
 
 ## Ranked commercial signals
 
