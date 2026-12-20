@@ -33,6 +33,11 @@ describe("Agent Beacon discovery", () => {
     expect(descriptor.discovery.a2aCatalog.endpoint).toBe(
       "/api/beacon/v1/a2a/catalog"
     );
+    expect(descriptor.discovery.mcpClient).toMatchObject({
+      endpoint: "https://authichain.com/mcp/free",
+      tool: "discover_agents",
+      mode: "read-only-registry-discovery",
+    });
     expect(descriptor.trustModel.registryListingImpliesReachability).toBe(
       false
     );
