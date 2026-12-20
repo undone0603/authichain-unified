@@ -18,20 +18,33 @@ The current Michigan DTMB programme page says MiSC is free and requires:
 A vendor meeting the criteria must be registered in SIGMA VSS and select the appropriate business type in the profile. MiSC purchasing opportunities are not publicly posted on SIGMA VSS; the programme lets state agencies obtain three quotes and make certain direct purchases up to $500,000.
 
 **Evidence status**
-- Official MiSC criteria and programme rules: confirmed from the State of Michigan DTMB page.
-- AuthiChain's current principal-place-of-business evidence: not independently established in this pass. A public business listing in the earlier eligibility review is not a substitute for a current owner-side record.
-- Employee count and annual revenue: not verified from current business books or tax records.
-- Current SIGMA VSS account existence, active/claimed state, and profile contents: not verified.
-- Therefore: keep MiSC at **likely / conditional**, not eligible or approved.
+- Official MiSC criteria and programme rules: confirmed from the current State of Michigan DTMB pages.
+- Owner-side fact sheet dated 2026-11-22 reports a solo founder / one-person team and $0 AuthiChain revenue to date. This is a self-reported snapshot, not a current tax return, and AuthiChain is not a separate corporation in the reviewed legal records.
+- The state vendor is a sole-proprietor registration with a documented Kietzman Construction DBA; revenue qualification must use the entire vendor/legal sole-proprietor business, including any receipts under all DBAs, rather than only AuthiChain-brand sales. A separate November construction receipt exists in the records and must not be ignored or misclassified.
+- An IRS CP575 dated 2026-03-31 gives a Roscommon mailing address. The owner-side company fact sheet also says Roscommon is headquarters, but neither alone proves this is the principal place of business for MiSC.
+- Current status: **likely small-business threshold fit, but MiSC remains conditional** until principal place of business and full legal-vendor annual gross revenue are owner-confirmed. Employee count also needs a current-date check.
+- Candidate SIGMA business types, only if factually accurate: **Michigan Principal Location (AAMI)** and **Small Business (SMLB)**. State registration guidance says Michigan uses NIGP commodity codes, not federal NAICS codes.
+
+**SIGMA VSS existence is now confirmed from owner mailbox evidence**
+- 2026-04-20: State SIGMA notification supplied an email-verification step.
+- 2026-04-21: State SIGMA Finance welcome states the user was a **certified user** and confirms an existing vendor record and vendor code. Exact account identifiers and the verification code are intentionally not copied into this public research record.
+- 2026-04-25: State SIGMA Finance says the EFT pre-note was **rejected because the account-number structure was not valid**.
+- 2026-04-27: a State procurement specialist says the vendor profile **may be missing commodity codes and business types**, which affect bid notifications and programme eligibility.
+- 2026-04-29: SIGMA Vendor Support reports an **IRS name/TIN mismatch** in the vendor record and requests correction, with W-9 / IRS EIN verification as an alternate path. No tax identifiers or bank details are reproduced here.
+- 2026-08-07: DTMB sent an official phishing alert to the mailbox stating the recipient was registered in SIGMA VSS. This supports the existing vendor relationship but is not a live profile check.
+- A search of the owner mailbox found no later confirmation that the TIN mismatch, EFT pre-note, missing commodity codes or business types were corrected. Absence of a reply is not proof that no off-email correction occurred.
+- Therefore: **existing SIGMA user/vendor record — confirmed as of April 2026; current active/claimed state — not authenticated; three profile/payment setup issues — unresolved in available evidence.**
 
 **Next actions**
-1. Confirm the principal place of business from current business/tax records, not a residential location estimate or stale third-party profile.
-2. Confirm employee count and annual gross revenue for the relevant fiscal period. Retain source documents in the private business file; do not place personal tax documents in a public repository.
-3. Sign in to the existing SIGMA VSS account and read-only inspect whether the vendor record exists, is active, and has been claimed if it originated in the former Buy4Michigan system.
-4. Check address, business type, email addresses, and commodity codes against current AuthiChain services. Do not edit the profile until the existing record and the correct business types are understood.
-5. If the account cannot be located or claimed, use the State's SIGMA VSS support channel to resolve status before making a duplicate registration.
+1. Confirm the current principal place of business from owner-side operating records, not just the IRS mailing address.
+2. Confirm current employee count and preceding fiscal-year gross receipts for the complete sole proprietorship/vendor, including every DBA. Keep source tax and financial documents private.
+3. Sign in to the existing SIGMA VSS account read-only and verify current status, administrator access, registered legal name/DBA, and whether the TIN mismatch is still present.
+4. Resolve the IRS name/TIN mismatch using only the secure owner account or the State's verified official support instructions. The April notice is historical; verify the live requirement and do not send a W-9 or EIN letter through an unverified address.
+5. Inspect the EFT profile privately. The recorded pre-note rejection is a warning, not evidence of current bank status. Any correction to routing/account data must be done directly by the owner in the official portal; never share account details in chat or repository notes.
+6. Add only accurate applicable business types (potentially AAMI and SMLB) and relevant NIGP commodity codes after reconciling the legal vendor profile.
+7. Do not create a second vendor account. If any status or correction path is unclear, contact SIGMA support using the official contact shown on the current DTMB page.
 
-**No account access or profile changes were performed.** The connected browser inspection found no open SIGMA VSS tab or authenticated vendor portal session, so no account-specific status can be claimed.
+**No portal sign-in, profile edits, tax submissions, bank changes, support messages or registration changes were performed.** The connected local browser has no authenticated SIGMA session available in Chat mode; the account findings above are based on direct Michigan email notices in the owner mailbox, not a live portal inspection.
 
 Official sources:
 - MiSC programme and eligibility: https://www.michigan.gov/dtmb/procurement/contractconnect/programs-and-policies/Programs/misc
@@ -127,8 +140,8 @@ Keep every already-contacted battery prospect inbound-only, including MIDAC, Flu
 
 ## 6. Current result
 
-- MiSC: conditional; verify principal place of business, employee count, and annual revenue.
-- SIGMA VSS: status unknown; authenticated account inspection still required.
+- MiSC: likely small-business fit but conditional; owner-side records report a solo founder and $0 AuthiChain revenue as of 2026-11-22, while legal-vendor revenue across all DBAs and principal place of business still require confirmation.
+- SIGMA VSS: existing certified user/vendor record confirmed by Michigan emails in April 2026; current active/claimed state not live-checked. Profile warnings: potential missing business types/commodity codes, IRS name/TIN mismatch, and rejected EFT pre-note.
 - Fluence: high product/timing fit; named functional owners identified, but no confirmed problem, service buyer, or budget.
 - CAPAC: high DACH project/channel fit; CEO/legal representative identified, finance role publicly advertised without a named incumbent, but no confirmed problem, service buyer, or budget.
 - Already-contacted prospects: inbound-only.
