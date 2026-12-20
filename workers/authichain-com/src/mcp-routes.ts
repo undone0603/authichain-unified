@@ -32,7 +32,7 @@ import {
   // Extensionless on purpose: tsconfig.workers.json counts each ".ts"
   // import as a TS5097 error. Same convention as index.ts.
 } from "../../../src/lib/x402";
-import type { X402Env } from "./x402-routes";
+import { healthEnv, type X402Env } from "./x402-routes";
 import { buildAgentStoreCatalog, quoteAgentService } from "./agent-store";
 import {
   NEGOTIATE_TOOL,
@@ -1692,7 +1692,7 @@ async function handleRpc(
     };
     const name = params.name ?? "";
     if (name === "discover_services") {
-      const catalog = buildAgentStoreCatalog(await x402Catalog(env));
+      const catalog = buildAgentStoreCatalog(await x402Catalog(healthEnv(env)));
       return rpcResult(id, {
         content: [{ type: "text", text: JSON.stringify(catalog, null, 2) }],
         structuredContent: catalog,
