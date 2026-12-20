@@ -3478,6 +3478,20 @@ async function handleAuthichainCom(
     const appHost = tryHandleAppHost(request);
     if (appHost) return appHost;
     const p = url.pathname;
+    // QRON's old qron.space origin is parked and its zone is not hosted in
+    // this Cloudflare account. Keep the brand entry point on AuthiChain and
+    // send this exact root path to the lowest-friction 20-minute discovery
+    // call. The /qron/r/* signed presentation paths remain proxied below.
+    if (
+      url.hostname === "authichain.com" &&
+      (p === "/qron" || p === "/qron/")
+    ) {
+      const destination = new URL("/book", url);
+      destination.searchParams.set("utm_source", "qron_space");
+      destination.searchParams.set("utm_medium", "redirect");
+      destination.searchParams.set("utm_campaign", "qron_restore");
+      return Response.redirect(destination.toString(), 302);
+    }
     // Private sample passports: apex host only, answered before any other
     // route so nothing downstream (sitemap, analytics, OG, caching) touches it.
     if (p.startsWith('/x/') && url.hostname === 'authichain.com') {
@@ -3516,15 +3530,15 @@ async function handleAuthichainCom(
     if (p === '/sitemap.xml') {
       // Only URLs this worker (or APP_WORKER) actually serves. /about, /book,
       // /authichain, /authichain/technology and /authichain/pilots were listed
-      // here for months with no handler in this worker and no entry in
-      // worker-app/route-manifest.ts, so each one resolved to the homepage at
-      // 200 — a sitemap promising five pages that did not exist.
+      // here for months with no handler in this worker. /book is now an
+      // explicit APP_PREFIXES proxy to authichain-app and is listed below.
       const staticUrls = [
         { loc: 'https://authichain.com/', freq: 'weekly', pri: '1.0' },
         { loc: 'https://authichain.com/pricing', freq: 'weekly', pri: '0.95' },
         { loc: 'https://authichain.com/onboard', freq: 'weekly', pri: '0.95' },
         // First-dollar LOOP-03 paths (live 200; generate proxies to APP_WORKER).
         { loc: 'https://authichain.com/generate', freq: 'weekly', pri: '0.95' },
+        { loc: 'https://authichain.com/book', freq: 'weekly', pri: '0.95' },
         { loc: 'https://authichain.com/checkout/starter', freq: 'weekly', pri: '0.95' },
         { loc: 'https://authichain.com/checkout/creator', freq: 'weekly', pri: '0.9' },
         { loc: 'https://authichain.com/anchor', freq: 'weekly', pri: '0.95' },
