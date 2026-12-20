@@ -42,6 +42,26 @@ describe("/mcp/free", () => {
     for (const paid of PAID_TOOLS) expect(names).not.toContain(paid);
   });
 
+  it("exposes discover_agents as a free read-only MCP tool", async () => {
+    const { text } = await freeRpc({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+    });
+    const tool = JSON.parse(text).result.tools.find(
+      (entry: { name: string }) => entry.name === "discover_agents"
+    );
+    expect(tool).toBeDefined();
+    expect(tool.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    });
+    expect(tool.description).toContain("official MCP Registry");
+    expect(tool.description).toContain("A2A community directory");
+  });
+
   it("tools/list JSON has no payment, price, or upsell text", async () => {
     const { text } = await freeRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect(text).not.toMatch(FORBIDDEN);
@@ -75,6 +95,79 @@ describe("/mcp/free", () => {
       const body = JSON.parse(text);
       expect(body.error, name).toBeDefined();
       expect(body.result, name).toBeUndefined();
+    }
+  });
+
+  it("discover_agents queries only the fixed MCP Registry and returns A2A catalog information", async () => {
+    const urls: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      urls.push(String(input instanceof Request ? input.url : input));
+      expect(init?.method).toBe("GET");
+      return Response.json({
+        servers: [
+          {
+            server: {
+              name: "io.example/read-only",
+              title: "Example read-only server",
+            },
+          },
+        ],
+        metadata: { count: 1 },
+      });
+    }) as typeof fetch;
+    try {
+      const { text } = await freeRpc({
+        jsonrpc: "2.0",
+        id: 11,
+        method: "tools/call",
+        params: {
+          name: "discover_agents",
+          arguments: { query: "read only", limit: 5 },
+        },
+      });
+      const body = JSON.parse(text);
+      expect(body.error).toBeUndefined();
+      expect(body.result.structuredContent.servers).toHaveLength(1);
+      expect(body.result.structuredContent.a2aDirectory).toMatchObject({
+        kind: "community-directory",
+        officialA2aRegistry: false,
+        endpointReachability: "not_tested",
+        a2aTaskHandshake: "not_tested",
+      });
+      expect(urls).toHaveLength(1);
+      const upstream = new URL(urls[0]);
+      expect(upstream.origin).toBe("https://registry.modelcontextprotocol.io");
+      expect(upstream.pathname).toBe("/v0.1/servers");
+      expect(upstream.searchParams.get("search")).toBe("read only");
+      expect(upstream.searchParams.get("limit")).toBe("5");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("discover_agents rejects short queries without a network request", async () => {
+    const realFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = (async () => {
+      requests += 1;
+      return Response.json({ servers: [] });
+    }) as typeof fetch;
+    try {
+      const { text } = await freeRpc({
+        jsonrpc: "2.0",
+        id: 12,
+        method: "tools/call",
+        params: { name: "discover_agents", arguments: { query: "ab" } },
+      });
+      const body = JSON.parse(text);
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent.error).toBe(
+        "search_requires_three_characters"
+      );
+      expect(requests).toBe(0);
+    } finally {
+      globalThis.fetch = realFetch;
     }
   });
 
