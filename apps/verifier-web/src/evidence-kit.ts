@@ -484,7 +484,9 @@ async function decompressEntry(method: number, compressed: Uint8Array, expectedS
   }
   if (method !== 8) throw new Error(`Unsupported ZIP compression method ${method}.`);
   if (typeof DecompressionStream === "undefined") throw new Error("This browser cannot safely decompress Deflate ZIP entries. Use a current browser.");
-  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw" as CompressionFormat));
+  const compressedCopy = new ArrayBuffer(compressed.byteLength);
+  new Uint8Array(compressedCopy).set(compressed);
+  const stream = new Blob([compressedCopy]).stream().pipeThrough(new DecompressionStream("deflate-raw" as CompressionFormat));
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -652,7 +654,11 @@ export async function createEvidencePack(
     name: "context-note.txt",
     size: noteBytes.length,
     type: "text/plain; charset=utf-8",
-    arrayBuffer: async () => noteBytes.buffer.slice(noteBytes.byteOffset, noteBytes.byteOffset + noteBytes.byteLength),
+    arrayBuffer: async () => {
+      const copy = new ArrayBuffer(noteBytes.length);
+      new Uint8Array(copy).set(noteBytes);
+      return copy;
+    },
   }] : [];
   const allFiles = [...contextNote, ...selectedFiles];
   if (allFiles.length === 0) throw new Error("Add evidence files or a context note.");
