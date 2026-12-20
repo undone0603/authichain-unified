@@ -377,14 +377,29 @@ jobs:
           RUNTIME_ATTESTATION_URL: ${{ secrets.RUNTIME_ATTESTATION_URL }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: node scripts/ci/verify-runtime-attestation-live.mjs
-      - name: Live GET checks (qron.space)
+      - name: Verify qron.space redirects into AuthiChain pricing
         run: |
           set -euo pipefail
-          for u in https://qron.space/ https://qron.space/generate; do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$u")"
+          for u in https://qron.space/ https://www.qron.space/ https://qron.space/generate; do
+            headers="$(mktemp)"
+            trap 'rm -f "$headers"' EXIT
+            code="$(curl -sS -D "$headers" -o /dev/null -w '%{http_code}' --max-time 30 "$u")"
+            location="$(awk 'BEGIN{IGNORECASE=1} /^location:/ {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' "$headers")"
             echo "$u -> $code"
-            if [ "$code" != "200" ]; then echo "::error::$u returned $code"; exit 1; fi
+            if [ "$code" != "302" ] || [[ "$location" != https://authichain.com/qron?* ]]; then
+              echo "::error::$u did not redirect to the AuthiChain Qron funnel"
+              exit 1
+            fi
+            rm -f "$headers"
+            trap - EXIT
           done
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          final_code="$(curl -sS -L -o "$body" -w '%{http_code}' --max-time 40 https://qron.space/generate)"
+          if [ "$final_code" != "200" ] || ! grep -Eiq 'QRON Starter|100 AI QR generations|Free sample' "$body"; then
+            echo "::error::qron.space did not finish on the live AuthiChain pricing page"
+            exit 1
+          fi
       - name: Live GET check (authichain.com/checkout/starter)
         run: |
           set -euo pipefail
