@@ -651,7 +651,7 @@ function pricing(): string {
          <p style="margin-top:.75rem"><a href="/telegram">Telegram Mini App</a></p></div>
        <div class="card"><p class="kicker">EU DPP Readiness</p><p class="price">$299</p><p class="muted">One-time. Opens an AuthiChain workspace with self-serve activation.</p>${dpp}</div>
      </div>
-     <p class="muted" style="margin-top:1.5rem">QRON Starter $29 / Creator $99 live on <a href="https://qron.space/generate">qron.space/generate</a>. GovChain is onboard only. Theater is not listed. Farm is not a public offer.</p>`
+     <p class="muted" style="margin-top:1.5rem">QRON $29 Starter / $99 Creator. Start with an AuthiChain discovery call at <a href="https://authichain.com/qron">authichain.com/qron</a>. GovChain is onboard only. Theater is not listed. Farm is not a public offer.</p>`
   );
 }
 
