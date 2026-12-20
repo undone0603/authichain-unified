@@ -120,8 +120,8 @@ async function main() {
     description: [
       topic.angle,
       '',
-      'Try it free: https://qron.space',
-      'Book a walkthrough: https://app.authichain.com/book',
+      'Request a QRON discovery call: https://authichain.com/qron',
+      '20-minute call request: https://authichain.com/qron',
       '',
       '#DigitalProductPassport #CMMC #SupplyChain #Blockchain',
     ].join('\n'),
