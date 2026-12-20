@@ -274,4 +274,4 @@ jobs:
             echo "::error::AuthiChain QRON booking page missing expected call-to-action"
             exit 1
           fi
-          echo "QRON alias and discovery-call page verified on authichain.com (source attribution preserved)"
+          echo "QRON alias and discovery-call page verified on authichain.com (campaign attribution preserved)"
