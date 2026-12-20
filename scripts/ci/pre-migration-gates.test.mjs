@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
   assertLatestSuccessfulRun,
+  assertReleaseMatchesMain,
   assertNoAuthBypassSourceMatches,
   assertOnlyMainProtected,
   assertSupabaseTarget,
@@ -58,6 +59,12 @@ test("requires main to be the only protected production deployment branch",()=>{
   ]),/only from protected main/);
   assert.throws(()=>assertOnlyMainProtected([{name:"main",protected:false}]),/only from protected main/);
   assert.throws(()=>assertOnlyMainProtected([{name:"release",protected:true}]),/only from protected main/);
+});
+
+test("requires both Worker release SHAs to equal current protected main",()=>{
+  assert.equal(assertReleaseMatchesMain(SHA,SHA,"deploy-authichain-app.yml"),true);
+  assert.throws(()=>assertReleaseMatchesMain("b".repeat(40),SHA,"deploy-authichain-app.yml"),/does not match current protected main/);
+  assert.throws(()=>assertReleaseMatchesMain(SHA,"", "deploy-authichain-com.yml"),/does not match current protected main/);
 });
 
 test("requires the latest workflow run to be completed successfully",()=>{
