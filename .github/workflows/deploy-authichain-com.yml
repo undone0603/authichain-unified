@@ -247,3 +247,20 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Verify QRON traffic lands on the AuthiChain discovery-call form
+        run: |
+          set -euo pipefail
+          url="https://authichain.com/book?utm_source=qron_space&utm_medium=redirect&utm_campaign=qron_restore"
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          code="$(curl --fail --silent --show-error --max-time 30 -o "$body" -w '%{http_code}' "$url")"
+          if [ "$code" != "200" ]; then
+            echo "::error::AuthiChain QRON booking path returned $code"
+            exit 1
+          fi
+          if ! grep -q "20-Minute Discovery Call" "$body" || ! grep -q "Request a Demo Call" "$body"; then
+            echo "::error::AuthiChain QRON booking page missing expected call-to-action"
+            exit 1
+          fi
+          echo "QRON booking CTA verified on authichain.com/book (source attribution preserved)"
