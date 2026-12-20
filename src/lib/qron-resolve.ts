@@ -101,7 +101,7 @@ function escapeHtml(value: string): string {
 
 export const QRON_RESOLVE_FOOTER_TEXT = "Create your own Living QR — free to try";
 export const QRON_RESOLVE_FOOTER_URL =
-  "https://qron.space/generate?utm_source=qron&utm_medium=resolve_footer";
+  "https://authichain.com/qron?utm_source=qron_resolve&utm_medium=footer";
 export const QRON_RESOLVE_STARTER_TEXT =
   "Starter Pack: 100 generations for $29, paid once";
 export const QRON_RESOLVE_STARTER_URL = `${gatedCheckoutUrl("starter")}?src=resolve_footer&utm_content=low-starter-a`;
