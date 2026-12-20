@@ -39,7 +39,7 @@ export interface CopyTarget {
   email: string;
 }
 
-const CALENDLY = process.env.CALENDLY_LINK ?? "https://app.authichain.com/book";
+const CALENDLY = process.env.CALENDLY_LINK ?? "https://authichain.com/book";
 
 const SENDER = process.env.OUTREACH_SENDER_NAME ?? "Zachary Kietzman";
 
