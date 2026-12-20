@@ -19,19 +19,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  gate:
-    name: Verify production identity, release state, and auth boundary
+  database_gate:
+    name: Verify production Supabase target, ACLs, and environment protections
     if: github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 12
     environment:
       name: production-supabase
     steps:
-      - name: Pin protected main SHA
+      - name: Pin protected main SHA and project ref
         env:
-          EXPECTED_REF: ${{ inputs.supabase_project_ref }}
-          REF: ${{ github.ref }}
-          REF_PROTECTED: ${{ github.ref_protected }}
+          EXPECTED_REF: \${{ inputs.supabase_project_ref }}
+          REF: \${{ github.ref }}
+          REF_PROTECTED: \${{ github.ref_protected }}
         run: |
           set -euo pipefail
           test "$REF" = "refs/heads/main"
@@ -42,7 +42,7 @@ jobs:
           }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: \${{ github.sha }}
           persist-credentials: false
           clean: true
           fetch-depth: 1
@@ -58,25 +58,69 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "22"
-      # Read-only checks only. There is intentionally no migration, deploy,
-      # seed, service-role REST write, payment or email command in this workflow.
       - name: Test pre-migration gate logic
         run: node --test scripts/ci/pre-migration-gates.test.mjs scripts/ci/verify-dpp-release-env.test.mjs
-      - name: Run all four pre-migration gates
+      # This job sees only production-supabase secrets. It performs read-only
+      # PostgreSQL checks with default_transaction_read_only=on and REST GETs.
+      - name: Verify database and production-supabase protections
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
-          EXPECTED_SUPABASE_REF: ${{ inputs.supabase_project_ref }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256 }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT }}
-          RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER: ${{ secrets.RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER }}
-          RUNTIME_EXPECTED_DATABASE_NAME: ${{ secrets.RUNTIME_EXPECTED_DATABASE_NAME }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          RUNTIME_ATTESTATION_URL: ${{ secrets.RUNTIME_ATTESTATION_URL }}
-          RUNTIME_ATTESTATION_KEY: ${{ secrets.RUNTIME_ATTESTATION_KEY }}
-        run: node scripts/ci/pre-migration-gates.mjs
+          GITHUB_TOKEN: \${{ github.token }}
+          REPOSITORY: \${{ github.repository }}
+          EXPECTED_SUPABASE_REF: \${{ inputs.supabase_project_ref }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256 }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT }}
+          RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER: \${{ secrets.RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER }}
+          RUNTIME_EXPECTED_DATABASE_NAME: \${{ secrets.RUNTIME_EXPECTED_DATABASE_NAME }}
+          NEXT_PUBLIC_SUPABASE_URL: \${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: \${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+        run: node scripts/ci/pre-migration-gates.mjs database
+
+  runtime_gate:
+    name: Verify Worker releases and anonymous/server credential boundary
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
+    timeout-minutes: 12
+    environment:
+      name: production-cloudflare
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+          clean: true
+          fetch-depth: 1
+      - name: Restore full tree
+        run: |
+          set -euo pipefail
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -f scripts/ci/pre-migration-gates.mjs
+          test -f scripts/ci/verify-runtime-attestation-live.mjs
+      - name: Use Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+      # This job sees only production-cloudflare attestation credentials.
+      - name: Verify latest Worker releases and runtime authentication
+        env:
+          GITHUB_TOKEN: \${{ github.token }}
+          REPOSITORY: \${{ github.repository }}
+          RUNTIME_ATTESTATION_KEY: \${{ secrets.RUNTIME_ATTESTATION_KEY }}
+          RUNTIME_ATTESTATION_URL: \${{ secrets.RUNTIME_ATTESTATION_URL }}
+        run: node scripts/ci/pre-migration-gates.mjs runtime
+
+  passed:
+    name: All pre-migration gates passed
+    needs: [database_gate, runtime_gate]
+    if: \${{ always() && needs.database_gate.result == 'success' && needs.runtime_gate.result == 'success' }}
+    runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
+    steps:
+      - name: Emit final gate verdict
+        run: |
+          set -euo pipefail
+          echo "PRE_MIGRATION_GATES_PASSED"
+          echo "All four gates passed. No database migration was executed."
