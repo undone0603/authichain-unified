@@ -342,7 +342,6 @@ export const TOOLS = [
           enum: ["seal.verify", "record.verify", "dpp.readiness", "qron.scan", "mcp.a2a.review.250", "dpp.workspace", "qron.starter"],
         },
         tier: { type: "string", enum: ["ping", "verify", "evidence"] },
-        currency: { type: "string", enum: ["USD", "USDC"] },
         max_budget_usd: { type: "number", minimum: 0, maximum: 1000000 },
       },
       required: ["service_id"],
