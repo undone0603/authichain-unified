@@ -135,18 +135,13 @@ describe("Agent Store QuickCheck payment boundary", () => {
   });
 
   it("rejects a transaction with the wrong receipt sender", async () => {
-    const fetchImpl = rpcMock();
-    const original = fetchImpl as unknown as ReturnType<typeof vi.fn>;
-    original.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string; params?: unknown[] };
-      let result: unknown;
-      if (body.method === "eth_chainId") result = "0x2105";
-      else if (body.method === "eth_getTransactionReceipt") {
-        result = {
-          status: "0x1",
-          transactionHash: TX,
-          blockNumber: "0x64",
-          blockHash: BLOCK_HASH,
+    const result = await verifyBaseUsdcTransfer({
+      transactionHash: TX,
+      buyerAddress: BUYER,
+      payTo: TOKENOMICS_PAY_TO,
+      expiresAt: "2030-01-01T00:00:00.000Z",
+      fetchImpl: rpcMock({
+        receipt: {
           logs: [{
             address: BASE_USDC,
             topics: [
@@ -156,17 +151,8 @@ describe("Agent Store QuickCheck payment boundary", () => {
             ],
             data: "0x" + BigInt("29000000").toString(16).padStart(64, "0"),
           }],
-        };
-      } else if (body.params?.[0] === "0x64") result = { number: "0x64", hash: BLOCK_HASH, timestamp: "0x65920000" };
-      else if (body.params?.[0] === "safe") result = { number: "0x70", hash: "0x" + "b".repeat(64) };
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), { status: 200 });
-    });
-    const result = await verifyBaseUsdcTransfer({
-      transactionHash: TX,
-      buyerAddress: BUYER,
-      payTo: TOKENOMICS_PAY_TO,
-      expiresAt: "2030-01-01T00:00:00.000Z",
-      fetchImpl,
+        },
+      }),
     });
     expect(result.ok).toBe(false);
     expect(result.reason).toBe("exact_usdc_transfer_not_found");
