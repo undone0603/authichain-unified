@@ -14,7 +14,7 @@ Run the manual GitHub Actions workflow named **Read-only pre-migration productio
 
    The evidence must be captured by an administrator after confirming that environment-protection bypass by administrators is disabled. Store the screenshot/export securely and preserve the hash; the gate checks the attestation fields and timestamp but cannot independently inspect a GitHub UI screenshot.
 3. **Worker releases:** The latest main-branch run of Deploy authichain-com and Deploy authichain-app must both be completed successfully, and both release SHAs must exactly equal the current protected main SHA. A failed or in-progress latest release run, or a successful but stale release SHA, blocks the gate—even if an older Worker version is still serving traffic.
-4. **Server credential and anonymous denial:** The internal runtime database-attestation route must return HTTP 401 without a credential, then HTTP 200 with RUNTIME_ATTESTATION_KEY. The authenticated response must match the deployed authichain-app commit SHA and show both the actual Postgres application connection and the Stripe webhook Supabase service-role connection as verified against the same independently pinned database identity.
+4. **Server credential and anonymous denial:** The internal runtime database-attestation route must return HTTP 401 or 403 without a credential, then HTTP 200 with RUNTIME_ATTESTATION_KEY. The authenticated response must match the deployed authichain-app commit SHA and show both the actual Postgres application connection and the Stripe webhook Supabase service-role connection as verified against the same independently pinned database identity.
 
 ## Required protected environment values
 
@@ -45,6 +45,6 @@ If Deploy authichain-app #13 remains the latest main-branch run and its producti
 2. In GitHub Actions, choose Read-only pre-migration production gate, target protected main, and supply the independently verified production Supabase project ref.
 3. Approve the production-supabase job only after confirming its required reviewers and administrator-bypass evidence. The separate production-cloudflare job uses that environment’s existing protection and only reads its runtime attestation key.
 4. Preserve the workflow run URL, exact main SHA, status, and redacted evidence summary.
-5. Only the exact terminal result PRE_MIGRATION_GATES_PASSED means the four gates passed. Any missing secret, missing API field without a current attestation, non-successful release, 404, anonymous response other than 401, or server attestation other than matching 200 leaves the release on HOLD.
+5. Only the exact terminal result PRE_MIGRATION_GATES_PASSED means the four gates passed. Any missing secret, missing API field without a current attestation, non-successful release, 404, anonymous response other than 401 or 403, or server attestation other than matching 200 leaves the release on HOLD.
 
 This workflow does not apply SQL, create tables, run DDL, deploy either Worker, create payment sessions, submit payments, or send email. A separate change with its own authorization and reviewed migration plan is required to run any migration.
