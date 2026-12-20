@@ -172,7 +172,7 @@ function isWellFormedUnicode(value: string): boolean {
 export function validateEvidencePackPath(path: string, directory = false): string | null {
   if (!path) return "empty_path";
   if (!isWellFormedUnicode(path)) return "invalid_unicode";
-  if (path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return "invalid_character";
+  if (path.includes("\\") || /[\u0000-\u001f\u007f<>:"|?*]/.test(path)) return "invalid_character";
   if (path.normalize("NFC") !== path) return "not_nfc";
   if (path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.startsWith("//")) return "absolute_path";
   if (encoder.encode(path).length > 240) return "path_too_long";
