@@ -18,6 +18,7 @@ const A2A_DIRECTORY_INDEX = "https://a2acards.com/registry/index.json";
 const MAX_CARD_BYTES = 64 * 1024;
 const MAX_SEARCH_LENGTH = 120;
 const MAX_CURSOR_LENGTH = 512;
+const MAX_A2A_CATALOG_BYTES = 2 * 1024 * 1024;
 
 type JsonObject = Record<string, unknown>;
 type FetchLike = (
@@ -107,6 +108,12 @@ const BEACON_DESCRIPTOR = {
         limit: "optional integer from 1 to 50; default 20",
         cursor: "optional opaque registry cursor",
       },
+    },
+    a2aCatalog: {
+      method: "GET",
+      endpoint: "/api/beacon/v1/a2a/catalog",
+      source: A2A_DIRECTORY_INDEX,
+      mode: "fixed-source-community-catalog-proxy",
     },
     a2aCardReview: {
       method: "POST",
@@ -287,6 +294,72 @@ async function handleMcpSearch(
     },
     servers: result.data.servers,
     metadata: result.data.metadata ?? null,
+  });
+}
+
+async function handleA2aCatalog(fetcher: FetchLike): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetcher(A2A_DIRECTORY_INDEX, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      redirect: "error",
+    });
+  } catch {
+    return json(502, {
+      error: "a2a_directory_unavailable",
+      source: A2A_DIRECTORY_INDEX,
+      discoveryOnly: true,
+    });
+  }
+  if (!response.ok) {
+    return json(502, {
+      error: "a2a_directory_upstream_error",
+      source: A2A_DIRECTORY_INDEX,
+      discoveryOnly: true,
+    });
+  }
+
+  const declaredLength = Number(response.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_A2A_CATALOG_BYTES) {
+    return json(502, {
+      error: "a2a_catalog_too_large",
+      maxBytes: MAX_A2A_CATALOG_BYTES,
+    });
+  }
+
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await response.arrayBuffer();
+  } catch {
+    return json(502, { error: "a2a_directory_read_failed" });
+  }
+  if (bytes.byteLength > MAX_A2A_CATALOG_BYTES) {
+    return json(502, {
+      error: "a2a_catalog_too_large",
+      maxBytes: MAX_A2A_CATALOG_BYTES,
+    });
+  }
+
+  let catalog: unknown;
+  try {
+    catalog = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return json(502, { error: "a2a_catalog_invalid_json" });
+  }
+  return json(200, {
+    source: SOURCES[1],
+    observedAt: new Date().toISOString(),
+    evidence: {
+      communityDirectoryListed: true,
+      officialA2aRegistry: false,
+      endpointReachability: "not_tested",
+      a2aTaskHandshake: "not_tested",
+      cardSignature: "not_tested",
+      independentReproduction: "not_established",
+      operatorConsent: "not_established",
+    },
+    catalog,
   });
 }
 
@@ -533,7 +606,7 @@ ${results}
 <h3>A2A Cards Directory</h3>
 <p>Browse a public community catalog of A2A Agent Cards, filter by skills and inspect published interfaces.</p>
 <p><a href="${A2A_DIRECTORY}" rel="noopener noreferrer">Browse A2A agents</a></p>
-<p class="muted"><a href="${A2A_DIRECTORY_INDEX}" rel="noopener noreferrer">Machine-readable catalog</a></p>
+<p class="muted"><a href="/api/beacon/v1/a2a/catalog">Browse machine-readable catalog through the Beacon</a> · <a href="${A2A_DIRECTORY_INDEX}" rel="noopener noreferrer">Open source JSON directly</a></p>
 <p class="muted">This is a third-party directory, not an official A2A registry. Each listing still needs its own identity, reachability and interoperability checks.</p>
 </div>
 <div class="panel">
@@ -613,6 +686,12 @@ export async function tryHandleAgentBeacon(
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: API_HEADERS });
     if (request.method !== "GET") return methodNotAllowed("GET, OPTIONS");
     return handleMcpSearch(url, fetcher);
+  }
+
+  if (path === "/api/beacon/v1/a2a/catalog") {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: API_HEADERS });
+    if (request.method !== "GET") return methodNotAllowed("GET, OPTIONS");
+    return handleA2aCatalog(fetcher);
   }
 
   if (path === "/api/beacon/v1/a2a/validate") {
