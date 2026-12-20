@@ -69,6 +69,41 @@ test("authichain.com /book is proxied to the app worker and preserves QRON attri
   assert.equal(forwarded?.searchParams.get("utm_campaign"), "qron_restore");
 });
 
+test("authichain.com /qron redirects the QRON root to the discovery call", async () => {
+  const response = await worker.fetch(
+    new Request("https://authichain.com/qron"),
+    ENV
+  );
+  assert.equal(response.status, 302);
+  const location = response.headers.get("location");
+  assert.ok(location);
+  const destination = new URL(location!);
+  assert.equal(destination.origin, "https://authichain.com");
+  assert.equal(destination.pathname, "/book");
+  assert.equal(destination.searchParams.get("utm_source"), "qron_space");
+  assert.equal(destination.searchParams.get("utm_medium"), "redirect");
+  assert.equal(destination.searchParams.get("utm_campaign"), "qron_restore");
+});
+
+test("authichain.com signed QRON presentation paths remain proxied", async () => {
+  let forwardedPath = "";
+  const env = {
+    APP_WORKER: {
+      fetch: async (request: Request) => {
+        forwardedPath = new URL(request.url).pathname;
+        return new Response("presentation", { status: 200 });
+      },
+    },
+  } as unknown as Env;
+  const response = await worker.fetch(
+    new Request("https://authichain.com/qron/r/object1234"),
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "presentation");
+  assert.equal(forwardedPath, "/qron/r/object1234");
+});
+
 test("homepage Accept text/markdown states the paid offer", async () => {
   const res = await get("/", ENV, { Accept: "text/markdown" });
   assert.equal(res.status, 200);
