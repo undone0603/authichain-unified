@@ -1,0 +1,82 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {
+  assertLatestSuccessfulRun,
+  assertMainProtected,
+  assertSupabaseTarget,
+} from "./pre-migration-gates.mjs";
+
+const SHA="a".repeat(40);
+const REF="nhdnkzhtadfkkluiulhs";
+const run=(id,number,created,conclusion="success",status="completed")=>({
+  id,run_number:number,head_branch:"main",head_sha:SHA,
+  created_at:created,updated_at:created,status,conclusion,
+});
+
+test("accepts a project-matched direct Supabase database URL and REST URL",()=>{
+  const result=assertSupabaseTarget({
+    dbUrl:"postgresql://postgres:secret@db."+REF+".supabase.co:5432/postgres?sslmode=require",
+    projectRef:REF,expectedRef:REF,
+    supabaseUrl:"https://"+REF+".supabase.co",
+    anonKey:"public-anon-key-with-enough-characters",
+  });
+  assert.deepEqual(result,{projectRef:REF});
+});
+
+test("accepts the project-matched Supabase transaction pooler URL",()=>{
+  assert.doesNotThrow(()=>assertSupabaseTarget({
+    dbUrl:"postgresql://postgres."+REF+":secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require",
+    projectRef:REF,expectedRef:REF,
+    supabaseUrl:"https://"+REF+".supabase.co/",
+    anonKey:"public-anon-key-with-enough-characters",
+  }));
+});
+
+test("rejects wrong DB project, wrong REST project, and missing DB password",()=>{
+  const base={
+    dbUrl:"postgresql://postgres:secret@db."+REF+".supabase.co:5432/postgres",
+    projectRef:REF,expectedRef:REF,
+    supabaseUrl:"https://"+REF+".supabase.co",
+    anonKey:"public-anon-key-with-enough-characters",
+  };
+  assert.throws(()=>assertSupabaseTarget({...base,expectedRef:"aaaaaaaaaaaaaaaaaaaa"}),/project reference/);
+  assert.throws(()=>assertSupabaseTarget({...base,supabaseUrl:"https://wrong.supabase.co"}),/REST URL/);
+  assert.throws(()=>assertSupabaseTarget({...base,dbUrl:"postgresql://postgres@db."+REF+".supabase.co:5432/postgres"}),/DB URL/);
+});
+
+test("requires main to be protected without rejecting other protected branches",()=>{
+  assert.equal(assertMainProtected([{name:"main",protected:true}]),true);
+  assert.equal(assertMainProtected([
+    {name:"main",protected:true},{name:"release",protected:true},
+  ]),true);
+  assert.throws(()=>assertMainProtected([{name:"main",protected:false}]),/protected main/);
+  assert.throws(()=>assertMainProtected([{name:"release",protected:true}]),/protected main/);
+});
+
+test("requires the latest workflow run to be completed successfully",()=>{
+  const success=assertLatestSuccessfulRun([
+    run(13,13,"2026-12-20T09:00:00Z","success"),
+    run(12,12,"2026-12-19T09:00:00Z","success"),
+  ],{workflow:"deploy-authichain-app.yml"});
+  assert.equal(success.runNumber,13);
+  assert.throws(()=>assertLatestSuccessfulRun([
+    run(13,13,"2026-12-20T09:00:00Z","failure"),
+    run(12,12,"2026-12-19T09:00:00Z","success"),
+  ],{workflow:"deploy-authichain-app.yml"}),/not a completed success/);
+});
+
+test("the current authichain-com dispatch is skipped but a previous failure still blocks",()=>{
+  const runs=[
+    run(20,20,"2026-12-20T10:00:00Z","success","in_progress"),
+    run(19,19,"2026-12-20T09:00:00Z","success"),
+    run(18,18,"2026-12-19T09:00:00Z","failure"),
+  ];
+  assert.equal(assertLatestSuccessfulRun(runs,{
+    workflow:"deploy-authichain-com.yml",currentRunId:20,excludeCurrent:true,
+  }).runNumber,19);
+  assert.throws(()=>assertLatestSuccessfulRun([
+    runs[0],runs[1],{...runs[2],created_at:"2026-12-20T09:30:00Z"},
+  ],{
+    workflow:"deploy-authichain-com.yml",currentRunId:20,excludeCurrent:true,
+  }),/not a completed success/);
+});
