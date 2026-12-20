@@ -173,7 +173,7 @@ function verifyReadOnlyDatabaseIdentity(env, execFileSync = spawnSync) {
     encoding: "utf8",
     env: {
       ...env,
-      EXPECTED_SUPABASE_REF: env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF,
+      EXPECTED_SUPABASE_REF: env.EXPECTED_SUPABASE_REF,
       PGSSLMODE: "require",
       PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=12000",
     },
@@ -189,14 +189,16 @@ export async function runPreMigrationGates(env = process.env, fetchImpl = fetch)
     "unexpected repository context");
   guard(typeof env.GITHUB_TOKEN === "string" && env.GITHUB_TOKEN.length > 0,
     "GitHub read token unavailable");
-  guard(REF.test(env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF || ""),
-    "protected Supabase project ref missing");
+  guard(REF.test(env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF || "") &&
+    REF.test(env.EXPECTED_SUPABASE_REF || "") &&
+    env.EXPECTED_SUPABASE_REF === env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF,
+    "protected and independently dispatched Supabase project refs must match");
 
   // Gate 1: exact DB/REST target, read-only PostgreSQL identity, REST 404 check.
   assertSupabaseTarget({
     dbUrl: env.AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL,
     projectRef: env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF,
-    expectedRef: env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF,
+    expectedRef: env.EXPECTED_SUPABASE_REF,
     supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL,
     anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   });
