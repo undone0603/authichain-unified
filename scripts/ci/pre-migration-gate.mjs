@@ -20,7 +20,7 @@
  * EXPECTED_SHA=<exact current main commit>
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assertPolicy } from "./verify-dpp-release-env.mjs";
@@ -42,6 +42,7 @@ const SOURCE_ROOTS = [
   "workers",
   "worker-app",
   ".github/workflows",
+  "scripts/ci",
 ];
 
 function required(env, name) {
@@ -150,7 +151,10 @@ function listSourceFiles(root, dir, out = []) {
 export function scanAdminBypassFlags(root) {
   const findings = [];
   for (const base of SOURCE_ROOTS) {
+    if (!existsSync(join(root, base)))
+      throw new Error("production source scan root is missing: " + base);
     for (const file of listSourceFiles(root, base)) {
+      if (file === "scripts/ci/pre-migration-gate.mjs") continue;
       let source;
       try {
         source = readFileSync(join(root, file), "utf8");
@@ -160,7 +164,7 @@ export function scanAdminBypassFlags(root) {
       const lines = source.split(/\r?\n/);
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim();
-        if (!line || line.startsWith("//") || line.startsWith("*") || line.startsWith("#"))
+        if (!line || /^(?:\/\/|\/\*|\*|#)/.test(line))
           continue;
         if (BYPASS_IDENTIFIER.test(line))
           findings.push({ file: relative(root, join(root, file)), line: i + 1 });
