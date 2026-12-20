@@ -9,6 +9,13 @@ import {
   type SignalTier,
 } from "../../../src/lib/x402-tiers";
 import { healthEnv, type X402Env } from "./x402-routes";
+import {
+  QUICKCHECK_SERVICE_ID,
+  QUICKCHECK_ORDER_PATH,
+  QUICKCHECK_PRICE_USD,
+  tryHandleQuickCheckOrders,
+  type QuickCheckEnv,
+} from "./quickcheck-orders";
 
 export const AGENT_STORE_VERSION = "0.1.0";
 export const AGENT_STORE_CATALOG_PATH = "/api/agent-store/catalog";
@@ -209,6 +216,45 @@ export function buildAgentStoreCatalog(
           "A fixed-price, human-reviewed service. Not an unattended order and not a certification.",
       },
       {
+        service_id: QUICKCHECK_SERVICE_ID,
+        name: "MCP/A2A Agent QuickCheck",
+        category: "automated_endpoint_review",
+        buyer: "ai_agent",
+        status: "payment_required",
+        fulfillment: "automatic_read_only_report",
+        price_usd: QUICKCHECK_PRICE_USD,
+        currency: "USDC",
+        payment: {
+          rail: "base-usdc-transfer",
+          network: "base",
+          chain_id: 8453,
+          asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          pay_to: "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+          amount_atomic: "29000000",
+          authorization: "EIP-191 personal_sign over exact order scope",
+        },
+        access: {
+          order: {
+            method: "POST",
+            url: "https://authichain.com" + QUICKCHECK_ORDER_PATH,
+            payment_required_status: 402,
+          },
+        },
+        deliverables: [
+          "One public HTTPS MCP endpoint or A2A Agent Card",
+          "MCP initialize/tools/list or A2A Agent Card discovery checks",
+          "Up to three selected tool/skill schema digests and availability findings",
+          "JSON report and SHA-256 digest, returned after verified payment",
+        ],
+        limitations: [
+          "No credentials, cookies, or secrets are accepted.",
+          "No MCP tool is invoked and no A2A task is submitted.",
+          "No production writes or external side effects are performed.",
+        ],
+        description:
+          "Automatic fixed-scope protocol and schema check for one public MCP endpoint or A2A Agent Card. Payment is accepted only after buyer signature and Base USDC transfer verification.",
+      },
+      {
         service_id: "dpp.workspace",
         name: "EU DPP Readiness Workspace",
         category: "human_checkout",
@@ -248,10 +294,13 @@ export function buildAgentStoreCatalog(
         "written scope acceptance plus independently confirmed settled payment before work",
       human_checkout:
         "a human completes Stripe checkout; an agent quote does not authorize it",
+      machine_agent_purchase:
+        "The $29 QuickCheck returns HTTP 402, requires an EIP-191 buyer mandate, then an exact Base USDC transfer whose receipt is verified before automatic report generation.",
     },
     limits: [
       "This is a limited live catalog, not a general marketplace for arbitrary third-party services.",
       "Only seal.verify is an autonomous paid service in this catalog, limited to its stated verification output.",
+      "The $29 QuickCheck is limited to public endpoint discovery and schema metadata; no tool invocation or A2A task execution occurs.",
       "Manual MCP/A2A review is quote-only and requires human scope acceptance and settled payment.",
       "Human Stripe products are human checkout; no agent is authorized to spend a human's card.",
       "No service claims physical authenticity unless its evidence and independent inspection support that exact claim.",
@@ -338,6 +387,41 @@ export function quoteAgentService(
 
   const price = Number(service.price_usd ?? 0);
   const withinBudget = budget === undefined ? null : budget >= price;
+  if (service.service_id === QUICKCHECK_SERVICE_ID) {
+    return {
+      isError: false,
+      body: {
+        status:
+          withinBudget === false ? "do_not_proceed_budget_below_price" : "payment_required",
+        service_id: service.service_id,
+        price_usd: QUICKCHECK_PRICE_USD,
+        amount_usdc: "29.00",
+        amount_atomic: "29000000",
+        currency: "USDC",
+        network: "base",
+        chain_id: 8453,
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        pay_to: "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+        purchase_endpoint: "POST https://authichain.com" + QUICKCHECK_ORDER_PATH,
+        required_authorization:
+          "EIP-191 personal_sign by buyer_address over the returned order-specific mandate",
+        settlement:
+          "Exact Base USDC Transfer from the signed buyer to pay_to; canonical receipt and safe-block inclusion are verified before fulfillment.",
+        ...(budget !== undefined
+          ? { max_budget_usd: budget, within_budget: withinBudget }
+          : {}),
+        next_action:
+          withinBudget === false
+            ? "do_not_pay_budget_below_price"
+            : "create_an_order_to_receive_the_HTTP_402_challenge_then_sign_and_pay_exactly_29_USDC",
+        binding: false,
+        accepted: false,
+        payment_authorized: false,
+        settled: false,
+        side_effects: false,
+      },
+    };
+  }
   if (service.service_id === "mcp.a2a.review.250") {
     return {
       isError: false,
@@ -537,6 +621,11 @@ export async function tryHandleAgentStore(
   request: Request,
   env?: X402Env
 ): Promise<Response | null> {
+  const commerceResponse = await tryHandleQuickCheckOrders(
+    request,
+    env as (X402Env & QuickCheckEnv) | undefined
+  );
+  if (commerceResponse) return commerceResponse;
   const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
   const isCatalog =
     path === AGENT_STORE_CATALOG_PATH || path === AGENT_STORE_WELL_KNOWN_PATH;
