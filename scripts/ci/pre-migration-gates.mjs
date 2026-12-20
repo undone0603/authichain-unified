@@ -22,9 +22,9 @@ const REF = /^[a-z0-9]{20}$/;
 
 const UNSAFE_AUTH_BYPASS_PATTERN =
   "(^|[^A-Za-z0-9_])(SKIP_AUTH|SKIP_AUTHENTICATION|ALLOW_ADMIN|ALLOW_ADMIN_BYPASS|AUTH_BYPASS|BYPASS_AUTH|DISABLE_AUTH|x-admin-bypass)([^A-Za-z0-9_]|$)";
-const ANON_SERVICE_ROLE_FALLBACK_PATTERN =
-  "SUPABASE_SERVICE_ROLE_KEY[[:space:]]*\\|\\|[^;\\n]*(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE)|" +
-  "(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE)[^;\\n]*\\|\\|[[:space:]]*SUPABASE_SERVICE_ROLE_KEY";
+export const ANON_SERVICE_ROLE_FALLBACK_PATTERN =
+  "SUPABASE_SERVICE_ROLE_KEY[[:space:]]*\\|\\|[^;]*(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE)|" +
+  "(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE)[^;]*\\|\\|[[:space:]]*SUPABASE_SERVICE_ROLE_KEY";
 
 function guard(ok, message) {
   if (!ok) throw new Error("pre-migration gate: " + message);
