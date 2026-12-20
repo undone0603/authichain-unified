@@ -323,7 +323,7 @@ async function handleMcpSearch(
   fetcher: FetchLike
 ): Promise<Response> {
   const result = await fetchMcpRegistry(url, fetcher);
-  if (!result.ok) {
+  if (result.ok === false) {
     return json(result.status, {
       error: result.reason,
       source: MCP_REGISTRY_SERVERS,
