@@ -1801,7 +1801,6 @@ test("the sitemap no longer lists pages that do not exist", async () => {
   const xml = await (await get("/sitemap.xml")).text();
   for (const gone of [
     "/about",
-    "/book",
     "/authichain",
     "/authichain/technology",
     "/authichain/pilots",
@@ -1829,6 +1828,8 @@ test("the sitemap no longer lists pages that do not exist", async () => {
     !xml.includes("<loc>https://authichain.com/miniapp</loc>"),
     "/miniapp is an alias; sitemap lists /telegram only"
   );
+  assert.ok(xml.includes("<loc>https://authichain.com/book</loc>"));
+  assert.ok(xml.includes("<loc>https://authichain.com/qron</loc>") === false);
   assert.ok(xml.includes("<loc>https://authichain.com/pricing</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/onboard</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/generate</loc>"));
@@ -1938,7 +1939,12 @@ test("every URL the sitemap claims actually resolves", async () => {
   assert.ok(locs.length > 0, "sitemap should not be empty");
   for (const loc of locs) {
     const path = new URL(loc).pathname;
-    const res = await get(path);
+    const res = path === "/book"
+      ? await get(path, {
+          ...ENV,
+          VERIFY_APP: { fetch: async () => new Response("<html>book</html>", { status: 200 }) },
+        } as unknown as Env)
+      : await get(path);
     assert.ok(
       res.status >= 200 && res.status < 400,
       `sitemap lists ${path} but it answered ${res.status}`
