@@ -9,6 +9,8 @@ import {
   assertOnlyMainProtected,
   assertSupabaseTarget,
   ANON_SERVICE_ROLE_FALLBACK_PATTERN,
+  PRODUCTION_SOURCE_SCAN_EXCLUDES,
+  verifyProductionSourceHasNoKnownBypass,
 } from "./pre-migration-gates.mjs";
 
 const SHA="a".repeat(40);
@@ -24,13 +26,39 @@ test("rejects known production auth-bypass flags and anonymous service-role fall
   assert.throws(()=>assertNoAuthBypassSourceMatches(["server/db.ts"]),/auth-bypass flag/);
 });
 
-test("the source-scan regex catches service-role/anon fallback in both directions",()=>{
+test("the source-scan regex catches service-role/anon fallbacks but not URL-presence guards",()=>{
   const matches=(source)=>spawnSync("grep",["-E","-q",ANON_SERVICE_ROLE_FALLBACK_PATTERN],{
     input:source,encoding:"utf8",
   });
   assert.equal(matches("process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY\n").status,0);
-  assert.equal(matches("process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY\n").status,0);
-  assert.equal(matches("const service = process.env.SUPABASE_SERVICE_ROLE_KEY;\nconst anon = process.env.SUPABASE_ANON_KEY\n").status,1);
+  assert.equal(matches("process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY\n").status,0);
+  assert.equal(matches("process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY\n").status,0);
+  assert.equal(matches("if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;\n").status,1);
+  assert.equal(matches("const service = process.env.SUPABASE_SERVICE_ROLE_KEY;\n").status,1);
+});
+
+test("the production source scan includes all tracked runtime roots and excludes test/docs scaffolding",()=>{
+  const calls=[];
+  const execImpl=(command,args,options)=>{
+    calls.push({command,args,options});
+    return {status:1,stdout:"",stderr:""};
+  };
+  assert.equal(verifyProductionSourceHasNoKnownBypass(execImpl),true);
+  assert.equal(calls.length,2);
+  for (const call of calls) {
+    assert.equal(call.command,"git");
+    assert.ok(call.args.includes("grep"));
+    const paths=call.args.slice(call.args.indexOf("--")+1);
+    assert.ok(paths.includes("."));
+    assert.ok(paths.includes(":(exclude)**/*.md"));
+    assert.ok(paths.includes(":(exclude)**/*.test.*"));
+    assert.ok(paths.includes(":(exclude)**/fixtures/**"));
+    assert.deepEqual(
+      paths.filter(path=>/^:\(exclude\)(src|server|workers|worker-app|worker|api|agentz|mcp|apps|packages|libs)(\/|$)/.test(path)),
+      [],
+    );
+  }
+  assert.ok(PRODUCTION_SOURCE_SCAN_EXCLUDES.includes(":(exclude)**/__tests__/**"));
 });
 
 test("accepts a project-matched direct Supabase database URL and REST URL",()=>{

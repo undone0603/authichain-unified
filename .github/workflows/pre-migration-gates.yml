@@ -118,6 +118,7 @@ jobs:
     needs: [database_gate, runtime_gate]
     if: ${{ always() && needs.database_gate.result == 'success' && needs.runtime_gate.result == 'success' }}
     runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
+    timeout-minutes: 3
     steps:
       - name: Emit final gate verdict
         run: |

@@ -23,8 +23,26 @@ const REF = /^[a-z0-9]{20}$/;
 const UNSAFE_AUTH_BYPASS_PATTERN =
   "(^|[^A-Za-z0-9_])(SKIP_AUTH|SKIP_AUTHENTICATION|ALLOW_ADMIN|ALLOW_ADMIN_BYPASS|AUTH_BYPASS|BYPASS_AUTH|DISABLE_AUTH|x-admin-bypass)([^A-Za-z0-9_]|$)";
 export const ANON_SERVICE_ROLE_FALLBACK_PATTERN =
-  "SUPABASE_SERVICE_ROLE_KEY[[:space:]]*\\|\\|[^;]*(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE)|" +
-  "(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE)[^;]*\\|\\|[^;]*(SUPABASE_SERVICE_ROLE_KEY)";
+  "SUPABASE_SERVICE_ROLE_KEY[[:space:]]*\\|\\|[^;]*(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY)|" +
+  "(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY)[^;]*\\|\\|[^;]*SUPABASE_SERVICE_ROLE_KEY";
+
+export const PRODUCTION_SOURCE_SCAN_EXCLUDES = Object.freeze([
+  ":(exclude)scripts/ci/pre-migration-gates.mjs",
+  ":(exclude)scripts/ci/pre-migration-gates.test.mjs",
+  ":(exclude)**/*.test.*",
+  ":(exclude)**/*.spec.*",
+  ":(exclude)**/*.md",
+  ":(exclude)**/*.mdx",
+  ":(exclude)**/test/**",
+  ":(exclude)**/tests/**",
+  ":(exclude)**/__tests__/**",
+  ":(exclude)**/fixtures/**",
+  ":(exclude)**/examples/**",
+  ":(exclude)**/node_modules/**",
+  ":(exclude)**/dist/**",
+  ":(exclude)**/coverage/**",
+  ":(exclude)**/.next/**",
+]);
 
 function guard(ok, message) {
   if (!ok) throw new Error("pre-migration gate: " + message);
@@ -36,15 +54,19 @@ export function assertNoAuthBypassSourceMatches(matches) {
   return true;
 }
 
-function verifyProductionSourceHasNoKnownBypass(execImpl = spawnSync) {
+export function verifyProductionSourceHasNoKnownBypass(execImpl = spawnSync) {
   const patterns = [
     UNSAFE_AUTH_BYPASS_PATTERN,
     ANON_SERVICE_ROLE_FALLBACK_PATTERN,
   ];
   for (const pattern of patterns) {
+    // Search every tracked runtime/config directory by default. New deployable
+    // roots (for example worker-app or nested apps) are included automatically.
+    // Documentation, tests and generated output are excluded to avoid matching
+    // explanatory examples or test fixtures rather than production behavior.
     const result = execImpl("git", [
       "grep", "-nI", "-E", "-i", "-l", pattern, "--",
-      "src", "server", "workers", ".github",
+      ".", ...PRODUCTION_SOURCE_SCAN_EXCLUDES,
     ], {
       cwd: process.cwd(),
       encoding: "utf8",
