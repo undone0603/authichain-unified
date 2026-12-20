@@ -4,10 +4,14 @@ import {pathToFileURL} from "node:url";
 export const REPO = "undone0603/authichain-unified";
 export const ENV = "production-supabase";
 export function assertPolicy(env) {
+  const reviewerRule = Array.isArray(env?.protection_rules)
+    ? env.protection_rules.find(rule => rule?.type === "required_reviewers")
+    : null;
   if(env?.name!==ENV || env?.deployment_branch_policy?.protected_branches!==true ||
      env?.deployment_branch_policy?.custom_branch_policies!==false ||
-     !Array.isArray(env?.protection_rules))
-    throw new Error("Protected production-supabase environment is missing or unrestricted");
+     env?.can_admins_bypass!==false ||
+     !reviewerRule || !Array.isArray(reviewerRule.reviewers) || reviewerRule.reviewers.length===0)
+    throw new Error("Protected production-supabase environment must restrict main, require reviewers, and forbid administrator bypass");
   return true;
 }
 export async function verifyEnvironment({token,repo=REPO,fetchImpl=fetch}) {
