@@ -397,6 +397,10 @@ async function runMcpQuickCheck(
     const listHeaders: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version":
+        typeof initResult.protocolVersion === "string"
+          ? initResult.protocolVersion
+          : "2025-06-18",
     };
     if (sessionId) listHeaders["Mcp-Session-Id"] = sessionId;
     const list = await safeFetch(
@@ -700,6 +704,7 @@ export async function verifyBaseUsdcTransfer(input: {
   payTo?: string;
   rpcUrl?: string;
   fetchImpl?: typeof fetch;
+  expiresAt?: string;
 }): Promise<BasePaymentEvidence> {
   const transactionHash = normalizeTxHash(input.transactionHash);
   const buyer = normalizeAddress(input.buyerAddress);
@@ -765,12 +770,22 @@ export async function verifyBaseUsdcTransfer(input: {
     if (matches.length !== 1)
       return { ok: false, reason: "exact_usdc_transfer_not_found" };
     const timestamp = toBigInt(canonical.timestamp);
+    const expirySeconds = input.expiresAt
+      ? Math.floor(Date.parse(input.expiresAt) / 1000)
+      : null;
+    if (
+      timestamp === null ||
+      expirySeconds === null ||
+      !Number.isFinite(expirySeconds) ||
+      timestamp > BigInt(expirySeconds)
+    ) {
+      return { ok: false, reason: "payment_not_mined_before_authorization_expiry" };
+    }
     return {
       ok: true,
       blockNumber: Number(blockNumber),
       blockHash,
       safeBlockNumber: Number(safeNumber),
-      ...(timestamp === null ? {} : {}),
     };
   } catch (error) {
     return {
@@ -930,6 +945,7 @@ async function settleOrder(
     payTo: order.pay_to,
     rpcUrl: env.RECEIPT_RPC_URL || "https://mainnet.base.org",
     fetchImpl,
+    expiresAt: order.expires_at,
   });
   if (!evidence.ok)
     return json(
@@ -1017,7 +1033,12 @@ async function orderStatus(
     return json({ error: "buyer_authorization_required" }, 401);
   }
   let current = order;
-  if (current.status === "paid" || current.status === "delivery_failed") {
+  if (
+    current.status === "paid" ||
+    current.status === "delivery_failed" ||
+    (current.status === "delivering" &&
+      Date.parse(current.delivery_lease_until ?? "") <= Date.now())
+  ) {
     const result = await claimAndRunDelivery(db, current, fetchImpl);
     if (result) current = result;
   }
