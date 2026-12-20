@@ -41,6 +41,14 @@ export function validateEnvelope(input) {
   if (typeof input.issuer.key_id !== "string" || input.issuer.key_id.length < 1 || input.issuer.key_id.length > 1024) return fail("$.issuer.key_id", "Issuer key_id is required.");
   if (!isObject(input.evidence) || !hasOnlyKeys(input.evidence, new Set(["class", "attestation_uri", "attestation_digest"]))) return fail("$.evidence", "Evidence must contain only class and optional attestation references.");
   if (!EVIDENCE_CLASSES.has(input.evidence.class)) return fail("$.evidence.class", "Unknown evidence class.");
+  const requiredClass = {
+    "action.reported": "self-reported",
+    "witness.attested": "witnessed",
+    "record.disputed": "disputed",
+    "consent.withdrawn": "withdrawn",
+  }[input.event_type];
+  if (requiredClass && input.evidence.class !== requiredClass) return fail("$.evidence.class", "Evidence class does not match the event type.");
+  if (input.event_type === "intention.defined" && input.evidence.class !== "self-reported") return fail("$.evidence.class", "An intention definition cannot claim corroboration.");
   if (input.evidence.attestation_uri !== undefined) {
     try {
       const url = new URL(input.evidence.attestation_uri);
