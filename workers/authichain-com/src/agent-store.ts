@@ -209,10 +209,9 @@ export function buildAgentStoreCatalog(x402: X402CatalogBody): AgentStoreCatalog
 export function quoteAgentService(input: unknown, catalog: AgentStoreCatalog, x402: X402CatalogBody): QuoteResult {
   if (!input || typeof input !== "object" || Array.isArray(input)) return rejected("arguments_must_be_object");
   const args = input as Record<string, unknown>;
-  const allowed = ["service_id", "tier", "currency", "max_budget_usd"];
+  const allowed = ["service_id", "tier", "max_budget_usd"];
   if (Object.keys(args).some(key => !allowed.includes(key))) return rejected("unsupported_terms");
   if (typeof args.service_id !== "string") return rejected("service_id_required");
-  if (args.currency !== undefined && args.currency !== "USD" && args.currency !== "USDC") return rejected("currency_not_supported");
   if (args.max_budget_usd !== undefined && (
     typeof args.max_budget_usd !== "number" ||
     !Number.isFinite(args.max_budget_usd) ||
@@ -227,7 +226,6 @@ export function quoteAgentService(input: unknown, catalog: AgentStoreCatalog, x4
   if (service.service_id === "seal.verify") {
     const tier = (args.tier ?? "verify") as SignalTier;
     if (!(SIGNAL_TIER_NAMES as readonly string[]).includes(tier)) return rejected("unknown_tier");
-    if (args.currency !== undefined && args.currency !== "USDC") return rejected("currency_must_be_USDC_for_x402");
     const priceUsd = tierPriceUsd(tier, x402.pricePerCall.usd);
     const withinBudget = budget === undefined ? null : budget >= priceUsd;
     const available = verifyAvailable(x402);
