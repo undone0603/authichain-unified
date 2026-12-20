@@ -7,6 +7,7 @@ Public entry points:
 - Human directory: `https://authichain.com/beacon`
 - Machine descriptor: `https://authichain.com/.well-known/agent-beacon.json`
 - Discovery sources: `GET /api/beacon/v1/sources`
+- Federated A2A community catalog: `GET /api/beacon/v1/a2a/catalog`
 - Official MCP Registry search: `GET /api/beacon/v1/mcp?search=<term>&limit=20`
 - Offline A2A card review: `POST /api/beacon/v1/a2a/validate`
 - Health: `GET /api/beacon/v1/health`
@@ -52,7 +53,11 @@ Parameters:
 
 The Worker makes a single GET request to the fixed official registry origin. It never follows redirects, accepts arbitrary upstream URLs, or calls any listed server. Returned records are wrapped with endpointReachability = not_tested and protocolHandshake = not_tested.
 
-### A2A descriptor review
+#### A2A community catalog
+
+GET /api/beacon/v1/a2a/catalog retrieves the fixed, publicly published A2A Cards JSON index from https://a2acards.com/registry/index.json. The response is passed through as untrusted catalog data and wrapped with officialA2aRegistry = false, endpointReachability = not_tested, and a2aTaskHandshake = not_tested. The route refuses redirects, caps the upstream body at 2 MiB, and never fetches any card or task endpoint contained in the returned catalog. The A2A Cards Directory is a community source, not an official protocol registry.
+
+## A2A descriptor review
 
 POST /api/beacon/v1/a2a/validate
 
