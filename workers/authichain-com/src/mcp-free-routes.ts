@@ -152,7 +152,14 @@ async function handleFreeRpc(
         ?.arguments ?? {};
       const query = typeof args.query === "string" ? args.query.trim() : "";
       const limit = typeof args.limit === "number" ? args.limit : 10;
-      const discovery = await discoverMcpServers(query, limit);
+      const discovery =
+        Number.isInteger(limit) && limit >= 1 && limit <= 20
+          ? await discoverMcpServers(query, limit)
+          : {
+              service: "AuthiChain Agent Beacon",
+              error: "limit_must_be_between_1_and_20",
+              discoveryOnly: true,
+            };
       return rpcResult(id, {
         content: [
           { type: "text", text: JSON.stringify(discovery, null, 2) },
