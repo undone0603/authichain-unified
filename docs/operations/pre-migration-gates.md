@@ -18,7 +18,7 @@ Run the manual GitHub Actions workflow named **Read-only pre-migration productio
 
 ## Required protected environment values
 
-The workflow reads these secrets from the protected production-supabase environment, without printing their values:
+The database job reads these secrets from the protected production-supabase environment, without printing their values:
 - AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL
 - AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF
 - RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER
@@ -33,6 +33,8 @@ The workflow reads these secrets from the protected production-supabase environm
 
 The dispatch input supabase_project_ref is a separate expected value, not copied from the DB URL or secret.
 
+The runtime job reads RUNTIME_ATTESTATION_URL and RUNTIME_ATTESTATION_KEY only from the protected production-cloudflare environment. The two workflow jobs remain separate because GitHub makes secrets available only from the environment attached to each job; the design does not copy the bearer key into production-supabase.
+
 ## Expected present blocker
 
 If Deploy authichain-app #13 remains the latest main-branch run and its production-supabase preflight is still failing with HTTP 404, this gate should fail at the release-state or REST-target check. Do not accept the previously deployed authichain-app version as evidence that the latest release passed.
@@ -41,7 +43,7 @@ If Deploy authichain-app #13 remains the latest main-branch run and its producti
 
 1. Merge the gate implementation through normal review and protected CI.
 2. In GitHub Actions, choose Read-only pre-migration production gate, target protected main, and supply the independently verified production Supabase project ref.
-3. Approve the production-supabase environment only after confirming its reviewers and administrator-bypass setting.
+3. Approve the production-supabase job only after confirming its required reviewers and administrator-bypass evidence. The separate production-cloudflare job uses that environment’s existing protection and only reads its runtime attestation key.
 4. Preserve the workflow run URL, exact main SHA, status, and redacted evidence summary.
 5. Only the exact terminal result PRE_MIGRATION_GATES_PASSED means the four gates passed. Any missing secret, missing API field without a current attestation, non-successful release, 404, anonymous response other than 401, or server attestation other than matching 200 leaves the release on HOLD.
 
