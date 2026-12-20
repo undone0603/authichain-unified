@@ -203,7 +203,7 @@ export function BrandLanding({
           <Link href="/generate" className="hover:text-slate-950">Generate</Link>
           <Link href="/dashboard" className="hover:text-slate-950">Dashboard</Link>
           <a href="https://authichain.com/x402" className="hover:text-slate-950">x402</a>
-          <a href="https://qron.space/generate" className="hover:text-slate-950">QRON</a>
+          <a href="https://authichain.com/qron" className="hover:text-slate-950">QRON</a>
           <a href="https://govchain.us/onboard" className="hover:text-slate-950">GovChain</a>
           <a href="https://strainchain.io/onboard" className="hover:text-slate-950">StrainChain</a>
         </nav>
