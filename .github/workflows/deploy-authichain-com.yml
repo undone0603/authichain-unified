@@ -233,6 +233,23 @@ jobs:
           vid=$(node ../../scripts/ci/parse-wrangler-version-id.mjs /tmp/ac-protected-version-upload.log)
           test -n "$vid"
           node ../../scripts/ci/promote-worker-version.mjs authichain-com "$vid"
+      - name: Verify the AuthiChain Qron sales redirect
+        run: |
+          set -euo pipefail
+          headers="$(mktemp)"
+          body="$(mktemp)"
+          trap 'rm -f "$headers" "$body"' EXIT
+          code="$(curl -sS -D "$headers" -o /dev/null -w '%{http_code}' --max-time 25 'https://authichain.com/qron?src=qron_space')"
+          location="$(awk 'BEGIN{IGNORECASE=1} /^location:/ {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' "$headers")"
+          expected='https://authichain.com/pricing?utm_source=qron_space&utm_medium=domain_redirect&utm_campaign=qron_restore'
+          test "$code" = "302"
+          test "$location" = "$expected"
+          final_code="$(curl -sS -L -o "$body" -w '%{http_code}' --max-time 40 'https://authichain.com/qron?src=qron_space')"
+          test "$final_code" = "200"
+          grep -Eiq 'QRON Starter|100 AI QR generations|Free sample' "$body" || {
+            echo "::error::AuthiChain Qron redirect did not reach the live pricing offer"
+            exit 1
+          }
       - name: Read-only truthful checkout return smoke
         run: |
           set -euo pipefail
