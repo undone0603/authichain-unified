@@ -90,15 +90,15 @@ test("auth bypass tripwire ignores comments and test fixtures but catches active
     mkdirSync(join(root, "server"), { recursive: true });
     writeFileSync(
       join(root, "src", "comment.ts"),
-      "// SKIP_AUTH is prohibited; this is just a comment.\\nexport const ok = true;\\n"
+      "// SKIP_AUTH is prohibited; this is just a comment.\nexport const ok = true;\n"
     );
     writeFileSync(
       join(root, "server", "unsafe.ts"),
-      'const allow = process.env.ADMIN_BYPASS === "true";\\n'
+      'const allow = process.env.ADMIN_BYPASS === "true";\n'
     );
     writeFileSync(
       join(root, "server", "unsafe.test.ts"),
-      'const skip = process.env.SKIP_AUTH === "true";\\n'
+      'const skip = process.env.SKIP_AUTH === "true";\n'
     );
     const found = scanAdminBypassFlags(root);
     assert.equal(found.length, 1);
