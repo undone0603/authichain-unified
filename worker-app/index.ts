@@ -110,7 +110,6 @@ export function hydrateProcessEnv(env?: Env) {
       env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL,
     ],
     ["SUPABASE_URL", env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL],
-    ["SUPABASE_SERVICE_ROLE_KEY", env.SUPABASE_SERVICE_ROLE_KEY],
     ["DPP_SMOKE_SECRET", env.DPP_SMOKE_SECRET],
     ["CRON_SECRET", env.CRON_SECRET],
     ["INTERNAL_API_SECRET", env.INTERNAL_API_SECRET],
@@ -137,6 +136,9 @@ export function hydrateProcessEnv(env?: Env) {
       env.SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     ],
   ];
+  // Keep the privileged server credential hydration independent from the anon
+  // key aliases above; neither credential is a fallback for the other.
+  copy.push(["SUPABASE_SERVICE_ROLE_KEY", env.SUPABASE_SERVICE_ROLE_KEY]);
   for (const [name, value] of copy) {
     // Worker bindings win over any leftover process.env (nodejs_compat
     // snapshot, prior isolate hydration, or a test placeholder). Skip
