@@ -2520,7 +2520,7 @@ function ecosystemFooter() {
       {
         heading: "Estate",
         links: [
-          { href: "https://qron.space/generate", label: "Generate Living QR" },
+          { href: "https://authichain.com/qron", label: "Generate Living QR" },
           { href: "https://govchain.us/onboard", label: "GovChain onboard" },
           { href: "https://strainchain.io/onboard", label: "StrainChain onboard" },
         ],
