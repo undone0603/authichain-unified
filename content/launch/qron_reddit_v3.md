@@ -16,7 +16,7 @@ We built **QRON** (qron.space) — a "Living Portal" generator that uses Hugging
 
 We've pushed error-correction to L4 across artistic styles (Cyber Neon, Technical Blueprint, Watercolor, Steampunk, Mandala) — curious what thresholds this community thinks are realistic.
 
-Live Demo: https://qron.space
+Request a QRON discovery call: https://authichain.com/qron
 
 ---
 
