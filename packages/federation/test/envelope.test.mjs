@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import {
   validateEnvelope, projectForDestination, createEventDeduplicator,
   federationConstants,
@@ -31,6 +30,8 @@ test("rejects malformed identifiers, timestamps, and evidence classes", () => {
   for (const mutate of [
     (value) => { value.event_id = "alice@example.com"; },
     (value) => { value.created_at = "yesterday"; },
+    (value) => { value.created_at = "2026-02-31T12:00:00Z"; },
+    (value) => { value.evidence.class = "witnessed"; },
     (value) => { value.evidence.class = "verified"; },
     (value) => { value.evidence.class = "independently evidenced"; },
     (value) => { value.event_type = "witness.attested"; },
