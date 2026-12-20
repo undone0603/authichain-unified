@@ -13,7 +13,7 @@ Run the manual GitHub Actions workflow named **Read-only pre-migration productio
    - AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT = UTC timestamp of that evidence, no more than 30 days old
 
    The evidence must be captured by an administrator after confirming that environment-protection bypass by administrators is disabled. Store the screenshot/export securely and preserve the hash; the gate checks the attestation fields and timestamp but cannot independently inspect a GitHub UI screenshot.
-3. **Worker releases:** The latest main-branch run of Deploy authichain-com and Deploy authichain-app must both be completed successfully and have exact commit SHAs. A failed or in-progress latest release run blocks the gate, even if an older Worker version is still serving traffic.
+3. **Worker releases:** The latest main-branch run of Deploy authichain-com and Deploy authichain-app must both be completed successfully, and both release SHAs must exactly equal the current protected main SHA. A failed or in-progress latest release run, or a successful but stale release SHA, blocks the gate—even if an older Worker version is still serving traffic.
 4. **Server credential and anonymous denial:** The internal runtime database-attestation route must return HTTP 401 without a credential, then HTTP 200 with RUNTIME_ATTESTATION_KEY. The authenticated response must match the deployed authichain-app commit SHA and show both the actual Postgres application connection and the Stripe webhook Supabase service-role connection as verified against the same independently pinned database identity.
 
 ## Required protected environment values
