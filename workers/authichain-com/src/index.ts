@@ -214,7 +214,7 @@ const SEO = {
     },
     {
       q: 'What else is live in the estate?',
-      a: 'QRON Living QR generation on qron.space/generate, GovChain intake on govchain.us/onboard, StrainChain intake on strainchain.io/onboard, and x402 agent micropayments on /x402.',
+      a: 'QRON discovery calls on authichain.com/qron, GovChain intake on govchain.us/onboard, StrainChain intake on strainchain.io/onboard, and x402 agent micropayments on /x402.',
     },
     {
       q: 'What is the authentic agentic economy?',
