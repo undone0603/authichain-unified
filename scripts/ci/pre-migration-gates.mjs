@@ -27,10 +27,38 @@ export const UNSAFE_AUTH_BYPASS_PATTERN = new RegExp(
 );
 
 // A service credential must never fall back to an anonymous credential.
-// Recognize both direct variable access and envVar("SUPABASE_SERVICE_ROLE_KEY"),
-// and allow the logical-OR chain to wrap across source lines.
-export const ANON_SERVICE_ROLE_FALLBACK_PATTERN =
-  /(?:\bSUPABASE_SERVICE_ROLE_KEY\b|\benvVar\s*\(\s*["']SUPABASE_SERVICE_ROLE_KEY["']\s*\))[^;]{0,2048}?\|\|[^;]{0,2048}?(?:\bSUPABASE_ANON_KEY\b|\bNEXT_PUBLIC_SUPABASE_ANON_KEY\b)|(?:\bSUPABASE_ANON_KEY\b|\bNEXT_PUBLIC_SUPABASE_ANON_KEY\b)[^;]{0,2048}?\|\|[^;]{0,2048}?(?:\bSUPABASE_SERVICE_ROLE_KEY\b|\benvVar\s*\(\s*["']SUPABASE_SERVICE_ROLE_KEY["']\s*\))/i;
+// The two operands are inspected independently so negated presence guards such
+// as `if (!ANON_KEY || !SERVICE_ROLE_KEY)` are not classified
+// as credential fallback chains.
+const SERVICE_ROLE_KEY_ACCESS = /\bSUPABASE_SERVICE_ROLE_KEY\b|\benvVar\s*\(\s*["']SUPABASE_SERVICE_ROLE_KEY["']\s*\)/gi;
+const ANON_KEY_ACCESS = /\bSUPABASE_ANON_KEY\b|\bNEXT_PUBLIC_SUPABASE_ANON_KEY\b/gi;
+
+function hasPositiveCredentialAccess(operand, accessPattern) {
+  const expression = new RegExp(accessPattern.source, "gi");
+  for (const match of operand.matchAll(expression)) {
+    const prefix = operand.slice(0, match.index);
+    // A property-qualified access may follow !process.env. or !c.env?.;
+    // recognize that full unary-negated access rather than only !KEY.
+    const negated = /!\s*(?:[A-Za-z_$][\w$]*\s*(?:\?\.)?\.\s*)*$/.test(prefix);
+    if (!negated) return true;
+  }
+  return false;
+}
+
+export function hasAnonymousServiceRoleFallback(source) {
+  if (typeof source !== "string" || !source) return false;
+  for (const statement of source.split(";")) {
+    const operands = statement.split(/\|\||\?\?/);
+    let hasServiceRole = false;
+    let hasAnonymous = false;
+    for (const operand of operands) {
+      hasServiceRole ||= hasPositiveCredentialAccess(operand, SERVICE_ROLE_KEY_ACCESS);
+      hasAnonymous ||= hasPositiveCredentialAccess(operand, ANON_KEY_ACCESS);
+      if (hasServiceRole && hasAnonymous) return true;
+    }
+  }
+  return false;
+}
 
 export const PRODUCTION_SOURCE_SCAN_EXCLUDES = Object.freeze({
   exactFiles: [
@@ -100,7 +128,7 @@ export function verifyProductionSourceHasNoKnownBypass(
     if (source.includes("\0")) continue;
 
     if (UNSAFE_AUTH_BYPASS_PATTERN.test(source) ||
-        ANON_SERVICE_ROLE_FALLBACK_PATTERN.test(source)) {
+        hasAnonymousServiceRoleFallback(source)) {
       assertNoAuthBypassSourceMatches([filePath]);
     }
   }

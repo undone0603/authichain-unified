@@ -8,7 +8,7 @@ import {
   assertNoAuthBypassSourceMatches,
   assertOnlyMainProtected,
   assertSupabaseTarget,
-  ANON_SERVICE_ROLE_FALLBACK_PATTERN,
+  hasAnonymousServiceRoleFallback,
   PRODUCTION_SOURCE_SCAN_EXCLUDES,
   shouldScanProductionSource,
   UNSAFE_AUTH_BYPASS_PATTERN,
@@ -31,7 +31,7 @@ test("rejects known production auth-bypass flags and anonymous service-role fall
 test("the credential fallback detector handles quoted envVar access and multiline OR chains",()=>{
   const cases=[
     'const key = envVar("SUPABASE_SERVICE_ROLE_KEY") || SUPABASE_ANON_KEY;',
-    'const key = process.env.SUPABASE_SERVICE_ROLE_KEY ||\\n  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;',
+    "const key = process.env.SUPABASE_SERVICE_ROLE_KEY ||\n  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;",
     [
       "const supabaseKey =",
       "  c.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||",
@@ -40,21 +40,22 @@ test("the credential fallback detector handles quoted envVar access and multilin
       "  process.env.SUPABASE_ANON_KEY ||",
       "  c.env?.SUPABASE_SERVICE_ROLE_KEY ||",
       "  process.env.SUPABASE_SERVICE_ROLE_KEY;",
-    ].join("\\n"),
-    "const key = SUPABASE_ANON_KEY ||\\n  envVar('SUPABASE_SERVICE_ROLE_KEY');",
+    ].join("\n"),
+    "const key = SUPABASE_ANON_KEY ||\n  envVar('SUPABASE_SERVICE_ROLE_KEY');",
   ];
-  for(const source of cases) assert.equal(ANON_SERVICE_ROLE_FALLBACK_PATTERN.test(source),true,source);
+  for(const source of cases) assert.equal(hasAnonymousServiceRoleFallback(source),true,source);
 });
 
-test("the credential fallback detector does not match separate credentials or URL-presence guards",()=>{
+test("the credential fallback detector does not match separate credentials or negated presence guards",()=>{
   const safe=[
     "const service = process.env.SUPABASE_SERVICE_ROLE_KEY;",
     "const anon = process.env.SUPABASE_ANON_KEY;",
     "if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;",
     "if (!SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) return;",
+    "if (!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;",
     "const key = process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_ANON_KEY;",
   ];
-  for(const source of safe) assert.equal(ANON_SERVICE_ROLE_FALLBACK_PATTERN.test(source),false,source);
+  for(const source of safe) assert.equal(hasAnonymousServiceRoleFallback(source),false,source);
   assert.equal(UNSAFE_AUTH_BYPASS_PATTERN.test("const flag = SKIP_AUTH;"),true);
 });
 
