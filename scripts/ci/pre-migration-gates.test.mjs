@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
   assertLatestSuccessfulRun,
-  assertMainProtected,
+  assertOnlyMainProtected,
   assertSupabaseTarget,
 } from "./pre-migration-gates.mjs";
 
@@ -44,13 +44,13 @@ test("rejects wrong DB project, wrong REST project, and missing DB password",()=
   assert.throws(()=>assertSupabaseTarget({...base,dbUrl:"postgresql://postgres@db."+REF+".supabase.co:5432/postgres"}),/DB URL/);
 });
 
-test("requires main to be protected without rejecting other protected branches",()=>{
-  assert.equal(assertMainProtected([{name:"main",protected:true}]),true);
-  assert.equal(assertMainProtected([
+test("requires main to be the only protected production deployment branch",()=>{
+  assert.equal(assertOnlyMainProtected([{name:"main",protected:true}]),true);
+  assert.throws(()=>assertOnlyMainProtected([
     {name:"main",protected:true},{name:"release",protected:true},
-  ]),true);
-  assert.throws(()=>assertMainProtected([{name:"main",protected:false}]),/protected main/);
-  assert.throws(()=>assertMainProtected([{name:"release",protected:true}]),/protected main/);
+  ]),/only from protected main/);
+  assert.throws(()=>assertOnlyMainProtected([{name:"main",protected:false}]),/only from protected main/);
+  assert.throws(()=>assertOnlyMainProtected([{name:"release",protected:true}]),/only from protected main/);
 });
 
 test("requires the latest workflow run to be completed successfully",()=>{
