@@ -1,4 +1,5 @@
 import { withMcpOrigin } from "./mcp-origin";
+import { discoverMcpServers } from "./agent-beacon-routes";
 /**
  * /mcp/free — free-only sibling of /mcp for the xAI marketplace plugin
  * (AE Decision Advisor ruling B, Oct 23 2026).
@@ -26,7 +27,9 @@ export const MCP_FREE_PATH = "/mcp/free";
 export const FREE_TOOL_NAMES = [
   "verify_record",
   "dpp_readiness_check",
-  "scan_living_qr", "verify_attestation",
+  "scan_living_qr",
+  "verify_attestation",
+  "discover_agents",
 ] as const;
 
 const FREE_DESCRIPTIONS: Partial<Record<(typeof FREE_TOOL_NAMES)[number], string>> = {
@@ -34,20 +37,51 @@ const FREE_DESCRIPTIONS: Partial<Record<(typeof FREE_TOOL_NAMES)[number], string
     "Free. Scan a stored Living QR. GET https://authichain.com/qron/r/{object_id} returns AuthiChain Verification Decision v1. This host verifies the signature. A missing id is presentation_not_found. It does not inspect a physical product.",
 };
 
-export const FREE_TOOLS = TOOLS.filter(t =>
-  (FREE_TOOL_NAMES as readonly string[]).includes(t.name)
-).map(t => {
-  const d = FREE_DESCRIPTIONS[t.name as (typeof FREE_TOOL_NAMES)[number]];
-  return d ? { ...t, description: d } : t;
-});
+const BEACON_TOOL = {
+  name: "discover_agents",
+  description:
+    "Free, read-only federated agent discovery. Searches the official MCP Registry and returns the published A2A community directory/catalog locations. Registry and directory listings are discovery evidence only: this tool does not contact listed agents, perform MCP handshakes, invoke A2A tasks, verify identity, or certify capabilities.",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        description: "Optional MCP Registry search string; use at least three characters when supplied.",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 20,
+        description: "Maximum registry results to return; defaults to 10.",
+      },
+    },
+  },
+};
+
+export const FREE_TOOLS = [
+  ...TOOLS.filter(t =>
+    (FREE_TOOL_NAMES as readonly string[]).includes(t.name)
+  ).map(t => {
+    const d = FREE_DESCRIPTIONS[t.name as (typeof FREE_TOOL_NAMES)[number]];
+    return d ? { ...t, description: d } : t;
+  }),
+  BEACON_TOOL,
+];
 
 const FREE_SERVER_INFO = { name: "authichain-free", version: SERVER_VERSION };
 const FREE_INSTRUCTIONS =
   "Free AuthiChain tools. verify_record checks an Ed25519 signed provenance " +
   "record. scan_living_qr reads a stored Living QR as AuthiChain " +
   "Verification Decision v1. dpp_readiness_check scores EU Digital Product " +
-  "Passport readiness. None of these inspects a physical product, and none " +
-  "is legal advice.";
+  "Passport readiness. discover_agents searches public MCP Registry metadata " +
+  "and returns the A2A community catalog location without contacting listed " +
+  "agents. None of these inspects a physical product, and none is legal advice.";
 
 export function isMcpFreePath(pathname: string): boolean {
   const p = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
@@ -112,6 +146,20 @@ async function handleFreeRpc(
         `Tool not available on ${MCP_FREE_PATH}: ${name}. Available: ${FREE_TOOL_NAMES.join(", ")}.`,
         -32602
       );
+    }
+    if (name === "discover_agents") {
+      const args = (body.params as { arguments?: Record<string, unknown> } | undefined)
+        ?.arguments ?? {};
+      const query = typeof args.query === "string" ? args.query.trim() : "";
+      const limit = typeof args.limit === "number" ? args.limit : 10;
+      const discovery = await discoverMcpServers(query, limit);
+      return rpcResult(id, {
+        content: [
+          { type: "text", text: JSON.stringify(discovery, null, 2) },
+        ],
+        structuredContent: discovery,
+        ...(typeof discovery.error === "string" ? { isError: true } : {}),
+      });
     }
     // Delegate to the unchanged /mcp handler for identical tool behavior.
     const url = new URL(request.url);
