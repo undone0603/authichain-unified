@@ -86,8 +86,9 @@ test("release gate requires the latest manual main run to succeed at the exact S
 test("auth bypass tripwire ignores comments and test fixtures but catches active identifiers", () => {
   const root = mkdtempSync(join(tmpdir(), "authichain-gate-"));
   try {
-    mkdirSync(join(root, "src"), { recursive: true });
-    mkdirSync(join(root, "server"), { recursive: true });
+    for (const directory of ["src", "server", "workers", "worker-app", ".github/workflows", "scripts/ci"]) {
+      mkdirSync(join(root, directory), { recursive: true });
+    }
     writeFileSync(
       join(root, "src", "comment.ts"),
       "// SKIP_AUTH is prohibited; this is just a comment.\nexport const ok = true;\n"
