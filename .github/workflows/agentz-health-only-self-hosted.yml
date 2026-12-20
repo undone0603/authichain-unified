@@ -1,0 +1,95 @@
+name: AgentZ protected-origin health check (self-hosted fallback)
+
+# Manual-only fallback for the GitHub account's current hosted-runner billing lock.
+# Uses the existing dedicated self-hosted ARM64 operator runner.
+# One authenticated GET only; no checkout, permissions, deploys, or other actions.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: agentz-protected-origin-health-self-hosted
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  protected-origin-health:
+    name: Check AgentZ through the existing Claw Worker (self-hosted)
+    runs-on: [self-hosted, Linux, ARM64, authichain-ops]
+    timeout-minutes: 2
+    env:
+      CLAW_HEALTH_BEARER: ${{ secrets.AGENTZ_API_KEY || secrets.OPENCLAW_API_KEY || secrets.AGENT_SECRET }}
+    steps:
+      - name: GET authenticated downstream health
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${CLAW_HEALTH_BEARER:-}" ]; then
+            echo "::error::Missing AGENTZ_API_KEY, OPENCLAW_API_KEY, or AGENT_SECRET repository secret."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          url = "https://claw.authichain.com/health/agentz"
+          request = urllib.request.Request(
+              url,
+              method="GET",
+              headers={
+                  "Authorization": "Bearer " + os.environ["CLAW_HEALTH_BEARER"],
+                  "Accept": "application/json",
+                  "User-Agent": "authichain-agentz-health-self-hosted/1.0",
+              },
+          )
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect)
+          try:
+              with opener.open(request, timeout=15) as response:
+                  status = response.status
+                  raw = response.read(8192)
+          except urllib.error.HTTPError as exc:
+              status = exc.code
+              raw = exc.read(8192)
+          except Exception as exc:
+              print(f"FAIL: request transport error ({type(exc).__name__})")
+              sys.exit(1)
+
+          try:
+              payload = json.loads(raw.decode("utf-8"))
+          except Exception:
+              payload = {}
+
+          service = payload.get("service") if isinstance(payload, dict) else None
+          state = payload.get("state") if isinstance(payload, dict) else None
+          upstream = payload.get("upstream_status") if isinstance(payload, dict) else None
+
+          print(f"endpoint={url}")
+          print(f"http_status={status}")
+          if service is not None:
+              print(f"service={service}")
+          if state is not None:
+              print(f"state={state}")
+          if upstream is not None:
+              print(f"upstream_status={upstream}")
+
+          if status == 200 and service == "agentz" and state == "healthy" and upstream == 200:
+              print("PASS: authenticated Worker-to-AgentZ health check succeeded.")
+              sys.exit(0)
+
+          if status == 401:
+              print("FAIL: Claw Worker rejected the caller bearer (401).")
+          elif status == 503:
+              print("FAIL: Claw Worker could not verify a healthy AgentZ origin (503).")
+          else:
+              print("FAIL: response did not match the expected healthy result.")
+          sys.exit(1)
+          PY
