@@ -251,7 +251,7 @@ function hydrateX402(env?: X402Env) {
   }
 }
 
-function healthEnv(env?: X402Env): X402HealthEnv {
+export function healthEnv(env?: X402Env): X402HealthEnv {
   return {
     X402_PAY_TO: env?.X402_PAY_TO || process.env.X402_PAY_TO,
     X402_FACILITATOR_URL:
