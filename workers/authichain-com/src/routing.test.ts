@@ -38,13 +38,35 @@ test("an unknown path is a 404, not the homepage at 200", async () => {
   for (const path of [
     "/nope-xyz123",
     "/about",
-    "/book",
     "/authichain/pilots",
     "/deep/unknown",
   ]) {
     const res = await get(path);
     assert.equal(res.status, 404, `${path} should 404`);
   }
+});
+
+test("authichain.com /book is proxied to the app worker and preserves QRON attribution", async () => {
+  let forwarded: URL | null = null;
+  const env = {
+    APP_WORKER: {
+      fetch: async (request: Request) => {
+        forwarded = new URL(request.url);
+        return new Response("proxied-book-page", { status: 200 });
+      },
+    },
+  } as unknown as Env;
+  const response = await worker.fetch(
+    new Request(
+      "https://authichain.com/book?utm_source=qron_space&utm_medium=redirect&utm_campaign=qron_restore"
+    ),
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "proxied-book-page");
+  assert.equal(forwarded?.pathname, "/book");
+  assert.equal(forwarded?.searchParams.get("utm_source"), "qron_space");
+  assert.equal(forwarded?.searchParams.get("utm_campaign"), "qron_restore");
 });
 
 test("homepage Accept text/markdown states the paid offer", async () => {
