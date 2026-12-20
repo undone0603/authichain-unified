@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+/**
+ * Read-only, fail-closed production pre-migration gate.
+ *
+ * No SQL migration, D1 write, Supabase write, deployment, payment, or email is
+ * performed here. The only database command delegates to the repository's
+ * existing PGOPTIONS=default_transaction_read_only=on attestation script.
+ */
+import {spawnSync} from "node:child_process";
+import {pathToFileURL} from "node:url";
+import {assertPolicy as assertSupabaseEnvironmentPolicy} from "./verify-dpp-release-env.mjs";
+import {inspectLive, validateEndpoint} from "./verify-runtime-attestation-live.mjs";
+
+export const REPOSITORY = "undone0603/authichain-unified";
+export const SUPABASE_ENVIRONMENT = "production-supabase";
+export const WORKFLOWS = {
+  authichainCom: "deploy-authichain-com.yml",
+  authichainApp: "deploy-authichain-app.yml",
+};
+const SHA = /^[a-f0-9]{40}$/;
+const REF = /^[a-z0-9]{20}$/;
+
+function guard(ok, message) {
+  if (!ok) throw new Error("pre-migration gate: " + message);
+}
+
+export function assertSupabaseTarget({
+  dbUrl,
+  projectRef,
+  expectedRef,
+  supabaseUrl,
+  anonKey,
+}) {
+  guard(REF.test(expectedRef || "") && projectRef === expectedRef,
+    "protected Supabase project reference mismatch");
+  guard(typeof dbUrl === "string" && dbUrl.length > 0,
+    "protected production DB URL missing");
+  let db;
+  try { db = new URL(dbUrl); } catch {
+    throw new Error("pre-migration gate: production DB URL is malformed");
+  }
+  const direct = db.hostname === "db." + expectedRef + ".supabase.co" &&
+    db.username === "postgres";
+  const pooler = db.hostname.endsWith(".pooler.supabase.com") &&
+    db.username === "postgres." + expectedRef;
+  guard(["postgres:", "postgresql:"].includes(db.protocol) &&
+    (direct || pooler) && Boolean(db.password),
+    "production DB URL does not identify the protected project");
+  let api;
+  try { api = new URL(supabaseUrl); } catch {
+    throw new Error("pre-migration gate: Supabase REST URL is malformed");
+  }
+  guard(api.protocol === "https:" &&
+    api.hostname === expectedRef + ".supabase.co" &&
+    !api.port && (api.pathname === "/" || api.pathname === "") &&
+    !api.username && !api.password && !api.search && !api.hash,
+    "Supabase REST URL does not identify the protected project");
+  guard(typeof anonKey === "string" && anonKey.length > 20,
+    "Supabase public API key missing");
+  return {projectRef: expectedRef};
+}
+
+export function assertMainProtected(branches) {
+  guard(Array.isArray(branches) &&
+    branches.some(branch => branch?.name === "main" && branch.protected === true),
+    "production-supabase must be deployable from protected main");
+  return true;
+}
+
+export function assertLatestSuccessfulRun(runs, {
+  workflow,
+  currentRunId,
+  excludeCurrent = false,
+}) {
+  guard(Array.isArray(runs), workflow + " workflow run inventory unavailable");
+  const candidates = runs
+    .filter(run => run?.head_branch === "main")
+    .filter(run => !(excludeCurrent && String(run.id) === String(currentRunId)))
+    .sort((a, b) =>
+      Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
+  const latest = candidates[0];
+  guard(Boolean(latest), workflow + " has no prior main-branch release run");
+  guard(latest.status === "completed" && latest.conclusion === "success",
+    workflow + " latest main-branch run is not a completed success");
+  guard(SHA.test(latest.head_sha || ""),
+    workflow + " latest successful run has no exact commit SHA");
+  return {
+    workflow,
+    runId: latest.id,
+    runNumber: latest.run_number,
+    sha: latest.head_sha,
+    completedAt: latest.updated_at,
+  };
+}
+
+async function githubGet(path, token, fetchImpl) {
+  const response = await fetchImpl("https://api.github.com/repos/" +
+    REPOSITORY + path, {
+      method: "GET",
+      headers: {
+        Authorization: "Bearer " + token,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      redirect: "error",
+      cache: "no-store",
+    });
+  guard(response.ok, "GitHub read failed (" + response.status + ")");
+  return response.json();
+}
+
+async function readLatestWorkflowRun(file, token, fetchImpl, options = {}) {
+  const query = "?branch=main&per_page=20";
+  const body = await githubGet(
+    "/actions/workflows/" + encodeURIComponent(file) + "/runs" + query,
+    token,
+    fetchImpl,
+  );
+  return assertLatestSuccessfulRun(body.workflow_runs, {
+    workflow: file,
+    currentRunId: options.currentRunId,
+    excludeCurrent: options.excludeCurrent === true,
+  });
+}
+
+async function verifySupabaseRest({url, anonKey, fetchImpl}) {
+  const response = await fetchImpl(url.replace(/\/+$/, "") + "/rest/v1/", {
+    method: "GET",
+    headers: {
+      apikey: anonKey,
+      Authorization: "Bearer " + anonKey,
+      Accept: "application/openapi+json",
+    },
+    redirect: "error",
+    cache: "no-store",
+  });
+  // Supabase's OpenAPI root may require authentication on some configurations;
+  // 200 or 401 proves the REST route exists. A 404 is an endpoint/project error.
+  guard(response.status === 200 || response.status === 401,
+    "Supabase REST endpoint is not reachable (HTTP " + response.status + ")");
+}
+
+async function verifyEnvironmentAndBranch({token, fetchImpl}) {
+  const env = await githubGet(
+    "/environments/" + SUPABASE_ENVIRONMENT, token, fetchImpl);
+  assertSupabaseEnvironmentPolicy(env);
+  const branches = await githubGet("/branches?protected=true&per_page=100",
+    token, fetchImpl);
+  assertMainProtected(branches);
+  return true;
+}
+
+async function verifyNoAnonymousAccessAndServerConnections({
+  url, token, appSha, fetchImpl,
+}) {
+  const target = validateEndpoint(url);
+  const anonymous = await fetchImpl(target, {
+    method: "GET",
+    headers: {Accept: "application/json"},
+    redirect: "error",
+    cache: "no-store",
+  });
+  guard(anonymous.status === 401,
+    "runtime attestation endpoint did not reject anonymous access with HTTP 401");
+  await inspectLive({url: target, token, sha: appSha, fetchImpl});
+}
+
+function verifyReadOnlyDatabaseIdentity(env, execFileSync = spawnSync) {
+  const child = execFileSync("bash", [
+    "scripts/ci/verify-runtime-attestation-production.sh",
+  ], {
+    cwd: process.cwd(),
+    encoding: "utf8",
+    env: {
+      ...env,
+      EXPECTED_SUPABASE_REF: env.EXPECTED_SUPABASE_REF,
+      PGSSLMODE: "require",
+      PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=12000",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  guard(child.status === 0,
+    "read-only PostgreSQL project identity / server-role ACL check failed");
+  return true;
+}
+
+export async function runPreMigrationGates(env = process.env, fetchImpl = fetch) {
+  guard(env.REPOSITORY === REPOSITORY,
+    "unexpected repository context");
+  guard(typeof env.GITHUB_TOKEN === "string" && env.GITHUB_TOKEN.length > 0,
+    "GitHub read token unavailable");
+  guard(REF.test(env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF || "") &&
+    REF.test(env.EXPECTED_SUPABASE_REF || "") &&
+    env.EXPECTED_SUPABASE_REF === env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF,
+    "protected and independently dispatched Supabase project refs must match");
+
+  // Gate 1: exact DB/REST target, read-only PostgreSQL identity, REST 404 check.
+  assertSupabaseTarget({
+    dbUrl: env.AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL,
+    projectRef: env.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF,
+    expectedRef: env.EXPECTED_SUPABASE_REF,
+    supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL,
+    anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  });
+  verifyReadOnlyDatabaseIdentity(env);
+  await verifySupabaseRest({
+    url: env.NEXT_PUBLIC_SUPABASE_URL,
+    anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    fetchImpl,
+  });
+
+  // Gate 2: protected main only, at least one required reviewer, no admin bypass.
+  await verifyEnvironmentAndBranch({token: env.GITHUB_TOKEN, fetchImpl});
+
+  // Gate 3: the latest main release run for each Worker must be successful.
+  // The current authichain-com run is excluded because this gate runs inside it;
+  // the latest completed prior run must still be successful.
+  const [comRun, appRun] = await Promise.all([
+    readLatestWorkflowRun(WORKFLOWS.authichainCom, env.GITHUB_TOKEN,
+      fetchImpl, {currentRunId: env.GITHUB_RUN_ID, excludeCurrent: true}),
+    readLatestWorkflowRun(WORKFLOWS.authichainApp, env.GITHUB_TOKEN,
+      fetchImpl),
+  ]);
+
+  // Gate 4: anonymous caller gets 401; the operator key gets 200 and verifies
+  // both real application DB paths against the latest successful app SHA.
+  await verifyNoAnonymousAccessAndServerConnections({
+    url: env.RUNTIME_ATTESTATION_URL,
+    token: env.RUNTIME_ATTESTATION_KEY,
+    appSha: appRun.sha,
+    fetchImpl,
+  });
+
+  return {
+    status: "PRE_MIGRATION_GATES_PASSED",
+    database: "read_only_identity_and_acl_verified",
+    supabase_rest: "reachable_without_404",
+    environment: "protected_main_required_reviewers_admin_bypass_false",
+    releases: {
+      authichain_com: {run: comRun.runNumber, sha: comRun.sha},
+      authichain_app: {run: appRun.runNumber, sha: appRun.sha},
+    },
+    runtime: "anonymous_401_server_attestation_200",
+    migrations_executed: false,
+  };
+}
+
+if (process.argv[1] &&
+    import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runPreMigrationGates().then(result => {
+    console.log(JSON.stringify(result));
+  }).catch(error => {
+    console.error("::error::" + (error instanceof Error ? error.message : "pre-migration gate failed"));
+    process.exitCode = 1;
+  });
+}
