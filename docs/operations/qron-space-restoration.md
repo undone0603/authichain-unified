@@ -35,9 +35,8 @@ Do not use a registrar-level URL Redirect as a substitute for the path-aware Wor
 5. Verify /api/starmap/fulfill retains its session_id query and reaches the existing fulfillment handler.
 
 Do not declare qron.space restored until the root sales CTA and legacy route preservation have both been independently verified.
- 
+
 ## Release boundaries
 
 - This change reuses the deployed authichain-com Worker. It does not create a second Qron application or database.
-- Registrar URL forwarding is not controlled by the currently connected Cloudflare account.
-- Do not declare qron.space restored until the registrar redirect, Worker redirect, and final pricing page have all been verified.
+- Registrar forwarding has intentionally not been configured; do not enable a hostname-wide redirect until path-aware routing preserves all legacy application and payment paths.

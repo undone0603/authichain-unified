@@ -1,13 +1,13 @@
 /**
- * Qron domain restoration funnel.
+ * AuthiChain's exact-path sales entry for a future QRON domain handoff.
  *
- * The registrar/DNS provider redirects qron.space to
- * https://authichain.com/qron?src=qron_space. This route is intentionally
- * served by the existing authichain-com Worker so qron.space does not need
- * a separate application or Worker deployment.
+ * A path-aware qron.space edge route may send only the host root to
+ * https://authichain.com/qron?src=qron_space after preserving legacy app paths.
+ * Registrar forwarding is not configured by this change.
  *
- * Only GET/HEAD are redirected. Query strings are not reflected into the
- * destination; the fixed UTM values preserve source attribution safely.
+ * This handler deliberately owns only exact /qron. Other /qron/* paths remain
+ * with the application binding and dedicated Living QR verification route.
+ * Only GET/HEAD are redirected; caller query strings are never reflected.
  */
 const QRON_PATH = "/qron";
 const PRICING_DESTINATION =
