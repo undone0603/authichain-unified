@@ -42,7 +42,7 @@ export function QronMarketingHome() {
         {
           icon: <Link2 className="h-6 w-6" />,
           title: 'Estate conversion path',
-          desc: 'qron.space/generate is proxied to the AuthiChain app. That is how a stranger starts.',
+          desc: 'QRON visitors start on AuthiChain: request a 20-minute discovery call at authichain.com/qron.',
         },
       ]}
       closingLine="Generate a Living QR."
