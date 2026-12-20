@@ -3492,6 +3492,26 @@ async function handleAuthichainCom(
       destination.searchParams.set("utm_campaign", "qron_restore");
       return Response.redirect(destination.toString(), 302);
     }
+    // The booking page is served by the Next app Worker, not the
+    // edge-router SPA. Keep /api/book on the existing edge lead handler.
+    if (
+      url.hostname === "authichain.com" &&
+      (p === "/book" || p === "/book/")
+    ) {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return new Response("Method not allowed", {
+          status: 405,
+          headers: { Allow: "GET, HEAD", "Cache-Control": "no-store" },
+        });
+      }
+      if (!env.VERIFY_APP) {
+        return new Response("AuthiChain app binding unavailable", {
+          status: 503,
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+      return env.VERIFY_APP.fetch(request);
+    }
     // Private sample passports: apex host only, answered before any other
     // route so nothing downstream (sitemap, analytics, OG, caching) touches it.
     if (p.startsWith('/x/') && url.hostname === 'authichain.com') {
