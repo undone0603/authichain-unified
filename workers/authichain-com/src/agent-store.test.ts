@@ -77,6 +77,23 @@ describe("AuthiChain Agent Store", () => {
     expect(underBudget.body.status).toBe("do_not_pay_budget_below_price");
   });
 
+  it("quotes the $29 QuickCheck as payment-required without authorizing spend", async () => {
+    const { live, catalog } = await fixture();
+    const quote = quoteAgentService(
+      { service_id: "mcp.a2a.quickcheck.29", max_budget_usd: 29 },
+      catalog,
+      live
+    );
+    expect(quote.body.status).toBe("payment_required");
+    expect(quote.body.price_usd).toBe(29);
+    expect(quote.body.amount_atomic).toBe("29000000");
+    expect(quote.body.currency).toBe("USDC");
+    expect(quote.body.purchase_endpoint).toContain("/api/agent-store/quickcheck");
+    expect(quote.body.payment_authorized).toBe(false);
+    expect(quote.body.settled).toBe(false);
+    expect(quote.body.side_effects).toBe(false);
+  });
+
   it("keeps the $250 MCP/A2A review manual and non-binding", async () => {
     const { live, catalog } = await fixture();
     const quote = quoteAgentService(
