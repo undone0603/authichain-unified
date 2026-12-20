@@ -1458,3 +1458,32 @@ workflows:
       money and loop mounts. No paid APIs, no secrets, no writes. Called by
       .github/workflows/ghost-traffic.yml through agentz.workflows.runner,
       which refuses unregistered handlers outside dry-run (#2289).
+
+
+  - id: openai_mfa_message_investigation
+    title: "Investigate a submitted ChatGPT MFA claim with attributable public evidence"
+    priority: medium
+    blocks_revenue: false
+    handler: handlers.openai_mfa_message_investigation
+    type: api
+    estimated_minutes: 1
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    max_runs_per_day: 4
+    rollback_strategy: "Local JSON evidence reports and checkpoints may be deleted; no external account state is changed."
+    description: |
+      Read-only, zero-cost custom message investigation. Accepts parameters.message;
+      fetches only two fixed public OpenAI Help Center documents and AuthiChain's
+      public A2A Agent Card using unauthenticated GETs. Records exact source
+      hashes, source status, message digest, A2A skill inventory and evidence
+      gaps. Never authenticates, reads browser profiles/cookies, accesses private
+      OpenAI account records, submits A2A tasks, invokes paid tools, sends
+      messages, or changes account security. Public documentation is not
+      account-specific proof. The result must leave the actual MFA enrollment
+      state UNKNOWN unless separate authorized account-specific evidence is
+      supplied and independently reviewed.
