@@ -1,54 +1,27 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
 import App from "./App";
-import * as verifier from "../../../packages/verifier/src/index";
 
-// Mock the verifier to control outcomes
-vi.mock("../../../packages/verifier/src/index", async () => {
-  const actual = await vi.importActual("../../../packages/verifier/src/index");
-  return {
-    ...actual,
-    verifyAttestationJws: vi.fn(),
-  };
-});
-
-describe("VerifierApp", () => {
-  it("renders correctly", () => {
+describe("Open Evidence Envelope", () => {
+  it("explains the boundary between integrity and truth", () => {
     render(<App />);
-    expect(screen.getByText(/AuthiChain Verifier/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Open Evidence Envelope/i })).toBeInTheDocument();
+    expect(screen.getByText(/Integrity is not truth/i)).toBeInTheDocument();
+    expect(screen.getByText(/No account, payment, blockchain, or evidence upload required/i)).toBeInTheDocument();
   });
 
-  it("shows validation result on success", async () => {
-    const mockAttestation = { version: "0.1", attestation_id: "test" };
-    (verifier.verifyAttestationJws as any).mockResolvedValue(mockAttestation);
-
+  it("switches to the envelope checker", () => {
     render(<App />);
-    fireEvent.change(screen.getByPlaceholderText(/Paste compact JWS/i), {
-      target: { value: "valid-jws" },
-    });
-    fireEvent.click(screen.getByText(/Verify/i));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Result: VALID/i)).toBeInTheDocument();
-      expect(screen.getByText(/"attestation_id": "test"/i)).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByRole("button", { name: /Check an envelope/i }));
+    expect(screen.getByRole("heading", { name: /Check an evidence envelope/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Trusted signer fingerprint/i)).toBeInTheDocument();
   });
 
-  it("shows error on failure", async () => {
-    (verifier.verifyAttestationJws as any).mockRejectedValue(
-      new Error("Invalid signature")
-    );
-
+  it("keeps packet creation gated until a signing identity exists", () => {
     render(<App />);
-    fireEvent.change(screen.getByPlaceholderText(/Paste compact JWS/i), {
-      target: { value: "invalid-jws" },
-    });
-    fireEvent.click(screen.getByText(/Verify/i));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Result: INVALID/i)).toBeInTheDocument();
-      expect(screen.getByText(/Error: Invalid signature/i)).toBeInTheDocument();
-    });
+    expect(screen.getByRole("button", { name: /Create and download the evidence envelope/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Create a new Ed25519 key/i })).toBeInTheDocument();
   });
 });
