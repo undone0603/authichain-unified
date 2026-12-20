@@ -65,7 +65,7 @@ export const GROWTH_LOOPS: GrowthLoop[] = [
     killIf:
       "14 days after event wiring: 0 purchase_starter_succeeded from a non-founder email AND generate_view ≥ 200.",
     liveSurfaces: [
-      "https://qron.space/generate",
+      "https://authichain.com/qron",
       "https://qron.space/pricing",
       "https://authichain.com/checkout/starter",
     ],
