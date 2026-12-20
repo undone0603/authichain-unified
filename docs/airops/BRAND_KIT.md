@@ -25,7 +25,7 @@ Direct, founder-led, technical without jargon inflation. Concrete over slogans. 
 Founder-operator writing for procurement, compliance, brand protection, and developers who have to ship a scan that works.
 
 **Global writing rules:**
-- Customer CTAs use apex paths only: https://authichain.com/verify, https://authichain.com/dapp, https://qron.space/generate, https://govchain.us/onboard, https://strainchain.io/onboard. Never *.vercel.app.
+- Customer CTAs use apex paths only: https://authichain.com/verify, https://authichain.com/dapp, https://authichain.com/qron, https://govchain.us/onboard, https://strainchain.io/onboard. Never *.vercel.app.
 - Do not invent customers, certifications, revenue, partners, or scan counts.
 - Do not claim FedRAMP, SOC 2, HIPAA, or FDA authorization unless a public page states it as current.
 - Distinguish product lines. AuthiChain is the protocol. QRON is the living QR studio. StrainChain is cannabis. GovChain is government documents.
