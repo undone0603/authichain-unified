@@ -46,10 +46,10 @@ test("an unknown path is a 404, not the homepage at 200", async () => {
   }
 });
 
-test("authichain.com /book is proxied to the app worker and preserves QRON attribution", async () => {
+test("authichain.com /book is proxied directly to authichain-app and preserves QRON attribution", async () => {
   let forwarded: URL | null = null;
   const env = {
-    APP_WORKER: {
+    VERIFY_APP: {
       fetch: async (request: Request) => {
         forwarded = new URL(request.url);
         return new Response("proxied-book-page", { status: 200 });
