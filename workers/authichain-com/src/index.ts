@@ -13,6 +13,7 @@ import { handleSalesInquiry } from './routes/sales';
 import { tryHandleDppRoute } from "./dpp-routes";
 import { tryHandleAgentPresentation } from "./agent-present-page";
 import { tryHandleBotIdentity } from "./bot-identity-routes";
+import { tryHandleAgentBeacon } from "./agent-beacon-routes";
 import { tryHandleReadinessSign } from "./agentz-readiness-sign";
 import {
   tryHandleApiCheckoutEmailGate,
@@ -24,6 +25,7 @@ import {
   deliverDppCheckoutStarted,
 } from "./checkout-growth";
 import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
+import { tryHandleAgentStore } from "./agent-store";
 import { tryHandleX402Receipt } from "./x402-receipt";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
@@ -2969,6 +2971,7 @@ const dppHtml = (now: Date) => `<!DOCTYPE html>
       <a class="nav-link" href="/battery-passport">Battery example</a>
       <a class="nav-link" href="/docs">Docs</a>
       <a class="nav-link" href="/x402">Agent pay</a>
+      <a class="nav-link" href="/agent-store">Agent Store</a>
       <a class="btn btn-primary btn-sm" id="nav-dpp-cta" href="${escHtml(planPaymentLink("dpp_readiness") ?? "#hero")}">Open EU DPP Workspace — $299</a>
     </div>
   </nav>
@@ -3546,6 +3549,8 @@ async function handleAuthichainCom(
         { loc: 'https://authichain.com/docs/dpp-architecture', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/docs/examples', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/x402', freq: 'weekly', pri: '0.8' },
+        { loc: 'https://authichain.com/agent-store', freq: 'weekly', pri: '0.85' },
+        { loc: 'https://authichain.com/.well-known/ai-store.json', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/.well-known/x402', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/blog/eu-dpp-manufacturer', freq: 'weekly', pri: '0.85' },
         ...icpSeoSitemapUrls().map((loc) => ({ loc, freq: 'weekly', pri: '0.82' })),
@@ -3722,6 +3727,8 @@ async function handleAuthichainCom(
     if (agentPage) return agentPage;
     const botIdentity = tryHandleBotIdentity(request);
     if (botIdentity) return botIdentity;
+    const agentBeacon = await tryHandleAgentBeacon(request);
+    if (agentBeacon) return agentBeacon;
     // PR2 signed readiness records. Intercept before APP_PREFIXES (/api → APP_WORKER).
     const readinessSign = await tryHandleReadinessSign(request, env);
     if (readinessSign) return readinessSign;
@@ -3745,6 +3752,8 @@ async function handleAuthichainCom(
     // until RECEIPT_SIGNING_KEY + RECEIPT_SIGNING_KID + RECEIPT_JWKS_URL are set.
     const x402Receipt = await tryHandleX402Receipt(request, env);
     if (x402Receipt) return x402Receipt;
+    const agentStore = await tryHandleAgentStore(request, env);
+    if (agentStore) return agentStore;
     const x402 = await tryHandleX402(request, env, env.VERIFY_APP);
     if (x402) return x402;
     // /mcp/free: free-only sibling for the marketplace plugin (Advisor ruling B).
