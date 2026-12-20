@@ -158,13 +158,13 @@ Targets are activity quotas for learning and discovery, not forecasts or proof o
 1. **MiSC owner facts:** confirm principal place of business (not just mailing address), current employee count, and preceding fiscal-year gross revenue for the complete registered sole proprietorship across all DBAs. November's $0 AuthiChain-brand revenue statement is not a substitute for the vendor's consolidated gross revenue.
 2. **SIGMA VSS existing account:** Michigan's April 21, 2026 welcome email confirms a certified user and existing vendor record; no duplicate signup is needed. Owner must sign in read-only to verify current active/admin status and inspect profile completeness. The owner mailbox includes earlier state warnings about profile setup and private tax/payment checks; detailed tax/bank matters stay private and must be corrected only by the owner through the verified official portal/support route.
 3. **MiSC profile completion:** only after the facts are confirmed, determine whether Michigan Principal Location (AAMI) and Small Business (SMLB) apply, then select accurate NIGP commodity codes (Michigan uses NIGP, not NAICS). No changes or support communications without owner approval.
-3. **Fluence buyer qualification:** establish the finished-battery / EU economic-operator chain and a real evidence problem; route product and supplier-data questions to the documented product/supply-chain owners, then confirm the actual service buyer and budget approver.
-4. **CAPAC buyer qualification:** pick one named DACH project, resolve Eos/CAPAC/importer responsibilities, verify the current finance decision-maker, and establish a concrete evidence problem before proposing a review.
-5. Keep MIDAC, Flux Power, American Battery Solutions and Eos inbound-only. Fluence and CAPAC remain research-only; no outbound contact or proposal without exact owner approval.
-6. Continue partner research on eLake, Tridence and Tech Defenders after the immediate state-eligibility and battery-buyer gates.
-7. Qualify Michigan Electronic Recycling and High Tech Recycling only against a real exception-case problem; do not pitch duplicate routine certificates or sanitization reports.
-8. Review synthetic sample drafts, current marketplace listings and the SAM.gov route only when they offer a no-cost, scope-compatible path.
-9. Keep DPP $299/$10 inconsistency and MCP public offer omission as release-gated blockers, not marketing tasks.
+4. **Fluence buyer qualification:** establish the finished-battery / EU economic-operator chain and a real evidence problem; route product and supplier-data questions to the documented product/supply-chain owners, then confirm the actual service buyer and budget approver.
+5. **CAPAC buyer qualification:** pick one named DACH project, resolve Eos/CAPAC/importer responsibilities, verify the current finance decision-maker, and establish a concrete evidence problem before proposing a review.
+6. Keep MIDAC, Flux Power, American Battery Solutions and Eos inbound-only. Fluence and CAPAC remain research-only; no outbound contact or proposal without exact owner approval.
+7. Continue partner research on eLake, Tridence and Tech Defenders after the immediate state-eligibility and battery-buyer gates.
+8. Qualify Michigan Electronic Recycling and High Tech Recycling only against a real exception-case problem; do not pitch duplicate routine certificates or sanitization reports.
+9. Review synthetic sample drafts, current marketplace listings and the SAM.gov route only when they offer a no-cost, scope-compatible path.
+10. Keep DPP $299/$10 inconsistency and MCP public offer omission as release-gated blockers, not marketing tasks.
 
 The new [breakthrough record](AGENTZ_BREAKTHROUGH_RECORD_2026-12-19.md) records the evidence, named functional buyer candidates, unknown budget authority, and no-contact / no-change gates.
 
