@@ -18,22 +18,24 @@ Run the manual GitHub Actions workflow named **Read-only pre-migration productio
 
 ## Required protected environment values
 
-The database job reads these secrets from the protected production-supabase environment, without printing their values:
+The database job reads these secrets from the protected **production-supabase** environment, without printing their values:
 - AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL
 - AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF
 - RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER
 - RUNTIME_EXPECTED_DATABASE_NAME
 - NEXT_PUBLIC_SUPABASE_URL
 - NEXT_PUBLIC_SUPABASE_ANON_KEY
-- RUNTIME_ATTESTATION_URL
-- RUNTIME_ATTESTATION_KEY
 - AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED
 - AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256
 - AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT
 
 The dispatch input supabase_project_ref is a separate expected value, not copied from the DB URL or secret.
 
-The runtime job reads RUNTIME_ATTESTATION_URL and RUNTIME_ATTESTATION_KEY only from the protected production-cloudflare environment. The two workflow jobs remain separate because GitHub makes secrets available only from the environment attached to each job; the design does not copy the bearer key into production-supabase.
+The runtime job reads these secrets only from the protected **production-cloudflare** environment:
+- RUNTIME_ATTESTATION_URL
+- RUNTIME_ATTESTATION_KEY
+
+The two workflow jobs remain separate because GitHub makes secrets available only from the environment attached to each job; the design does not copy the bearer key into production-supabase.
 
 ## Expected present blocker
 
