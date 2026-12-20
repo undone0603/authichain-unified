@@ -511,6 +511,41 @@ async function decompressEntry(method: number, compressed: Uint8Array, expectedS
   return result;
 }
 
+function rejectAmbiguousZipExtraFields(view: DataView, start: number, length: number): void {
+  const end = start + length;
+  if (start < 0 || end > view.byteLength) throw new Error("ZIP extra field exceeds archive bounds.");
+  let cursor = start;
+  while (cursor < end) {
+    if (cursor + 4 > end) throw new Error("ZIP extra field header is truncated.");
+    const fieldId = read16(view, cursor);
+    const fieldLength = read16(view, cursor + 2);
+    if (cursor + 4 + fieldLength > end) throw new Error("ZIP extra field length is invalid.");
+    if (fieldId === 0x0001) throw new Error("ZIP64 extra fields are outside this browser-size profile.");
+    if (fieldId === 0x7075) throw new Error("ZIP Unicode path extra fields are rejected to prevent filename ambiguity.");
+    cursor += 4 + fieldLength;
+  }
+}
+
+function descriptorEnd(
+  view: DataView,
+  start: number,
+  centralOffset: number,
+  expectedCrc: number,
+  expectedCompressed: number,
+  expectedUncompressed: number
+): number {
+  const matches = (offset: number) =>
+    offset + 12 <= centralOffset &&
+    read32(view, offset) === expectedCrc &&
+    read32(view, offset + 4) === expectedCompressed &&
+    read32(view, offset + 8) === expectedUncompressed;
+  if (start + 16 <= centralOffset && read32(view, start) === 0x08074b50 && matches(start + 4)) {
+    return start + 16;
+  }
+  if (matches(start)) return start + 12;
+  throw new Error("ZIP data descriptor does not match the central directory.");
+}
+
 async function readZip(bytes: Uint8Array): Promise<Map<string, ZipInputEntry>> {
   if (bytes.length > MAX_PACK_SIZE_BYTES) throw new Error("Pack exceeds this browser tool's 100 MB file limit.");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -536,6 +571,7 @@ async function readZip(bytes: Uint8Array): Promise<Map<string, ZipInputEntry>> {
   const canonicalPaths = new Set<string>();
   let cursor = centralOffset;
   let totalUncompressed = 0;
+  const localRanges: Array<{ start: number; end: number; path: string }> = [];
 
   for (let index = 0; index < count; index += 1) {
     if (read32(view, cursor) !== 0x02014b50) throw new Error("ZIP central directory is malformed.");
@@ -553,6 +589,7 @@ async function readZip(bytes: Uint8Array): Promise<Map<string, ZipInputEntry>> {
     const localOffset = read32(view, cursor + 42);
     const centralEnd = cursor + 46 + nameLength + extraLength + commentSize;
     if (centralEnd > eocd || startDisk !== 0) throw new Error("Malformed or multi-disk ZIP entry.");
+    rejectAmbiguousZipExtraFields(view, cursor + 46 + nameLength, extraLength);
     if ((flags & 0x0001) !== 0 || (flags & 0x0040) !== 0) throw new Error("Encrypted ZIP entries are not supported.");
     if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) throw new Error("ZIP64 entry exceeds this browser-size profile.");
 
@@ -584,27 +621,61 @@ async function readZip(bytes: Uint8Array): Promise<Map<string, ZipInputEntry>> {
       if (ratio > MAX_COMPRESSION_RATIO) throw new Error("ZIP compression ratio exceeds the 100:1 safety limit.");
     }
 
-    if (read32(view, localOffset) !== 0x04034b50) throw new Error("ZIP local entry header is malformed.");
+    if (localOffset >= centralOffset || localOffset + 30 > centralOffset || read32(view, localOffset) !== 0x04034b50) {
+      throw new Error("ZIP local entry header is malformed or overlaps the central directory.");
+    }
     const localFlags = read16(view, localOffset + 6);
     const localMethod = read16(view, localOffset + 8);
+    const localCrc = read32(view, localOffset + 14);
+    const localCompressedSize = read32(view, localOffset + 18);
+    const localUncompressedSize = read32(view, localOffset + 22);
     const localNameLength = read16(view, localOffset + 26);
     const localExtraLength = read16(view, localOffset + 28);
     if (localFlags !== flags || localMethod !== method) throw new Error("ZIP local and central entry headers do not agree.");
+    rejectAmbiguousZipExtraFields(view, localOffset + 30 + localNameLength, localExtraLength);
     const localNameBytes = bytes.subarray(localOffset + 30, localOffset + 30 + localNameLength);
     let localName: string;
     try { localName = decoder.decode(localNameBytes); } catch { throw new Error("ZIP local entry name is not valid UTF-8."); }
     if (localName !== path) throw new Error("ZIP local and central entry paths do not match.");
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
     const dataEnd = dataStart + compressedSize;
-    if (dataStart < 0 || dataEnd > centralOffset || dataEnd > bytes.length) throw new Error("ZIP entry data is outside its allowed bounds.");
+    if (dataStart < localOffset + 30 || dataStart > centralOffset || dataEnd > centralOffset || dataEnd > bytes.length) {
+      throw new Error("ZIP entry data is outside its allowed bounds.");
+    }
+    const hasDescriptor = (flags & 0x0008) !== 0;
+    if (hasDescriptor) {
+      const compatibleLocalValues =
+        (localCrc === 0 || localCrc === crc) &&
+        (localCompressedSize === 0 || localCompressedSize === compressedSize) &&
+        (localUncompressedSize === 0 || localUncompressedSize === uncompressedSize);
+      if (!compatibleLocalValues) throw new Error("ZIP local header conflicts with its data descriptor.");
+    } else if (
+      localCrc !== crc ||
+      localCompressedSize !== compressedSize ||
+      localUncompressedSize !== uncompressedSize
+    ) {
+      throw new Error("ZIP local sizes or CRC do not match the central directory.");
+    }
     const compressed = bytes.subarray(dataStart, dataEnd);
     const content = isDirectory ? new Uint8Array() : await decompressEntry(method, compressed, uncompressedSize);
     if (crc32(content) !== crc) throw new Error(`ZIP CRC check failed for ${path}.`);
+    const recordEnd = hasDescriptor
+      ? descriptorEnd(view, dataEnd, centralOffset, crc, compressedSize, uncompressedSize)
+      : dataEnd;
+    localRanges.push({ start: localOffset, end: recordEnd, path });
 
     output.set(path, { path, bytes: content, directory: isDirectory, compressedSize, uncompressedSize, compressionMethod: method, crc });
     cursor = centralEnd;
   }
   if (cursor !== centralOffset + centralSize) throw new Error("ZIP central directory length is inconsistent.");
+  localRanges.sort((a, b) => a.start - b.start);
+  for (let index = 1; index < localRanges.length; index += 1) {
+    const previous = localRanges[index - 1]!;
+    const current = localRanges[index]!;
+    if (current.start < previous.end) {
+      throw new Error(`ZIP local entry regions overlap: ${previous.path} and ${current.path}.`);
+    }
+  }
   return output;
 }
 
