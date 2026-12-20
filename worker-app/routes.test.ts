@@ -69,6 +69,30 @@ describe("Cloudflare Resend outbound secret hydration", () => {
     hydrateProcessEnv({} as Parameters<typeof hydrateProcessEnv>[0]);
     expect(process.env.RESEND_API_KEY).toBeUndefined();
   });
+  it("hydrates service-role and anon Supabase bindings as separate values", () => {
+    const keys = [
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_ANON_KEY",
+    ] as const;
+    const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+    try {
+      hydrateProcessEnv({
+        SUPABASE_SERVICE_ROLE_KEY: "service-role-fixture",
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-fixture",
+      } as Parameters<typeof hydrateProcessEnv>[0]);
+      expect(process.env.SUPABASE_SERVICE_ROLE_KEY).toBe("service-role-fixture");
+      expect(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY).toBe("anon-fixture");
+      expect(process.env.SUPABASE_ANON_KEY).toBe("anon-fixture");
+    } finally {
+      for (const key of keys) {
+        const value = saved[key];
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
 
   it("hydrates the optional DPP activation key when it is bound", () => {
     delete process.env.RESEND_ACTIVATION_API_KEY;
