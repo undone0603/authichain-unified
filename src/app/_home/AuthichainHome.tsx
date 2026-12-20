@@ -48,7 +48,7 @@ export function AuthichainHome() {
         {
           icon: <QrCode className="h-6 w-6" />,
           title: "QRON Living QR",
-          desc: "Generate a signed, redirectable QR on qron.space/generate when packaging needs a scannable identity.",
+          desc: "Explore QRON on AuthiChain and request a 20-minute discovery call for scannable identity workflows.",
         },
         {
           icon: <Landmark className="h-6 w-6" />,
