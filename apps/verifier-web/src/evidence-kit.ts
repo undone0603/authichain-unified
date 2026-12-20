@@ -458,7 +458,7 @@ function readZipEntries(bytes: Uint8Array): Map<string, ParsedZipEntry> {
     diskNumber !== 0 ||
     centralDisk !== 0 ||
     entriesOnDisk !== entryCount ||
-    entryCount > MAX_EVIDENCE_FILES + 2 ||
+    entryCount > MAX_EVIDENCE_FILES + 3 ||
     centralOffset + centralSize > endOffset
   ) {
     throw new Error("The evidence kit ZIP structure is unsupported.");
