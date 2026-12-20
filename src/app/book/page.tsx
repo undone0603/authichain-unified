@@ -7,6 +7,7 @@ function BookForm() {
   const params = useSearchParams();
   const prospectId = params.get('prospect_id') ?? '';
   const campaign   = params.get('utm_campaign') ?? '';
+  const source      = params.get('utm_source') ?? '';
 
   // Anti-automation pair, both checked server-side.
   // `company_website` is a decoy: hidden from people, irresistible to the
@@ -44,6 +45,7 @@ function BookForm() {
           ...form,
           prospect_id: prospectId,
           utm_campaign: campaign,
+          utm_source: source,
           company_website: honeypot,
           elapsed_ms: renderedAt.current === null ? null : Date.now() - renderedAt.current,
         }),
