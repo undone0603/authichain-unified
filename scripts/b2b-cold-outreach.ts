@@ -136,7 +136,7 @@ const SEGMENT_FROM: Record<string, string> = {
   high_leverage: FALLBACK_FROM,
 };
 // Falls back to the built-in /book page — Calendly is optional, not required
-const CALENDLY = process.env.CALENDLY_LINK ?? "https://app.authichain.com/book";
+const CALENDLY = process.env.CALENDLY_LINK ?? "https://authichain.com/book";
 const hubspotToken =
   process.env.HUBSPOT_TOKEN || process.env.HUBSPOT_ACCESS_TOKEN;
 
