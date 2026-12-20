@@ -2180,11 +2180,13 @@ export async function setSubscriptionStatusByStripeId(
   if (shouldUseRestFallback())
     return setSubscriptionStatusRest(stripeSubscriptionId, status, cancelledAt);
   const db = await getDb();
-  if (!db) return;
-  await db
+  if (!db) return false;
+  const rows = await db
     .update(subscriptions)
     .set({ status, cancelledAt: cancelledAt ?? undefined })
-    .where(eq(subscriptions.stripeSubscriptionId, stripeSubscriptionId));
+    .where(eq(subscriptions.stripeSubscriptionId, stripeSubscriptionId))
+    .returning({ id: subscriptions.id });
+  return rows.length === 1;
 }
 
 export async function getSubscriptionByStripeSubscriptionId(
