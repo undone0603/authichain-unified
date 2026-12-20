@@ -325,7 +325,7 @@ function pricingPage(origin: PricingOrigin): PricingPage {
         p,
         isAuthichain
           ? "https://authichain.govchain.us/pricing"
-          : "https://qron.space/pricing"
+          : "https://authichain.com/pricing"
       ),
     }));
   const offers = catalogueOffers;
