@@ -2,7 +2,7 @@
 import {pathToFileURL} from "node:url";
 const SHA=/^[a-f0-9]{40}$/;
 const HASH=/^sha256:[a-f0-9]{20}$/;
-const allowedHosts=new Set(["app.authichain.com","qron.space","authichain.com"]);
+const allowedHosts=new Set(["app.authichain.com","authichain.com"]);
 export function validateEndpoint(raw) {
   const url=new URL(raw);
   if(url.protocol!=="https:" || !allowedHosts.has(url.hostname) || url.port ||
@@ -25,6 +25,10 @@ export function assertAttestationResult(body,sha){
 export async function inspectLive({url,token,sha,fetchImpl=fetch}) {
   const target=validateEndpoint(url);
   if(!token || token.length<32 || !SHA.test(sha||"")) throw Error("missing protected attestation identity");
+  // First prove the same endpoint rejects an anonymous request before
+  // supplying the operator credential. Never accept an anonymous 200.
+  const anonymous=await fetchImpl(target,{method:"GET",headers:{Accept:"application/json"},redirect:"error",cache:"no-store"});
+  if(anonymous.status!==401) throw Error("anonymous runtime attestation did not return 401");
   const response=await fetchImpl(target,{method:"GET",headers:{Authorization:"Bearer "+token,Accept:"application/json"},redirect:"error",cache:"no-store"});
   if(response.status!==200) throw Error("authenticated runtime attestation did not return 200");
   const body=await response.json();
