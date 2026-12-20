@@ -1,19 +1,23 @@
 import {test} from "node:test";
+import {createHash} from "node:crypto";
 import {spawnSync} from "node:child_process";
 import assert from "node:assert/strict";
 import {
   assertAnonymousDenied,
+  assertDispatchMatchesMain,
   assertLatestSuccessfulRun,
   assertReleaseMatchesMain,
   assertNoAuthBypassSourceMatches,
   assertOnlyMainProtected,
   assertSupabaseTarget,
+  safeDatabaseIdentityFingerprint,
   hasAnonymousServiceRoleFallback,
   PRODUCTION_SOURCE_SCAN_EXCLUDES,
   shouldScanProductionSource,
   UNSAFE_AUTH_BYPASS_PATTERN,
   verifyProductionSourceHasNoKnownBypass,
 } from "./pre-migration-gates.mjs";
+import {assertAttestationResult} from "./verify-runtime-attestation-live.mjs";
 
 const SHA="a".repeat(40);
 const REF="nhdnkzhtadfkkluiulhs";
@@ -128,7 +132,7 @@ test("the production source scan rejects the reported fallback forms in previous
         "  process.env.SUPABASE_ANON_KEY ||",
         "  c.env?.SUPABASE_SERVICE_ROLE_KEY ||",
         "  process.env.SUPABASE_SERVICE_ROLE_KEY;",
-      ].join("\\n"),
+      ].join("\n"),
     },
   ];
   for(const item of cases){
@@ -156,7 +160,7 @@ test("the production source scan fails closed when inventory or file reads fail"
 
 test("accepts a project-matched direct Supabase database URL and REST URL",()=>{
   const result=assertSupabaseTarget({
-    dbUrl:"postgresql://postgres:secret@db."+REF+".supabase.co:5432/postgres?sslmode=require",
+    dbUrl:"postgresql://postgres:secret@db."+REF+".supabase.co:5432/postgres",
     projectRef:REF,expectedRef:REF,
     supabaseUrl:"https://"+REF+".supabase.co",
     anonKey:"public-anon-key-with-enough-characters",
@@ -166,7 +170,7 @@ test("accepts a project-matched direct Supabase database URL and REST URL",()=>{
 
 test("accepts the project-matched Supabase transaction pooler URL",()=>{
   assert.doesNotThrow(()=>assertSupabaseTarget({
-    dbUrl:"postgresql://postgres."+REF+":secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require",
+    dbUrl:"postgresql://postgres."+REF+":secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres",
     projectRef:REF,expectedRef:REF,
     supabaseUrl:"https://"+REF+".supabase.co/",
     anonKey:"public-anon-key-with-enough-characters",
@@ -183,6 +187,8 @@ test("rejects wrong DB project, wrong REST project, and missing DB password",()=
   assert.throws(()=>assertSupabaseTarget({...base,expectedRef:"aaaaaaaaaaaaaaaaaaaa"}),/project reference/);
   assert.throws(()=>assertSupabaseTarget({...base,supabaseUrl:"https://wrong.supabase.co"}),/REST URL/);
   assert.throws(()=>assertSupabaseTarget({...base,dbUrl:"postgresql://postgres@db."+REF+".supabase.co:5432/postgres"}),/DB URL/);
+  assert.throws(()=>assertSupabaseTarget({...base,dbUrl:base.dbUrl+"?sslmode=disable"}),/query parameters or fragments/);
+  assert.throws(()=>assertSupabaseTarget({...base,dbUrl:base.dbUrl+"#options"}),/query parameters or fragments/);
 });
 
 test("requires main to be the only protected production deployment branch",()=>{
@@ -205,6 +211,37 @@ test("requires both Worker release SHAs to equal current protected main",()=>{
   assert.equal(assertReleaseMatchesMain(SHA,SHA,"deploy-authichain-app.yml"),true);
   assert.throws(()=>assertReleaseMatchesMain("b".repeat(40),SHA,"deploy-authichain-app.yml"),/does not match current protected main/);
   assert.throws(()=>assertReleaseMatchesMain(SHA,"", "deploy-authichain-com.yml"),/does not match current protected main/);
+});
+
+test("derives the same non-secret database fingerprint format as the runtime attestation",()=>{
+  const systemIdentifier="1234567890123456789";
+  const databaseName="postgres";
+  const expected="sha256:"+createHash("sha256")
+    .update(systemIdentifier+":"+databaseName).digest("hex").slice(0,20);
+  assert.equal(safeDatabaseIdentityFingerprint(systemIdentifier,databaseName),expected);
+  assert.throws(()=>safeDatabaseIdentityFingerprint("bad",databaseName),/identity pins are malformed/);
+});
+
+test("requires both live runtime connections to match the independent database-gate fingerprint",()=>{
+  const fingerprint="sha256:"+"b".repeat(20);
+  const body={
+    verified:true,
+    deployedVersion:SHA,
+    checkedAt:new Date().toISOString(),
+    connections:{
+      databaseUrl:{path:"postgres-js:getDb",identity:fingerprint,verified:true},
+      webhookSupabase:{path:"stripe-webhook:supabase-js",identity:fingerprint,verified:true},
+    },
+  };
+  assert.equal(assertAttestationResult(body,SHA,fingerprint),true);
+  assert.throws(()=>assertAttestationResult(body,SHA,"sha256:"+"c".repeat(20)),/fingerprints do not match/);
+  assert.throws(()=>assertAttestationResult(body,SHA),/version, identity/);
+});
+
+test("requires the dispatched SHA to equal current protected main",()=>{
+  assert.equal(assertDispatchMatchesMain(SHA,SHA),true);
+  assert.throws(()=>assertDispatchMatchesMain("b".repeat(40),SHA),/dispatch SHA/);
+  assert.throws(()=>assertDispatchMatchesMain("",SHA),/dispatch SHA/);
 });
 
 test("requires the latest workflow run to be completed successfully",()=>{
