@@ -592,7 +592,7 @@ export async function tryHandleAgentStore(
   } catch {
     return json({ error: "invalid_json" }, 400);
   }
-  const x402 = await x402Catalog(env);
+  const x402 = await x402Catalog(healthEnv(env));
   const quote = quoteAgentService(input, buildAgentStoreCatalog(x402), x402);
   return json(quote.body, quote.isError ? 400 : 200);
 }

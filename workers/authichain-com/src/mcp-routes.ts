@@ -1721,7 +1721,7 @@ async function handleRpc(
       });
     }
     if (name === "quote_service") {
-      const x402 = await x402Catalog(env);
+      const x402 = await x402Catalog(healthEnv(env));
       const quote = quoteAgentService(
         params.arguments ?? {},
         buildAgentStoreCatalog(x402),
