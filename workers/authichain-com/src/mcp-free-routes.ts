@@ -224,11 +224,12 @@ async function handleFreeRpc(
           ?.arguments ?? {};
       const query = typeof args.query === "string" ? args.query.trim() : "";
       const rawSide = typeof args.side === "string" ? args.side : "all";
-      const side =
-        rawSide === "offer" || rawSide === "want" ? rawSide : "all";
+      const side = rawSide === "offer" || rawSide === "want" ? rawSide : "all";
       const limit = typeof args.limit === "number" ? args.limit : 10;
       const discovery =
-        Number.isInteger(limit) && limit >= 1 && limit <= 20 &&
+        Number.isInteger(limit) &&
+        limit >= 1 &&
+        limit <= 20 &&
         (rawSide === "all" || rawSide === "offer" || rawSide === "want")
           ? await discoverLiveBusinessOffers(query, side, limit)
           : {

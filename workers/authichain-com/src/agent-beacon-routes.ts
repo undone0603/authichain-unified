@@ -639,7 +639,10 @@ export async function discoverLiveBusinessOffers(
   };
 }
 
-async function handleDuamiOffers(url: URL, fetcher: FetchLike): Promise<Response> {
+async function handleDuamiOffers(
+  url: URL,
+  fetcher: FetchLike
+): Promise<Response> {
   const result = await fetchDuamiIntents(url, fetcher);
   if (result.ok === false) {
     return json(result.status, {
@@ -981,9 +984,7 @@ async function renderBeaconPage(
     .slice(0, MAX_INTENT_QUERY_LENGTH);
   const offerSideRaw = url.searchParams.get("offerside") ?? "all";
   const offerSide =
-    offerSideRaw === "offer" || offerSideRaw === "want"
-      ? offerSideRaw
-      : "all";
+    offerSideRaw === "offer" || offerSideRaw === "want" ? offerSideRaw : "all";
   const offerResult = await discoverLiveBusinessOffers(
     offerQuery,
     offerSide,

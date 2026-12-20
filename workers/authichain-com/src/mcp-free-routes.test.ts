@@ -99,7 +99,10 @@ describe("/mcp/free", () => {
   it("discover_live_intents uses only the public Duami GET and exposes no write actions", async () => {
     const urls: string[] = [];
     const realFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit
+    ) => {
       const url = input instanceof URL ? input : new URL(String(input));
       urls.push(url.toString());
       expect(url.origin).toBe("https://duami.ai");
@@ -165,11 +168,7 @@ describe("/mcp/free", () => {
       return Response.json({ intents: [] });
     }) as typeof fetch;
     try {
-      for (const args of [
-        { query: "ab" },
-        { side: "buyer" },
-        { limit: 21 },
-      ]) {
+      for (const args of [{ query: "ab" }, { side: "buyer" }, { limit: 21 }]) {
         const { text } = await freeRpc({
           jsonrpc: "2.0",
           id: 22,

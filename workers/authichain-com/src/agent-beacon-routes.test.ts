@@ -463,8 +463,12 @@ describe("Agent Beacon discovery", () => {
     expect(empty?.status).toBe(200);
     expect(short?.status).toBe(200);
     expect(urls).toHaveLength(2);
-    expect(urls.every(value => value.startsWith("https://duami.ai/v1/intents"))).toBe(true);
-    expect(urls.every(value => !value.includes("registry.modelcontextprotocol.io"))).toBe(true);
+    expect(
+      urls.every(value => value.startsWith("https://duami.ai/v1/intents"))
+    ).toBe(true);
+    expect(
+      urls.every(value => !value.includes("registry.modelcontextprotocol.io"))
+    ).toBe(true);
   });
 });
 

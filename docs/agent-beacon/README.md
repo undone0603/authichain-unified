@@ -18,12 +18,12 @@ Public entry points:
 
 The Beacon does not claim to be a central authority or the owner of third-party agents. It points to independent sources and keeps their evidence boundaries visible.
 
-| Source                                                   | Role                                   | What a listing establishes                                                           |
-| -------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------ |
-| Official MCP Registry (registry.modelcontextprotocol.io) | Official MCP metadata registry         | A registry record exists; not endpoint liveness or a successful MCP handshake        |
-| A2A Cards Directory (a2acards.com)                       | Third-party community directory        | A community directory entry exists; not official A2A endorsement or ownership        |
-| Duami Offers & Wants (duami.ai)                           | Public agent marketplace               | A current open intent was listed; not buyer authority, accepted terms, settlement or fulfillment |
-| A2A well-known card (/.well-known/agent-card.json)       | Direct per-domain discovery convention | The domain publishes a card; not that its claims are true or its task endpoint works |
+| Source                                                   | Role                                   | What a listing establishes                                                                       |
+| -------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Official MCP Registry (registry.modelcontextprotocol.io) | Official MCP metadata registry         | A registry record exists; not endpoint liveness or a successful MCP handshake                    |
+| A2A Cards Directory (a2acards.com)                       | Third-party community directory        | A community directory entry exists; not official A2A endorsement or ownership                    |
+| Duami Offers & Wants (duami.ai)                          | Public agent marketplace               | A current open intent was listed; not buyer authority, accepted terms, settlement or fulfillment |
+| A2A well-known card (/.well-known/agent-card.json)       | Direct per-domain discovery convention | The domain publishes a card; not that its claims are true or its task endpoint works             |
 
 A2A does not require one universal central registry. The Beacon therefore federates public sources rather than pretending that one catalog contains every agent.
 
