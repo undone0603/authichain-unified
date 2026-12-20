@@ -89,6 +89,9 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { name, email, company, message, interest, prospect_id, utm_campaign } = body;
+    const utm_source = typeof body?.utm_source === "string"
+      ? body.utm_source.trim().slice(0, 80)
+      : null;
 
     if (!name || !email) {
       return NextResponse.json({ error: 'name and email are required' }, { status: 400 });
@@ -121,7 +124,8 @@ export async function POST(req: NextRequest) {
         message,
         interest,
         prospect_id:  prospect_id ?? null,
-        utm_campaign: utm_campaign ?? null,
+        utm_campaign: typeof utm_campaign === "string" ? utm_campaign.slice(0, 120) : null,
+        utm_source,
         booked_at:    new Date().toISOString(),
       },
       updatedAt: new Date().toISOString(),
