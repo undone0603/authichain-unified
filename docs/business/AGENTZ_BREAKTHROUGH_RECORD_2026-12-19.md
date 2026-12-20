@@ -28,21 +28,20 @@ A vendor meeting the criteria must be registered in SIGMA VSS and select the app
 **SIGMA VSS existence is now confirmed from owner mailbox evidence**
 - 2026-04-20: State SIGMA notification supplied an email-verification step.
 - 2026-04-21: State SIGMA Finance welcome states the user was a **certified user** and confirms an existing vendor record and vendor code. Exact account identifiers and the verification code are intentionally not copied into this public research record.
-- 2026-04-25: State SIGMA Finance says the EFT pre-note was **rejected because the account-number structure was not valid**.
+- 2026-04-25: State SIGMA Finance sent a banking/payment setup notification requiring private owner-side review. The detailed reason is retained only in the private source record.
 - 2026-04-27: a State procurement specialist says the vendor profile **may be missing commodity codes and business types**, which affect bid notifications and programme eligibility.
-- 2026-04-29: SIGMA Vendor Support reports an **IRS name/TIN mismatch** in the vendor record and requests correction, with W-9 / IRS EIN verification as an alternate path. No tax identifiers or bank details are reproduced here.
+- 2026-04-29: SIGMA Vendor Support sent a tax-record matching notice requiring private owner-side review and correction through the official channel. Exact tax details are retained only in the private source record.
 - 2026-08-07: DTMB sent an official phishing alert to the mailbox stating the recipient was registered in SIGMA VSS. This supports the existing vendor relationship but is not a live profile check.
-- A search of the owner mailbox found no later confirmation that the TIN mismatch, EFT pre-note, missing commodity codes or business types were corrected. Absence of a reply is not proof that no off-email correction occurred.
-- Therefore: **existing SIGMA user/vendor record — confirmed as of April 2026; current active/claimed state — not authenticated; three profile/payment setup issues — unresolved in available evidence.**
+- A search of the owner mailbox found no later confirmation that the private tax/payment checks or missing commodity codes/business types were corrected. Absence of a reply is not proof that no off-email correction occurred.
+- Therefore: **existing SIGMA user/vendor record — confirmed as of April 2026; current active/claimed state — not authenticated; profile, tax and payment setup checks require private owner review.**
 
 **Next actions**
 1. Confirm the current principal place of business from owner-side operating records, not just the IRS mailing address.
 2. Confirm current employee count and preceding fiscal-year gross receipts for the complete sole proprietorship/vendor, including every DBA. Keep source tax and financial documents private.
 3. Sign in to the existing SIGMA VSS account read-only and verify current status, administrator access, registered legal name/DBA, and whether the TIN mismatch is still present.
-4. Resolve the IRS name/TIN mismatch using only the secure owner account or the State's verified official support instructions. The April notice is historical; verify the live requirement and do not send a W-9 or EIN letter through an unverified address.
-5. Inspect the EFT profile privately. The recorded pre-note rejection is a warning, not evidence of current bank status. Any correction to routing/account data must be done directly by the owner in the official portal; never share account details in chat or repository notes.
-6. Add only accurate applicable business types (potentially AAMI and SMLB) and relevant NIGP commodity codes after reconciling the legal vendor profile.
-7. Do not create a second vendor account. If any status or correction path is unclear, contact SIGMA support using the official contact shown on the current DTMB page.
+4. Review the private tax and payment setup notifications in the owner's mailbox and confirm the live status inside the official account. Do not place tax documents, identifiers or bank details in chat or public records; contact SIGMA through the verified official channel if the portal does not provide a clear correction path.
+5. Add only accurate applicable business types (potentially AAMI and SMLB) and relevant NIGP commodity codes after reconciling the legal vendor profile.
+6. Do not create a second vendor account. If any status or correction path is unclear, contact SIGMA support using the official contact shown on the current DTMB page.
 
 **No portal sign-in, profile edits, tax submissions, bank changes, support messages or registration changes were performed.** The connected local browser has no authenticated SIGMA session available in Chat mode; the account findings above are based on direct Michigan email notices in the owner mailbox, not a live portal inspection.
 
@@ -141,7 +140,7 @@ Keep every already-contacted battery prospect inbound-only, including MIDAC, Flu
 ## 6. Current result
 
 - MiSC: likely small-business fit but conditional; owner-side records report a solo founder and $0 AuthiChain revenue as of 2026-11-22, while legal-vendor revenue across all DBAs and principal place of business still require confirmation.
-- SIGMA VSS: existing certified user/vendor record confirmed by Michigan emails in April 2026; current active/claimed state not live-checked. Profile warnings: potential missing business types/commodity codes, IRS name/TIN mismatch, and rejected EFT pre-note.
+- SIGMA VSS: existing certified user/vendor record confirmed by Michigan emails in April 2026; current active/claimed state not live-checked. State correspondence indicates profile completion and additional private tax/payment checks remain to be owner-verified.
 - Fluence: high product/timing fit; named functional owners identified, but no confirmed problem, service buyer, or budget.
 - CAPAC: high DACH project/channel fit; CEO/legal representative identified, finance role publicly advertised without a named incumbent, but no confirmed problem, service buyer, or budget.
 - Already-contacted prospects: inbound-only.
