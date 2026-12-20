@@ -1,41 +1,58 @@
-# Open Evidence Envelope
+# Open Evidence Pack
 
-A free, browser-based tool for packaging evidence with SHA-256 file hashes and a detached Ed25519 signature. It is designed for receipts, deliveries, repairs, inspections, invoices, donations, product records, and other evidence that people need to share and check.
+A free, browser-first companion for creating and checking portable Evidence Pack files for receipts, delivery records, repairs, inspections, invoices, donations, product records, reports, and other evidence that people need to share.
 
-## User promise
+The app follows the public Evidence Pack v1.0 file layout and core pack-digest rule as an **implementation preview**. It does **not** claim formal Level 1 or Level 2 conformance. The upstream specification and reference implementation are maintained separately:
 
-- No account, payment, blockchain transaction, or evidence upload endpoint.
-- File hashing, ZIP creation, signing and verification run in the browser.
-- Portable ZIP format with original files, `manifest.json`, and `manifest.sig.json`.
-- A recipient can verify file hashes and the Ed25519 signature without contacting AuthiChain.
-- The creator can export a private-key backup and reuse that signing identity.
+- Specification and vector repository: https://github.com/locktivity/evidence-pack
+- Open-source reference CLI: https://github.com/locktivity/epack
+- Project site: https://epack.dev/
 
-## Trust model — read before relying on a result
+## What this browser companion does
 
-There are two separate checks:
+- Creates `.epack` ZIP files with a root `manifest.json`, an `artifacts/` directory, embedded artifact SHA-256 digests, and a pack digest.
+- Checks the archive structure, paths, manifest shape, artifact bytes, artifact digests, and pack digest.
+- Allows the recipient to enter an expected pack digest received separately, to detect a substituted pack.
+- Checks archive path safety, including traversal, malformed UTF-8, Unicode normalization, Windows reserved names, duplicate/colliding names, special files, excessive size, and high compression ratios.
+- Processes files in the browser without an evidence upload endpoint, account, payment, or blockchain transaction.
 
-1. **Integrity:** the SHA-256 hashes of the included files match the file digests recorded in the manifest.
-2. **Signer key:** an Ed25519 signature verifies against the public key embedded in the signature record.
+The creator can add a context note. It is explicitly marked as creator-supplied information, not as an independently verified fact.
 
-A valid signature against an included key is not, by itself, proof of who controls that key. For a trusted-signer result, the recipient must compare the displayed SHA-256 fingerprint with a fingerprint obtained independently through a channel they already trust. If the fingerprint is not pinned, the verifier reports `VALID_UNPINNED_KEY`. If it does not match the recipient's expected value, the result is `KEY_FINGERPRINT_MISMATCH`.
+## What the result means
 
-Even a trusted signature and matching file hashes do **not** prove that a statement is true, that the signer is the legal owner of a real-world identity, that a physical item matches a record, or that a regulatory requirement is satisfied. The manifest's creation time comes from the creator's device clock; it is not a trusted timestamp or third-party receipt.
+A successful Level 1-style check means:
+1. The embedded files named by the manifest were found.
+2. Their sizes and SHA-256 digests match the manifest.
+3. The canonical artifact-list digest matches `pack_digest`.
+4. No archive or manifest errors detected by this browser preview were found.
 
-## Private key safety
+**This is not proof of authorship or truth.** The manifest is not signed by this browser tool. A publisher can replace the artifacts and the unsigned manifest together. Comparing the received pack digest with a value obtained through a separately trusted channel can detect that kind of replacement.
 
-The private-key backup is a separate, unencrypted JSON file. Anyone who obtains it can sign using that key. Store it in an encrypted password manager or secure offline storage. Never put it in the evidence ZIP, email it to recipients, commit it to source control, or upload it to a website. Losing the private key means losing the ability to sign with that identity.
+The manifest's `generated_at` value is based on the creator's local device clock. It is not a trusted timestamp, transparency-log receipt, or proof that the evidence existed at that time.
 
-The public-key fingerprint is not secret and should be sent separately from the ZIP when a recipient needs to pin the signer.
+## Sigstore attestations and signer identity
 
-## Limits
+If an `attestations/*.sigstore.json` file is present, the browser preview reports it as **present but not verified**. It does not pretend to validate Fulcio certificate chains, Rekor inclusion proofs, DSSE signatures, in-toto semantics, or a recipient's signer-identity policy.
 
-- Maximum 50 evidence files and 100 MB total in this initial version.
-- Current web interface is English-only.
-- Ed25519 Web Crypto support and a secure HTTPS context are required. No weaker signing fallback is used.
-- This application is a packaging and integrity utility, not an authenticity certification, forensic tool, legal opinion, or fact-checking service.
-- The hosted interface is remote code. Users handling highly sensitive evidence should review the exact source/release and use a separately reviewed offline copy.
+Use the upstream `epack` verifier for Level 2 attestation verification. Configure the identity you expect the signer to have. A cryptographically valid signature is not enough unless the verified signer identity matches the recipient's trust policy.
 
-## Run checks
+## Local processing and privacy
+
+The browser reads selected files locally to calculate digests and build the pack. This app does not upload evidence files to AuthiChain. The hosted page is still remote code delivered to your browser: users handling highly sensitive material should review the exact source and use a separately reviewed offline copy.
+
+## Browser preview limits
+
+- 500 artifacts maximum.
+- 50 MB per embedded artifact.
+- 100 MB total input and output pack size.
+- ZIP64 is not supported by this browser-size profile.
+- English-language interface.
+- No Sigstore attestation creation or verification in this interface.
+- No formal conformance claim. The official Level 1 vector suites and independent interoperability tests must pass before such a claim is made.
+
+These limits are local browser safety ceilings for this preview, not changes to the upstream specification.
+
+## Development
 
 From the repository root:
 
