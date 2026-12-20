@@ -403,6 +403,15 @@ async function runMcpQuickCheck(
           : "2025-06-18",
     };
     if (sessionId) listHeaders["Mcp-Session-Id"] = sessionId;
+    await safeFetch(
+      endpointUrl,
+      {
+        method: "POST",
+        headers: listHeaders,
+        body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      },
+      fetchImpl
+    );
     const list = await safeFetch(
       endpointUrl,
       {
@@ -896,15 +905,26 @@ async function claimAndRunDelivery(
   if ((claim.meta?.changes ?? 0) !== 1) return getOrder(db, order.order_id);
   const claimed = await getOrder(db, order.order_id);
   if (!claimed || claimed.delivery_lease_token !== leaseToken) return claimed;
-  const report = await runQuickCheck(claimed, fetchImpl);
-  const serialized = JSON.stringify(report);
-  const hash = await sha256Hex(stableJson(report));
-  await db
-    .prepare(
-      "UPDATE agent_store_quickcheck_orders SET status = 'delivered', delivery_report_json = ?, delivery_sha256 = ?, delivery_error = NULL, delivery_lease_until = NULL, delivery_lease_token = NULL, updated_at = ? WHERE order_id = ? AND status = 'delivering' AND delivery_lease_token = ?"
-    )
-    .bind(serialized, hash, new Date().toISOString(), order.order_id, leaseToken)
-    .run();
+  try {
+    const report = await runQuickCheck(claimed, fetchImpl);
+    const serialized = JSON.stringify(report);
+    const hash = await sha256Hex(stableJson(report));
+    await db
+      .prepare(
+        "UPDATE agent_store_quickcheck_orders SET status = 'delivered', delivery_report_json = ?, delivery_sha256 = ?, delivery_error = NULL, delivery_lease_until = NULL, delivery_lease_token = NULL, updated_at = ? WHERE order_id = ? AND status = 'delivering' AND delivery_lease_token = ?"
+      )
+      .bind(serialized, hash, new Date().toISOString(), order.order_id, leaseToken)
+      .run();
+  } catch (error) {
+    const reason =
+      error instanceof Error ? error.message.slice(0, 120) : "delivery_failed";
+    await db
+      .prepare(
+        "UPDATE agent_store_quickcheck_orders SET status = 'delivery_failed', delivery_error = ?, delivery_lease_until = NULL, delivery_lease_token = NULL, updated_at = ? WHERE order_id = ? AND status = 'delivering' AND delivery_lease_token = ?"
+      )
+      .bind(reason, new Date().toISOString(), order.order_id, leaseToken)
+      .run();
+  }
   return getOrder(db, order.order_id);
 }
 
@@ -982,10 +1002,22 @@ async function settleOrder(
         }
       }
     } catch {
+      const priorUse = await db
+        .prepare(
+          "SELECT order_id FROM agent_store_quickcheck_orders WHERE payment_tx_hash = ?"
+        )
+        .bind(transactionHash)
+        .first<{ order_id: string }>();
+      if (priorUse && priorUse.order_id !== orderId)
+        return json(
+          { error: "payment_transaction_already_claimed", settled: false },
+          409
+        );
       return json(
         {
-          error: "payment_seen_but_order_ledger_write_failed",
+          error: "payment_verified_but_order_ledger_write_pending",
           settled: true,
+          delivery_triggered: false,
           retry_same_order_and_transaction: true,
         },
         503
