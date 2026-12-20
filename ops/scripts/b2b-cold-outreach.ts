@@ -23,7 +23,7 @@ const supabase = createClient(
 const resend   = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 const FROM     = process.env.OUTREACH_FROM_EMAIL ?? 'hello@authichain.com';
 // Falls back to the built-in /book page — Calendly is optional, not required
-const CALENDLY = process.env.CALENDLY_LINK ?? 'https://app.authichain.com/book';
+const CALENDLY = process.env.CALENDLY_LINK ?? 'https://authichain.com/book';
 
 // ── Apollo.io people-search: find work email by name + company domain ─────────
 // Uses /v1/mixed_people/search (not /v1/people/match which requires an email).
