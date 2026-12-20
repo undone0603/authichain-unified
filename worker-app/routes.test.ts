@@ -1124,6 +1124,7 @@ describe("GET /api/generate requires the service role", () => {
   const keys = [
     "SUPABASE_URL",
     "SUPABASE_ANON_KEY",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
     "NEXT_PUBLIC_SUPABASE_URL",
     "SUPABASE_SERVICE_ROLE_KEY",
   ] as const;
@@ -1132,6 +1133,7 @@ describe("GET /api/generate requires the service role", () => {
     for (const key of keys) saved[key] = process.env[key];
     process.env.SUPABASE_URL = "https://example.supabase.co";
     process.env.SUPABASE_ANON_KEY = "anon-test";
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   });
@@ -1170,6 +1172,29 @@ describe("GET /api/generate requires the service role", () => {
     expect(String(authFetch.mock.calls[0]?.[0])).toContain(
       "example.supabase.co/auth/"
     );
+  });
+  it("never uses the service-role secret to validate a user access token", async () => {
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-only-test";
+    const authFetch = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    vi.stubGlobal("fetch", authFetch);
+    onTestFinished(() => vi.unstubAllGlobals());
+    const res = await app.request("/api/generate", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer eyJhbGciOiJub3Q",
+      },
+      body: JSON.stringify({
+        targetUrl: "https://example.com",
+        prompt: "neon",
+      }),
+    });
+    expect(res.status).toBe(401);
+    expect(authFetch).not.toHaveBeenCalled();
   });
 });
 
