@@ -579,8 +579,10 @@ export function renderAgentStorePage(catalog: AgentStoreCatalog): string {
     "<p>MCP endpoint: <code>https://authichain.com/mcp</code></p>",
     "<pre>tools: discover_services, quote_service\nPOST " +
       AGENT_STORE_QUOTE_PATH +
-      '\n{\n  "service_id": "seal.verify",\n  "tier": "verify",\n  "max_budget_usd": 0.05\n}</pre>',
-    '<p class="rule">Quotes are non-binding. A budget ceiling is not spending permission. For x402, the live 402 challenge is authoritative. Human-reviewed work requires a written scope and independently confirmed settled payment before fulfillment.</p></section>',
+      '\n{\n  "service_id": "mcp.a2a.quickcheck.29",\n  "max_budget_usd": 29\n}\n\nPOST " +
+      QUICKCHECK_ORDER_PATH +
+      '\n{\n  "protocol": "mcp",\n  "endpoint_url": "https://agent.example.org/mcp",\n  "buyer_address": "0x..."\n}</pre>',
+    '<p class="rule">QuickCheck returns HTTP 402 with an order-specific EIP-191 mandate. The buyer signs those exact terms, sends 29.00 USDC on Base, and submits the transaction hash for independent verification. Discovery and quotes do not authorize payment. This report does not invoke tools or submit A2A tasks.</p></section>',
     "<footer>AuthiChain is a brand. Service capability and payment status are reported per endpoint. A signed or paid result does not establish facts outside its stated verification scope.</footer>",
     "</main></body></html>",
   ].join("");
