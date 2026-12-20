@@ -32,6 +32,9 @@ test("rejects malformed identifiers, timestamps, and evidence classes", () => {
     (value) => { value.event_id = "alice@example.com"; },
     (value) => { value.created_at = "yesterday"; },
     (value) => { value.evidence.class = "verified"; },
+    (value) => { value.evidence.class = "independently evidenced"; },
+    (value) => { value.event_type = "witness.attested"; },
+    (value) => { value.event_type = "record.disputed"; value.evidence.class = "witnessed"; },
     (value) => { value.evidence.attestation_uri = "http://issuer.example/a"; },
     (value) => { value.evidence.attestation_digest = "sha256:abc"; },
   ]) {
