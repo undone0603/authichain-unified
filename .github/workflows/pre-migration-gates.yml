@@ -29,9 +29,9 @@ jobs:
     steps:
       - name: Pin protected main SHA
         env:
-          EXPECTED_REF: \${{ inputs.supabase_project_ref }}
-          REF: \${{ github.ref }}
-          REF_PROTECTED: \${{ github.ref_protected }}
+          EXPECTED_REF: ${{ inputs.supabase_project_ref }}
+          REF: ${{ github.ref }}
+          REF_PROTECTED: ${{ github.ref_protected }}
         run: |
           set -euo pipefail
           test "$REF" = "refs/heads/main"
@@ -42,7 +42,7 @@ jobs:
           }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           clean: true
           fetch-depth: 1
@@ -64,19 +64,19 @@ jobs:
         run: node --test scripts/ci/pre-migration-gates.test.mjs scripts/ci/verify-dpp-release-env.test.mjs
       - name: Run all four pre-migration gates
         env:
-          GITHUB_TOKEN: \${{ github.token }}
-          REPOSITORY: \${{ github.repository }}
-          GITHUB_RUN_ID: \${{ github.run_id }}
-          EXPECTED_SUPABASE_REF: \${{ inputs.supabase_project_ref }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256 }}
-          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT: \${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT }}
-          RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER: \${{ secrets.RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER }}
-          RUNTIME_EXPECTED_DATABASE_NAME: \${{ secrets.RUNTIME_EXPECTED_DATABASE_NAME }}
-          NEXT_PUBLIC_SUPABASE_URL: \${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: \${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          RUNTIME_ATTESTATION_URL: \${{ secrets.RUNTIME_ATTESTATION_URL }}
-          RUNTIME_ATTESTATION_KEY: \${{ secrets.RUNTIME_ATTESTATION_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          EXPECTED_SUPABASE_REF: ${{ inputs.supabase_project_ref }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_DB_URL }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_PROJECT_REF }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256 }}
+          AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT: ${{ secrets.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT }}
+          RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER: ${{ secrets.RUNTIME_EXPECTED_DB_SYSTEM_IDENTIFIER }}
+          RUNTIME_EXPECTED_DATABASE_NAME: ${{ secrets.RUNTIME_EXPECTED_DATABASE_NAME }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          RUNTIME_ATTESTATION_URL: ${{ secrets.RUNTIME_ATTESTATION_URL }}
+          RUNTIME_ATTESTATION_KEY: ${{ secrets.RUNTIME_ATTESTATION_KEY }}
         run: node scripts/ci/pre-migration-gates.mjs
