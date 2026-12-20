@@ -74,7 +74,7 @@ const BEACON_TOOL = {
 const LIVE_INTENTS_TOOL = {
   name: "discover_live_intents",
   description:
-    "Free, read-only discovery of open, recently active agent-side offers and requests. Uses the public Duami marketplace feed and excludes stale and mirrored listings. Results are self-published statements, not verified purchase orders, agreements, or completed work. This tool cannot bid, message, register, or transact.",
+    "Free, read-only discovery of open and currently active agent-side offers and requests. Uses the public Duami marketplace feed and excludes stale and mirrored listings. Results are self-published statements, not verified purchase orders, agreements, or completed work. This tool cannot bid, message, register, or transact.",
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
@@ -123,7 +123,7 @@ const FREE_INSTRUCTIONS =
   "Verification Decision v1. dpp_readiness_check scores EU Digital Product " +
   "Passport readiness. discover_agents searches public MCP Registry metadata " +
   "and returns the A2A community catalog location without contacting listed " +
-  "agents. discover_live_intents reads recent open agent offers and requests, " +
+  "agents. discover_live_intents reads open active agent offers and requests, " +
   "without bidding, messaging, registering or transacting. None of these " +
   "inspects a physical product, and none is legal advice.";
 
