@@ -18,7 +18,7 @@ export function assertPolicy(env, adminBypassAttestation = {}, now = new Date())
   let adminBypassEvidence = "api_verified_disabled";
   if (Object.prototype.hasOwnProperty.call(env, "can_admins_bypass")) {
     if (env.can_admins_bypass !== false)
-      throw new Error("Administrator bypass is enabled or not explicitly disabled");
+      throw new Error("Administrator bypass is enabled or not explicitly disabled for production-supabase");
   } else {
     const verifiedAt = Date.parse(adminBypassAttestation.verifiedAt || "");
     const evidenceSha256 = String(adminBypassAttestation.evidenceSha256 || "");
@@ -30,7 +30,7 @@ export function assertPolicy(env, adminBypassAttestation = {}, now = new Date())
       now.getTime() - verifiedAt > MAX_ATTESTATION_AGE_MS
     ) {
       throw new Error(
-        "Administrator bypass setting is not exposed by the environment API; a fresh protected administrator attestation and evidence SHA-256 are required"
+        "Administrator bypass setting for production-supabase is not exposed by the environment API; a fresh protected administrator attestation and evidence SHA-256 are required"
       );
     }
     adminBypassEvidence = "protected_admin_attestation";
