@@ -31,3 +31,34 @@ The default live denial intentionally changes behavior; inventory callers and
 migrate existing test fixtures in isolated CI before considering release.
 No production policy, mount, credentials or runtime changed by this draft.
 #2537 HOLD remains. Related #2677 and #2320.
+
+
+## Narrow schema-bound parameter admission
+
+The parameterless first slice above is extended only for one explicitly reviewed
+workflow: \`openai_mfa_message_investigation\`. Its exact workflow ID and handler
+must match, and its parameter object must contain only one field, \`message\`,
+with a string length from 1 to 4000 characters. The schema digest is:
+
+\`\`\`text
+fa47348760667b814f74d5a802d1d9ee157acdf74bf9e552ea11b0d9d2b04d8a
+\`\`\`
+
+A root-owned operator policy entry for this one workflow must include that
+exact digest (illustrative only; this does not provision or authorize a live
+policy):
+
+\`\`\`json
+{
+  "workflow_id": "openai_mfa_message_investigation",
+  "handler": "handlers.openai_mfa_message_investigation",
+  "parameter_schema_sha256": "fa47348760667b814f74d5a802d1d9ee157acdf74bf9e552ea11b0d9d2b04d8a"
+}
+\`\`\`
+
+All other parameterized workflows remain denied. Extra fields, empty or
+non-string messages, messages over 4000 characters, unknown workflow/handler
+pairs, malformed digests, duplicate entries, missing/expired/halted operator
+policy and a mismatched schema digest fail closed. The schema hash binds the
+parameter structure and bounds; it does not authorize access to OpenAI private
+records. No policy was written to \`/run/agentz/containment.json\` by this PR.
