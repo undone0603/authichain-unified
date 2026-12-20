@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
+  assertAnonymousDenied,
   assertLatestSuccessfulRun,
   assertReleaseMatchesMain,
   assertNoAuthBypassSourceMatches,
@@ -59,6 +60,13 @@ test("requires main to be the only protected production deployment branch",()=>{
   ]),/only from protected main/);
   assert.throws(()=>assertOnlyMainProtected([{name:"main",protected:false}]),/only from protected main/);
   assert.throws(()=>assertOnlyMainProtected([{name:"release",protected:true}]),/only from protected main/);
+});
+
+test("accepts 401 or 403 for anonymous access and rejects a public 200",()=>{
+  assert.equal(assertAnonymousDenied(401),true);
+  assert.equal(assertAnonymousDenied(403),true);
+  assert.throws(()=>assertAnonymousDenied(200),/not rejected/);
+  assert.throws(()=>assertAnonymousDenied(404),/not rejected/);
 });
 
 test("requires both Worker release SHAs to equal current protected main",()=>{
