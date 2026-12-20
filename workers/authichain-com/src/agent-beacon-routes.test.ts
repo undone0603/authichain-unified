@@ -237,7 +237,7 @@ describe("Agent Beacon A2A descriptor review", () => {
       ...validCard,
       supportedInterfaces: [
         {
-          url: "http://127.0.0.1:8787/a2a",
+          url: "https://127.0.0.1:8787/a2a",
           protocolBinding: "JSONRPC",
           protocolVersion: "1.0",
         },
