@@ -341,7 +341,7 @@ export const TOOLS = [
   {
     name: "quote_service",
     description:
-      "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
+      "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. For mcp.a2a.quickcheck.29, use the separate POST /api/agent-store/quickcheck HTTP 402 flow, sign its exact EIP-191 buyer mandate, transfer the required Base USDC, and submit the transaction hash for independent receipt verification. Human-reviewed services still require written scope acceptance and independently confirmed settled payment before work.",
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -359,6 +359,7 @@ export const TOOLS = [
             "dpp.readiness",
             "qron.scan",
             "mcp.a2a.review.250",
+            "mcp.a2a.quickcheck.29",
             "dpp.workspace",
             "qron.starter",
           ],
