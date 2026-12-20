@@ -153,15 +153,19 @@ Targets are activity quotas for learning and discovery, not forecasts or proof o
 - **Automation:** inventory shows 17 saved ChatGPT schedules: 14 paused and 3 active. The active set is daily “Advance AuthiChain recurring revenue”, hourly “Advance open-agent alliances”, and weekly “Weekly finances update”. The latest revenue run found no qualifying purchase and records that no messages, charges, or CRM changes occurred. The latest alliance run reports independent AMEP/A2A peer-project test evidence, not an AuthiChain customer or live AuthiChain integration; GIV-001 remains HOLD. The two growth prompts are heavily layered and include dated pricing/market snapshots. Schedules were inspected but not modified; no schedule was created or activated. Treat latest dated evidence as authoritative and do not inherit older stale price or prospect claims.
 - **Archived repo `authichain-protocol`:** inspected as historical source only. Its old prospect seeds and CRM TODO are not current buyer evidence. Do not copy its sample enterprise values into the real acquisition pipeline.
 
-## Next execution order
+## Next execution order — revised from 2026-12-19 breakthrough research
 
-1. Keep Motor City, Coinstore and GTS open for genuine inbound replies; no follow-up into silence.
-2. Do further source/role research on eLake, Tridence and Tech Defenders first because each has an explicit public partner/channel entry point.
-3. Qualify one or two direct ITAD accounts (Michigan Electronic Recycling and High Tech Recycling) for a real exception-case problem; do not pitch a duplicate certificate or routine sanitization report.
-4. Review and refine the three synthetic sample drafts in this branch so a buyer can see concrete deliverables without mistaking them for customer work.
-5. Review the Upwork listing for current availability and written-only acceptance only if the public page becomes accessible; no Connect spend or call.
-6. Verify MiSC eligibility and find one specific relevant SAM.gov opportunity; no registration or bid before the opportunity is credible.
-7. Keep DPP $299/$10 inconsistency and MCP public offer omission as release-gated blockers, not marketing tasks.
+1. **MiSC eligibility verification:** confirm current principal place of business, employee count and annual revenue from owner-side records. Keep eligibility conditional until all criteria are evidenced.
+2. **SIGMA VSS status check:** inspect the existing vendor record read-only for existence, active/claimed status, address, business types, commodity codes and email addresses. Do not create a duplicate account or edit fields until the existing state is understood.
+3. **Fluence buyer qualification:** establish the finished-battery / EU economic-operator chain and a real evidence problem; route product and supplier-data questions to the documented product/supply-chain owners, then confirm the actual service buyer and budget approver.
+4. **CAPAC buyer qualification:** pick one named DACH project, resolve Eos/CAPAC/importer responsibilities, verify the current finance decision-maker, and establish a concrete evidence problem before proposing a review.
+5. Keep MIDAC, Flux Power, American Battery Solutions and Eos inbound-only. Fluence and CAPAC remain research-only; no outbound contact or proposal without exact owner approval.
+6. Continue partner research on eLake, Tridence and Tech Defenders after the immediate state-eligibility and battery-buyer gates.
+7. Qualify Michigan Electronic Recycling and High Tech Recycling only against a real exception-case problem; do not pitch duplicate routine certificates or sanitization reports.
+8. Review synthetic sample drafts, current marketplace listings and the SAM.gov route only when they offer a no-cost, scope-compatible path.
+9. Keep DPP $299/$10 inconsistency and MCP public offer omission as release-gated blockers, not marketing tasks.
+
+The new [breakthrough record](AGENTZ_BREAKTHROUGH_RECORD_2026-12-19.md) records the evidence, named functional buyer candidates, unknown budget authority, and no-contact / no-change gates.
 
 **First real growth milestone remains one buyer accepting a clearly bounded $250 outcome and settling payment. The operating system is now designed to create several evidence-based chances for that event while preserving every approval, cost and trust boundary.**
 
