@@ -207,7 +207,8 @@ export default function App() {
             {verifyError && <p role="alert" style={{ color: "#9b2525" }}>{verifyError}</p>}
             {verification && (
               <div style={{ marginTop: 18, border: "1px solid #d8dee8", borderRadius: 10, padding: 16 }}>
-                <h3 style={{ margin: "0 0 10px", fontSize: 21 }}>Level 1 integrity: {verification.status}</h3>
+                <h3 style={{ margin: "0 0 10px", fontSize: 21 }}>Level 1 integrity checks: {verification.status === "VALID" ? "PASS" : "FAIL"}</h3>
+                <p><strong>Authentication:</strong> Not established by this result. The manifest is unsigned in this browser preview.</p>
                 <p><strong>Formal conformance:</strong> Not claimed. This browser preview does not run the complete official Level 1 vector suite.</p>
                 <p><strong>External digest pin:</strong> {verification.externallyPinnedDigest}</p>
                 {verification.packDigest && <p style={{ overflowWrap: "anywhere" }}><strong>Computed pack digest:</strong> <code>{verification.packDigest}</code></p>}
