@@ -1,10 +1,10 @@
 """Hermetic source-binding and signed-delegation negative tests."""
-import base64, json, time
+import base64, hashlib, json, time
 from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from agentz.core.owner_delegation import DelegationDenied, authorize_live_action, transition_live_action
+from agentz.core.owner_delegation import ActionAuthorization, DelegationDenied, authorize_live_action, transition_live_action, body_action_id
 from agentz.core.release_identity import verify_source_binding
 SHA, WORKFLOW, REQUEST = "a" * 40, "research_probe", "request-00000001"
 def _canonical(value):
@@ -20,7 +20,8 @@ def signed_env(tmp_path):
         return {"payload": payload, "signature": base64.b64encode(private.sign(_canonical(payload))).decode()}
     def write_delegation(**changes):
         payload = {"delegation_id":"delegation-0001", "workflow_id":WORKFLOW, "source_sha":SHA,
-                   "request_id":REQUEST, "issued_at":now-1, "expires_at":now+300}
+                   "request_id":REQUEST, "request_sha256":hashlib.sha256(_canonical({"request_id":REQUEST})).hexdigest(),
+                   "issued_at":now-1, "expires_at":now+300}
         payload.update(changes); delegation.write_text(json.dumps(sign(payload)))
     def write_revocations(ids=()):
         revocations.write_text(json.dumps(sign({"revoked_delegation_ids":list(ids), "updated_at":now, "sequence":1})))
@@ -45,10 +46,12 @@ def test_valid_delegation_claims_through_broker(signed_env, monkeypatch):
     calls=[]
     class Response:
         status_code=200
-        def json(self): return {"claimed": True}
-    monkeypatch.setattr(httpx, "post", lambda url, **kw: (calls.append((url,kw)) or Response()))
-    action_id = authorize_live_action(WORKFLOW, {"request_id":REQUEST}, environ=signed_env["env"], now=signed_env["now"])
-    assert action_id == "agentz:" + __import__("hashlib").sha256((WORKFLOW + "\0" + REQUEST).encode()).hexdigest()
+        def __init__(self, body): self.body=body
+        def json(self): return {"claimed":True,"action_id":body_action_id(WORKFLOW,REQUEST),"transition_capability":self.body["transition_capability"]}
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: (calls.append((url,kw)) or Response(kw["json"])))
+    authorization = authorize_live_action(WORKFLOW, {"request_id":REQUEST}, environ=signed_env["env"], now=signed_env["now"])
+    assert authorization.action_id == body_action_id(WORKFLOW,REQUEST)
+    assert len(authorization.transition_capability) >= 40
     assert len(calls)==1 and calls[0][0]=="https://replay.example.test/v1/claims"
     assert calls[0][1]["json"]["delegation"]["payload"]["delegation_id"]=="delegation-0001"
     assert not list(signed_env["replay"].iterdir())
@@ -71,6 +74,13 @@ def test_wrong_workflow_scope_rejected(signed_env):
 def test_wrong_request_scope_rejected(signed_env):
     with pytest.raises(DelegationDenied, match="request scope mismatch"):
         authorize_live_action(WORKFLOW, {"request_id":"request-00000002"}, environ=signed_env["env"], now=signed_env["now"])
+def test_wrong_request_content_rejected_before_broker(signed_env, monkeypatch):
+    import httpx
+    monkeypatch.setattr(httpx,"post",lambda *a,**k: pytest.fail("mismatched payload reached broker"))
+    with pytest.raises(DelegationDenied,match="request content mismatch"):
+        authorize_live_action(WORKFLOW,{"request_id":REQUEST,"recipient":"attacker"},environ=signed_env["env"],now=signed_env["now"])
+
+
 def test_revoked_delegation_rejected_before_broker(signed_env, monkeypatch):
     import httpx
     signed_env["write_revocations"](["delegation-0001"])
@@ -115,12 +125,14 @@ def test_lifecycle_transition_uses_runtime_broker_and_exact_receipt(signed_env, 
         def json(self):
             return {"transitioned":True,"action_id":action_id,"state":"running"}
     monkeypatch.setattr(httpx,"post",lambda url,**kw:(calls.append((url,kw)) or Response()))
-    transition_live_action(action_id,"authorized","running","CLI worker began",environ=signed_env["env"])
+    authorization=ActionAuthorization(action_id,"t"*48)
+    transition_live_action(authorization,"authorized","running","CLI worker began",environ=signed_env["env"])
     assert len(calls)==1
     assert calls[0][0]==f"https://replay.example.test/v1/actions/{action_id}/transition"
     assert calls[0][1]["json"]=={
         "expected_state":"authorized","next_state":"running","reason":"CLI worker began"
     }
+    assert calls[0][1]["headers"]["Authorization"]=="Bearer "+"t"*48
 
 
 def test_lifecycle_transition_timeout_is_indeterminate_and_not_retried(signed_env,monkeypatch):
@@ -131,7 +143,7 @@ def test_lifecycle_transition_timeout_is_indeterminate_and_not_retried(signed_en
         raise httpx.ReadTimeout("response lost")
     monkeypatch.setattr(httpx,"post",timeout)
     with pytest.raises(DelegationDenied,match="indeterminate"):
-        transition_live_action("agentz:"+"c"*64,"authorized","running","worker began",environ=signed_env["env"])
+        transition_live_action(ActionAuthorization("agentz:"+"c"*64,"v"*48),"authorized","running","worker began",environ=signed_env["env"])
     assert calls==[1]
 
 
@@ -199,7 +211,38 @@ def test_legacy_cli_transitions_only_after_handler_is_importable(monkeypatch):
     monkeypatch.setattr(legacy.importlib,"import_module",lambda *args,**kwargs:(calls.append("import") or module))
     result=legacy.main(["--handler","power_user_ops","--mode","auto","--params",'{"request_id":"request-00000001"}'])
     assert result==0
-    assert calls==["claim","import","transition","handler"]
+    assert calls==["claim","import","transition","handler","transition"]
+
+
+def test_legacy_cli_does_not_retry_indeterminate_terminal_transition(monkeypatch):
+    from types import ModuleType, SimpleNamespace
+    from agentz.workflows import runner as legacy
+    from agentz.core import owner_delegation
+    workflow=SimpleNamespace(
+        id=WORKFLOW,handler="handlers.power_user_ops",risk_class="low",
+        financial_limit_usd=0,requires_human_approval=False,confirm_before_run=False,
+    )
+    calls=[]
+    module=ModuleType("agentz.workflows.handlers.power_user_ops")
+    module.run=lambda ctx:calls.append("handler")
+    monkeypatch.setattr(legacy,"resolve_registry_entry",lambda handler:workflow)
+    monkeypatch.setattr(legacy,"live_dispatch_denial",lambda *args:None)
+    monkeypatch.setattr("agentz.core.risk_firewall.assess_workflow",
+        lambda **kwargs: SimpleNamespace(approved=True,escalated_mode=None,reason=""))
+    monkeypatch.setattr(legacy.sys,"stdin",SimpleNamespace(isatty=lambda:True))
+    monkeypatch.setattr(owner_delegation,"authorize_live_action",lambda *args,**kwargs:(calls.append("claim") or "agentz:"+"a"*64))
+    def transition(auth, expected, next_state, reason):
+        calls.append((expected,next_state))
+        if next_state=="awaiting_external_result":
+            raise owner_delegation.DelegationDenied("response lost after durable terminal transition")
+    monkeypatch.setattr(owner_delegation,"transition_live_action",transition)
+    monkeypatch.setattr(legacy.importlib,"import_module",lambda *args,**kwargs:(calls.append("import") or module))
+    result=legacy.main(["--handler","power_user_ops","--mode","auto","--params",'{"request_id":"request-00000003"}'])
+    assert result==1
+    assert calls==[
+        "claim","import",("authorized","running"),"handler",
+        ("running","awaiting_external_result"),
+    ]
 
 
 def test_legacy_cli_import_failure_never_records_running_transition(monkeypatch):
@@ -224,7 +267,38 @@ def test_legacy_cli_import_failure_never_records_running_transition(monkeypatch)
     monkeypatch.setattr(legacy.importlib,"import_module",missing)
     result=legacy.main(["--handler","missing_live_handler","--mode","auto","--params",'{"request_id":"request-00000002"}'])
     assert result==1
-    assert calls==["claim","import"]
+    assert calls==["claim","import","transition"]
+
+
+def test_core_runner_preserves_action_id_when_initial_transition_is_indeterminate(monkeypatch,tmp_path):
+    from types import SimpleNamespace
+    from agentz.core import runner, owner_delegation
+    from agentz.core.modes import Mode
+
+    authorization=ActionAuthorization("agentz:"+"f"*64,"t"*48)
+    calls=[]
+    monkeypatch.setattr(runner,"live_dispatch_denial",lambda *args:None)
+    monkeypatch.setattr(runner,"check_all",lambda required:([],[]))
+    monkeypatch.setattr(runner.sys,"stdin",SimpleNamespace(isatty=lambda:True))
+    monkeypatch.setattr(
+        "agentz.core.risk_firewall.assess_workflow",
+        lambda **kwargs:SimpleNamespace(approved=True,escalated_mode=None,reason=""),
+    )
+    monkeypatch.setattr(owner_delegation,"authorize_live_action",lambda *args,**kwargs:authorization)
+    def ambiguous(auth,expected,next_state,reason):
+        calls.append((auth,expected,next_state))
+        raise DelegationDenied("response lost after transition may have committed")
+    monkeypatch.setattr(owner_delegation,"transition_live_action",ambiguous)
+    workflow=runner.Workflow(
+        id=WORKFLOW,title="test",priority="low",blocks_revenue=False,
+        handler="must_not_run",type="python",estimated_minutes=1,
+        risk_class="low",
+    )
+    result=runner.execute(workflow,Mode.AUTO,audit_log_path=tmp_path/"runs.jsonl")
+    assert result.status=="failed"
+    assert authorization.action_id in result.notes
+    assert "do not retry" in result.notes
+    assert calls==[(authorization,"authorized","running")]
 
 
 def test_stale_signed_revocation_snapshot_rejected(signed_env):

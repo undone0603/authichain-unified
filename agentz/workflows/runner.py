@@ -178,6 +178,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         handler_module = importlib.import_module(module_path)
     except ModuleNotFoundError:
+        if action_id is not None:
+            from agentz.core.owner_delegation import DelegationDenied, transition_live_action
+            try: transition_live_action(action_id, "authorized", "denied", "CLI handler module unavailable")
+            except DelegationDenied: pass
         print(
             f"[runner] ERROR: handler module '{module_path}' not found.\n"
             f"  Available handlers live in agentz/workflows/handlers/*.py",
@@ -187,6 +191,10 @@ def main(argv: list[str] | None = None) -> int:
 
     handler_fn = getattr(handler_module, "run", None)
     if handler_fn is None:
+        if action_id is not None:
+            from agentz.core.owner_delegation import DelegationDenied, transition_live_action
+            try: transition_live_action(action_id, "authorized", "denied", "CLI handler callable missing")
+            except DelegationDenied: pass
         print(
             f"[runner] ERROR: '{module_path}' must define a run(ctx) function.",
             file=sys.stderr,
@@ -200,16 +208,44 @@ def main(argv: list[str] | None = None) -> int:
                 return _refuse("owner delegation did not produce an action identifier")
             transition_live_action(action_id, "authorized", "running", f"CLI handler {args.handler} dispatch began")
         except DelegationDenied as exc:
-            return _refuse(f"owner lifecycle gate: {exc}")
+            action_ref = getattr(action_id, "action_id", "unknown")
+            print(
+                f"[runner] Initial lifecycle transition indeterminate for action {action_ref}; "
+                f"do not retry: {exc}",
+                file=sys.stderr,
+            )
+            return 1
 
     print(f"[runner] Starting handler '{args.handler}' in mode='{mode.value}'")
     try:
         result = handler_fn(ctx)
+        if action_id is not None:
+            from agentz.core.owner_delegation import DelegationDenied, transition_live_action
+            transition_live_action(action_id, "running", "awaiting_external_result", "CLI handler returned; independent verification pending")
         print(f"[runner] Handler '{args.handler}' completed.")
         if result:
             print(f"[runner] Result: {result}")
         return 0
+    except KeyboardInterrupt:
+        if action_id is not None:
+            from agentz.core.owner_delegation import DelegationDenied, transition_live_action
+            try: transition_live_action(action_id, "running", "reconciliation_required", "CLI worker interrupted during handler execution")
+            except DelegationDenied: pass
+        raise
     except Exception as exc:  # noqa: BLE001
+        # A lost/denied lifecycle receipt is not a handler exception. The
+        # transition may already have committed, so never issue a second
+        # transition or re-run the handler to "repair" an indeterminate result.
+        if action_id is not None and type(exc).__name__ == "DelegationDenied":
+            print(
+                f"[runner] Lifecycle outcome indeterminate for action; do not retry: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        if action_id is not None:
+            from agentz.core.owner_delegation import DelegationDenied, transition_live_action
+            try: transition_live_action(action_id, "running", "permanent_failure", f"CLI handler raised {type(exc).__name__}")
+            except DelegationDenied: pass
         print(f"[runner] Handler '{args.handler}' failed: {exc}", file=sys.stderr)
         import traceback
         traceback.print_exc()

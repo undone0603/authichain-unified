@@ -120,6 +120,7 @@ def execute(
     verbose: bool = True,
     audit_log_path: Path = DEFAULT_AUDIT_LOG,
     parameters: dict[str, Any] | None = None,
+    authorization_request_sha256: str | None = None,
 ) -> RunResult:
     started = time.time()
     started_iso = datetime.now(timezone.utc).isoformat()
@@ -222,13 +223,15 @@ def execute(
 
     # Consume the owner grant and record execution start only after all
     # non-side-effect preflight and confirmation gates have passed.
+    action_authorization = None
     if mode != Mode.DRY_RUN:
         from agentz.core.owner_delegation import (
             DelegationDenied, authorize_live_action, transition_live_action,
         )
         try:
-            action_id = authorize_live_action(wf.id, parameters or {})
-            transition_live_action(action_id, "authorized", "running", f"workflow {wf.id} dispatch began")
+            action_authorization = authorize_live_action(
+                wf.id, parameters or {}, request_sha256=authorization_request_sha256
+            )
         except DelegationDenied as exc:
             return RunResult(
                 workflow_id=wf.id, status="blocked", started_at=started_iso,
@@ -236,6 +239,33 @@ def execute(
                 duration_s=time.time() - started,
                 notes=f"owner delegation gate: {exc}",
             )
+        try:
+            transition_live_action(
+                action_authorization, "authorized", "running",
+                f"workflow {wf.id} dispatch began",
+            )
+        except DelegationDenied as exc:
+            # The claim has committed. The transition may also have committed
+            # despite a lost response, so retain the action ID and stop without
+            # attempting a compensating transition or invoking the handler.
+            return RunResult(
+                workflow_id=wf.id, status="failed", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started,
+                notes=(
+                    "owner lifecycle start transition indeterminate for action "
+                    f"{action_authorization.action_id}; do not retry: {exc}"
+                ),
+            )
+
+    def record_action(next_state: str, reason: str):
+        if action_authorization is None:
+            return None
+        try:
+            transition_live_action(action_authorization, "running", next_state, reason)
+        except DelegationDenied as exc:
+            return exc
+        return None
 
     print(f"\n[{wf.priority.upper()}] {wf.id} : {wf.title}")
     print(f"   mode={effective_mode.value}  type={wf.type}  est={wf.estimated_minutes}min")
@@ -270,11 +300,13 @@ def execute(
 
     blocked = containment_block()
     if blocked is not None:
+        record_action("blocked", "runtime containment blocked dispatch")
         return blocked
 
     try:
         module = importlib.import_module(f"agentz.workflows.{wf.handler}")
     except ImportError as e:
+        record_action("permanent_failure", f"handler import failed: {e}")
         return RunResult(
             workflow_id=wf.id,
             status="failed",
@@ -285,6 +317,7 @@ def execute(
         )
 
     if not hasattr(module, "run"):
+        record_action("permanent_failure", f"handler {wf.handler} has no run(ctx) function")
         return RunResult(
             workflow_id=wf.id,
             status="failed",
@@ -300,6 +333,7 @@ def execute(
     while attempts < max_attempts:
         blocked = containment_block()
         if blocked is not None:
+            record_action("blocked", "runtime containment blocked handler execution")
             return blocked
         attempts += 1
         try:
@@ -323,10 +357,23 @@ def execute(
                 token_usage=token_usage,
                 cost_usd=cost_usd,
             )
+            terminal_state = "awaiting_external_result" if res.status == "ok" else "blocked" if res.status in {"blocked", "skipped"} else "permanent_failure"
+            transition_error = record_action(
+                terminal_state,
+                "handler returned; independent verification pending" if terminal_state == "awaiting_external_result" else f"handler returned status {res.status}",
+            )
+            if transition_error is not None:
+                return RunResult(
+                    workflow_id=wf.id, status="failed", started_at=started_iso,
+                    finished_at=datetime.now(timezone.utc).isoformat(),
+                    duration_s=time.time() - started,
+                    error=f"lifecycle outcome indeterminate; do not retry action: {transition_error}",
+                )
             if res.status == "ok":
                 _trigger_notifications(wf, "Completed", f"Workflow {wf.id} finished successfully.\nNotes: {notes}")
             return res
         except KeyboardInterrupt:
+            record_action("reconciliation_required", "worker interrupted during handler execution")
             raise
         except Exception as e:
             if attempts < max_attempts:
@@ -342,6 +389,9 @@ def execute(
                 duration_s=time.time() - started,
                 error=f"{type(e).__name__}: {e}\n{traceback.format_exc()}",
             )
+            transition_error = record_action("permanent_failure", f"{type(e).__name__}: handler failed after retries")
+            if transition_error is not None:
+                res.error = (res.error or "") + f"\nlifecycle outcome indeterminate: {transition_error}"
             _trigger_notifications(wf, "Failed", f"Workflow {wf.id} failed.\nError: {e}")
             return res
 

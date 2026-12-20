@@ -18,6 +18,16 @@ The broker runtime role is a dedicated `NOINHERIT`-isolated login with EXECUTE o
 
 The broker process is the cryptographic verification boundary for the owner's Ed25519 delegation and revocation envelopes. The database function independently enforces expiry, revocation sequence/hash, one-shot use, action binding, and atomic state transition, but it does not implement Ed25519 verification inside PostgreSQL. Therefore the broker runtime DB credential must remain confined to the broker process; it must never be placed in AgentZ or exposed to `service_role`. A compromised broker credential could call the narrow function with forged normalized claims, so independent credential custody and rotation remain required.
 
+## Request-content and lifecycle capability binding
+
+An owner-signed delegation now includes request_sha256 in addition to its workflow, source, request ID and validity interval. For HTTP operations, the digest commits the uppercase method, exact route path, query string, and SHA-256 of the exact raw request-body bytes. For direct CLI/core workflow calls, it commits the canonical JSON encoding of the parameter mapping. Changing an API payload, endpoint, method, or query therefore invalidates the owner grant even when the request ID and operation name are unchanged.
+
+At claim time, the runtime creates a fresh 256-bit random transition capability and sends only its SHA-256 binding in the same atomic request that consumes the owner grant. The broker returns that capability only after the claim/action transaction commits. PostgreSQL stores the capability digest alongside the exact action ID; it never stores the bearer value. The transition endpoint no longer accepts the shared runtime bearer as authority to mutate arbitrary action IDs. It requires the per-action capability, and the SECURITY DEFINER transition function checks that its digest matches the claim for the action being changed. A capability for action A cannot transition action B.
+
+After a handler returns, AgentZ records awaiting_external_result; it does not self-certify succeeded. Handler failure, API error, exception, or interruption is recorded as a failure/reconciliation outcome, with uncertain API side effects sent to reconciliation_required. The only path to succeeded remains a separately accepted independent-verifier receipt.
+
+The owner must compute and sign the exact request digest before issuing a delegation. Capability values are transient runtime material; only their hashes belong in the ledger. No request grant, capability, or lifecycle event is produced by this documentation.
+
 ## Rollout gates
 
 - Apply `supabase/migrations/20261212190000_agentz_atomic_action_authorization.sql` only after review and only to the same database as `founder_exit_actions`. Before enabling runtime claims, bootstrap the current complete owner-signed revocation snapshot once with `expected_sequence=0` (snapshot sequence may be zero or higher; sequence zero is valid only with an empty revoked-ID set); the database permits this only while the store is pristine. Thereafter every update must advance exactly one sequence. If the owner snapshot is incremental rather than complete, replay the signed history in order instead of using the bootstrap jump.
