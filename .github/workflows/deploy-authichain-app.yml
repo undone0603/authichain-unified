@@ -377,14 +377,9 @@ jobs:
           RUNTIME_ATTESTATION_URL: ${{ secrets.RUNTIME_ATTESTATION_URL }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: node scripts/ci/verify-runtime-attestation-live.mjs
-      - name: Live GET checks (qron.space)
-        run: |
-          set -euo pipefail
-          for u in https://qron.space/ https://qron.space/generate; do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$u")"
-            echo "$u -> $code"
-            if [ "$code" != "200" ]; then echo "::error::$u returned $code"; exit 1; fi
-          done
+      # qron.space is not this Worker’s deployment boundary. Its domain is
+      # parked and is not present in the connected Cloudflare account; validate
+      # the app’s authenticated dual-database attestation above instead.
       - name: Live GET check (authichain.com/checkout/starter)
         run: |
           set -euo pipefail
