@@ -125,3 +125,19 @@ test("formal JSON Schema declares the same protocol and event vocabulary", async
   assert.deepEqual(schema.properties.event_type.enum, federationConstants.EVENT_TYPES);
   assert.deepEqual(schema.properties.evidence.properties.class.enum, federationConstants.EVIDENCE_CLASSES);
 });
+
+test("formal JSON Schema preserves runtime event/evidence-class invariants", async () => {
+  const schemaPath = new URL("../schema/envelope-0.1.schema.json", import.meta.url);
+  const schema = JSON.parse(await readFile(schemaPath, "utf8"));
+  const actual = Object.fromEntries(schema.allOf.map((rule) => [
+    rule.if.properties.event_type.const,
+    rule.then.properties.evidence.properties.class.const,
+  ]));
+  assert.deepEqual(actual, {
+    "action.reported": "self-reported",
+    "witness.attested": "witnessed",
+    "record.disputed": "disputed",
+    "consent.withdrawn": "withdrawn",
+    "intention.defined": "self-reported",
+  });
+});
