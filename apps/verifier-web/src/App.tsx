@@ -118,12 +118,17 @@ export default function App() {
       setVerifyError("Choose an .epack file to check.");
       return;
     }
+    const pin = expectedDigest.trim().toLowerCase();
+    if (pin && !/^(?:sha256:)?[a-f0-9]{64}$/.test(pin)) {
+      setVerifyError("The expected digest must be 64 hexadecimal characters, optionally prefixed with sha256:.");
+      return;
+    }
     setChecking(true);
     try {
       const result = await verifyEvidencePack(
         await verifyFile.arrayBuffer(),
         verifyFile.name,
-        expectedDigest
+        pin
       );
       setVerification(result);
     } catch (error) {
@@ -133,7 +138,7 @@ export default function App() {
     }
   };
 
-  const limits = `${MAX_ARTIFACT_COUNT} artifacts maximum · ${Math.round(MAX_ARTIFACT_SIZE_BYTES / 1024 / 1024)} MB per artifact · ${Math.round(MAX_PACK_SIZE_BYTES / 1024 / 1024)} MB total in this browser tool`;
+  const limits = `${MAX_ARTIFACT_COUNT} artifacts maximum (including an optional context note) · ${Math.round(MAX_ARTIFACT_SIZE_BYTES / 1024 / 1024)} MB per artifact · ${Math.round(MAX_PACK_SIZE_BYTES / 1024 / 1024)} MB total in this browser tool`;
 
   return (
     <main style={{ minHeight: "100vh", background: "#f3f6fa", color: "#142c45", fontFamily: "system-ui, sans-serif" }}>
@@ -195,7 +200,7 @@ export default function App() {
           <section style={panel}>
             <h2 style={{ fontSize: 23, marginTop: 0 }}>Check an Evidence Pack</h2>
             <div style={field}>
-              <label><strong>Evidence Pack (.epack)</strong><input type="file" accept=".epack,.zip,application/zip" onChange={(event) => { setVerifyFile(event.target.files?.[0] ?? null); setVerification(null); setVerifyError(""); }} /></label>
+              <label><strong>Evidence Pack (.epack)</strong><input type="file" accept=".epack" onChange={(event) => { setVerifyFile(event.target.files?.[0] ?? null); setVerification(null); setVerifyError(""); }} /></label>
             </div>
             <div style={field}>
               <label><strong>Expected pack digest (optional, recommended when received from someone else)</strong>
