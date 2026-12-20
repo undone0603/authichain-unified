@@ -85,3 +85,125 @@ def test_dry_run_is_unchanged(monkeypatch):
         raise AssertionError("dry-run does not read live policy")
     monkeypatch.setattr(containment, "_read_operator_policy", forbidden)
     assert containment.live_dispatch_denial(workflow(), "dry-run", None) is None
+
+
+def mfa_workflow(**changes):
+    data = dict(
+        id="openai_mfa_message_investigation",
+        handler="handlers.openai_mfa_message_investigation",
+        risk_class="low",
+        reputational_impact="low",
+        financial_limit_usd=0,
+        requires_human_approval=False,
+        confirm_before_run=False,
+        context_fetcher=None,
+        notifications={},
+    )
+    data.update(changes)
+    return workflow(**data)
+
+
+def mfa_policy(*, digest=containment.OPENAI_MFA_MESSAGE_SCHEMA_SHA256):
+    row = {
+        "workflow_id": "openai_mfa_message_investigation",
+        "handler": "handlers.openai_mfa_message_investigation",
+        "parameter_schema_sha256": digest,
+    }
+    return policy(expires_at=2_000_000_000, allowed=[row])
+
+
+def test_exact_parameterized_workflow_requires_matching_operator_schema(monkeypatch):
+    monkeypatch.setattr(containment, "_read_operator_policy", mfa_policy)
+    result = containment.live_dispatch_denial(
+        mfa_workflow(), "auto", {"message": "Prove MFA disabled"}
+    )
+    assert result is None
+
+
+def test_parameterized_workflow_denied_without_schema_hash(monkeypatch):
+    monkeypatch.setattr(containment, "_read_operator_policy", lambda: policy(
+        expires_at=2_000_000_000,
+        allowed=[{
+            "workflow_id": "openai_mfa_message_investigation",
+            "handler": "handlers.openai_mfa_message_investigation",
+        }],
+    ))
+    result = containment.live_dispatch_denial(
+        mfa_workflow(), "auto", {"message": "Prove MFA disabled"}
+    )
+    assert result == "workflow parameters not admitted by containment policy"
+
+
+@pytest.mark.parametrize("parameters", [
+    {"message": ""},
+    {"message": "x" * 4001},
+    {"message": 123},
+    {"message": "ok", "extra": "not allowed"},
+    ["Prove MFA disabled"],
+    "Prove MFA disabled",
+])
+def test_parameterized_workflow_rejects_values_outside_schema(monkeypatch, parameters):
+    monkeypatch.setattr(containment, "_read_operator_policy", mfa_policy)
+    assert containment.live_dispatch_denial(
+        mfa_workflow(), "auto", parameters
+    ) == "workflow parameters exceed admitted schema"
+
+
+def test_other_workflow_cannot_reuse_mfa_parameter_schema(monkeypatch):
+    monkeypatch.setattr(containment, "_read_operator_policy", mfa_policy)
+    other = workflow(id="other", handler="handlers.other", risk_class="low",
+                     reputational_impact="low", financial_limit_usd=0)
+    assert containment.live_dispatch_denial(
+        other, "auto", {"message": "Prove MFA disabled"}
+    ) == "workflow parameters exceed admitted schema"
+
+
+def test_operator_schema_digest_mismatch_fails_closed():
+    result = containment.evaluate_policy(
+        mfa_policy(digest="0" * 64),
+        "openai_mfa_message_investigation",
+        "handlers.openai_mfa_message_investigation",
+        now=1_900_000_000,
+        parameter_schema_sha256=containment.OPENAI_MFA_MESSAGE_SCHEMA_SHA256,
+    )
+    assert result == "workflow parameters not admitted by containment policy"
+
+
+def test_invalid_parameter_schema_digest_fails_closed():
+    invalid = mfa_policy(digest="not-a-hash")
+    result = containment.evaluate_policy(
+        invalid,
+        "openai_mfa_message_investigation",
+        "handlers.openai_mfa_message_investigation",
+        now=1_900_000_000,
+        parameter_schema_sha256=containment.OPENAI_MFA_MESSAGE_SCHEMA_SHA256,
+    )
+    assert result == "invalid containment parameter schema digest"
+
+
+def test_duplicate_workflow_entries_still_fail_with_parameter_schema():
+    duplicate = mfa_policy()["allowed"] * 2
+    result = containment.evaluate_policy(
+        policy(expires_at=2_000_000_000, allowed=duplicate),
+        "openai_mfa_message_investigation",
+        "handlers.openai_mfa_message_investigation",
+        now=1_900_000_000,
+        parameter_schema_sha256=containment.OPENAI_MFA_MESSAGE_SCHEMA_SHA256,
+    )
+    assert result == "duplicate containment allowlist entry"
+
+
+def test_parameterized_runner_still_blocks_before_import_when_policy_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(containment, "_read_operator_policy", lambda: (_ for _ in ()).throw(FileNotFoundError()))
+    monkeypatch.setattr(runner, "check_all", Mock(side_effect=AssertionError("must not preflight")))
+    importer = Mock(side_effect=AssertionError("must not import"))
+    monkeypatch.setattr(runner.importlib, "import_module", importer)
+    result = runner.execute(
+        mfa_workflow(),
+        Mode.AUTO,
+        audit_log_path=tmp_path / "audit",
+        parameters={"message": "Prove MFA disabled"},
+    )
+    assert result.status == "blocked"
+    assert "policy unavailable" in result.notes
+    importer.assert_not_called()
