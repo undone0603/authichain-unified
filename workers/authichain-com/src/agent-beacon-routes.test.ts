@@ -276,6 +276,7 @@ describe("Agent Beacon discovery", () => {
     expect(body.intents[0].private).toBeUndefined();
     expect(body.intents[0].payload).toBeUndefined();
     expect(body.intents[0].location).toBeUndefined();
+    expect(body.intents[0].owner.operator).toBeUndefined();
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
