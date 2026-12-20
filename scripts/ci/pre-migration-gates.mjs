@@ -49,12 +49,16 @@ export function hasAnonymousServiceRoleFallback(source) {
   if (typeof source !== "string" || !source) return false;
   for (const statement of source.split(";")) {
     const operands = statement.split(/\|\||\?\?/);
-    let hasServiceRole = false;
-    let hasAnonymous = false;
+    let serviceRoleSeen = false;
+    let anonymousSeen = false;
     for (const operand of operands) {
-      hasServiceRole ||= hasPositiveCredentialAccess(operand, SERVICE_ROLE_KEY_ACCESS);
-      hasAnonymous ||= hasPositiveCredentialAccess(operand, ANON_KEY_ACCESS);
-      if (hasServiceRole && hasAnonymous) return true;
+      const serviceRoleHere = hasPositiveCredentialAccess(operand, SERVICE_ROLE_KEY_ACCESS);
+      const anonymousHere = hasPositiveCredentialAccess(operand, ANON_KEY_ACCESS);
+      // A fallback requires credentials to be alternative operands of ||/??.
+      // Both keys in one operand (including an && guard) are not a fallback.
+      if ((serviceRoleHere && anonymousSeen) || (anonymousHere && serviceRoleSeen)) return true;
+      serviceRoleSeen ||= serviceRoleHere;
+      anonymousSeen ||= anonymousHere;
     }
   }
   return false;

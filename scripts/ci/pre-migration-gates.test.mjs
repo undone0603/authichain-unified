@@ -101,7 +101,7 @@ test("the production source scan inventories tracked files once and inspects all
     assert.equal(command,"git");
     assert.deepEqual(args,["ls-files","-z"]);
     assert.equal(options.encoding,"utf8");
-    return {status:0,stdout:tracked.join("\\0")+"\\0",stderr:""};
+    return {status:0,stdout:tracked.join("\0")+"\0",stderr:""};
   };
   const readFileImpl=(path,encoding)=>{
     assert.equal(encoding,"utf8");
@@ -132,7 +132,7 @@ test("the production source scan rejects the reported fallback forms in previous
     },
   ];
   for(const item of cases){
-    const execImpl=()=>({status:0,stdout:item.path+"\\0",stderr:""});
+    const execImpl=()=>({status:0,stdout:item.path+"\0",stderr:""});
     const readFileImpl=()=>item.source;
     assert.throws(
       ()=>verifyProductionSourceHasNoKnownBypass(execImpl,readFileImpl),
@@ -147,7 +147,7 @@ test("the production source scan fails closed when inventory or file reads fail"
     ()=>verifyProductionSourceHasNoKnownBypass(()=>({status:128,stdout:"",stderr:"git failed"}),()=> ""),
     /could not be completed/,
   );
-  const execImpl=()=>({status:0,stdout:"worker-app/index.ts\\0",stderr:""});
+  const execImpl=()=>({status:0,stdout:"worker-app/index.ts\0",stderr:""});
   assert.throws(
     ()=>verifyProductionSourceHasNoKnownBypass(execImpl,()=>{throw new Error("read failed");}),
     /could not be completed/,
