@@ -133,6 +133,8 @@ describe("Evidence Pack v1 browser companion", () => {
     expect(validateEvidencePackPath("artifacts/../secret.txt")).toBe("invalid_segment");
     expect(validateEvidencePackPath("artifacts/CON.txt")).toBe("reserved_name");
     expect(validateEvidencePackPath("artifacts/file\\name.txt")).toBe("invalid_character");
+    expect(validateEvidencePackPath("artifacts/receipt:stream.txt")).toBe("invalid_character");
+    expect(validateEvidencePackPath("artifacts/receipt?.txt")).toBe("invalid_character");
     expect(validateEvidencePackPath("artifacts/cafe\u0301.txt")).toBe("not_nfc");
     expect(validateEvidencePackPath("artifacts/receipt.txt")).toBeNull();
   });
