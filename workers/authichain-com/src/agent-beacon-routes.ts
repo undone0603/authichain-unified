@@ -170,7 +170,9 @@ function safeExternalHttpsUrl(value: unknown): string | null {
       hostname === "localhost" ||
       hostname.endsWith(".localhost") ||
       hostname.endsWith(".local") ||
-      hostname.endsWith(".internal")
+      hostname.endsWith(".internal") ||
+      /^[0-9.]+$/.test(hostname) ||
+      hostname.startsWith("[")
     ) {
       return null;
     }
@@ -582,7 +584,7 @@ export async function tryHandleAgentBeacon(
     }
     if (request.method === "HEAD") {
       return new Response(null, {
-        headers: { ...API_HEADERS, "Content-Length": "0" },
+        headers: API_HEADERS,
       });
     }
     return json(200, BEACON_DESCRIPTOR);
