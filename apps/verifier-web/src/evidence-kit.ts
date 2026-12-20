@@ -379,6 +379,11 @@ function validateManifest(value: unknown): EvidencePackManifest {
   return value as EvidencePackManifest;
 }
 
+export function validateEvidencePackManifestJSON(text: string): EvidencePackManifest {
+  assertStrictJson(text);
+  return validateManifest(JSON.parse(text) as unknown);
+}
+
 function safeFileName(value: string): string {
   let result = value.normalize("NFC")
     .replace(/[\\/]/g, "_")
@@ -635,14 +640,29 @@ export async function createEvidencePack(
   metadata: EvidencePackMetadata,
   createdAt = new Date()
 ): Promise<CreatedEvidencePack> {
-  if (selectedFiles.length === 0) throw new Error("Choose at least one evidence file.");
-  if (selectedFiles.length > MAX_ARTIFACT_COUNT) throw new Error(`Choose no more than ${MAX_ARTIFACT_COUNT} files.`);
+  const noteLines = [
+    metadata.title.trim() ? `Title: ${metadata.title.trim()}` : "",
+    metadata.subject.trim() ? `Subject/reference: ${metadata.subject.trim()}` : "",
+    metadata.description.trim() ? `Creator-supplied context (not independently verified):\n${metadata.description.trim()}` : "",
+  ].filter(Boolean);
+  const noteBytes = noteLines.length
+    ? encoder.encode(noteLines.join("\n\n") + "\n\nThe statements in this note were supplied by the pack creator. This tool does not verify their truth.\n")
+    : null;
+  const contextNote = noteBytes ? [{
+    name: "context-note.txt",
+    size: noteBytes.length,
+    type: "text/plain; charset=utf-8",
+    arrayBuffer: async () => noteBytes.buffer.slice(noteBytes.byteOffset, noteBytes.byteOffset + noteBytes.byteLength),
+  }] : [];
+  const allFiles = [...contextNote, ...selectedFiles];
+  if (allFiles.length === 0) throw new Error("Add evidence files or a context note.");
+  if (allFiles.length > MAX_ARTIFACT_COUNT) throw new Error(`Choose no more than ${MAX_ARTIFACT_COUNT - contextNote.length} evidence files.`);
   let totalBytes = 0;
   const artifacts: EvidencePackArtifact[] = [];
   const zipEntries: ZipOutputEntry[] = [];
   const names = new Set<string>();
 
-  for (const [index, file] of selectedFiles.entries()) {
+  for (const [index, file] of allFiles.entries()) {
     if (file.size > MAX_ARTIFACT_SIZE_BYTES) throw new Error(`${file.name} exceeds the 50 MB per-file limit.`);
     totalBytes += file.size;
     if (totalBytes > MAX_PACK_SIZE_BYTES) throw new Error("Selected evidence exceeds the 100 MB pack limit.");
@@ -697,8 +717,7 @@ export async function verifyEvidencePack(
   let manifest: EvidencePackManifest;
   try {
     const text = decoder.decode(layout.manifest.bytes);
-    assertStrictJson(text);
-    manifest = validateManifest(JSON.parse(text) as unknown);
+    manifest = validateEvidencePackManifestJSON(text);
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : "Could not parse the Evidence Pack manifest.");
   }
