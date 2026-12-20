@@ -38,7 +38,7 @@ A vendor meeting the criteria must be registered in SIGMA VSS and select the app
 **Next actions**
 1. Confirm the current principal place of business from owner-side operating records, not just the IRS mailing address.
 2. Confirm current employee count and preceding fiscal-year gross receipts for the complete sole proprietorship/vendor, including every DBA. Keep source tax and financial documents private.
-3. Sign in to the existing SIGMA VSS account read-only and verify current status, administrator access, registered legal name/DBA, and whether the TIN mismatch is still present.
+3. Sign in to the existing SIGMA VSS account read-only and verify current status, administrator access, registered legal name/DBA, and whether the State's private tax/payment setup notices have been resolved.
 4. Review the private tax and payment setup notifications in the owner's mailbox and confirm the live status inside the official account. Do not place tax documents, identifiers or bank details in chat or public records; contact SIGMA through the verified official channel if the portal does not provide a clear correction path.
 5. Add only accurate applicable business types (potentially AAMI and SMLB) and relevant NIGP commodity codes after reconciling the legal vendor profile.
 6. Do not create a second vendor account. If any status or correction path is unclear, contact SIGMA support using the official contact shown on the current DTMB page.
