@@ -51,7 +51,7 @@ export async function verifyEnvironment({
   token,
   repo = REPO,
   fetchImpl = fetch,
-  adminBypassAttestation = {},
+  adminBypassAttestation,
 }) {
   if(!token||repo!==REPO)throw new Error("Missing GitHub identity");
   const res=await fetchImpl("https://api.github.com/repos/"+REPO+"/environments/"+ENV,{
@@ -62,14 +62,23 @@ export async function verifyEnvironment({
   return assertPolicy(await res.json(), adminBypassAttestation);
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
+  const attestationNames = [
+    "AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED",
+    "AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256",
+    "AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT",
+  ];
+  const hasAdminBypassAttestation = attestationNames.some(name =>
+    Object.prototype.hasOwnProperty.call(process.env, name));
   verifyEnvironment({
     token:process.env.GH_TOKEN,
     repo:process.env.REPOSITORY,
-    adminBypassAttestation:{
-      disabled:process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED,
-      evidenceSha256:process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256,
-      verifiedAt:process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT,
-    },
+    ...(hasAdminBypassAttestation ? {
+      adminBypassAttestation:{
+        disabled:process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_DISABLED,
+        evidenceSha256:process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_EVIDENCE_SHA256,
+        verifiedAt:process.env.AUTHICHAIN_PRODUCTION_SUPABASE_ADMIN_BYPASS_VERIFIED_AT,
+      },
+    } : {}),
   })
     .then(result=>console.log("Protected production-supabase environment verified:",
       JSON.stringify(result)))
