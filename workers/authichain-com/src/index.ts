@@ -3551,7 +3551,7 @@ async function handleAuthichainCom(
       // Only URLs this worker (or APP_WORKER) actually serves. /about, /book,
       // /authichain, /authichain/technology and /authichain/pilots were listed
       // here for months with no handler in this worker. /book is now an
-      // explicit APP_PREFIXES proxy to authichain-app and is listed below.
+      // explicit VERIFY_APP service-binding route and is listed below.
       const staticUrls = [
         { loc: 'https://authichain.com/', freq: 'weekly', pri: '1.0' },
         { loc: 'https://authichain.com/pricing', freq: 'weekly', pri: '0.95' },
