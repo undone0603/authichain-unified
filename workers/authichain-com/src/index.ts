@@ -24,6 +24,7 @@ import {
   deliverDppCheckoutStarted,
 } from "./checkout-growth";
 import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
+import { tryHandleAgentStore } from "./agent-store";
 import { tryHandleX402Receipt } from "./x402-receipt";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
@@ -3745,6 +3746,8 @@ async function handleAuthichainCom(
     // until RECEIPT_SIGNING_KEY + RECEIPT_SIGNING_KID + RECEIPT_JWKS_URL are set.
     const x402Receipt = await tryHandleX402Receipt(request, env);
     if (x402Receipt) return x402Receipt;
+    const agentStore = await tryHandleAgentStore(request, env);
+    if (agentStore) return agentStore;
     const x402 = await tryHandleX402(request, env, env.VERIFY_APP);
     if (x402) return x402;
     // /mcp/free: free-only sibling for the marketplace plugin (Advisor ruling B).
