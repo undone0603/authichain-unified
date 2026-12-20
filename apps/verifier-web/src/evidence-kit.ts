@@ -37,14 +37,38 @@ export interface EvidenceManifest {
   files: EvidenceManifestFile[];
 }
 
+export interface EvidenceSigningIdentity {
+  privateKey: CryptoKey;
+  publicKeyRaw: Uint8Array;
+  fingerprint: string;
+  privateKeyFile: string;
+}
+
+export interface EvidenceSignatureRecord {
+  schema: "org.authichain.open-evidence-envelope/signature/v1";
+  algorithm: "Ed25519";
+  signerPublicKeyRawBase64: string;
+  signerFingerprint: string;
+  manifestSha256: string;
+  signatureBase64: string;
+}
+
 export interface CreatedEvidenceKit {
   blob: Blob;
   manifest: EvidenceManifest;
   bundleSha256: string;
+  signerFingerprint: string;
 }
 
 export interface EvidenceVerification {
   status: "MATCH" | "MISMATCH";
+  signatureStatus:
+    | "VALID_TRUSTED_KEY"
+    | "VALID_UNPINNED_KEY"
+    | "KEY_FINGERPRINT_MISMATCH"
+    | "INVALID_SIGNATURE"
+    | "UNSIGNED";
+  signerFingerprint?: string;
   bundleSha256: string;
   fileCount: number;
   issues: string[];
@@ -61,13 +85,123 @@ function safeFileName(value: string): string {
   const cleaned = value
     .normalize("NFKC")
     .replace(/[\\/]/g, "_")
-    .replace(/[\\u0000-\\u001f\\u007f]/g, "")
-    .replace(/\\.\\./g, "_")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\.\./g, "_")
     .replace(/[^a-zA-Z0-9._ -]/g, "_")
     .trim()
-    .replace(/^\\.+/, "")
+    .replace(/^\.+/, "")
     .slice(0, 100);
   return cleaned || "evidence-file";
+}
+
+const SIGNING_KEY_SCHEMA = "org.authichain.open-evidence-envelope/signing-key/v1";
+const SIGNATURE_SCHEMA = "org.authichain.open-evidence-envelope/signature/v1";
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    const encoded = JSON.stringify(value);
+    if (typeof encoded !== "string") throw new Error("Cannot canonicalize this value.");
+    return encoded;
+  }
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().filter((key) => record[key] !== undefined)
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+}
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function decodeBase64(value: string): Uint8Array {
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+    throw new Error("Invalid base64 key or signature data.");
+  }
+  const binary = atob(value);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+export function formatKeyFingerprint(fingerprint: string): string {
+  return fingerprint.toLowerCase().match(/.{1,4}/g)?.join(":") ?? fingerprint;
+}
+
+export async function createEvidenceSigningIdentity(): Promise<EvidenceSigningIdentity> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("This browser does not provide secure Web Crypto.");
+  }
+  let pair: CryptoKeyPair;
+  try {
+    pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  } catch {
+    throw new Error("This browser does not support Ed25519 signing. Use a current browser over HTTPS; no weaker fallback is enabled.");
+  }
+  const publicKeyRaw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const privateKeyPkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const fingerprint = await sha256(publicKeyRaw);
+  const privateKeyFile = JSON.stringify({
+    schema: SIGNING_KEY_SCHEMA,
+    algorithm: "Ed25519",
+    privateKeyPkcs8Base64: encodeBase64(privateKeyPkcs8),
+    publicKeyRawBase64: encodeBase64(publicKeyRaw),
+    fingerprint,
+    warning: "SECRET: this unencrypted file controls this signing identity. Never share it or upload it. Store it in an encrypted password manager or offline secure storage.",
+  }, null, 2) + "\n";
+  return { privateKey: pair.privateKey, publicKeyRaw, fingerprint, privateKeyFile };
+}
+
+export async function importEvidenceSigningIdentity(json: string): Promise<EvidenceSigningIdentity> {
+  let record: Record<string, unknown>;
+  try {
+    record = JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    throw new Error("The signing-key file is not valid JSON.");
+  }
+  if (
+    record.schema !== SIGNING_KEY_SCHEMA ||
+    record.algorithm !== "Ed25519" ||
+    typeof record.privateKeyPkcs8Base64 !== "string" ||
+    typeof record.publicKeyRawBase64 !== "string" ||
+    typeof record.fingerprint !== "string"
+  ) {
+    throw new Error("This is not a supported Open Evidence Envelope signing-key file.");
+  }
+  const publicKeyRaw = decodeBase64(record.publicKeyRawBase64);
+  if (publicKeyRaw.length !== 32) throw new Error("The Ed25519 public key must be 32 bytes.");
+  const fingerprint = await sha256(publicKeyRaw);
+  if (fingerprint !== record.fingerprint) throw new Error("The signing-key fingerprint does not match its public key.");
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    decodeBase64(record.privateKeyPkcs8Base64),
+    { name: "Ed25519" },
+    true,
+    ["sign"]
+  );
+  const publicKey = await crypto.subtle.importKey("raw", publicKeyRaw, { name: "Ed25519" }, true, ["verify"]);
+  const challenge = crypto.getRandomValues(new Uint8Array(32));
+  const signature = await crypto.subtle.sign({ name: "Ed25519" }, privateKey, challenge);
+  const paired = await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature, challenge);
+  if (!paired) throw new Error("The private and public keys do not form a valid pair.");
+  return { privateKey, publicKeyRaw, fingerprint, privateKeyFile: json };
+}
+
+async function signManifest(
+  manifest: EvidenceManifest,
+  identity: EvidenceSigningIdentity
+): Promise<EvidenceSignatureRecord> {
+  const bytes = encoder.encode(canonicalJson(manifest));
+  const signature = await crypto.subtle.sign({ name: "Ed25519" }, identity.privateKey, bytes);
+  return {
+    schema: SIGNATURE_SCHEMA,
+    algorithm: "Ed25519",
+    signerPublicKeyRawBase64: encodeBase64(identity.publicKeyRaw),
+    signerFingerprint: identity.fingerprint,
+    manifestSha256: await sha256(bytes),
+    signatureBase64: encodeBase64(new Uint8Array(signature)),
+  };
 }
 
 async function sha256(bytes: Uint8Array): Promise<string> {
@@ -200,6 +334,7 @@ function makeZip(entries: ZipEntry[], createdAt: Date): Uint8Array {
 export async function createEvidenceKit(
   selectedFiles: EvidenceFile[],
   details: EvidenceDetails,
+  identity: EvidenceSigningIdentity,
   createdAt = new Date()
 ): Promise<CreatedEvidenceKit> {
   if (selectedFiles.length === 0) {
@@ -247,31 +382,40 @@ export async function createEvidenceKit(
       "A matching hash shows that the file bytes match this manifest. It does not prove who created the file or when.",
       "A signature or hash does not prove that a statement is true, that a product is genuine, or that a physical item matches a record.",
       "This kit is not an independent appraisal, certification, legal opinion, or regulatory compliance decision.",
-      "The manifest is not issuer-signed. Anyone who can edit the kit can also replace its manifest.",
+      "A signature proves control of its private key, not the truth of any statement.",
     ],
     files: manifestFiles,
   };
 
   const manifestBytes = encoder.encode(JSON.stringify(manifest, null, 2) + "\n");
+  const signatureRecord = await signManifest(manifest, identity);
+  const signatureBytes = encoder.encode(JSON.stringify(signatureRecord, null, 2) + "\n");
   const readmeBytes = encoder.encode(
     [
-      "OPEN PRODUCT EVIDENCE KIT",
+      "OPEN EVIDENCE ENVELOPE",
       "",
-      "This kit contains the original evidence files and a SHA-256 manifest.",
-      "Use the free verifier at https://verify.authichain.com/ to check that",
-      "the included file bytes match the manifest.",
+      "This kit contains original files, a SHA-256 manifest and an Ed25519 signature.",
+      "The signature verifies against the public key included in manifest.sig.json.",
+      "A valid signature proves the holder of that private key signed this manifest.",
+      "It does NOT identify the signer unless you independently trust the key fingerprint.",
+      "Share the signer fingerprint through a separate trusted channel and compare it",
+      "with the fingerprint shown by the verifier. A self-included key is not a trust anchor.",
       "",
-      "A match proves file integrity relative to this manifest only. It does",
-      "not prove authorship, truth, product authenticity, physical identity,",
-      "or regulatory compliance. The manifest is not issuer-signed.",
+      "A matching file hash proves byte-for-byte integrity relative to the signed manifest.",
+      "It does not prove authorship of source files, truth of statements, product authenticity,",
+      "physical identity, legal compliance, or when a file was created.",
       "",
-      "No evidence files are uploaded by the browser tool that created this kit.",
+      "The manifest's createdAt is the creator's computer clock, not a trusted timestamp.",
+      "The browser tool is designed to process the files locally; do not use it for secret",
+      "material unless you have independently inspected and trust the application code.",
       "",
     ].join("\n")
   );
+  const signatureEntryBytes = signatureBytes;
 
   const allEntries: ZipEntry[] = [
     { path: "manifest.json", bytes: manifestBytes, crc: crc32(manifestBytes) },
+    { path: "manifest.sig.json", bytes: signatureEntryBytes, crc: crc32(signatureEntryBytes) },
     { path: "README.txt", bytes: readmeBytes, crc: crc32(readmeBytes) },
     ...zipEntries,
   ];
@@ -280,6 +424,7 @@ export async function createEvidenceKit(
     blob: new Blob([zipBytes], { type: "application/zip" }),
     manifest,
     bundleSha256: await sha256(zipBytes),
+    signerFingerprint: identity.fingerprint,
   };
 }
 
@@ -378,7 +523,8 @@ function readZipEntries(bytes: Uint8Array): Map<string, ParsedZipEntry> {
 }
 
 export async function verifyEvidenceKit(
-  input: ArrayBuffer | Uint8Array
+  input: ArrayBuffer | Uint8Array,
+  trustedFingerprint?: string
 ): Promise<EvidenceVerification> {
   const bytes =
     input instanceof Uint8Array ? new Uint8Array(input) : new Uint8Array(input);
@@ -439,8 +585,55 @@ export async function verifyEvidenceKit(
     }
   }
 
+  let signatureStatus: EvidenceVerification["signatureStatus"] = "UNSIGNED";
+  let signerFingerprint: string | undefined;
+  const signatureEntry = entries.get("manifest.sig.json");
+  if (signatureEntry) {
+    try {
+      const signatureRecord = JSON.parse(decoder.decode(signatureEntry.bytes)) as EvidenceSignatureRecord;
+      if (
+        signatureRecord.schema !== SIGNATURE_SCHEMA ||
+        signatureRecord.algorithm !== "Ed25519" ||
+        typeof signatureRecord.signerPublicKeyRawBase64 !== "string" ||
+        typeof signatureRecord.signerFingerprint !== "string" ||
+        typeof signatureRecord.manifestSha256 !== "string" ||
+        typeof signatureRecord.signatureBase64 !== "string"
+      ) throw new Error("Malformed signature record.");
+      const publicKeyRaw = decodeBase64(signatureRecord.signerPublicKeyRawBase64);
+      if (publicKeyRaw.length !== 32) throw new Error("Malformed Ed25519 public key.");
+      signerFingerprint = await sha256(publicKeyRaw);
+      const manifestBytes = encoder.encode(canonicalJson(manifest));
+      const manifestDigest = await sha256(manifestBytes);
+      if (
+        signerFingerprint !== signatureRecord.signerFingerprint ||
+        manifestDigest !== signatureRecord.manifestSha256
+      ) {
+        signatureStatus = "INVALID_SIGNATURE";
+      } else {
+        const publicKey = await crypto.subtle.importKey(
+          "raw", publicKeyRaw, { name: "Ed25519" }, false, ["verify"]
+        );
+        const valid = await crypto.subtle.verify(
+          { name: "Ed25519" }, publicKey,
+          decodeBase64(signatureRecord.signatureBase64), manifestBytes
+        );
+        if (!valid) signatureStatus = "INVALID_SIGNATURE";
+        else if (trustedFingerprint) {
+          const normalizedTrusted = trustedFingerprint.toLowerCase().replace(/[^a-f0-9]/g, "");
+          signatureStatus = normalizedTrusted === signerFingerprint
+            ? "VALID_TRUSTED_KEY"
+            : "KEY_FINGERPRINT_MISMATCH";
+        } else signatureStatus = "VALID_UNPINNED_KEY";
+      }
+    } catch {
+      signatureStatus = "INVALID_SIGNATURE";
+    }
+  }
+
   return {
     status: issues.length === 0 ? "MATCH" : "MISMATCH",
+    signatureStatus,
+    ...(signerFingerprint ? { signerFingerprint } : {}),
     bundleSha256,
     fileCount: manifest.files.length,
     issues,
