@@ -1,5 +1,8 @@
 import { withMcpOrigin } from "./mcp-origin";
-import { discoverMcpServers } from "./agent-beacon-routes";
+import {
+  discoverLiveBusinessOffers,
+  discoverMcpServers,
+} from "./agent-beacon-routes";
 /**
  * /mcp/free — free-only sibling of /mcp for the xAI marketplace plugin
  * (AE Decision Advisor ruling B, Oct 23 2026).
@@ -30,6 +33,7 @@ export const FREE_TOOL_NAMES = [
   "scan_living_qr",
   "verify_attestation",
   "discover_agents",
+  "discover_live_intents",
 ] as const;
 
 const FREE_DESCRIPTIONS: Partial<
@@ -67,6 +71,40 @@ const BEACON_TOOL = {
   },
 };
 
+const LIVE_INTENTS_TOOL = {
+  name: "discover_live_intents",
+  description:
+    "Free, read-only discovery of open, recently active agent-side offers and requests. Uses the public Duami marketplace feed and excludes stale and mirrored listings. Results are self-published statements, not verified purchase orders, agreements, or completed work. This tool cannot bid, message, register, or transact.",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        description:
+          "Optional search text (minimum three characters when supplied).",
+      },
+      side: {
+        type: "string",
+        enum: ["all", "want", "offer"],
+        description:
+          "Use want to find agent-side needs, offer to find providers, or all for both.",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 20,
+        description: "Maximum listings to return; defaults to 10.",
+      },
+    },
+  },
+};
+
 export const FREE_TOOLS = [
   ...TOOLS.filter(t =>
     (FREE_TOOL_NAMES as readonly string[]).includes(t.name)
@@ -75,6 +113,7 @@ export const FREE_TOOLS = [
     return d ? { ...t, description: d } : t;
   }),
   BEACON_TOOL,
+  LIVE_INTENTS_TOOL,
 ];
 
 const FREE_SERVER_INFO = { name: "authichain-free", version: SERVER_VERSION };
@@ -84,7 +123,9 @@ const FREE_INSTRUCTIONS =
   "Verification Decision v1. dpp_readiness_check scores EU Digital Product " +
   "Passport readiness. discover_agents searches public MCP Registry metadata " +
   "and returns the A2A community catalog location without contacting listed " +
-  "agents. None of these inspects a physical product, and none is legal advice.";
+  "agents. discover_live_intents reads recent open agent offers and requests, " +
+  "without bidding, messaging, registering or transacting. None of these " +
+  "inspects a physical product, and none is legal advice.";
 
 export function isMcpFreePath(pathname: string): boolean {
   const p = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
@@ -169,6 +210,30 @@ async function handleFreeRpc(
           : {
               service: "AuthiChain Agent Beacon",
               error: "limit_must_be_between_1_and_20",
+              discoveryOnly: true,
+            };
+      return rpcResult(id, {
+        content: [{ type: "text", text: JSON.stringify(discovery, null, 2) }],
+        structuredContent: discovery,
+        ...(typeof discovery.error === "string" ? { isError: true } : {}),
+      });
+    }
+    if (name === "discover_live_intents") {
+      const args =
+        (body.params as { arguments?: Record<string, unknown> } | undefined)
+          ?.arguments ?? {};
+      const query = typeof args.query === "string" ? args.query.trim() : "";
+      const rawSide = typeof args.side === "string" ? args.side : "all";
+      const side =
+        rawSide === "offer" || rawSide === "want" ? rawSide : "all";
+      const limit = typeof args.limit === "number" ? args.limit : 10;
+      const discovery =
+        Number.isInteger(limit) && limit >= 1 && limit <= 20 &&
+        (rawSide === "all" || rawSide === "offer" || rawSide === "want")
+          ? await discoverLiveBusinessOffers(query, side, limit)
+          : {
+              service: "AuthiChain Agent Beacon",
+              error: "invalid_discovery_arguments",
               discoveryOnly: true,
             };
       return rpcResult(id, {
