@@ -7,6 +7,7 @@
  * existing PGOPTIONS=default_transaction_read_only=on attestation script.
  */
 import {spawnSync} from "node:child_process";
+import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {assertPolicy as assertSupabaseEnvironmentPolicy} from "./verify-dpp-release-env.mjs";
 import {inspectLive, validateEndpoint} from "./verify-runtime-attestation-live.mjs";
@@ -20,29 +21,44 @@ export const WORKFLOWS = {
 const SHA = /^[a-f0-9]{40}$/;
 const REF = /^[a-z0-9]{20}$/;
 
-const UNSAFE_AUTH_BYPASS_PATTERN =
-  "(^|[^A-Za-z0-9_])(SKIP_AUTH|SKIP_AUTHENTICATION|ALLOW_ADMIN|ALLOW_ADMIN_BYPASS|AUTH_BYPASS|BYPASS_AUTH|DISABLE_AUTH|x-admin-bypass)([^A-Za-z0-9_]|$)";
-export const ANON_SERVICE_ROLE_FALLBACK_PATTERN =
-  "SUPABASE_SERVICE_ROLE_KEY[[:space:]]*\\|\\|[^;]*(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY)|" +
-  "(SUPABASE_ANON_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY)[^;]*\\|\\|[^;]*SUPABASE_SERVICE_ROLE_KEY";
+export const UNSAFE_AUTH_BYPASS_PATTERN = new RegExp(
+  String.raw`(^|[^A-Za-z0-9_])(SKIP_AUTH|SKIP_AUTHENTICATION|ALLOW_ADMIN|ALLOW_ADMIN_BYPASS|AUTH_BYPASS|BYPASS_AUTH|DISABLE_AUTH|x-admin-bypass)([^A-Za-z0-9_]|$)`,
+  "i",
+);
 
-export const PRODUCTION_SOURCE_SCAN_EXCLUDES = Object.freeze([
-  ":(exclude)scripts/ci/pre-migration-gates.mjs",
-  ":(exclude)scripts/ci/pre-migration-gates.test.mjs",
-  ":(exclude)**/*.test.*",
-  ":(exclude)**/*.spec.*",
-  ":(exclude)**/*.md",
-  ":(exclude)**/*.mdx",
-  ":(exclude)**/test/**",
-  ":(exclude)**/tests/**",
-  ":(exclude)**/__tests__/**",
-  ":(exclude)**/fixtures/**",
-  ":(exclude)**/examples/**",
-  ":(exclude)**/node_modules/**",
-  ":(exclude)**/dist/**",
-  ":(exclude)**/coverage/**",
-  ":(exclude)**/.next/**",
-]);
+const SERVICE_ROLE_KEY_ACCESS = String.raw`(?:\\bSUPABASE_SERVICE_ROLE_KEY\\b|\\benvVar\\s*\\(\\s*["']SUPABASE_SERVICE_ROLE_KEY["']\\s*\\))`;
+const ANON_KEY_ACCESS = String.raw`(?:\\bSUPABASE_ANON_KEY\\b|\\bNEXT_PUBLIC_SUPABASE_ANON_KEY\\b)`;
+
+// Match the entire logical-OR expression, not one physical source line. The
+// bounded, semicolon-delimited window catches quoted envVar(...) access and
+// arbitrarily wrapped chains without letting a match span whole functions.
+export const ANON_SERVICE_ROLE_FALLBACK_PATTERN = new RegExp(
+  String.raw`(?:${SERVICE_ROLE_KEY_ACCESS}[^;]{0,2048}?\\|\\|[^;]{0,2048}?${ANON_KEY_ACCESS}|${ANON_KEY_ACCESS}[^;]{0,2048}?\\|\\|[^;]{0,2048}?${SERVICE_ROLE_KEY_ACCESS})`,
+  "i",
+);
+
+export const PRODUCTION_SOURCE_SCAN_EXCLUDES = Object.freeze({
+  exactFiles: [
+    "scripts/ci/pre-migration-gates.mjs",
+    "scripts/ci/pre-migration-gates.test.mjs",
+  ],
+  directoryNames: [
+    ".next", "coverage", "dist", "examples", "fixtures",
+    "node_modules", "test", "tests", "__tests__",
+  ],
+  extensions: [".md", ".mdx"],
+});
+
+export function shouldScanProductionSource(filePath) {
+  if (typeof filePath !== "string" || !filePath) return false;
+  const normalized = filePath.replace(/\\\\/g, "/").replace(/^\\.\\//, "");
+  if (PRODUCTION_SOURCE_SCAN_EXCLUDES.exactFiles.includes(normalized)) return false;
+  const segments = normalized.split("/");
+  if (segments.some(segment => PRODUCTION_SOURCE_SCAN_EXCLUDES.directoryNames.includes(segment))) return false;
+  if (PRODUCTION_SOURCE_SCAN_EXCLUDES.extensions.some(extension => normalized.toLowerCase().endsWith(extension))) return false;
+  if (/\\.(?:test|spec)\\.[^/]+$/i.test(normalized)) return false;
+  return true;
+}
 
 function guard(ok, message) {
   if (!ok) throw new Error("pre-migration gate: " + message);
@@ -54,29 +70,44 @@ export function assertNoAuthBypassSourceMatches(matches) {
   return true;
 }
 
-export function verifyProductionSourceHasNoKnownBypass(execImpl = spawnSync) {
-  const patterns = [
-    UNSAFE_AUTH_BYPASS_PATTERN,
-    ANON_SERVICE_ROLE_FALLBACK_PATTERN,
-  ];
-  for (const pattern of patterns) {
-    // Search every tracked runtime/config directory by default. New deployable
-    // roots (for example worker-app or nested apps) are included automatically.
-    // Documentation, tests and generated output are excluded to avoid matching
-    // explanatory examples or test fixtures rather than production behavior.
-    const result = execImpl("git", [
-      "grep", "-nI", "-E", "-i", "-l", pattern, "--",
-      ".", ...PRODUCTION_SOURCE_SCAN_EXCLUDES,
-    ], {
-      cwd: process.cwd(),
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    if (result.status === 1 && !result.stdout) continue;
-    if (result.status !== 0 || typeof result.stdout !== "string")
+export function verifyProductionSourceHasNoKnownBypass(
+  execImpl = spawnSync,
+  readFileImpl = readFileSync,
+) {
+  // Use Git's tracked-file inventory so new top-level and nested runtime roots
+  // are covered automatically. git grep is line-oriented and therefore cannot
+  // reliably detect a credential fallback wrapped across source lines.
+  const inventory = execImpl("git", ["ls-files", "-z"], {
+    cwd: process.cwd(),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (inventory.status !== 0 || typeof inventory.stdout !== "string") {
+    throw new Error("pre-migration gate: source bypass scan could not be completed");
+  }
+
+  const paths = inventory.stdout.split("\0").filter(Boolean);
+  for (const filePath of paths) {
+    if (!shouldScanProductionSource(filePath)) continue;
+
+    let source;
+    try {
+      source = readFileImpl(filePath, "utf8");
+    } catch {
+      // A tracked source file that cannot be inspected must never be skipped.
       throw new Error("pre-migration gate: source bypass scan could not be completed");
-    const matches = result.stdout.trim().split("\n").filter(Boolean);
-    assertNoAuthBypassSourceMatches(matches);
+    }
+    if (typeof source !== "string") {
+      throw new Error("pre-migration gate: source bypass scan could not be completed");
+    }
+    // Git tracks assets as well as source. NUL-delimited binary files cannot
+    // contain executable text in a usable source representation.
+    if (source.includes("\0")) continue;
+
+    if (UNSAFE_AUTH_BYPASS_PATTERN.test(source) ||
+        ANON_SERVICE_ROLE_FALLBACK_PATTERN.test(source)) {
+      assertNoAuthBypassSourceMatches([filePath]);
+    }
   }
   return true;
 }

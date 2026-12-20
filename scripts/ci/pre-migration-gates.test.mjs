@@ -10,6 +10,8 @@ import {
   assertSupabaseTarget,
   ANON_SERVICE_ROLE_FALLBACK_PATTERN,
   PRODUCTION_SOURCE_SCAN_EXCLUDES,
+  shouldScanProductionSource,
+  UNSAFE_AUTH_BYPASS_PATTERN,
   verifyProductionSourceHasNoKnownBypass,
 } from "./pre-migration-gates.mjs";
 
@@ -26,39 +28,129 @@ test("rejects known production auth-bypass flags and anonymous service-role fall
   assert.throws(()=>assertNoAuthBypassSourceMatches(["server/db.ts"]),/auth-bypass flag/);
 });
 
-test("the source-scan regex catches service-role/anon fallbacks but not URL-presence guards",()=>{
-  const matches=(source)=>spawnSync("grep",["-E","-q",ANON_SERVICE_ROLE_FALLBACK_PATTERN],{
-    input:source,encoding:"utf8",
-  });
-  assert.equal(matches("process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY\n").status,0);
-  assert.equal(matches("process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY\n").status,0);
-  assert.equal(matches("process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY\n").status,0);
-  assert.equal(matches("if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;\n").status,1);
-  assert.equal(matches("const service = process.env.SUPABASE_SERVICE_ROLE_KEY;\n").status,1);
+test("the credential fallback detector handles quoted envVar access and multiline OR chains",()=>{
+  const cases=[
+    'const key = envVar("SUPABASE_SERVICE_ROLE_KEY") || SUPABASE_ANON_KEY;',
+    'const key = process.env.SUPABASE_SERVICE_ROLE_KEY ||\\n  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;',
+    [
+      "const supabaseKey =",
+      "  c.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||",
+      "  c.env?.SUPABASE_ANON_KEY ||",
+      "  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||",
+      "  process.env.SUPABASE_ANON_KEY ||",
+      "  c.env?.SUPABASE_SERVICE_ROLE_KEY ||",
+      "  process.env.SUPABASE_SERVICE_ROLE_KEY;",
+    ].join("\\n"),
+    "const key = SUPABASE_ANON_KEY ||\\n  envVar('SUPABASE_SERVICE_ROLE_KEY');",
+  ];
+  for(const source of cases) assert.equal(ANON_SERVICE_ROLE_FALLBACK_PATTERN.test(source),true,source);
 });
 
-test("the production source scan includes all tracked runtime roots and excludes test/docs scaffolding",()=>{
-  const calls=[];
+test("the credential fallback detector does not match separate credentials or URL-presence guards",()=>{
+  const safe=[
+    "const service = process.env.SUPABASE_SERVICE_ROLE_KEY;",
+    "const anon = process.env.SUPABASE_ANON_KEY;",
+    "if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return;",
+    "if (!SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) return;",
+    "const key = process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_ANON_KEY;",
+  ];
+  for(const source of safe) assert.equal(ANON_SERVICE_ROLE_FALLBACK_PATTERN.test(source),false,source);
+  assert.equal(UNSAFE_AUTH_BYPASS_PATTERN.test("const flag = SKIP_AUTH;"),true);
+});
+
+test("the production source scope covers every tracked runtime root and excludes non-runtime scaffolding",()=>{
+  const included=[
+    "src/app/api/status/route.ts",
+    "server/db.ts",
+    "workers/authichain-api/index.js",
+    "worker-app/index.ts",
+    "apps/qron-platform/src/app/route.ts",
+    "packages/runtime/src/index.ts",
+    ".github/workflows/pre-migration-gates.yml",
+  ];
+  const excluded=[
+    "scripts/ci/pre-migration-gates.mjs",
+    "scripts/ci/pre-migration-gates.test.mjs",
+    "docs/operations/pre-migration-gates.md",
+    "src/auth.test.ts",
+    "worker-app/tests/helper.ts",
+    "workers/__tests__/fixture.ts",
+    "apps/qron-platform/examples/demo.ts",
+    "dist/worker.js",
+    "node_modules/package/index.js",
+    ".next/server/app.js",
+  ];
+  for(const path of included) assert.equal(shouldScanProductionSource(path),true,path);
+  for(const path of excluded) assert.equal(shouldScanProductionSource(path),false,path);
+});
+
+test("the production source scan inventories tracked files once and inspects all runtime roots",()=>{
+  const tracked=[
+    "src/server.ts",
+    "worker-app/index.ts",
+    "workers/authichain-api/index.js",
+    "apps/qron-platform/src/route.ts",
+    "packages/runtime/index.ts",
+    ".github/workflows/pre-migration-gates.yml",
+    "docs/README.md",
+    "src/example.test.ts",
+  ];
+  const inspected=[];
   const execImpl=(command,args,options)=>{
-    calls.push({command,args,options});
-    return {status:1,stdout:"",stderr:""};
+    assert.equal(command,"git");
+    assert.deepEqual(args,["ls-files","-z"]);
+    assert.equal(options.encoding,"utf8");
+    return {status:0,stdout:tracked.join("\\0")+"\\0",stderr:""};
   };
-  assert.equal(verifyProductionSourceHasNoKnownBypass(execImpl),true);
-  assert.equal(calls.length,2);
-  for (const call of calls) {
-    assert.equal(call.command,"git");
-    assert.ok(call.args.includes("grep"));
-    const paths=call.args.slice(call.args.indexOf("--")+1);
-    assert.ok(paths.includes("."));
-    assert.ok(paths.includes(":(exclude)**/*.md"));
-    assert.ok(paths.includes(":(exclude)**/*.test.*"));
-    assert.ok(paths.includes(":(exclude)**/fixtures/**"));
-    assert.deepEqual(
-      paths.filter(path=>/^:\(exclude\)(src|server|workers|worker-app|worker|api|agentz|mcp|apps|packages|libs)(\/|$)/.test(path)),
-      [],
+  const readFileImpl=(path,encoding)=>{
+    assert.equal(encoding,"utf8");
+    inspected.push(path);
+    return "export const safe = true;";
+  };
+  assert.equal(verifyProductionSourceHasNoKnownBypass(execImpl,readFileImpl),true);
+  assert.deepEqual(inspected,tracked.filter(shouldScanProductionSource));
+});
+
+test("the production source scan rejects the reported fallback forms in previously omitted roots",()=>{
+  const cases=[
+    {
+      path:"workers/authichain-api/index.js",
+      source:'function privilegedWriteKey() { return envVar("SUPABASE_SERVICE_ROLE_KEY") || SUPABASE_ANON_KEY; }',
+    },
+    {
+      path:"worker-app/index.ts",
+      source:[
+        "const supabaseKey =",
+        "  c.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||",
+        "  c.env?.SUPABASE_ANON_KEY ||",
+        "  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||",
+        "  process.env.SUPABASE_ANON_KEY ||",
+        "  c.env?.SUPABASE_SERVICE_ROLE_KEY ||",
+        "  process.env.SUPABASE_SERVICE_ROLE_KEY;",
+      ].join("\\n"),
+    },
+  ];
+  for(const item of cases){
+    const execImpl=()=>({status:0,stdout:item.path+"\\0",stderr:""});
+    const readFileImpl=()=>item.source;
+    assert.throws(
+      ()=>verifyProductionSourceHasNoKnownBypass(execImpl,readFileImpl),
+      /auth-bypass flag/,
+      item.path,
     );
   }
-  assert.ok(PRODUCTION_SOURCE_SCAN_EXCLUDES.includes(":(exclude)**/__tests__/**"));
+});
+
+test("the production source scan fails closed when inventory or file reads fail",()=>{
+  assert.throws(
+    ()=>verifyProductionSourceHasNoKnownBypass(()=>({status:128,stdout:"",stderr:"git failed"}),()=> ""),
+    /could not be completed/,
+  );
+  const execImpl=()=>({status:0,stdout:"worker-app/index.ts\\0",stderr:""});
+  assert.throws(
+    ()=>verifyProductionSourceHasNoKnownBypass(execImpl,()=>{throw new Error("read failed");}),
+    /could not be completed/,
+  );
 });
 
 test("accepts a project-matched direct Supabase database URL and REST URL",()=>{
