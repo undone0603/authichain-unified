@@ -12,7 +12,7 @@
   "interruption": "pass",
   "started_state": "running",
   "final_state": "succeeded",
-  "verification_status": "verified",
+  "verification_status": "observed_unverified",
   "reconciled": 1,
   "side_effect_applications": 1,
   "duplicate_side_effect": "duplicate",

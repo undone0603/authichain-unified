@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 
 from agentz.api.auth import Scope, require_scope
+from agentz.api.delegation import authorize_api_request, require_api_delegation
 from agentz.api.cors import CORS_HEADERS, CORS_METHODS, cors_allow_origins
 from agentz.api.mode_contract import resolve_execution_mode
 from agentz.api.session_credentials import (
@@ -38,6 +39,13 @@ app.add_middleware(
     allow_methods=list(CORS_METHODS),
     allow_headers=list(CORS_HEADERS),
 )
+
+
+@app.on_event("startup")
+async def enforce_build_source_binding() -> None:
+    """Refuse to serve any endpoint from an unbound or mismatched image."""
+    from agentz.core.release_identity import verify_source_binding
+    verify_source_binding()
 
 # --- Dependency ---
 def get_supabase():
@@ -89,7 +97,8 @@ async def api_scout(city: str, token: bool = Depends(verify_token)):
     return {"city": city, "candidates": results}
 
 @app.post("/products")
-async def api_create_product(data: ProductCreate, supabase: Client = Depends(get_supabase), token: bool = Depends(verify_token)):
+async def api_create_product(data: ProductCreate, request: Request, supabase: Client = Depends(get_supabase), token: bool = Depends(verify_token)):
+    await run_in_threadpool(authorize_api_request, request, "api_create_product")
     from agentz.core.blockchain import ChainSigningRefused
     from agentz.core.builder import create_product_identity
     try:
@@ -97,7 +106,7 @@ async def api_create_product(data: ProductCreate, supabase: Client = Depends(get
     except ChainSigningRefused as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-@app.post("/scan", dependencies=[Depends(verify_token)])
+@app.post("/scan", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_scan"))])
 async def api_scan(data: ScanInput, supabase: Client = Depends(get_supabase)):
     """Operator-only. Writes the product's score and can issue $QRON.
 
@@ -142,7 +151,7 @@ async def api_marketplace(supabase: Client = Depends(get_supabase)):
     from agentz.core.aggregator import generate_marketplace_manifest
     return await generate_marketplace_manifest(supabase)
 
-@app.post("/redeem", dependencies=[Depends(verify_token)])
+@app.post("/redeem", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_redeem"))])
 async def api_redeem(wallet: str, amount: float, business_id: str, supabase: Client = Depends(get_supabase)):
     """Operator-only. Records a redemption without checking a $QRON balance
     or burning anything on-chain; the response says `simulated: true`. Needs a
@@ -247,6 +256,11 @@ async def api_run_workflow(
         raise HTTPException(status_code=404, detail=f"Workflow '{workflow_id}' not found")
 
     body = await _read_json_object(request)
+    header_request_id = request.headers.get("x-agentz-request-id")
+    if header_request_id and "request_id" in body and body["request_id"] != header_request_id:
+        raise HTTPException(status_code=400, detail="request_id does not match X-AgentZ-Request-ID")
+    if "request_id" not in body and header_request_id:
+        body["request_id"] = header_request_id
     resolved, coerced, live_flag = resolve_execution_mode(
         query_mode=mode,
         body=body,
@@ -292,8 +306,10 @@ async def api_architect_cycle(
         workflow_id="architect_cycle",
         endpoint="architect",
     )
-    architect = ArchitectAgent()
     m = parse_mode(resolved)
+    if live_flag:
+        authorize_api_request(request, "api_architect_cycle")
+    architect = ArchitectAgent()
     effective_goal = (
         goal
         or (body.get("goal") if isinstance(body.get("goal"), str) else "")
@@ -313,7 +329,7 @@ async def api_architect_cycle(
     }
 
 
-@app.post("/credentials/{key}", dependencies=[Depends(verify_credentials_token)])
+@app.post("/credentials/{key}", dependencies=[Depends(verify_credentials_token), Depends(require_api_delegation("api_set_session_credential"))])
 async def api_set_session_credential(key: str, request: Request):
     """Push an allowlisted session cookie into the live AgentZ process.
 
@@ -406,6 +422,8 @@ async def api_governor_cycle(
         if budget is not None
         else body_budget if isinstance(body_budget, (int, float)) else DEFAULT_DAILY_BUDGET_USD
     )
+    if live_flag:
+        authorize_api_request(request, "api_governor_cycle")
     governor = LaunchGovernor(mode=parse_mode(resolved), daily_budget=float(daily_budget))
     cycle = governor.run_cycle(verbose=False)
     return {
@@ -465,7 +483,7 @@ class BrowserTaskInput(BaseModel):
     task: str
 
 
-@app.post("/agentz/browser/tasks", dependencies=[Depends(verify_token)], tags=["AgentZ Browser"])
+@app.post("/agentz/browser/tasks", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_agentz_browser_task"))], tags=["AgentZ Browser"])
 async def api_agentz_browser_task(data: BrowserTaskInput):
     """Inspect fixed GitHub pages using the configured local browser executor.
 
@@ -484,7 +502,7 @@ class PublicNavigateInput(BaseModel):
     url: str
 
 
-@app.post("/agentz/browser/navigate", dependencies=[Depends(verify_token)], tags=["AgentZ Browser"])
+@app.post("/agentz/browser/navigate", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_agentz_public_navigate"))], tags=["AgentZ Browser"])
 async def api_agentz_public_navigate(data: PublicNavigateInput):
     """Read public HTTPS pages using a network-isolated local browser."""
     from agentz.core.public_navigation import navigate_public
@@ -500,7 +518,7 @@ class NotaryInput(BaseModel):
     sha256: str
 
 
-@app.post("/agentz/notary", dependencies=[Depends(verify_token)], tags=["AgentZ Notary"])
+@app.post("/agentz/notary", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_agentz_notary"))], tags=["AgentZ Notary"])
 async def api_agentz_notary(data: NotaryInput):
     """Operator stamp: sign a SHA-256 with AgentZ's key and anchor it via OpenTimestamps.
 
@@ -523,7 +541,7 @@ class ResearchInput(BaseModel):
     n: int = 3
 
 
-@app.post("/agentz/research", dependencies=[Depends(verify_token)], tags=["AgentZ Browser"])
+@app.post("/agentz/research", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_agentz_research"))], tags=["AgentZ Browser"])
 async def api_agentz_research(data: ResearchInput):
     """Read-only research: TinyFish search, then the top 1-5 results read through
     the network-isolated browser. Returns cited sources; page text is untrusted."""
@@ -540,7 +558,7 @@ class ProtectedDispatchInput(BaseModel):
     expected_sha: str
 
 
-@app.post("/agentz/github/dispatch-protected", dependencies=[Depends(verify_token)], tags=["AgentZ Release"])
+@app.post("/agentz/github/dispatch-protected", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_agentz_dispatch_protected"))], tags=["AgentZ Release"])
 async def api_agentz_dispatch_protected(data: ProtectedDispatchInput):
     """Dispatch existing SHA-pinned workflow only after scoped authorization.
 
@@ -562,7 +580,7 @@ class Arm64EvidenceDispatchInput(BaseModel):
     expected_sha: str
 
 
-@app.post("/agentz/github/dispatch-arm64-evidence", dependencies=[Depends(verify_token)], tags=["AgentZ Evidence"])
+@app.post("/agentz/github/dispatch-arm64-evidence", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_agentz_dispatch_arm64_evidence"))], tags=["AgentZ Evidence"])
 async def api_agentz_dispatch_arm64_evidence(
     data: Arm64EvidenceDispatchInput,
     x_agentz_evidence_operator_token: str = Header(None),
@@ -585,7 +603,7 @@ class CodeProposalInput(BaseModel):
     expected_blob_sha: Optional[str] = None
 
 
-@app.post("/agentz/github/code-proposal", dependencies=[Depends(verify_token)], tags=["AgentZ Development"])
+@app.post("/agentz/github/code-proposal", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_agentz_code_proposal"))], tags=["AgentZ Development"])
 async def api_agentz_code_proposal(data: CodeProposalInput):
     """Propose a change on a feat/agentz-* branch (created from main if missing); never touch main."""
     from agentz.core.code_proposals import propose_code_change
@@ -607,7 +625,7 @@ class DraftPrInput(BaseModel):
     body: str = ""
 
 
-@app.post("/agentz/github/draft-pr", dependencies=[Depends(verify_token)], tags=["AgentZ Development"])
+@app.post("/agentz/github/draft-pr", dependencies=[Depends(verify_token), Depends(require_api_delegation("api_agentz_draft_pr"))], tags=["AgentZ Development"])
 async def api_agentz_draft_pr(data: DraftPrInput):
     """Open a draft PR from a feat/agentz-* branch into main; never merges."""
     from agentz.core.code_proposals import open_draft_pr

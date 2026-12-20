@@ -38,6 +38,8 @@ const JSON_COLUMNS = new Set([
   "delegation_chain",
   "input_evidence_refs",
   "output_evidence_refs",
+  "output_evidence_hashes",
+  "verification_receipt",
   "economic_event_refs",
   "history",
 ]);
@@ -59,6 +61,8 @@ const COLUMNS = [
   "policy_version",
   "input_evidence_refs",
   "output_evidence_refs",
+  "output_evidence_hashes",
+  "verification_receipt",
   "economic_event_refs",
   "retry_count",
   "next_retry_at",
@@ -140,6 +144,11 @@ function rowToAction(row: Record<string, unknown>): ActionRecord {
     policy_version: String(row.policy_version),
     input_evidence_refs: asJson<string[]>(row.input_evidence_refs),
     output_evidence_refs: asJson<string[]>(row.output_evidence_refs),
+    output_evidence_hashes: asJson<string[]>(row.output_evidence_hashes ?? []),
+    verification_receipt:
+      row.verification_receipt == null
+        ? null
+        : asJson(row.verification_receipt),
     economic_event_refs: asJson<string[]>(row.economic_event_refs),
     retry_count: Number(row.retry_count),
     next_retry_at: asIso(row.next_retry_at, false),
@@ -175,6 +184,7 @@ function rowToAction(row: Record<string, unknown>): ActionRecord {
 
 function bindValue(column: ActionColumn, row: ActionRecord): unknown {
   const value = row[column];
+  if (column === "verification_receipt" && value == null) return null;
   if (JSON_COLUMNS.has(column)) return JSON.stringify(value ?? []);
   return value;
 }
@@ -373,6 +383,7 @@ export class PostgresContinuityLog {
       measurement_result: string;
       verification_status: EvidenceClass;
       output_evidence_refs: string[];
+      output_evidence_hashes?: string[];
       simulated?: boolean;
     },
     now: Date

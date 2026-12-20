@@ -220,6 +220,23 @@ def execute(
             notes=f"risk firewall requires interactive confirmation for {wf.id}; no TTY available",
         )
 
+    # Consume the owner grant and record execution start only after all
+    # non-side-effect preflight and confirmation gates have passed.
+    if mode != Mode.DRY_RUN:
+        from agentz.core.owner_delegation import (
+            DelegationDenied, authorize_live_action, transition_live_action,
+        )
+        try:
+            action_id = authorize_live_action(wf.id, parameters or {})
+            transition_live_action(action_id, "authorized", "running", f"workflow {wf.id} dispatch began")
+        except DelegationDenied as exc:
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started,
+                notes=f"owner delegation gate: {exc}",
+            )
+
     print(f"\n[{wf.priority.upper()}] {wf.id} : {wf.title}")
     print(f"   mode={effective_mode.value}  type={wf.type}  est={wf.estimated_minutes}min")
     if wf.description:

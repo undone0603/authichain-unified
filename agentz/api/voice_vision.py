@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from agentz.api.auth import Scope, verify_scope
+from agentz.api.delegation import authorize_api_request
 
 router = APIRouter(prefix="/agentz/voice-vision", tags=["AgentZ Voice + Vision"])
 _CONSOLE = Path(__file__).with_name("voice_vision_console.html")
@@ -110,6 +111,7 @@ async def voice_vision_console(request: Request):
 async def observe(request: Request, data: Observation, authorization: str | None = Header(None)):
     _require_local_peer(request)
     _operator_auth(authorization)
+    authorize_api_request(request, "api_voice_vision_observe")
     if os.environ.get("AGENTZ_VOICE_VISION_ENABLED", "").lower() != "true":
         raise HTTPException(503, "Local voice and vision is not enabled")
     try:

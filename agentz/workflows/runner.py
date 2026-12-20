@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Optional
 
 from agentz.core.modes import ExecutionContext, Mode, parse_mode
+from agentz.core.containment import live_dispatch_denial
 
 POLICY_REFUSED = 2
 _HANDLER_NAME = re.compile(r"^[a-z0-9_]+$")
@@ -154,6 +155,23 @@ def main(argv: list[str] | None = None) -> int:
             "Run it interactively, or use --mode dry-run."
         )
 
+    # Match the core runner's deny-only runtime containment gate before
+    # consuming delegation or importing a live handler.
+    if mode != Mode.DRY_RUN and wf is not None:
+        containment_reason = live_dispatch_denial(wf, mode.value, params)
+        if containment_reason is not None:
+            return _refuse(f"runtime containment gate: {containment_reason}")
+
+    # Consume the owner grant before importing a live handler. Record the
+    # running transition only after the handler is importable and callable.
+    action_id = None
+    if mode != Mode.DRY_RUN:
+        from agentz.core.owner_delegation import DelegationDenied, authorize_live_action
+        try:
+            action_id = authorize_live_action(workflow_id, params)
+        except DelegationDenied as exc:
+            return _refuse(f"owner delegation gate: {exc}")
+
     ctx = ExecutionContext(mode=mode, workflow_id=workflow_id, verbose=args.verbose, parameters=params)
 
     module_path = f"agentz.workflows.handlers.{args.handler}"
@@ -174,6 +192,15 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+
+    if mode != Mode.DRY_RUN:
+        from agentz.core.owner_delegation import DelegationDenied, transition_live_action
+        try:
+            if action_id is None:
+                return _refuse("owner delegation did not produce an action identifier")
+            transition_live_action(action_id, "authorized", "running", f"CLI handler {args.handler} dispatch began")
+        except DelegationDenied as exc:
+            return _refuse(f"owner lifecycle gate: {exc}")
 
     print(f"[runner] Starting handler '{args.handler}' in mode='{mode.value}'")
     try:

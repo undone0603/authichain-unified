@@ -72,6 +72,11 @@ function rowToAction(row: Record<string, unknown>): ActionRecord {
     policy_version: String(row.policy_version),
     input_evidence_refs: asJson<string[]>(row.input_evidence_refs ?? []),
     output_evidence_refs: asJson<string[]>(row.output_evidence_refs ?? []),
+    output_evidence_hashes: asJson<string[]>(row.output_evidence_hashes ?? []),
+    verification_receipt:
+      row.verification_receipt == null
+        ? null
+        : asJson(row.verification_receipt),
     economic_event_refs: asJson<string[]>(row.economic_event_refs ?? []),
     retry_count: Number(row.retry_count ?? 0),
     next_retry_at: asIso(row.next_retry_at, false),
