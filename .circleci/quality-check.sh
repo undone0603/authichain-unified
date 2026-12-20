@@ -93,7 +93,12 @@ case "$task" in
     # GitHub's hosted lint job also runs them; do not silently skip here.
     pnpm exec vitest run
     ;;
-  build) pnpm build ;;
+  build)
+    pnpm build
+    # The verifier is a separate Vite/Workers Static Assets app and is not
+    # included in the root Next.js build. Validate the exact deploy artifact.
+    pnpm --dir apps/verifier-web build
+    ;;
   extras)
     node scripts/check-drizzle-migrations.mjs
     ;;
