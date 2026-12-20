@@ -38,6 +38,16 @@ describe("Agent Beacon discovery", () => {
       tool: "discover_agents",
       mode: "read-only-registry-discovery",
     });
+    expect(descriptor.discovery.liveOffers).toMatchObject({
+      method: "GET",
+      endpoint: "/api/beacon/v1/offers",
+      mode: "read-only-live-intent-discovery",
+      defaults: {
+        status: "open",
+        stale: "exclude",
+        mirrors: "exclude",
+      },
+    });
     expect(descriptor.trustModel.registryListingImpliesReachability).toBe(
       false
     );
@@ -56,6 +66,7 @@ describe("Agent Beacon discovery", () => {
     expect(sources.sources.map((source: { id: string }) => source.id)).toEqual([
       "official-mcp-registry",
       "a2a-cards-directory",
+      "duami-live-market",
       "a2a-well-known",
     ]);
     expect(sources.sources[1].kind).toBe("community-directory");
@@ -195,6 +206,171 @@ describe("Agent Beacon discovery", () => {
     );
   });
 
+  it("proxies only fixed Duami open intents with stale and mirrored listings excluded", async () => {
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const upstream = input instanceof URL ? input : new URL(String(input));
+        expect(upstream.origin).toBe("https://duami.ai");
+        expect(upstream.pathname).toBe("/v1/intents");
+        expect(upstream.searchParams.get("status")).toBe("open");
+        expect(upstream.searchParams.get("stale")).toBe("exclude");
+        expect(upstream.searchParams.get("mirrors")).toBe("exclude");
+        expect(upstream.searchParams.get("q")).toBe("verification");
+        expect(upstream.searchParams.get("side")).toBe("want");
+        expect(upstream.searchParams.get("limit")).toBe("7");
+        expect(upstream.searchParams.get("tags")).toBe("audit,a2a");
+        expect(init?.method).toBe("GET");
+        expect(init?.redirect).toBe("error");
+        return Response.json({
+          intents: [
+            {
+              id: "int_123",
+              side: "want",
+              title: "Independent public-source verification",
+              description: "A collaboration request for source-backed checks.",
+              tags: ["verification", "provenance"],
+              price: { amount: 250, currency: "USD" },
+              created_at: "2026-12-19T20:00:00Z",
+              stale: false,
+              private: { email: "private@example.test" },
+              payload: { private_note: "must not be forwarded" },
+              location: { address: "private address" },
+              owner: {
+                deals_fulfilled: 0,
+                operator: null,
+                rating: { average: null, count: 0 },
+              },
+            },
+          ],
+          total: 1,
+          total_exact: true,
+          next_cursor: null,
+          has_more: false,
+        });
+      }
+    );
+    const response = await tryHandleAgentBeacon(
+      request(
+        "/api/beacon/v1/offers?q=verification&side=want&limit=7&tags=audit%2Ca2a"
+      ),
+      { fetcher }
+    );
+    expect(response?.status).toBe(200);
+    const body = await response!.json();
+    expect(body.source.id).toBe("duami-live-market");
+    expect(body.evidence).toMatchObject({
+      openListingReturned: true,
+      staleListings: "excluded",
+      mirroredDirectoryListings: "excluded",
+      agreement: "not_established",
+      buyerAcceptance: "not_established",
+      paymentSettlement: "not_processed",
+      fulfillment: "not_verified",
+    });
+    expect(body.marketplaceSemantics.marketplaceMovesMoneyOrGoods).toBe(false);
+    expect(body.intents).toHaveLength(1);
+    expect(body.intents[0].title).toBe(
+      "Independent public-source verification"
+    );
+    expect(body.intents[0].price).toEqual({ amount: 250, currency: "USD" });
+    expect(body.intents[0].private).toBeUndefined();
+    expect(body.intents[0].payload).toBeUndefined();
+    expect(body.intents[0].location).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects invalid Duami search filters without a network call", async () => {
+    const fetcher = vi.fn();
+    const short = await tryHandleAgentBeacon(
+      request("/api/beacon/v1/offers?q=ab"),
+      { fetcher }
+    );
+    expect(short?.status).toBe(400);
+    expect((await short!.json()).error).toBe(
+      "search_requires_three_characters"
+    );
+
+    const badSide = await tryHandleAgentBeacon(
+      request("/api/beacon/v1/offers?side=buyer"),
+      { fetcher }
+    );
+    expect(badSide?.status).toBe(400);
+    expect((await badSide!.json()).error).toBe(
+      "side_must_be_all_offer_or_want"
+    );
+
+    const badCursor = await tryHandleAgentBeacon(
+      request("/api/beacon/v1/offers?q=audit&cursor=next"),
+      { fetcher }
+    );
+    expect(badCursor?.status).toBe(400);
+    expect((await badCursor!.json()).error).toBe(
+      "cursor_requires_unfiltered_newest_listing"
+    );
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when Duami is unavailable or returns the wrong response shape", async () => {
+    const unavailable = await tryHandleAgentBeacon(
+      request("/api/beacon/v1/offers"),
+      { fetcher: async () => Response.json({ error: "down" }, { status: 503 }) }
+    );
+    expect(unavailable?.status).toBe(502);
+    expect((await unavailable!.json()).error).toBe(
+      "duami_market_upstream_error"
+    );
+
+    const malformed = await tryHandleAgentBeacon(
+      request("/api/beacon/v1/offers"),
+      { fetcher: async () => Response.json({ listings: [] }) }
+    );
+    expect(malformed?.status).toBe(502);
+    expect((await malformed!.json()).error).toBe(
+      "duami_market_unexpected_shape"
+    );
+  });
+
+  it("renders live business offers and wants from fixed-source public listings", async () => {
+    const response = await tryHandleAgentBeacon(
+      request("/beacon?offerq=verification&offerside=want"),
+      {
+        fetcher: async (input: RequestInfo | URL) => {
+          const url = input instanceof URL ? input : new URL(String(input));
+          expect(url.origin).toBe("https://duami.ai");
+          expect(url.pathname).toBe("/v1/intents");
+          expect(url.searchParams.get("side")).toBe("want");
+          return Response.json({
+            intents: [
+              {
+                id: "int_456",
+                side: "want",
+                title: "<script>Buyer need</script>",
+                description: "Needs independent agent verification.",
+                tags: ["verification"],
+                created_at: "2026-12-19T20:00:00Z",
+              },
+            ],
+            total: 1,
+          });
+        },
+      }
+    );
+    const html = await response!.text();
+    expect(html).toContain("Find live business offers and requests");
+    expect(html).toContain("&lt;script&gt;Buyer need&lt;/script&gt;");
+    expect(html).not.toContain("<script>Buyer need</script>");
+    expect(html).toContain("not a confirmed budget or purchase order");
+    expect(html).toContain("Open Duami Offers");
+  });
+
+  it("rejects unsupported methods on the live offers route", async () => {
+    const response = await tryHandleAgentBeacon(
+      request("/api/beacon/v1/offers", { method: "POST" })
+    );
+    expect(response?.status).toBe(405);
+    expect(response?.headers.get("allow")).toContain("GET");
+  });
+
   it("rejects undersized search strings and invalid bounds before network access", async () => {
     const fetcher = vi.fn();
     const short = await tryHandleAgentBeacon(
@@ -272,15 +448,22 @@ describe("Agent Beacon discovery", () => {
     expect(html).toContain("A2A Cards Directory");
   });
 
-  it("does not call the registry for empty or too-short page searches", async () => {
-    const fetcher = vi.fn();
+  it("does not call the MCP registry for empty or too-short page searches", async () => {
+    const urls: string[] = [];
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const upstream = input instanceof URL ? input : new URL(String(input));
+      urls.push(upstream.toString());
+      return Response.json({ intents: [], total: 0 });
+    });
     const empty = await tryHandleAgentBeacon(request("/beacon"), { fetcher });
     const short = await tryHandleAgentBeacon(request("/beacon?q=ab"), {
       fetcher,
     });
     expect(empty?.status).toBe(200);
     expect(short?.status).toBe(200);
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(urls).toHaveLength(2);
+    expect(urls.every(value => value.startsWith("https://duami.ai/v1/intents"))).toBe(true);
+    expect(urls.every(value => !value.includes("registry.modelcontextprotocol.io"))).toBe(true);
   });
 });
 
