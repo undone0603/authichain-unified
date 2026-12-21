@@ -112,6 +112,7 @@ def executor_attestation_payload(
     verified_at: str,
     provider_transaction_ref: str | None = None,
     receipt_sha256: str | None = None,
+    settled_amount_minor: int | None = None,
     reason: str | None = None,
 ) -> dict[str, Any]:
     """Exact claims a separately operated executor must sign after provider verification."""
@@ -128,8 +129,11 @@ def executor_attestation_payload(
         "amount_minor": reservation["amount_minor"],
         "currency": reservation["currency"],
         "idempotency_key": reservation["idempotency_key"],
+        "execution_claim_id": reservation.get("execution_claim_id"),
+        "provider_run_id": reservation.get("provider_run_id"),
         "provider_transaction_ref": provider_transaction_ref,
         "receipt_sha256": receipt_sha256,
+        "settled_amount_minor": settled_amount_minor,
         "reason": reason,
         "verified_at": verified_at,
     }
@@ -143,6 +147,7 @@ def _verify_executor_attestation(
     signature_b64: str,
     provider_transaction_ref: str | None = None,
     receipt_sha256: str | None = None,
+    settled_amount_minor: int | None = None,
     reason: str | None = None,
 ) -> tuple[str, str]:
     verified_dt = _parse_time(verified_at, "verified_at")
@@ -157,6 +162,7 @@ def _verify_executor_attestation(
         verified_at=verified_at,
         provider_transaction_ref=provider_transaction_ref,
         receipt_sha256=receipt_sha256,
+        settled_amount_minor=settled_amount_minor,
         reason=reason,
     )
     try:
@@ -291,6 +297,10 @@ class SpendMandateStore:
                     provider_transaction_ref TEXT,
                     provider_receipt_sha256 TEXT,
                     executor_attestation_sha256 TEXT,
+                    execution_claim_id TEXT,
+                    execution_claimed_at TEXT,
+                    provider_run_id TEXT,
+                    settled_amount_minor INTEGER,
                     UNIQUE(mandate_id,idempotency_key),
                     FOREIGN KEY(mandate_id) REFERENCES spend_mandates(mandate_id)
                 );
@@ -319,6 +329,16 @@ class SpendMandateStore:
                 self._db.execute(
                     "ALTER TABLE spend_reservations ADD COLUMN executor_attestation_sha256 TEXT"
                 )
+            for column, declaration in (
+                ("execution_claim_id", "TEXT"),
+                ("execution_claimed_at", "TEXT"),
+                ("provider_run_id", "TEXT"),
+                ("settled_amount_minor", "INTEGER"),
+            ):
+                if column not in reservation_columns:
+                    self._db.execute(
+                        f"ALTER TABLE spend_reservations ADD COLUMN {column} {declaration}"
+                    )
         if raw_path != ":memory:":
             try:
                 os.chmod(raw_path, 0o600)
@@ -595,14 +615,105 @@ class SpendMandateStore:
             ),
         }
 
+    def claim_execution(
+        self, reservation_id: str, *, claim_id: str,
+    ) -> dict[str, Any]:
+        """Atomically grant exactly one provider invocation for this reservation."""
+        if not isinstance(claim_id, str) or not 16 <= len(claim_id) <= 128:
+            raise SpendMandateError("claim_id must be 16-128 characters")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT * FROM spend_reservations WHERE reservation_id=?",
+                    (reservation_id,),
+                ).fetchone()
+                if row is None:
+                    raise SpendMandateError("reservation not found")
+                if row["state"] != "reserved":
+                    raise SpendDenied("only a reserved transaction can be claimed")
+                if row["execution_claim_id"] is not None:
+                    # Never grant a second provider call. The caller can inspect
+                    # and reconcile an existing claim but cannot retry the run.
+                    raise SpendDenied("reservation already claimed; automatic retry is forbidden")
+                now = _iso(_now())
+                self._db.execute(
+                    """UPDATE spend_reservations SET execution_claim_id=?,
+                    execution_claimed_at=? WHERE reservation_id=?
+                    AND state='reserved' AND execution_claim_id IS NULL""",
+                    (claim_id, now, reservation_id),
+                )
+                self._audit(row["mandate_id"], reservation_id, "execution_claimed", {
+                    "claim_id": claim_id,
+                })
+                result = dict(self._db.execute(
+                    "SELECT * FROM spend_reservations WHERE reservation_id=?",
+                    (reservation_id,),
+                ).fetchone())
+                self._db.execute("COMMIT")
+                return result
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def bind_provider_run(
+        self, reservation_id: str, *, claim_id: str, provider_run_id: str,
+    ) -> dict[str, Any]:
+        """Persist the provider run ID before polling; it cannot be replaced."""
+        if not isinstance(claim_id, str) or not 16 <= len(claim_id) <= 128:
+            raise SpendMandateError("claim_id must be 16-128 characters")
+        if not isinstance(provider_run_id, str) or not 1 <= len(provider_run_id) <= 200:
+            raise SpendMandateError("provider_run_id is required")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT * FROM spend_reservations WHERE reservation_id=?",
+                    (reservation_id,),
+                ).fetchone()
+                if row is None:
+                    raise SpendMandateError("reservation not found")
+                if row["state"] != "reserved":
+                    raise SpendDenied("only a reserved transaction can bind a provider run")
+                if not row["execution_claim_id"] or row["execution_claim_id"] != claim_id:
+                    raise SpendDenied("provider run does not match the reservation execution claim")
+                if row["provider_run_id"] and row["provider_run_id"] != provider_run_id:
+                    raise SpendDenied("provider run ID is already bound and cannot be replaced")
+                if not row["provider_run_id"]:
+                    self._db.execute(
+                        """UPDATE spend_reservations SET provider_run_id=?
+                        WHERE reservation_id=? AND state='reserved'
+                        AND execution_claim_id=? AND provider_run_id IS NULL""",
+                        (provider_run_id, reservation_id, claim_id),
+                    )
+                    self._audit(row["mandate_id"], reservation_id, "provider_run_bound", {
+                        "provider_run_id": provider_run_id,
+                    })
+                result = dict(self._db.execute(
+                    "SELECT * FROM spend_reservations WHERE reservation_id=?",
+                    (reservation_id,),
+                ).fetchone())
+                self._db.execute("COMMIT")
+                return result
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+
     def settle(
         self, reservation_id: str, *, provider_transaction_ref: str,
-        receipt_sha256: str, verified_at: str, executor_signature_b64: str,
+        receipt_sha256: str, settled_amount_minor: int,
+        verified_at: str, executor_signature_b64: str,
     ) -> dict[str, Any]:
         if not isinstance(provider_transaction_ref, str) or not 1 <= len(provider_transaction_ref) <= 200:
             raise SpendMandateError("provider transaction reference is required")
         if not isinstance(receipt_sha256, str) or not _HEX_64_RE.fullmatch(receipt_sha256):
             raise SpendMandateError("receipt_sha256 must be a lowercase SHA-256 hash")
+        if (
+            isinstance(settled_amount_minor, bool)
+            or not isinstance(settled_amount_minor, int)
+            or settled_amount_minor <= 0
+        ):
+            raise SpendMandateError("settled_amount_minor must be a positive integer")
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
@@ -614,6 +725,10 @@ class SpendMandateStore:
                     raise SpendMandateError("reservation not found")
                 if row["state"] != "reserved":
                     raise SpendDenied("only a reserved transaction can be settled")
+                if not row["execution_claim_id"] or not row["provider_run_id"]:
+                    raise SpendDenied("reservation has no claimed and bound TinyFish run")
+                if settled_amount_minor > row["amount_minor"]:
+                    raise SpendDenied("actual provider cost exceeded the reserved amount")
                 settlement_time, attestation_hash = _verify_executor_attestation(
                     dict(row),
                     outcome="settled",
@@ -621,20 +736,22 @@ class SpendMandateStore:
                     signature_b64=executor_signature_b64,
                     provider_transaction_ref=provider_transaction_ref,
                     receipt_sha256=receipt_sha256,
+                    settled_amount_minor=settled_amount_minor,
                 )
                 self._db.execute(
                     """UPDATE spend_reservations SET state='settled',settled_at=?,
                     provider_transaction_ref=?,provider_receipt_sha256=?,
-                    executor_attestation_sha256=?
+                    settled_amount_minor=?,executor_attestation_sha256=?
                     WHERE reservation_id=? AND state='reserved'""",
                     (
                         settlement_time, provider_transaction_ref, receipt_sha256,
-                        attestation_hash, reservation_id,
+                        settled_amount_minor, attestation_hash, reservation_id,
                     ),
                 )
                 self._audit(row["mandate_id"], reservation_id, "spend_settled", {
                     "provider_transaction_ref": provider_transaction_ref,
                     "receipt_sha256": receipt_sha256,
+                    "settled_amount_minor": settled_amount_minor,
                     "executor_attestation_sha256": attestation_hash,
                 })
                 result = dict(self._db.execute(
@@ -664,6 +781,8 @@ class SpendMandateStore:
                     raise SpendMandateError("reservation not found")
                 if row["state"] != "reserved":
                     raise SpendDenied("only an unspent reservation can be released")
+                if row["execution_claim_id"] is not None or row["provider_run_id"] is not None:
+                    raise SpendDenied("claimed or attempted provider runs cannot be released automatically")
                 settlement_time, attestation_hash = _verify_executor_attestation(
                     dict(row),
                     outcome="not_charged",
@@ -700,8 +819,8 @@ class SpendMandateStore:
         with self._lock:
             row = self._db.execute(
                 """SELECT
-                    COALESCE(SUM(amount_minor),0) AS total_minor,
-                    COALESCE(SUM(CASE WHEN created_at>=? THEN amount_minor ELSE 0 END),0) AS daily_minor,
+                    COALESCE(SUM(CASE WHEN state='settled' THEN settled_amount_minor ELSE amount_minor END),0) AS total_minor,
+                    COALESCE(SUM(CASE WHEN created_at>=? THEN CASE WHEN state='settled' THEN settled_amount_minor ELSE amount_minor END ELSE 0 END),0) AS daily_minor,
                     COUNT(*) AS tx_count
                 FROM spend_reservations
                 WHERE mandate_id=? AND state IN ('reserved','settled')""",
