@@ -139,6 +139,7 @@ import {
 import { isEmailOptinPath, tryHandleEmailOptin, type D1Like } from './email-optin.ts';
 import { tryHandleEstatePricing } from '../../_shared/estate-pricing.ts';
 import { tryRedirectSeoRootCanonical } from '../../_shared/seo-hub-routes.ts';
+import { tryHandleInterlude, type InterludeEnv } from "./interlude.ts";
 
 /**
  * Escapes text interpolated into the worker's HTML. The timeline data is
@@ -3476,6 +3477,8 @@ async function handleAuthichainCom(
       url.hostname = 'authichain.com';
       return Response.redirect(url.toString(), 301);
     }
+    const interlude = await tryHandleInterlude(request, env as unknown as InterludeEnv);
+    if (interlude) return interlude;
     const qronRestore = tryHandleQronRestoreRedirect(request);
     if (qronRestore) return qronRestore;
     const hostMicrosite = tryHandleMicrosite(request);
