@@ -48,7 +48,7 @@ export type NanoPaymentsEnv = {
   DB?: NanoDb;
   NANO_RPC_API_KEY?: string;
   NANO_RECEIVE_ADDRESS?: string;
-  IP_HASH_SALT?: string;
+  X402_FREE_IP_SALT?: string;
 };
 
 export type NanoPaymentsOptions = {
@@ -253,7 +253,7 @@ export async function tryHandleNanoPayments(
     env.DB &&
       env.NANO_RPC_API_KEY?.trim() &&
       env.NANO_RECEIVE_ADDRESS?.trim() &&
-      env.IP_HASH_SALT?.trim()
+      env.X402_FREE_IP_SALT?.trim()
   );
 
   if (pathname === NANO_HEALTH_PATH) {
@@ -277,14 +277,14 @@ export async function tryHandleNanoPayments(
   if (!allowedOrigin(request)) {
     return json({ error: "forbidden_origin" }, 403);
   }
-  if (!configured || !env.DB || !env.NANO_RPC_API_KEY || !env.NANO_RECEIVE_ADDRESS || !env.IP_HASH_SALT) {
+  if (!configured || !env.DB || !env.NANO_RPC_API_KEY || !env.NANO_RECEIVE_ADDRESS || !env.X402_FREE_IP_SALT) {
     return json(
       {
         error: "nano_checkout_not_configured",
         requiredServerBindings: [
           "NANO_RPC_API_KEY",
           "NANO_RECEIVE_ADDRESS",
-          "IP_HASH_SALT",
+          "X402_FREE_IP_SALT",
           "DB",
         ],
       },
@@ -306,7 +306,7 @@ export async function tryHandleNanoPayments(
 
   const now = options.now ?? new Date();
   try {
-    const underLimit = await chargeRateLimit(env.DB, env.IP_HASH_SALT, ip, now);
+    const underLimit = await chargeRateLimit(env.DB, env.X402_FREE_IP_SALT, ip, now);
     if (!underLimit) {
       return json({ error: "rate_limited" }, 429);
     }
