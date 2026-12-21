@@ -525,8 +525,10 @@ class SpendMandateStore:
                         and existing["amount_minor"] == amount_minor
                         and existing["currency"] == currency
                     )
-                    if not same:
+                    if not same or existing["funding_account_ref"] != payload["funding_account_ref"]:
                         raise SpendDenied("idempotency key was reused with different spend parameters")
+                    if existing["state"] == "released":
+                        raise SpendDenied("released reservation idempotency key cannot be reused; create a new key")
                     self._db.execute("COMMIT")
                     return dict(existing)
                 totals = self._db.execute(
