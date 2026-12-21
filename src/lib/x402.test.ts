@@ -1037,6 +1037,16 @@ describe("x402OpenApiDocument", () => {
       }
     ).get;
     expect(getAlias["x-payment-info"].protocols).toEqual(["x402"]);
+    const postAlias = (
+      spec.paths["/api/v1/agent-verify"] as {
+        post: {
+          "x-payment-info": { protocols: string[] };
+          responses: Record<string, unknown>;
+        };
+      }
+    ).post;
+    expect(postAlias["x-payment-info"].protocols).toEqual(["x402"]);
+    expect(postAlias.responses["402"]).toBeTruthy();
     const signal = spec.paths["/api/x402/signal"] as {
       servers: Array<{ url: string }>;
       get: {
