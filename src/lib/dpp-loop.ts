@@ -6,7 +6,7 @@
  * attributed_visit → … → retained without a schema migration.
  */
 
-import { DPP_OFFER_KEY } from "./plans";
+import { DPP_INTRO_PRICE_ID, DPP_OFFER_KEY } from "./plans";
 
 export type DppLoopStage =
   | "attributed_visit"
@@ -827,7 +827,7 @@ export function findStalledLoops(
     .sort((a, b) => b.hoursStalled - a.hoursStalled);
 }
 
-/** Live Stripe price for EU DPP Readiness Audit ($299). */
+/** Standard live Stripe price for the EU DPP Workspace ($299). */
 export const DPP_PRICE_ID = "price_1TwmD8GqTruSqV8TpAF8dfyA";
 
 /** Query/promo code that creates a $0 Checkout session (no live charge). */
@@ -882,7 +882,7 @@ export function isDppOffer(
   const offer = String(metadata?.offer || metadata?.offer_key || "");
   const plan = String(metadata?.plan || "");
   if (offer === DPP_OFFER_KEY || plan === "dpp_readiness") return true;
-  if (priceId && priceId === DPP_PRICE_ID) return true;
+  if (priceId && (priceId === DPP_PRICE_ID || priceId === DPP_INTRO_PRICE_ID)) return true;
   return false;
 }
 
