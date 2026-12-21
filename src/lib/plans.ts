@@ -54,6 +54,40 @@ export interface Plan {
 }
 
 export const DPP_INTRO_PRICE_ID = "price_1UovQpGqTruSqV8TZ6DEwjSI";
+export const DPP_FIRST_ENGAGEMENT_PAYMENT_LINK =
+  "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l";
+export const DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT = 1;
+
+/**
+ * Read-only, machine-readable discovery record for the first-engagement offer.
+ * Returning this object never creates a Checkout Session or authorizes a charge.
+ */
+export function dppFirstEngagementOffer() {
+  return {
+    service_id: "dpp.workspace.first_engagement",
+    plan: "dpp_readiness" as const,
+    name: "EU DPP Workspace — first engagement",
+    price_usd: 2.99,
+    currency: "USD" as const,
+    billing: "one_time" as const,
+    payment_rail: "stripe" as const,
+    stripe_price_id: DPP_INTRO_PRICE_ID,
+    checkout_url: DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+    restriction: {
+      type: "completed_sessions" as const,
+      maximum: DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
+    },
+    buyer: "human_operator" as const,
+    human_action_required: true,
+    payment_authorized: false,
+    settled: false,
+    side_effects: false,
+    description:
+      "A self-serve EU DPP readiness workspace. Not an audit, certification, issued passport, or legal advice.",
+    fulfillment:
+      "A signed Stripe payment webhook must independently confirm the exact price and paid amount before the workspace grant is attempted.",
+  };
+}
 
 export const PLANS: Plan[] = [
   {
