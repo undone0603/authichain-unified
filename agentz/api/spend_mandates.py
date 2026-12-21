@@ -108,20 +108,11 @@ async def reserve_spend(data: SpendReservationInput):
 @router.get("/reservations/{reservation_id}", dependencies=[Depends(verify_executor)])
 async def get_spend_reservation(reservation_id: str):
     """Executor-only lookup; payment adapters must bind checkout to this exact reservation."""
-    from agentz.core.spend_mandate import SpendMandateError
     with _store() as store:
-        with store._lock:
-            row = store._db.execute(
-                "SELECT * FROM spend_reservations WHERE reservation_id=?",
-                (reservation_id,),
-            ).fetchone()
-        if row is None:
+        result = store.get_reservation(reservation_id)
+        if result is None:
             raise HTTPException(status_code=404, detail="reservation not found")
-        active = store.get_active()
-        return {
-            "reservation": dict(row),
-            "mandate_active": bool(active and active["mandate"]["mandate_id"] == row["mandate_id"]),
-        }
+        return result
 
 
 @router.post("/reservations/{reservation_id}/settle", dependencies=[Depends(verify_executor)])
