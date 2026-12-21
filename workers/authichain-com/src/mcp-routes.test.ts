@@ -115,7 +115,7 @@ describe("mcp discovery", () => {
     );
   });
 
-  it("GET discovery and initialize distinguish nine free tools from paid x402 verification", async () => {
+  it("GET discovery and initialize distinguish ten free tools from paid x402 verification", async () => {
     const response = await tryHandleMcp(req("/mcp"));
     expect(response?.status).toBe(200);
     const discovery = (await response!.json()) as {
