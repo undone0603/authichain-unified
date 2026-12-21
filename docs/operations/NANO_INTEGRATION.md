@@ -39,7 +39,7 @@ Supported server-owned offers:
 | `mcp-a2a-pilot` | $250.00 |
 | `itad-one-case-pilot` | $250.00 |
 
-The endpoint requires a UUID idempotency key, same-site Origin when present, an IP address for rate limiting, and a maximum of three checkout attempts per hashed client IP per hour. It writes the order before calling Nano.to. An ambiguous provider timeout or malformed provider response moves the order to `reconcile_required`; the same request key is never blindly retried, because the provider may already have created an invoice.
+The endpoint requires a UUID idempotency key, same-site Origin when present, an IP address for rate limiting, and a maximum of three checkout attempts per hashed client IP per hour. Reconciliation is limited to ten requests per hashed client IP per hour. Both limits reuse the existing X402_FREE_IP_SALT secret. It writes the order before calling Nano.to. An ambiguous provider timeout or malformed provider response moves the order to `reconcile_required`; the same request key is never blindly retried, because the provider may already have created an invoice.
 
 The checkout opts into Nano.to's `payment_monitor` contract and returns the provider-created `browser` URL, checkout ID and `check` URL. The private check URL is persisted server-side and not returned to the browser.
 
