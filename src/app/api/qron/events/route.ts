@@ -25,7 +25,7 @@ function getAdmin() {
  * (manufacture, ship, receive, scan, resale) without exposing actor PII
  * or internal payload data.
  *
- * Query params: cert_id, event_type, verified (true|false), limit (<=100), offset
+ * Query params: cert_id, event_type, limit (<=100), offset. Only published verified rows are public.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -34,18 +34,18 @@ export async function GET(req: NextRequest) {
     const offset = Math.max(parseInt(sp.get('offset') || '0', 10) || 0, 0);
     const certId = sp.get('cert_id');
     const eventType = sp.get('event_type');
-    const verifiedParam = sp.get('verified');
 
     const admin = getAdmin();
     let query = admin
       .from('product_events')
       .select('id, cert_id, event_type, location, blockchain_tx, verified, occurred_at', { count: 'exact' })
+      .eq('publication_status', 'published')
+      .eq('verified', true)
       .order('occurred_at', { ascending: false })
       .range(offset, offset + limit - 1);
 
     if (certId) query = query.eq('cert_id', certId);
     if (eventType) query = query.eq('event_type', eventType);
-    if (verifiedParam !== null) query = query.eq('verified', verifiedParam === 'true');
 
     const { data, count, error } = await query;
     if (error) throw error;
