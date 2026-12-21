@@ -84,7 +84,7 @@ class SpendMandateTests(unittest.TestCase):
     def test_owner_ed25519_signature_activates_bounded_prepaid_mandate(self):
         payload, result = self.activate()
         self.assertEqual(result["mandate"]["mandate_id"], payload["mandate_id"])
-        self.assertEqual(result["owner_key_fingerprint"], result["owner_key_fingerprint"])
+        self.assertEqual(len(result["owner_key_fingerprint"]), 64)
         self.assertTrue(result["active"])
         self.assertEqual(self.store.summary()["reserved_or_settled_minor"], 0)
 
