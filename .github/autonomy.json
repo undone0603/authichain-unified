@@ -303,6 +303,7 @@
         "x402-smoke.yml": "manual",
         "anchor-polygon-record.yml": "manual",
         "fulfillment-private-report.yml": "manual",
+        "agentz-health-only-self-hosted.yml": "manual",
         "pre-migration-gates.yml": "manual"
       }
     },

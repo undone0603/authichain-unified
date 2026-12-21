@@ -2263,3 +2263,53 @@ test("contact page routes buyer intent without submitting email automatically", 
   assert.match(html, /do not email passwords, API secrets, or private keys/);
   assert.match(html, /public demo verifier/);
 });
+
+
+test("AI Catalog, ARD and MCP Server Card publish on the canonical AuthiChain host", async () => {
+  const catalog = await worker.fetch(
+    new Request("https://authichain.com/.well-known/ai-catalog.json"),
+    ENV
+  );
+  assert.equal(catalog.status, 200);
+  assert.match(catalog.headers.get("content-type") ?? "", /application\/ai-catalog\+json/);
+  const catalogBody = await catalog.json() as {
+    specVersion: string;
+    host: { identifier: string };
+    entries: Array<{ type: string; url: string }>;
+  };
+  assert.equal(catalogBody.specVersion, "1.0");
+  assert.equal(catalogBody.host.identifier, "did:web:authichain.com");
+  assert.equal(catalogBody.entries.length, 2);
+  assert.equal(catalogBody.entries[0].url, "https://authichain.com/.well-known/agent-card.json");
+  assert.equal(catalogBody.entries[1].url, "https://authichain.com/mcp/server-card");
+
+  const ard = await worker.fetch(
+    new Request("https://authichain.com/.well-known/ard.json"),
+    ENV
+  );
+  assert.equal(ard.status, 200);
+  const ardBody = await ard.json() as { entries: Array<{ representativeQueries: string[] }> };
+  assert.equal(ardBody.entries.length, 2);
+  for (const entry of ardBody.entries) {
+    assert.ok(entry.representativeQueries.length >= 2);
+    assert.ok(entry.representativeQueries.length <= 5);
+  }
+
+  const serverCard = await worker.fetch(
+    new Request("https://authichain.com/mcp/server-card"),
+    ENV
+  );
+  assert.equal(serverCard.status, 200);
+  assert.match(serverCard.headers.get("content-type") ?? "", /application\/mcp-server-card\+json/);
+  const card = await serverCard.json() as {
+    name: string;
+    remotes: Array<{ url: string }>;
+  };
+  assert.equal(card.name, "com.authichain/authichain");
+  assert.equal(card.remotes[0].url, "https://authichain.com/mcp");
+});
+
+test("publisher manifests are not advertised under a different hostname", async () => {
+  const res = await get("/.well-known/ard.json");
+  assert.notEqual(res.status, 200);
+});
