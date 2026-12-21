@@ -95,7 +95,7 @@ def _trusted_owner_key() -> tuple[Ed25519PublicKey, bytes, str]:
 def validate_mandate(payload: dict[str, Any]) -> dict[str, Any]:
     required = {
         "schema", "mandate_id", "issuer", "agent_id", "currency",
-        "max_total_minor", "max_daily_minor", "max_per_transaction_minor",
+        "funding_account_ref", "max_total_minor", "max_daily_minor", "max_per_transaction_minor",
         "max_transactions", "provider_allowlist", "purpose_allowlist",
         "not_before", "expires_at", "funding_mode", "allow_auto_reload",
         "allow_recurring", "allow_transfers", "allow_credit",
@@ -113,7 +113,13 @@ def validate_mandate(payload: dict[str, Any]) -> dict[str, Any]:
         raise SpendMandateError("mandate audience must be the canonical AgentZ identity")
     currency = payload["currency"]
     if currency not in SUPPORTED_CURRENCIES:
-        raise SpendMandateError("currency must be USD or USDC")
+        raise SpendMandateError("currency must be USD in v1")
+    funding_ref = payload["funding_account_ref"]
+    if (
+        not isinstance(funding_ref, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{2,127}", funding_ref)
+    ):
+        raise SpendMandateError("funding_account_ref must identify one exact pre-existing provider account")
     limits = (
         ("max_total_minor", MAX_TOTAL_MINOR),
         ("max_daily_minor", MAX_TOTAL_MINOR),
@@ -192,6 +198,7 @@ class SpendMandateStore:
                     reservation_id TEXT PRIMARY KEY,
                     mandate_id TEXT NOT NULL,
                     idempotency_key TEXT NOT NULL,
+                    funding_account_ref TEXT NOT NULL,
                     provider TEXT NOT NULL,
                     purpose TEXT NOT NULL,
                     amount_minor INTEGER NOT NULL,
@@ -216,6 +223,15 @@ class SpendMandateStore:
                 );
                 """
             )
+            reservation_columns = {
+                row["name"] for row in self._db.execute(
+                    "PRAGMA table_info(spend_reservations)"
+                ).fetchall()
+            }
+            if "funding_account_ref" not in reservation_columns:
+                self._db.execute(
+                    "ALTER TABLE spend_reservations ADD COLUMN funding_account_ref TEXT NOT NULL DEFAULT 'legacy-unbound'"
+                )
         if raw_path != ":memory:":
             try:
                 os.chmod(raw_path, 0o600)
@@ -438,11 +454,12 @@ class SpendMandateStore:
                 reservation_id = uuid.uuid4().hex
                 self._db.execute(
                     """INSERT INTO spend_reservations(
-                        reservation_id,mandate_id,idempotency_key,provider,purpose,
-                        amount_minor,currency,state,created_at
-                    ) VALUES(?,?,?,?,?,?,?,'reserved',?)""",
+                        reservation_id,mandate_id,idempotency_key,funding_account_ref,
+                        provider,purpose,amount_minor,currency,state,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,'reserved',?)""",
                     (reservation_id, mandate_row["mandate_id"], idempotency_key,
-                     provider, purpose, amount_minor, currency, now_iso),
+                     payload["funding_account_ref"], provider, purpose,
+                     amount_minor, currency, now_iso),
                 )
                 self._audit(mandate_row["mandate_id"], reservation_id, "spend_reserved", {
                     "provider": provider, "purpose": purpose,
@@ -571,6 +588,7 @@ class SpendMandateStore:
             "active": True,
             "mandate_id": mandate["mandate_id"],
             "currency": mandate["currency"],
+            "funding_account_ref": mandate["funding_account_ref"],
             "max_total_minor": mandate["max_total_minor"],
             "max_daily_minor": mandate["max_daily_minor"],
             "max_per_transaction_minor": mandate["max_per_transaction_minor"],
