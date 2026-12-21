@@ -13,6 +13,18 @@ export const PUBLIC_RPC = {
   "eip155:1": "https://cloudflare-eth.com",
 };
 
+/** Additional keyless Polygon endpoints; tried only if the primary fails. */
+export const PUBLIC_RPC_FALLBACKS = {
+  "polygon:137": [
+    "https://polygon-bor-rpc.publicnode.com",
+    "https://1rpc.io/matic",
+  ],
+  "eip155:137": [
+    "https://polygon-bor-rpc.publicnode.com",
+    "https://1rpc.io/matic",
+  ],
+};
+
 export function verifySubmitted(record, anchor = null) {
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
   const result = verifyRecord(record, anchor ?? null);
@@ -99,7 +111,13 @@ export async function readAnchorOnChain(record, anchor, opts = {}) {
   // rate-limited or expired configured endpoint cannot turn every anchor read
   // into rpc_http_error. A chain answer (tx_missing, reverted, ...) from the
   // first endpoint that responds is final and is not retried elsewhere.
-  const rpcs = [...new Set([opts.rpcUrl, PUBLIC_RPC[chain]].filter(Boolean))];
+  const rpcs = [
+    ...new Set([
+      opts.rpcUrl,
+      PUBLIC_RPC[chain],
+      ...(PUBLIC_RPC_FALLBACKS[chain] ?? []),
+    ].filter(Boolean)),
+  ];
   if (rpcs.length === 0 || !TX_HASH_RE.test(txHash) || !record) {
     return { queried: false, onChain: false, status: "not_queried" };
   }
