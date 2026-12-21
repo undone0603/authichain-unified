@@ -290,6 +290,7 @@ class SpendMandateStore:
                     settled_at TEXT,
                     provider_transaction_ref TEXT,
                     provider_receipt_sha256 TEXT,
+                    executor_attestation_sha256 TEXT,
                     UNIQUE(mandate_id,idempotency_key),
                     FOREIGN KEY(mandate_id) REFERENCES spend_mandates(mandate_id)
                 );
