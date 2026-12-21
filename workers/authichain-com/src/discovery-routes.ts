@@ -83,7 +83,7 @@ const MCP_SERVER_CARD = {
   name: "com.authichain/authichain",
   title: "AuthiChain MCP Server",
   description:
-    "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools.",
+    "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including read-only discovery of a one-completion $2.99 first-engagement DPP Workspace Stripe checkout.",
   version: SERVER_VERSION,
   websiteUrl: ORIGIN,
   repository: {
