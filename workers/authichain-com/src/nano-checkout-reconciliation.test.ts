@@ -59,6 +59,7 @@ function blockInfo(overrides: Partial<NanoBlockInfo> = {}): NanoBlockInfo {
 
 function fakeDb() {
   let settlement: Record<string, unknown> | null = null;
+  let rateHits = 0;
   const inserted: unknown[][] = [];
   const db: D1Like = {
     prepare(sql: string) {
@@ -66,7 +67,9 @@ function fakeDb() {
         bind(...args: unknown[]) {
           return {
             async run() {
-              if (sql.includes("INSERT INTO nano_settlements")) {
+              if (sql.includes("INSERT INTO nano_checkout_rate")) {
+                rateHits += 1;
+              } else if (sql.includes("INSERT INTO nano_settlements")) {
                 inserted.push(args);
                 if (!settlement) {
                   const [
@@ -94,6 +97,9 @@ function fakeDb() {
               return { meta: { changes: 1 } };
             },
             async first<T>() {
+              if (sql.includes("SELECT hits FROM nano_checkout_rate")) {
+                return { hits: rateHits } as T;
+              }
               if (sql.includes("FROM nano_checkout_orders")) {
                 return order as T;
               }
@@ -122,6 +128,7 @@ function makeRequest() {
     headers: {
       "content-type": "application/json",
       origin: "https://authichain.com",
+      "cf-connecting-ip": "203.0.113.42",
     },
     body: JSON.stringify({ requestId: REQUEST_ID }),
   });
@@ -177,7 +184,7 @@ describe("Nano checkout reconciliation", () => {
     const { fetchImpl, calls } = makeFetch({});
     const response = await tryHandleNanoCheckoutReconciliation(
       makeRequest(),
-      { DB: db, NANO_RPC_API_KEY: "server-only-test-key" },
+      { DB: db, NANO_RPC_API_KEY: "server-only-test-key", X402_FREE_IP_SALT: "unit-test-salt" },
       { fetchImpl, now: NOW }
     );
     expect(response?.status).toBe(200);
@@ -216,7 +223,7 @@ describe("Nano checkout reconciliation", () => {
     });
     const response = await tryHandleNanoCheckoutReconciliation(
       makeRequest(),
-      { DB: db, NANO_RPC_API_KEY: "server-only-test-key" },
+      { DB: db, NANO_RPC_API_KEY: "server-only-test-key", X402_FREE_IP_SALT: "unit-test-salt" },
       { fetchImpl, now: NOW }
     );
     expect(response?.status).toBe(202);
@@ -242,7 +249,7 @@ describe("Nano checkout reconciliation", () => {
     const { fetchImpl } = makeFetch({ block: wrongDestination });
     const response = await tryHandleNanoCheckoutReconciliation(
       makeRequest(),
-      { DB: db, NANO_RPC_API_KEY: "server-only-test-key" },
+      { DB: db, NANO_RPC_API_KEY: "server-only-test-key", X402_FREE_IP_SALT: "unit-test-salt" },
       { fetchImpl, now: NOW }
     );
     expect(response?.status).toBe(409);
@@ -259,7 +266,7 @@ describe("Nano checkout reconciliation", () => {
     const { fetchImpl } = makeFetch({});
     const first = await tryHandleNanoCheckoutReconciliation(
       makeRequest(),
-      { DB: db, NANO_RPC_API_KEY: "server-only-test-key" },
+      { DB: db, NANO_RPC_API_KEY: "server-only-test-key", X402_FREE_IP_SALT: "unit-test-salt" },
       { fetchImpl, now: NOW }
     );
     expect(first?.status).toBe(200);
@@ -269,7 +276,7 @@ describe("Nano checkout reconciliation", () => {
     }) as typeof fetch;
     const replay = await tryHandleNanoCheckoutReconciliation(
       makeRequest(),
-      { DB: db, NANO_RPC_API_KEY: "server-only-test-key" },
+      { DB: db, NANO_RPC_API_KEY: "server-only-test-key", X402_FREE_IP_SALT: "unit-test-salt" },
       { fetchImpl: shouldNotFetch, now: new Date("2026-12-21T20:01:00.000Z") }
     );
     expect(replay?.status).toBe(200);
