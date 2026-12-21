@@ -64,6 +64,7 @@ describe("dpp-loop", () => {
     expect(isDppOffer({ plan: "dpp_readiness" })).toBe(true);
     expect(isDppOffer({}, DPP_PRICE_ID)).toBe(true);
     expect(isDppOffer({}, DPP_INTRO_PRICE_ID)).toBe(true);
+    expect(isDppOffer({}, DPP_INTRO_PRICE_ID)).toBe(true);
     expect(isDppOffer({ plan: "starter" })).toBe(false);
   });
 
