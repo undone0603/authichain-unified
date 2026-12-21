@@ -6,11 +6,11 @@ describe.each([
   { path: "/api/mcp", handler: tryHandleMcp },
   { path: "/mcp/free", handler: tryHandleMcpFree },
 ])("MCP Origin $path", ({ path, handler }) => {
-  it.each(["https://example.invalid", "null", "http://authichain.com", "https://authichain.com.evil.invalid", "https://authichain.com:8443"])("rejects %s", async origin => {
+  it.each(["https://example.invalid", "null", "http://authichain.com", "https://authichain.com.evil.invalid", "https://authichain.com:8443"])("allows browser origin %s without treating it as authentication", async origin => {
     for (const method of ["GET", "POST", "OPTIONS", "HEAD"]) {
       const res = await handler(new Request("https://authichain.com" + path, { method, headers: { Origin: origin }, body: method === "POST" ? "bad json" : undefined }));
-      expect(res?.status).toBe(403);
-      expect(res?.headers.get("Access-Control-Allow-Origin")).toBeNull();
+      expect(res?.status).not.toBe(403);
+      expect(res?.headers.get("Access-Control-Allow-Origin")).toBe(origin);
     }
   });
   it.each([undefined, "https://authichain.com", "https://authichain.govchain.us"])("allows %s", async origin => {
@@ -81,32 +81,30 @@ describe("MCP Origin × paid verification boundary", () => {
     expect(verificationCalls).toBe(0);
   });
 
-  it("rejects an otherwise paid request before verification or settlement", async () => {
-    const replay = replayStoreSpy();
+  it("keeps an external browser Origin unpaid when no payment proof is supplied", async () => {
     let verificationCalls = 0;
     const response = await tryHandleMcp(
-      paidVerifyRequest("/mcp", "https://attacker.invalid", true),
-      {
-        X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
-        X402_REPLAY_KV: replay,
-      },
+      paidVerifyRequest("/mcp", "https://tester.example", false, {}),
+      { X402_PAY_TO: "0xabc0000000000000000000000000000000000001" },
       { fetch: async () => { verificationCalls += 1; return new Response("unexpected"); } }
     );
-    expect(response?.status).toBe(403);
+    expect(response?.status).toBe(402);
+    expect(response?.headers.get("Access-Control-Allow-Origin")).toBe("https://tester.example");
     expect(verificationCalls).toBe(0);
   });
 
-  it("does not read or mutate replay state for a rejected Origin", async () => {
+  it("answers an external browser preflight without touching replay state", async () => {
     const replay = replayStoreSpy();
     const response = await tryHandleMcp(
-      paidVerifyRequest("/api/mcp", "https://attacker.invalid", true),
-      {
-        X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
-        X402_REPLAY_KV: replay,
-      },
-      { fetch: async () => new Response("unexpected") }
+      new Request("https://authichain.com/api/mcp", {
+        method: "OPTIONS",
+        headers: { Origin: "https://tester.example", "Access-Control-Request-Method": "POST" },
+      }),
+      { X402_REPLAY_KV: replay }
     );
-    expect(response?.status).toBe(403);
+    expect(response?.status).toBe(204);
+    expect(response?.headers.get("Access-Control-Allow-Origin")).toBe("https://tester.example");
+    expect(response?.headers.get("Access-Control-Allow-Headers")).toContain("MCP-Protocol-Version");
     expect(replay.reads).toEqual([]);
     expect(replay.writes).toEqual([]);
   });
