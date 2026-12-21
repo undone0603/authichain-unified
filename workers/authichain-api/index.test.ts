@@ -267,18 +267,14 @@ describe("authichain-api verify", () => {
 });
 
 describe("authichain-api keys", () => {
-  it("persists new keys through the RPC and returns 201", async () => {
+  it("refuses privileged key creation without a service-role key instead of falling back to anon", async () => {
     const w = loadWorker({ SUPABASE_ANON_KEY: "anon" }, supabase({}));
     const res = await w.request("/api/v1/keys/create", {
       method: "POST",
       body: JSON.stringify({ email: "A@Example.com", name: "Ann" }),
     });
-    expect(res.status).toBe(201);
-    const body = await res.json();
-    const call = w.calls.find((c) => c.url.includes("authichain_api_create_key"));
-    expect(call?.body).toEqual({ p_email: "a@example.com", p_api_key: body.api_key, p_name: "Ann" });
-    expect(call?.headers.get("authorization")).toBe("Bearer anon");
-    expect(w.calls.some((c) => c.url.includes("/rest/v1/white_label_clients"))).toBe(false);
+    expect(res.status).toBe(503);
+    expect(w.calls.some((c) => c.url.includes("authichain_api_create_key"))).toBe(false);
   });
 
   it("uses the service-role key only for create_key when it is bound", async () => {
@@ -305,6 +301,17 @@ describe("authichain-api keys", () => {
     expect(res.status).toBe(401);
     const call = w.calls.find((c) => c.url.includes("authichain_api_resolve_key"));
     expect(call?.headers.get("authorization")).toBe("Bearer anon");
+  });
+
+  it("refuses privileged lead writes without a service-role key instead of falling back to anon", async () => {
+    const w = loadWorker({ SUPABASE_ANON_KEY: "anon" }, supabase({}));
+    const res = await w.request("/api/v1/leads", {
+      method: "POST",
+      headers: { "X-API-Key": KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "Buyer@Example.com" }),
+    });
+    expect(res.status).toBe(503);
+    expect(w.calls.some((c) => c.url.includes("authichain_api_capture_lead"))).toBe(false);
   });
 
   it("captures a lead with the service-role key and still resolves with anon", async () => {
@@ -351,7 +358,10 @@ describe("authichain-api keys", () => {
   });
 
   it("does not hand out a key that was not saved", async () => {
-    const w = loadWorker({ SUPABASE_ANON_KEY: "anon" }, supabase({ createStatus: 500 }));
+    const w = loadWorker(
+      { SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service-role" },
+      supabase({ createStatus: 500 })
+    );
     const res = await w.request("/api/v1/keys/create", {
       method: "POST",
       body: JSON.stringify({ email: "a@example.com" }),
