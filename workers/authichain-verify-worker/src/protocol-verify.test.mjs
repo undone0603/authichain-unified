@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PUBLIC_RPC, assessChainRead, expectedRecordHash, verifySubmitted, readAnchorOnChain } from "./protocol-verify.mjs";
+import { PUBLIC_RPC, PUBLIC_RPC_FALLBACKS, assessChainRead, expectedRecordHash, verifySubmitted, readAnchorOnChain } from "./protocol-verify.mjs";
 
 const fixtures = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -184,4 +184,31 @@ test("when the configured and public RPCs both fail, the last diagnostic is repo
   const out = await readAnchorOnChain(fx.record, fx.anchor, { rpcUrl: configured, fetchImpl });
   assert.deepEqual(out, { queried: false, onChain: false, status: "rpc_http_error" });
   assert.deepEqual(verifySubmitted(fx.record, fx.anchor).anchorTransactionQueried, false);
+});
+
+
+test("Polygon tries PublicNode and 1rpc after the primary endpoint fails", async () => {
+  const fx = load("valid-anchored-polygon.json");
+  const expected = [
+    PUBLIC_RPC["polygon:137"],
+    ...PUBLIC_RPC_FALLBACKS["polygon:137"],
+  ];
+  assert.deepEqual(expected.slice(1), [
+    "https://polygon-bor-rpc.publicnode.com",
+    "https://1rpc.io/matic",
+  ]);
+  const seen = [];
+  const fetchImpl = async (url, request) => {
+    seen.push(url);
+    if (url !== expected[2]) return { ok: false, status: 503 };
+    const { method } = JSON.parse(request.body);
+    const result = method === "eth_getTransactionByHash"
+      ? { input: "0x" + expectedRecordHash(fx.record) }
+      : { status: "0x1", blockNumber: "0x5a4b714" };
+    return { ok: true, json: async () => ({ jsonrpc: "2.0", id: 1, result }) };
+  };
+  const out = await readAnchorOnChain(fx.record, fx.anchor, { fetchImpl });
+  assert.equal(out.onChain, true);
+  assert.equal(out.status, "tx_contains_record_hash");
+  assert.deepEqual([...new Set(seen)], expected);
 });
