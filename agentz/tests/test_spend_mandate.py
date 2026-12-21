@@ -45,6 +45,7 @@ class SpendMandateTests(unittest.TestCase):
             "issuer": "owner",
             "agent_id": AGENT_ID,
             "currency": "USD",
+            "funding_account_ref": "tinyfish:account-main",
             "max_total_minor": 1200,
             "max_daily_minor": 1000,
             "max_per_transaction_minor": 500,
