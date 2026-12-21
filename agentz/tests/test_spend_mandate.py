@@ -59,7 +59,7 @@ class SpendMandateTests(unittest.TestCase):
             "max_daily_minor": 1000,
             "max_per_transaction_minor": 500,
             "max_transactions": 5,
-            "provider_allowlist": ["tinyfish.ai"],
+            "provider_allowlist": ["agent.tinyfish.ai"],
             "purpose_allowlist": ["acquisition_research", "checkout_verification"],
             "not_before": (now - timedelta(seconds=5)).isoformat(),
             "expires_at": (now + timedelta(days=1)).isoformat(),
@@ -105,7 +105,7 @@ class SpendMandateTests(unittest.TestCase):
 
     def reserve(self, key="run-000000000000001", amount=300, **overrides):
         args = {
-            "provider": "tinyfish.ai",
+            "provider": "agent.tinyfish.ai",
             "purpose": "acquisition_research",
             "amount_minor": amount,
             "currency": "USD",
