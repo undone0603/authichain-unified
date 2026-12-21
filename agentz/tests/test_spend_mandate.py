@@ -204,8 +204,20 @@ class SpendMandateTests(unittest.TestCase):
         )
         self.assertEqual(settled["state"], "settled")
         self.assertEqual(self.store.summary()["reserved_or_settled_minor"], 300)
+        verified_again = datetime.now(timezone.utc).isoformat()
+        release_signature = self.sign_executor(
+            reservation,
+            outcome="not_charged",
+            verified_at=verified_again,
+            reason="cannot undo settlement",
+        )
         with self.assertRaises(SpendDenied):
-            self.store.release(reservation["reservation_id"], reason="cannot undo settlement")
+            self.store.release(
+                reservation["reservation_id"],
+                reason="cannot undo settlement",
+                verified_at=verified_again,
+                executor_signature_b64=release_signature,
+            )
 
     def test_settlement_without_the_separate_executor_signature_is_refused(self):
         self.activate()
