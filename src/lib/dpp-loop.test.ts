@@ -15,7 +15,7 @@ import {
   reconstructLoop,
   type LoopEventRow,
 } from "./dpp-loop";
-import { DPP_OFFER_KEY } from "./plans";
+import { DPP_INTRO_PRICE_ID, DPP_OFFER_KEY } from "./plans";
 
 /** In-memory funnel_events stand-in for retention writes and cron pagination. */
 function fakeFunnel(seed: LoopEventRow[] = []) {
@@ -63,6 +63,7 @@ describe("dpp-loop", () => {
     expect(isDppOffer({ offer: DPP_OFFER_KEY })).toBe(true);
     expect(isDppOffer({ plan: "dpp_readiness" })).toBe(true);
     expect(isDppOffer({}, DPP_PRICE_ID)).toBe(true);
+    expect(isDppOffer({}, DPP_INTRO_PRICE_ID)).toBe(true);
     expect(isDppOffer({ plan: "starter" })).toBe(false);
   });
 
