@@ -74,6 +74,7 @@ import {
   packUrl,
 } from "./published-packs";
 import {
+  dppFirstEngagementOffer,
   gatedCheckoutUrl,
   planById,
   planPaymentLink,
@@ -116,7 +117,7 @@ const MODERN_HEADERS = { "MCP-Protocol-Version": MODERN_PROTOCOL_VERSION };
  * mcp-routes.test.ts asserts the two match, so the next bump has to touch
  * both or CI fails.
  */
-export const SERVER_VERSION = "1.4.0";
+export const SERVER_VERSION = "1.4.1";
 
 const SERVER_INSTRUCTIONS =
   "Free verification: verify_attestation fetches a published v0.1 JWS and checks issuer trust, signature, lifecycle and expiry; verify_record checks the separate reference protocol. Agent Store: discover_services and quote_service are read-only and non-binding; a budget ceiling is not payment authorization. Paid verification: verify is an x402 seal-registry tool requiring separately authorized payment. query_provenance is registration-only. No tool proves physical authenticity. dpp_readiness_check is informational EU Digital Product Passport readiness scoring, not legal advice.";
@@ -152,6 +153,7 @@ export function dppPaidOption(inScope: boolean): {
       buyer: "human",
       note: "Optional. A person completes the Stripe checkout; no agent payment is taken here.",
     },
+    firstEngagementOption: dppFirstEngagementOffer(),
   };
 }
 
@@ -166,6 +168,21 @@ export const TOOLS = [
       openWorldHint: false,
     },
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_dpp_workspace_checkout",
+    description:
+      "Free, read-only checkout discovery for the one-completion $2.99 first-engagement EU DPP Workspace offer. Returns the hosted Stripe Payment Link and exact terms. Does not create a Checkout Session, initiate payment, authorize an agent wallet/card, or grant a workspace; a human completes Stripe Checkout and a verified Stripe webhook controls fulfillment.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {},
+    },
   },
   {
     name: "verify",
@@ -357,6 +374,7 @@ export const TOOLS = [
             "seal.verify",
             "record.verify",
             "dpp.readiness",
+            "dpp.workspace.first_engagement",
             "qron.scan",
             "mcp.a2a.review.250",
             "dpp.workspace",
@@ -734,10 +752,11 @@ function mcpTools(env?: X402Env) {
 function humanStripeCheckout() {
   const starter = planById("starter");
   const dpp = planById("dpp_readiness");
+  const firstEngagement = dppFirstEngagementOffer();
   return {
     status: "live" as const,
     rail: "stripe",
-    note: "Starter and Creator include one-time pack credits.",
+    note: "Starter and Creator include one-time pack credits. DPP's first-engagement link is human-completed and limited to one completed checkout in total.",
     starter: {
       usd: planUsd("starter"),
       generations: starter?.generations ?? 100,
@@ -751,6 +770,7 @@ function humanStripeCheckout() {
       checkout: gatedCheckoutUrl("dpp_readiness"),
       name: dpp?.name ?? "EU DPP Workspace",
     },
+    first_engagement_dpp: firstEngagement,
   };
 }
 
@@ -774,6 +794,7 @@ export function mcpPricingDiscovery(env?: X402Env) {
     },
     freeTools: [
       "get_pricing",
+      "get_dpp_workspace_checkout",
       "query_provenance",
       "verify_attestation",
       "verify_record",
@@ -1742,6 +1763,13 @@ async function handleRpc(
         content: [{ type: "text", text: JSON.stringify(quote.body, null, 2) }],
         structuredContent: quote.body,
         ...(quote.isError ? { isError: true } : {}),
+      });
+    }
+    if (name === "get_dpp_workspace_checkout") {
+      const offer = dppFirstEngagementOffer();
+      return rpcResult(id, {
+        content: [{ type: "text", text: JSON.stringify(offer, null, 2) }],
+        structuredContent: offer,
       });
     }
     if (name === "get_pricing" || name === "authichain_get_pricing") {
