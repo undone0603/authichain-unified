@@ -56,12 +56,12 @@ Body:
 The endpoint:
 
 1. Loads the original order, checkout ID, provider check URL, fixed USD amount and receiving address from D1.
-2. Fetches the provider's returned check URL over HTTPS. It requires the check response checkout ID, terminal status, USD fiat amount, receiving address, request/offer metadata, block hash and raw Nano amount to match the original order. Unknown or missing fields fail closed.
+2. Fetches the provider's returned check URL over HTTPS. It requires the checkout ID, a non-pending payment state, block hash and raw Nano amount. The official `@nano/wallet` monitor documents the check result as a block hash plus `amount_raw`; optional echoed address, USD quote and metadata fields are checked when present. The original server-side order and checkout-creation response remain the authority for the expected fiat amount and merchant address. Unknown or missing block-proof fields fail closed.
 3. Fetches the candidate block hash independently through Nano `block_info`.
 4. Requires a confirmed Nano state send, the expected merchant destination, matching sender account fields and exact raw amount.
 5. Inserts a durable proof row with unique constraints on request ID, checkout ID and block hash. Replays return the existing proof and do not insert a second row.
 
-The status parser is intentionally strict. The Nano.to documentation and public `@nano/wallet` status monitor establish the returned check URL and confirmed/block distinction, but do not document every field in the check response. The provider response field contract must therefore be validated with a real AuthiChain test checkout before this path can be treated as production-accepted.
+The status parser follows the public `@nano/wallet` SDK behavior: a returned block is considered confirmed unless the response state is `detected` or expired. It supports the documented SDK response shape with a top-level `block` hash and `amount_raw`. The complete provider check-response contract is not documented in the public Checkout guide, so a real AuthiChain test checkout is still required before production acceptance.
 
 A successful record means that the provider's checkout state and the Nano mainnet confirmed send block match the original invoice. It does not mean the Nano receiving account has processed a separate receive block or that the payment is spendable. No receive operation or wallet signature is performed.
 
