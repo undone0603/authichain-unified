@@ -35,11 +35,11 @@ jobs:
           AGENTZ_TINYFISH_SCOUT_ENABLED: ""
         run: |
           PYTHONPATH="${GITHUB_WORKSPACE}" python3 -m pytest -q \
-            tests/test_agentz_tinyfish_mcp.py \
-            tests/test_agentz_tinyfish_scout.py \
-            tests/test_agentz_cli_exit_status.py \
-            tests/test_agentz_ci_runner_policy.py \
-            tests/test_agentz_peer_learning.py
+            agentz/tests/test_agentz_tinyfish_mcp.py \
+            agentz/tests/test_agentz_tinyfish_scout.py \
+            agentz/tests/test_agentz_cli_exit_status.py \
+            agentz/tests/test_agentz_ci_runner_policy.py \
+            agentz/tests/test_agentz_peer_learning.py
       - name: Verify real AgentZ dry-run and missing-key failure
         env:
           TINYFISH_API_KEY: ""
@@ -50,7 +50,7 @@ jobs:
             echo "FAIL: TinyFish scout ran without a credential" >&2
             exit 1
           fi
-          echo "PASS: missing TinyFish key blocks live scout"
+          echo "PASS: live scout is refused (containment or missing key; see next step for the key)"
           python3 - <<'PY'
           import json
           from agentz.core.runner import DEFAULT_AUDIT_LOG
@@ -60,6 +60,36 @@ jobs:
           assert last["workflow_id"] == "tinyfish_a2a_scout", last
           assert last["status"] == "blocked", last
           print("PASS: audit records a blocked TinyFish live attempt")
+          PY
+      - name: Verify missing TinyFish key blocks live scout (containment bypassed in-process, test only)
+        # The #2792 containment gate refuses every live run before the credential
+        # preflight, so the CLI check above no longer proves the key gate. Stub
+        # only the admission function in this test process (production code is
+        # unchanged), then assert the refusal is the missing-credential one.
+        env:
+          TINYFISH_API_KEY: ""
+          AGENTZ_TINYFISH_SCOUT_ENABLED: ""
+        run: |
+          python3 - <<'PY'
+          import os, tempfile
+          from pathlib import Path
+          from agentz.core import runner
+          from agentz.core.credentials import check_all
+          from agentz.core.modes import Mode
+
+          wf = runner.load_registry()["tinyfish_a2a_scout"]
+          assert wf.requires == ["tinyfish_api_key"], wf.requires
+          runner.live_dispatch_denial = lambda *a, **k: None  # test process only
+          log = Path(tempfile.mkdtemp()) / "runs.jsonl"
+          res = runner.execute(wf, Mode.CONFIRM, verbose=False, audit_log_path=log)
+          assert res.status == "blocked", res
+          assert res.notes.startswith("missing credentials:") and "tinyfish_api_key" in res.notes, res.notes
+          print("PASS: missing TinyFish key blocks live scout for the key reason")
+          # Expected-config control: with a key present the preflight is satisfied.
+          os.environ["TINYFISH_API_KEY"] = "ci-fixture-not-a-secret-0000"
+          present, missing = check_all(wf.requires)
+          assert present == ["tinyfish_api_key"] and not missing, (present, missing)
+          print("PASS: credential preflight accepts a present key")
           PY
   verify-and-heal:
     # Never execute unreviewed pull-request code on the [REDACTED]-capable
@@ -104,8 +134,7 @@ jobs:
       - name: Run AgentZ pytest suites
         run: |
           PYTHONPATH="${GITHUB_WORKSPACE}" "$AGENTZ_VENV/bin/python" -m pytest -q \
-            agentz/tests \
-            tests/test_agentz_*.py
+            agentz/tests
 
       - name: Confirm the web-client stub is not sold as an ABI
         run: |

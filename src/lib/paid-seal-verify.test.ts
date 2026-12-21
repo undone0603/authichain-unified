@@ -18,7 +18,7 @@ const SEAL = "11111111-1111-4111-8111-111111111111";
 const PAY_TO = "0xabc0000000000000000000000000000000000001";
 const CREDS = {
   SUPABASE_URL: "https://example.supabase.co",
-  SUPABASE_ANON_KEY: "anon-test",
+  SUPABASE_SERVICE_ROLE_KEY: "service-test",
 };
 
 function proof(extra: Record<string, unknown> = {}): string {
@@ -36,11 +36,18 @@ function proof(extra: Record<string, unknown> = {}): string {
 
 function callsOf(
   handler: (url: string, init?: RequestInit) => Response | Promise<Response>
-): { fetchImpl: typeof fetch; calls: Array<{ url: string; method: string }> } {
-  const calls: Array<{ url: string; method: string }> = [];
+): {
+  fetchImpl: typeof fetch;
+  calls: Array<{ url: string; method: string; body?: string }>;
+} {
+  const calls: Array<{ url: string; method: string; body?: string }> = [];
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, method: (init?.method ?? "GET").toUpperCase() });
+    calls.push({
+      url,
+      method: (init?.method ?? "GET").toUpperCase(),
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
     return handler(url, init);
   }) as typeof fetch;
   return { fetchImpl, calls };
@@ -649,12 +656,17 @@ describe("resolvePaidSealVerify", () => {
         }
         const lookup = calls.find(call => call.url.includes("auth_seals"));
         expect(lookup?.url).toContain("qr_payload");
-        expect(
-          calls.some(
-            call =>
-              call.method === "POST" && call.url.includes("automation_logs")
-          )
-        ).toBe(false);
+        const ledgerWrites = calls.filter(
+          call =>
+            call.method === "POST" && call.url.includes("automation_logs")
+        );
+        expect(ledgerWrites).toHaveLength(1);
+        expect(JSON.parse(ledgerWrites[0].body ?? "{}")).toMatchObject({
+          workflow_name: "x402_spend",
+          trigger_type: "event",
+          status: "success",
+          payload: PAYER,
+        });
       } finally {
         globalThis.fetch = original;
       }
@@ -733,6 +745,46 @@ describe("resolvePaidSealVerify", () => {
       bodyText: "{}",
     });
     expect(decision).toEqual({ action: "forward" });
+  });
+
+  it("forwards anon-only registry credentials to VERIFY_APP without direct settlement", async () => {
+    const { fetchImpl, calls } = callsOf(() => {
+      throw new Error("anon-only credentials must not read the ledger or settle directly");
+    });
+    const decision = await resolvePaidSealVerify({
+      replayStore: kvStub(),
+      ...bound,
+      hasVerifyApp: true,
+      env: {
+        SUPABASE_URL: "https://example.supabase.co",
+        SUPABASE_ANON_KEY: "anon-test",
+      },
+      proofHeader: proof(),
+      bodyText: JSON.stringify({ sealId: SEAL }),
+      fetchImpl,
+    });
+    expect(decision).toEqual({ action: "forward" });
+    expect(calls).toEqual([]);
+  });
+
+  it("fails closed for anon-only registry credentials without VERIFY_APP", async () => {
+    const { fetchImpl, calls } = callsOf(() => {
+      throw new Error("anon-only credentials must not read the ledger or settle");
+    });
+    const decision = await resolvePaidSealVerify({
+      replayStore: kvStub(),
+      ...bound,
+      hasVerifyApp: false,
+      env: {
+        SUPABASE_URL: "https://example.supabase.co",
+        SUPABASE_ANON_KEY: "anon-test",
+      },
+      proofHeader: proof(),
+      bodyText: JSON.stringify({ sealId: SEAL }),
+      fetchImpl,
+    });
+    expect(decision).toEqual({ action: "unbound" });
+    expect(calls).toEqual([]);
   });
 
   it("keeps the settled answer when the post-settlement spend log aborts", async () => {

@@ -16,6 +16,36 @@ describe("proxy", () => {
     }
   });
 
+  it("does not rewrite /founders on authichain.com to /authichain/founders", () => {
+    for (const path of ["/founders", "/founders/", "/founders/board"]) {
+      const res = proxy(
+        new NextRequest(`https://authichain.com${path}?x=1`, { headers: { host: "authichain.com" } })
+      );
+      expect(res.headers.get("x-middleware-rewrite"), path).toBeNull();
+      expect(res.headers.get("x-brand")).toBe("authichain");
+    }
+  });
+
+  it("keeps rewriting lookalikes and other authichain.com paths", () => {
+    for (const path of ["/foundersx", "/founders-list", "/pricing"]) {
+      const res = proxy(
+        new NextRequest(`https://authichain.com${path}`, { headers: { host: "authichain.com" } })
+      );
+      const dest = res.headers.get("x-middleware-rewrite");
+      expect(dest, path).not.toBeNull();
+      expect(new URL(dest!).pathname).toBe(`/authichain${path}`);
+    }
+  });
+
+  it("only exempts /founders for authichain.com, not other brand hosts", () => {
+    const res = proxy(
+      new NextRequest("https://strainchain.io/founders", { headers: { host: "strainchain.io" } })
+    );
+    expect(new URL(res.headers.get("x-middleware-rewrite")!).pathname).toBe(
+      "/digital-product-passport/founders"
+    );
+  });
+
   it("still tags the brand from the Host header", () => {
     const res = proxy(
       new NextRequest("https://qron.space/pricing", {

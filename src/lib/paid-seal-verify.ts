@@ -503,10 +503,6 @@ export async function resolvePaidSealVerify(input: {
   replayStore?: ReplayStore | null;
 }): Promise<PaidSealDecision> {
   const creds = sealLookupCredentials(input.env);
-  if (!creds) {
-    return input.hasVerifyApp ? { action: "forward" } : { action: "unbound" };
-  }
-
   const fetchImpl = input.fetchImpl ?? fetch;
   const required = buildPaymentRequired({
     resource: input.resource,
@@ -514,6 +510,9 @@ export async function resolvePaidSealVerify(input: {
     payTo: input.payTo,
     description: input.description,
   });
+  // Validate the payment proof locally before choosing either settlement
+  // path. An unprivileged registry key must not cause malformed proofs to be
+  // forwarded (or reported as a replay-store outage) before they are rejected.
   const proof = parsePaymentHeader(input.proofHeader);
   if (!proof) {
     return {
@@ -532,6 +531,14 @@ export async function resolvePaidSealVerify(input: {
       body: { ...required.v2, error: verification.reason },
       headers: required.headers,
     };
+  }
+
+  // Paid calls must read and write the shared daily-spend ledger. An anon key
+  // can read public registry rows but cannot reliably record spend; accepting
+  // it here would let later calls bypass the per-payer cap. Forward to the
+  // privileged verifier when available, otherwise fail closed before settle.
+  if (!creds || creds.role !== "service") {
+    return input.hasVerifyApp ? { action: "forward" } : { action: "unbound" };
   }
 
   let parsedBody: Record<string, unknown> = {};

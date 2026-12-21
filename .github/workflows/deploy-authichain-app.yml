@@ -54,17 +54,23 @@ jobs:
           RELEASE_MODE: ${{ inputs.release_mode }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = 'refs/heads/main'
-          [[ "$RELEASE_MODE" == 'attestation-bootstrap' || "$RELEASE_MODE" == 'dpp-email' ]]
+          # Messages name the input and the rule only; never echo raw dispatch
+          # input into a workflow command.
+          fail() { echo "::error title=Invalid dispatch inputs::$1"; exit 1; }
+          test "$GITHUB_REF" = 'refs/heads/main' || fail "dispatch must target refs/heads/main"
+          [[ "$RELEASE_MODE" == 'attestation-bootstrap' || "$RELEASE_MODE" == 'dpp-email' ]] || fail "release_mode must be attestation-bootstrap or dpp-email"
           if [ -n "$ROLLBACK_VERSION" ]; then
-            test -z "$EXPECTED_SHA"
-            test -z "$EXPECTED_SUPABASE_REF"
-            [[ "$ROLLBACK_VERSION" =~ ^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12}|[a-f0-9]{8,32})$ ]]
+            # Rollback mode: rollback_version alone. A forward deploy and a rollback
+            # are separate dispatches, so the forward-release inputs must be empty.
+            test -z "$EXPECTED_SHA" || fail "rollback_version is set, so expected_sha must be empty (rollback and deploy are separate dispatches)"
+            test -z "$EXPECTED_SUPABASE_REF" || fail "rollback_version is set, so supabase_project_ref must be empty"
+            [[ "$ROLLBACK_VERSION" =~ ^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12}|[a-f0-9]{8,32})$ ]] || fail "rollback_version must be a Cloudflare Worker version ID (lowercase UUID or 8-32 char hex prefix, e.g. 9aedb978) from wrangler deployments list"
+            echo "mode: rollback (build and deploy skipped)"
             exit 0
           fi
-          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
-          test "$EXPECTED_SHA" = "$DISPATCH_SHA"
-          [[ "$EXPECTED_SUPABASE_REF" =~ ^[a-z0-9]{20}$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]] || fail "expected_sha must be a full 40-char lowercase hex SHA (or set rollback_version instead)"
+          test "$EXPECTED_SHA" = "$DISPATCH_SHA" || fail "expected_sha must equal the SHA this workflow was dispatched at (current protected main)"
+          [[ "$EXPECTED_SUPABASE_REF" =~ ^[a-z0-9]{20}$ ]] || fail "supabase_project_ref must be the 20-char production Supabase project ref"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ inputs.rollback_version == '' }}
         with:
@@ -195,18 +201,18 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RUN_REF" != "refs/heads/main" ]; then
-            echo "::error::must be dispatched from refs/heads/main (got $RUN_REF)"; exit 1
+            echo "::error::must be dispatched from refs/heads/main"; exit 1
           fi
           if [ -n "$ROLLBACK_VERSION" ]; then
             if ! printf '%s' "$ROLLBACK_VERSION" | grep -Eq '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{8,32})$'; then
               echo "::error::rollback_version must be a lowercase UUID or an 8-32 char hex prefix"; exit 1
             fi
-            echo "mode: rollback to $ROLLBACK_VERSION (build and deploy skipped)"
+            echo "mode: rollback (build and deploy skipped)"
           else
             if ! printf '%s' "$EXPECTED_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
               echo "::error::expected_sha must be a full 40-char lowercase hex SHA"; exit 1
             fi
-            echo "mode: deploy $EXPECTED_SHA"
+            echo "mode: deploy (expected_sha validated)"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -222,7 +228,7 @@ jobs:
           HEAD_SHA="$(git rev-parse HEAD)"
           echo "checkout SHA: $HEAD_SHA"
           if [ "$HEAD_SHA" != "$EXPECTED_SHA" ]; then
-            echo "::error::HEAD $HEAD_SHA != expected $EXPECTED_SHA"; exit 1
+            echo "::error::checked-out HEAD does not equal expected_sha"; exit 1
           fi
           git fetch --no-tags origin main
           if [ "$(git rev-parse origin/main)" != "$EXPECTED_SHA" ]; then

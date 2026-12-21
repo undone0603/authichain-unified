@@ -100,7 +100,10 @@ export async function sendEmail(
   // Transactional activation must not fall back across providers: a timeout
   // from one provider can mean acceptance, so trying another risks two emails.
   if (options?.onlyProvider === "resend") {
-    const key = process.env.RESEND_API_KEY;
+    // Optional send-only key for DPP activation (billing@send.authichain.com).
+    // Empty or unset falls back to RESEND_API_KEY so other senders stay on the shared key.
+    const activationKey = (process.env.RESEND_ACTIVATION_API_KEY ?? "").trim();
+    const key = activationKey || process.env.RESEND_API_KEY;
     if (!key) return { ok: false, provider: "resend", error: "RESEND_API_KEY not set" };
     const idem = options.idempotencyKey;
     // Resend supports an idempotency key for POST /emails. A stable Checkout

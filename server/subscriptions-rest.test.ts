@@ -7,16 +7,29 @@ import {
 
 const ENV = { ...process.env };
 
-function fakeFetch(existing: unknown[]) {
-  const calls: { url: string; method: string; body: any }[] = [];
+function fakeFetch(existing: unknown[], updated: unknown[] = existing) {
+  const calls: {
+    url: string;
+    method: string;
+    body: any;
+    prefer: string | null;
+  }[] = [];
   const impl = vi.fn(async (url: string, init: RequestInit = {}) => {
     calls.push({
       url,
       method: init.method ?? "GET",
       body: init.body ? JSON.parse(String(init.body)) : undefined,
+      prefer: new Headers(init.headers).get("Prefer"),
     });
+    const method = init.method ?? "GET";
     const payload =
-      (init.method ?? "GET") === "GET" ? JSON.stringify(existing) : "";
+      method === "GET"
+        ? JSON.stringify(existing)
+        : method === "PATCH"
+          ? JSON.stringify(updated)
+          : method === "POST"
+            ? JSON.stringify([{ id: 4 }])
+            : "";
     return new Response(payload, {
       status: init.method === "POST" ? 201 : 200,
     });
@@ -63,6 +76,7 @@ describe("subscriptions over Supabase REST", () => {
     expect(calls[0].url).toBe(
       "https://proj.supabase.co/rest/v1/subscriptions?stripeSubscriptionId=eq.sub_1&select=*&limit=1"
     );
+    expect(calls[1].prefer).toBe("return=representation");
     expect(calls[1].body).toMatchObject({
       userId: 7,
       stripeSubscriptionId: "sub_1",
@@ -77,22 +91,40 @@ describe("subscriptions over Supabase REST", () => {
     const { impl, calls } = fakeFetch([{ id: 3 }]);
     await upsertSubscriptionRest({ ...sub, status: "past_due" }, impl);
     expect(calls.map(c => c.method)).toEqual(["GET", "PATCH"]);
+    expect(calls[1].prefer).toBe("return=representation");
     expect(calls[1].body.status).toBe("past_due");
     expect(calls[1].body.userId).toBeUndefined();
   });
 
+  it("throws when a PATCH that previously matched a row returns no updated row", async () => {
+    const { impl } = fakeFetch([{ id: 3 }], []);
+    await expect(
+      upsertSubscriptionRest({ ...sub, status: "past_due" }, impl)
+    ).rejects.toThrow("Subscription update did not return exactly one row");
+  });
+
   it("sets status and cancellation time", async () => {
-    const { impl, calls } = fakeFetch([]);
-    await setSubscriptionStatusRest(
-      "sub_1",
-      "cancelled",
-      new Date("2026-09-23T00:00:00Z"),
-      impl
-    );
+    const { impl, calls } = fakeFetch([{ id: 3 }]);
+    await expect(
+      setSubscriptionStatusRest(
+        "sub_1",
+        "cancelled",
+        new Date("2026-09-23T00:00:00Z"),
+        impl
+      )
+    ).resolves.toBe(true);
     expect(calls[0]).toMatchObject({
       method: "PATCH",
+      prefer: "return=representation",
       body: { status: "cancelled", cancelledAt: "2026-09-23T00:00:00.000Z" },
     });
+  });
+
+  it("returns false when a status PATCH matches no subscription row", async () => {
+    const { impl } = fakeFetch([]);
+    await expect(
+      setSubscriptionStatusRest("sub_missing", "active", undefined, impl)
+    ).resolves.toBe(false);
   });
 
   it("throws on a failed write so Stripe retries the webhook", async () => {

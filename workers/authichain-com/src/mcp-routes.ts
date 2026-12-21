@@ -1,3 +1,4 @@
+import { withMcpOrigin } from "./mcp-origin";
 /**
  * Live /mcp and /api/mcp 404 today — landing 404s /mcp, APP_WORKER 404s
  * /api/mcp. Agents that probe those paths never see a pay rail.
@@ -24,13 +25,15 @@ import {
   X402_REGISTRY_NOT_BOUND,
   x402PaidVerifyPathBound,
   x402PriceUsd,
+  x402Catalog,
   x402PaidVerifyStatus,
   type X402EnvVars,
   type X402VerifyBinding,
   // Extensionless on purpose: tsconfig.workers.json counts each ".ts"
   // import as a TS5097 error. Same convention as index.ts.
 } from "../../../src/lib/x402";
-import type { X402Env } from "./x402-routes";
+import { healthEnv, type X402Env } from "./x402-routes";
+import { buildAgentStoreCatalog, quoteAgentService } from "./agent-store";
 import {
   NEGOTIATE_TOOL,
   negotiateQuote,
@@ -116,7 +119,7 @@ const MODERN_HEADERS = { "MCP-Protocol-Version": MODERN_PROTOCOL_VERSION };
 export const SERVER_VERSION = "1.4.0";
 
 const SERVER_INSTRUCTIONS =
-  "Free verification: verify_attestation fetches a published v0.1 JWS and checks issuer trust, signature, lifecycle and expiry; verify_record checks the separate reference protocol. Paid verification: verify is an x402 seal-registry tool requiring separately authorized payment. query_provenance is registration-only. No tool proves physical authenticity. dpp_readiness_check is informational EU Digital Product Passport readiness scoring, not legal advice.";
+  "Free verification: verify_attestation fetches a published v0.1 JWS and checks issuer trust, signature, lifecycle and expiry; verify_record checks the separate reference protocol. Agent Store: discover_services and quote_service are read-only and non-binding; a budget ceiling is not payment authorization. Paid verification: verify is an x402 seal-registry tool requiring separately authorized payment. query_provenance is registration-only. No tool proves physical authenticity. dpp_readiness_check is informational EU Digital Product Passport readiness scoring, not legal advice.";
 
 const JSON_HEADERS = {
   "Cache-Control": "private, no-store",
@@ -268,7 +271,7 @@ export const TOOLS = [
   {
     name: "dpp_readiness_check",
     description:
-      "Free informational EU Digital Product Passport readiness questionnaire; this cannot issue a passport or certify compliance. Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport is law from 18 Feb 2027; other categories are ESPR targets). Not legal advice.",
+      "Free informational EU Digital Product Passport readiness questionnaire; this cannot issue a passport or certify compliance. Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice.",
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -318,6 +321,52 @@ export const TOOLS = [
         },
       },
       required: ["object_id"],
+    },
+  },
+  {
+    name: "discover_services",
+    description:
+      "Free, read-only Agent Store catalog. Lists existing AuthiChain agent services, live x402 availability and terms, free tools, and human-reviewed offers. Does not create an order or authorize payment.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {},
+    },
+  },
+  {
+    name: "quote_service",
+    description:
+      "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        service_id: {
+          type: "string",
+          enum: [
+            "seal.verify",
+            "record.verify",
+            "dpp.readiness",
+            "qron.scan",
+            "mcp.a2a.review.250",
+            "dpp.workspace",
+            "qron.starter",
+          ],
+        },
+        tier: { type: "string", enum: ["ping", "verify", "evidence"] },
+        max_budget_usd: { type: "number", minimum: 0, maximum: 1000000 },
+      },
+      required: ["service_id"],
     },
   },
   NEGOTIATE_TOOL,
@@ -730,6 +779,8 @@ export function mcpPricingDiscovery(env?: X402Env) {
       "verify_record",
       "dpp_readiness_check",
       "scan_living_qr",
+      "discover_services",
+      "quote_service",
       "negotiate",
     ],
     humanCheckout: stripe,
@@ -1662,6 +1713,26 @@ async function handleRpc(
       arguments?: Record<string, unknown>;
     };
     const name = params.name ?? "";
+    if (name === "discover_services") {
+      const catalog = buildAgentStoreCatalog(await x402Catalog(healthEnv(env)));
+      return rpcResult(id, {
+        content: [{ type: "text", text: JSON.stringify(catalog, null, 2) }],
+        structuredContent: catalog,
+      });
+    }
+    if (name === "quote_service") {
+      const x402 = await x402Catalog(healthEnv(env));
+      const quote = quoteAgentService(
+        params.arguments ?? {},
+        buildAgentStoreCatalog(x402),
+        x402
+      );
+      return rpcResult(id, {
+        content: [{ type: "text", text: JSON.stringify(quote.body, null, 2) }],
+        structuredContent: quote.body,
+        ...(quote.isError ? { isError: true } : {}),
+      });
+    }
     if (name === "negotiate") {
       const quote = negotiateQuote(
         params.arguments ?? {},
@@ -1781,7 +1852,7 @@ async function handleRpc(
       content: [
         {
           type: "text",
-          text: "Unknown tool. Use negotiate (free, non-binding quote), verify_attestation (free, published signed JWS), verify_record (free reference protocol), get_pricing (free), dpp_readiness_check (free), query_provenance (free registration lookup), or verify (legacy x402).",
+          text: "Unknown tool. Use discover_services and quote_service (free, read-only Agent Store discovery/quotes), negotiate (free, non-binding capability quote), verify_attestation, verify_record, get_pricing, dpp_readiness_check, scan_living_qr, query_provenance, or verify (legacy x402).",
         },
       ],
       isError: true,
@@ -2112,7 +2183,7 @@ export async function scanLivingQr(
   }
 }
 
-export async function tryHandleMcp(
+async function tryHandleMcpUnchecked(
   request: Request,
   env: McpEnv = {},
   verifyApp?: X402VerifyBinding
@@ -2175,4 +2246,16 @@ export async function tryHandleMcp(
   }
 
   return json(405, { error: "method not allowed" });
+}
+
+export async function tryHandleMcp(
+  request: Request,
+  env: McpEnv = {},
+  verifyApp?: X402VerifyBinding
+): Promise<Response | null> {
+  if (!isMcpPath(new URL(request.url).pathname))
+    return tryHandleMcpUnchecked(request, env, verifyApp);
+  return withMcpOrigin(request, () =>
+    tryHandleMcpUnchecked(request, env, verifyApp)
+  );
 }
