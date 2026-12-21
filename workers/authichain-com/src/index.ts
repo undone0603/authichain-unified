@@ -13,6 +13,7 @@ import { handleSalesInquiry } from './routes/sales';
 import { tryHandleDppRoute } from "./dpp-routes";
 import { tryHandleAgentPresentation } from "./agent-present-page";
 import { tryHandleBotIdentity } from "./bot-identity-routes";
+import { tryHandleAgentDiscovery } from "./discovery-routes";
 import { tryHandleAgentBeacon } from "./agent-beacon-routes";
 import { tryHandleReadinessSign } from "./agentz-readiness-sign";
 import {
@@ -26,6 +27,7 @@ import {
 } from "./checkout-growth";
 import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
 import { tryHandleAgentStore } from "./agent-store";
+import { tryHandleQronRestoreRedirect } from "./qron-restore";
 import { tryHandleX402Receipt } from "./x402-receipt";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
@@ -3477,6 +3479,8 @@ async function handleAuthichainCom(
     }
     const interlude = await tryHandleInterlude(request, env as unknown as InterludeEnv);
     if (interlude) return interlude;
+    const qronRestore = tryHandleQronRestoreRedirect(request);
+    if (qronRestore) return qronRestore;
     const hostMicrosite = tryHandleMicrosite(request);
     if (hostMicrosite && url.hostname !== 'authichain.com' && url.hostname !== 'authichain.govchain.us') return hostMicrosite;
     const appHost = tryHandleAppHost(request);
@@ -3730,6 +3734,10 @@ async function handleAuthichainCom(
     if (agentPage) return agentPage;
     const botIdentity = tryHandleBotIdentity(request);
     if (botIdentity) return botIdentity;
+    // Public AI Catalog, ARD manifest, and MCP Server Card metadata.
+    // Intercept before /mcp tools routing and before the APP_PREFIXES proxy.
+    const agentDiscovery = tryHandleAgentDiscovery(request);
+    if (agentDiscovery) return agentDiscovery;
     const agentBeacon = await tryHandleAgentBeacon(request);
     if (agentBeacon) return agentBeacon;
     // PR2 signed readiness records. Intercept before APP_PREFIXES (/api → APP_WORKER).

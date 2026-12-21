@@ -21,7 +21,15 @@
  */
 
 import { BASE_USDC, TOKENOMICS_PAY_TO } from "../../scripts/lib/evm-chains";
-import { planPaymentLink, planUsd, type CatalogOffer } from "./plans";
+import {
+  DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
+  DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+  DPP_INTRO_PRICE_ID,
+  dppFirstEngagementOffer,
+  planPaymentLink,
+  planUsd,
+  type CatalogOffer,
+} from "./plans";
 import { openCatalogOffers } from "./retired-plans";
 
 export interface PaymentRequirement {
@@ -1199,6 +1207,11 @@ export type X402CatalogBody = {
     creatorUsd: number;
     passportPaymentLink?: string;
     dppPaymentLink?: string;
+    /** Direct hosted Stripe link for the one-completion first-engagement offer. */
+    dppFirstEngagementUsd?: number;
+    dppFirstEngagementPriceId?: string;
+    dppFirstEngagementPaymentLink?: string;
+    dppFirstEngagementMaxCompletedSessions?: number;
     starterPaymentLink?: string;
     creatorPaymentLink?: string;
     offers: CatalogOffer[];
@@ -1318,6 +1331,10 @@ export async function x402Catalog(
       creatorUsd: planUsd("creator"),
       passportPaymentLink: planPaymentLink("strainchain_passport"),
       dppPaymentLink: planPaymentLink("dpp_readiness"),
+      dppFirstEngagementUsd: dppFirstEngagementOffer().price_usd,
+      dppFirstEngagementPriceId: DPP_INTRO_PRICE_ID,
+      dppFirstEngagementPaymentLink: DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+      dppFirstEngagementMaxCompletedSessions: DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
       starterPaymentLink: planPaymentLink("starter"),
       creatorPaymentLink: planPaymentLink("creator"),
       offers: openCatalogOffers(),
@@ -1396,7 +1413,7 @@ export async function x402AgentCard(
     name: "AuthiChain",
     description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
     url: "https://authichain.com/api/a2a",
-    version: "1.3.2",
+    version: "1.3.3",
     documentationUrl: "https://authichain.com/x402",
     provider: {
       organization: "AuthiChain",
@@ -1433,6 +1450,17 @@ export async function x402AgentCard(
         examples: [
           'POST https://authichain.com/mcp tools/call dpp_readiness_check {"category":"battery_passport","sells_in_eu":true}',
           "https://authichain.com/dpp-check",
+        ],
+      },
+      {
+        id: "dpp-workspace-first-engagement",
+        name: "EU DPP Workspace — first engagement ($2.99)",
+        description:
+          "One-time $2.99 first-engagement Stripe checkout for one EU DPP readiness workspace. This hosted payment link is limited to one completed checkout in total. A human buyer must review and complete Stripe Checkout; A2A discovery does not authorize a charge. A verified Stripe webhook is required before workspace fulfillment. Not an audit, certification, issued passport, or legal advice.",
+        tags: ["dpp", "workspace", "stripe", "first-engagement", "one-time"],
+        examples: [
+          "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l",
+          'POST https://authichain.com/api/a2a method SendMessage with text "dpp.workspace.checkout"',
         ],
       },
       {
