@@ -161,7 +161,7 @@ export const TOOLS = [
   {
     name: "get_pricing",
     description:
-      "Free. Read-only price discovery; never starts a checkout or authorizes payment. Lists live human Stripe checkouts ($29 Living QR Starter Pack at /checkout/starter, $299 EU DPP Readiness at /checkout/dpp_readiness) and free verification tools.",
+      "Free. Read-only price discovery; never starts a checkout or authorizes payment. Lists the $2.99 one-completion first-engagement EU DPP Workspace Stripe link, the standard $299 DPP workspace checkout, the $29 Starter pack, and free verification tools.",
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -735,7 +735,7 @@ function mcpTools(env?: X402Env) {
       return {
         ...tool,
         description:
-          "Free. Quotes without charging or authorizing payment the live x402 agent rail ($0.05 USDC on Base) and live human Stripe checkouts: $29 Starter Pack (100 generations, paid once) at https://authichain.com/checkout/starter and $299 EU DPP Readiness at https://authichain.com/checkout/dpp_readiness.",
+          "Free. Quotes without charging or authorizing payment the live x402 agent rail ($0.05 USDC on Base) and human Stripe checkouts: $2.99 first-engagement DPP Workspace (one completed purchase in total) at https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l; standard $299 EU DPP Workspace at https://authichain.com/checkout/dpp_readiness; and $29 Starter Pack at https://authichain.com/checkout/starter.",
       };
     }
     if (tool.name === "verify") {
