@@ -49,6 +49,7 @@ import {
   type X402VerifyBinding,
 } from "../../../src/lib/x402";
 import { signalFanoutInstructions } from "./signal-link";
+import { receiptOpenApiPaths } from "./x402-receipt";
 import {
   A2A_RPC_PATH,
   a2aMethodList,
@@ -200,7 +201,9 @@ function isGrowthPath(pathname: string): boolean {
 
 function isAgentCardPath(pathname: string): boolean {
   const p = normalizePath(pathname);
-  return p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json";
+  return (
+    p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json"
+  );
 }
 
 function isLumiMonitorPath(pathname: string): boolean {
@@ -250,7 +253,7 @@ function hydrateX402(env?: X402Env) {
   }
 }
 
-function healthEnv(env?: X402Env): X402HealthEnv {
+export function healthEnv(env?: X402Env): X402HealthEnv {
   return {
     X402_PAY_TO: env?.X402_PAY_TO || process.env.X402_PAY_TO,
     X402_FACILITATOR_URL:
@@ -329,7 +332,12 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
 
 async function openApiResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402OpenApiDocument(healthEnv(env)));
+  const doc = await x402OpenApiDocument(healthEnv(env));
+  // CD-23: POST /api/x402/receipt ($0.01) lives in x402-receipt.ts.
+  return json(200, {
+    ...doc,
+    paths: { ...doc.paths, ...receiptOpenApiPaths() },
+  });
 }
 
 function parseJsonObject(text: string): Record<string, unknown> {
@@ -374,7 +382,8 @@ async function tryFreeCall(
   }
   const limit = freeDailyCalls(env?.X402_FREE_DAILY_CALLS);
   const creds = sealLookupCredentials(env);
-  if (!creds || limit <= 0) return { response: null, remaining: limit <= 0 ? 0 : null };
+  if (!creds || limit <= 0)
+    return { response: null, remaining: limit <= 0 ? 0 : null };
   const fetchImpl = opts?.fetchImpl ?? fetch;
   const store =
     opts && "freeStore" in opts
