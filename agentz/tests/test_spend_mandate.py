@@ -173,6 +173,8 @@ class SpendMandateTests(unittest.TestCase):
                 verified_at=verified_at,
                 executor_signature_b64=signature,
             )
+        with self.assertRaises(SpendDenied):
+            self.reserve(key="run-000000000000001", amount=300)
         second = self.reserve(key="run-after-release-0001", amount=300)
         self.assertEqual(second["state"], "reserved")
 
