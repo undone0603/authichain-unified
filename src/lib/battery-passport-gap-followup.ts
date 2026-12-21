@@ -94,7 +94,7 @@ export function buildBatteryGapFollowup(summary: BatteryGapSummary): BatteryGapE
   const lines = [
     "Hello,",
     "",
-    "This is the one email you requested after using the AuthiChain free EU Battery Passport gap map.",
+    "This is the one follow-up email for the AuthiChain free EU Battery Passport gap map.",
     "",
     `Battery category: ${CATEGORY_LABEL[summary.category]}`,
     `Items marked as supplied by you (not independently verified): ${summary.statusCounts.user_provided}`,
