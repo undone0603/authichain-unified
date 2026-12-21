@@ -393,6 +393,7 @@ export async function tryHandleNanoPayments(
       },
       body: JSON.stringify({
         action: "checkout",
+        payment_monitor: true,
         address: env.NANO_RECEIVE_ADDRESS,
         amount: offer.amountUsd,
         currency: "USD",
