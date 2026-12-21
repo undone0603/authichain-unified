@@ -3261,6 +3261,8 @@ interface Env {
   NANO_RPC_API_KEY?: string;
   /** AuthiChain-owned Nano receive-only merchant address. */
   NANO_RECEIVE_ADDRESS?: string;
+  /** Reuse the existing anonymous free-tier IP hash salt for Nano rate limiting. */
+  X402_FREE_IP_SALT?: string;
   X402_PAY_TO?: string;
   X402_FACILITATOR_URL?: string;
   X402_NETWORK?: string;
