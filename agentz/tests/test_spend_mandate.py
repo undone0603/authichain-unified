@@ -318,6 +318,64 @@ class SpendMandateTests(unittest.TestCase):
                 executor_signature_b64=signature,
             )
 
+    def test_no_charge_release_requires_provider_run_and_executor_attestation(self):
+        self.activate()
+        reservation = self.reserve()
+        claimed = self.store.claim_execution(
+            reservation["reservation_id"],
+            claim_id="tinyfish-claim-nocharge-01",
+        )
+        with self.assertRaises(SpendDenied):
+            self.store.release(
+                reservation["reservation_id"],
+                reason="not charged",
+                verified_at=datetime.now(timezone.utc).isoformat(),
+                executor_signature_b64="invalid",
+            )
+        bound = self.store.bind_provider_run(
+            reservation["reservation_id"],
+            claim_id="tinyfish-claim-nocharge-01",
+            provider_run_id="run_failed_zero_steps",
+            wallet_before_balance="12.00",
+            wallet_before_as_of=datetime.now(timezone.utc).isoformat(),
+            wallet_step_rate_usd="0.016",
+        )
+        verified_at = datetime.now(timezone.utc).isoformat()
+        reason = "provider terminal failure; zero steps; wallet unchanged"
+        signature = self.sign_executor(
+            bound,
+            outcome="not_charged",
+            verified_at=verified_at,
+            reason=reason,
+        )
+        released = self.store.release(
+            reservation["reservation_id"],
+            reason=reason,
+            verified_at=verified_at,
+            executor_signature_b64=signature,
+        )
+        self.assertEqual(released["state"], "released")
+        self.assertEqual(released["provider_run_id"], "run_failed_zero_steps")
+
+    def test_provider_run_wallet_snapshot_is_immutable(self):
+        self.activate()
+        reservation = self.reserve()
+        claim_id = "tinyfish-claim-snapshot-01"
+        self.store.claim_execution(reservation["reservation_id"], claim_id=claim_id)
+        args = {
+            "claim_id": claim_id,
+            "provider_run_id": "run_wallet_snapshot",
+            "wallet_before_balance": "12.00",
+            "wallet_before_as_of": datetime.now(timezone.utc).isoformat(),
+            "wallet_step_rate_usd": "0.016",
+        }
+        self.store.bind_provider_run(reservation["reservation_id"], **args)
+        with self.assertRaises(SpendDenied):
+            self.store.bind_provider_run(
+                reservation["reservation_id"],
+                **{**args, "wallet_before_balance": "11.99"},
+            )
+
     def test_revocation_blocks_new_reservations_but_keeps_history(self):
         self.activate()
         reservation = self.reserve()
