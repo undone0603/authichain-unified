@@ -193,7 +193,8 @@ export function parseNanoCheckoutStatus(
   if (
     !isRecord(payload.metadata) ||
     payload.metadata.request_id !== order.request_id ||
-    payload.metadata.offer_id !== order.offer_id
+    payload.metadata.offer_id !== order.offer_id ||
+    payload.metadata.merchant !== "AuthiChain"
   ) {
     return { ok: false, reason: "provider_metadata_mismatch" };
   }
@@ -422,15 +423,16 @@ export async function tryHandleNanoCheckoutReconciliation(
   }
 
   if (!proof.verified) {
+    const pending = proof.reason === "block_not_confirmed";
     return json(
       {
         ok: false,
-        state: "reconcile_required",
+        state: pending ? "pending_confirmation" : "reconcile_required",
         reason: proof.reason,
         requestId: order.request_id,
         fulfillment: "disabled",
       },
-      409
+      pending ? 202 : 409
     );
   }
 
