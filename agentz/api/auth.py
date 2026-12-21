@@ -174,3 +174,28 @@ def sse_ticket_from_authorization(authorization: str | None) -> str:
     # Sign with the matching configured secret, not the caller-supplied copy.
     signing_secret = next(s for s in secrets if _digest_equal(provided or "", s))
     return issue_sse_ticket(signing_secret)
+
+
+def _require_dedicated_token(credential_key: str, dependency_name: str):
+    """Build an exact, non-fallback credential gate for privileged spend roles."""
+    async def _dependency(authorization: str | None = Header(None)):
+        secret = get(credential_key, required=False)
+        if not secret:
+            raise HTTPException(status_code=503, detail=f"{credential_key} token not configured")
+        provided = bearer_token(authorization)
+        if not _digest_equal(provided or "", secret):
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        return True
+
+    _dependency.__name__ = dependency_name
+    return _dependency
+
+
+def require_spend_owner_scope():
+    """Dedicated owner credential; RUN, GIFT_OWNER and AGENT_SECRET_RUN are insufficient."""
+    return _require_dedicated_token("agent_secret_spend_owner", "require_spend_owner_token")
+
+
+def require_spend_executor_scope():
+    """Separate executor credential for receipt settlement and release callbacks."""
+    return _require_dedicated_token("agent_secret_spend_executor", "require_spend_executor_token")
