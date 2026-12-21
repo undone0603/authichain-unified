@@ -383,7 +383,7 @@ class SpendMandateStore:
         if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0:
             raise SpendMandateError("amount_minor must be a positive integer")
         if currency not in SUPPORTED_CURRENCIES:
-            raise SpendMandateError("currency must be USD or USDC")
+            raise SpendMandateError("currency must be USD")
         if not isinstance(idempotency_key, str) or not 16 <= len(idempotency_key) <= 128:
             raise SpendMandateError("idempotency_key must be 16-128 characters")
         mandate_row, payload = self._verified_active_row()
