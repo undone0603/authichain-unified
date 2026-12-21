@@ -73,7 +73,7 @@ async function chargeReconcileRateLimit(
   ip: string,
   now: Date
 ): Promise<boolean> {
-  const ipHash = await sha256Hex(salt + ":" + ip);
+  const ipHash = await sha256Hex("nano-reconcile:" + salt + ":" + ip);
   const epoch = Math.floor(now.getTime() / 1000);
   await run(
     db,
@@ -336,7 +336,25 @@ export async function tryHandleNanoCheckoutReconciliation(
   } catch {
     return json({ error: "settlement_store_unavailable" }, 503);
   }
-  if (previous) return existingSettlementResponse(previous);
+  if (previous) {
+    if (
+      !order ||
+      previous.checkout_id !== order.provider_checkout_id ||
+      previous.receive_address !== order.receive_address
+    ) {
+      return json(
+        {
+          ok: false,
+          state: "reconcile_required",
+          reason: "stored_settlement_order_mismatch",
+          requestId: body.requestId,
+          fulfillment: "disabled",
+        },
+        409
+      );
+    }
+    return existingSettlementResponse(previous);
+  }
   if (
     !order ||
     order.state !== "pending_confirmation" ||
