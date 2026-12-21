@@ -76,6 +76,11 @@ def validate_public_https_url(url: str) -> str:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname:
         raise TinyFishSpendError("TinyFish spend automation requires an absolute public HTTPS URL")
+    try:
+        from agentz.integrations.tinyfish_mcp import public_url
+        public_url(url)
+    except ValueError as exc:
+        raise TinyFishSpendError(str(exc)) from None
     if parsed.username or parsed.password:
         raise TinyFishSpendError("URL credentials are not permitted")
     host = parsed.hostname.lower().rstrip(".")
@@ -84,22 +89,9 @@ def validate_public_https_url(url: str) -> str:
     return url
 
 
-def _wallet_preflight(
-    wallet: dict[str, Any],
-    *,
-    reservation_minor: int,
-    expected_funding_account_ref: str,
-    runtime_funding_account_ref: str,
-) -> tuple[Decimal, Decimal]:
-    if expected_funding_account_ref != runtime_funding_account_ref:
-        raise TinyFishSpendError("runtime funding-account reference does not match the signed reservation")
+def _wallet_configuration(wallet: dict[str, Any]) -> Decimal:
     if wallet.get("currency") != "USD":
         raise TinyFishSpendError("TinyFish wallet currency must be USD")
-    balance = _decimal(wallet.get("available_balance"), "available_balance")
-    if balance < 0:
-        raise TinyFishSpendError("TinyFish wallet balance is negative; spending is blocked")
-    if balance < (Decimal(reservation_minor) / 100):
-        raise TinyFishSpendError("TinyFish wallet does not cover the complete reservation")
     pending = wallet.get("pending_top_up")
     if pending not in (None, False, "", {}):
         raise TinyFishSpendError("pending wallet top-up state is not empty; spending is blocked")
@@ -123,6 +115,24 @@ def _wallet_preflight(
     rate = _decimal(rate_rows[0].get("unit_amount"), "TinyFish Agent step rate")
     if rate != STEP_RATE_USD:
         raise TinyFishSpendError("TinyFish Agent step rate changed; adapter review is required")
+    return rate
+
+
+def _wallet_preflight(
+    wallet: dict[str, Any],
+    *,
+    reservation_minor: int,
+    expected_funding_account_ref: str,
+    runtime_funding_account_ref: str,
+) -> tuple[Decimal, Decimal]:
+    if expected_funding_account_ref != runtime_funding_account_ref:
+        raise TinyFishSpendError("runtime funding-account reference does not match the signed reservation")
+    rate = _wallet_configuration(wallet)
+    balance = _decimal(wallet.get("available_balance"), "available_balance")
+    if balance < 0:
+        raise TinyFishSpendError("TinyFish wallet balance is negative; spending is blocked")
+    if balance < (Decimal(reservation_minor) / 100):
+        raise TinyFishSpendError("TinyFish wallet does not cover the complete reservation")
     return balance, rate
 
 
@@ -184,7 +194,7 @@ class TinyFishSpendExecutor:
         self.executor_token = executor_token or os.environ.get(
             "AGENTZ_SPEND_EXECUTOR_API_TOKEN", ""
         )
-        self.tinyfish_api_key = tinyfish_api_key or os.environ.get("TINYFISH_API_KEY", "")
+        self.tinyfish_api_key = tinyfish_api_key or os.environ.get("AGENTZ_TINYFISH_SPEND_API_KEY", "")
         self.funding_account_ref = funding_account_ref or os.environ.get(
             "AGENTZ_TINYFISH_FUNDING_ACCOUNT_REF", ""
         )
@@ -200,7 +210,7 @@ class TinyFishSpendExecutor:
 
     def _tinyfish_headers(self) -> dict[str, str]:
         if not self.tinyfish_api_key:
-            raise TinyFishSpendError("TINYFISH_API_KEY is not configured for the executor")
+            raise TinyFishSpendError("AGENTZ_TINYFISH_SPEND_API_KEY is not configured for the executor")
         return {"X-API-Key": self.tinyfish_api_key, "Accept": "application/json"}
 
     async def _get_json(self, client: httpx.AsyncClient, url: str, headers: dict[str, str]) -> dict[str, Any]:
@@ -267,22 +277,37 @@ class TinyFishSpendExecutor:
                 raise TinyFishSpendError("reservation amount is invalid")
             max_steps = max_steps_for_reservation(reserved_minor, requested_max_steps)
 
-            # Do not start or resume a run until the currently bound wallet is
-            # positively identified by its owner-controlled API-key reference.
-            before_wallet = await self._get_json(client, WALLET_URL, tf_headers)
-            before_balance, rate = _wallet_preflight(
-                before_wallet,
-                reservation_minor=reserved_minor,
-                expected_funding_account_ref=reservation["funding_account_ref"],
-                runtime_funding_account_ref=self.funding_account_ref,
-            )
-
             provider_run_id = reservation.get("provider_run_id")
             if provider_run_id:
                 # A previous process already started this run and persisted its
-                # ID. Resume polling only; never issue another provider request.
+                # ID and wallet baseline. Resume polling only; never issue a
+                # second provider invocation or reset the spend baseline.
+                if (
+                    not reservation.get("wallet_before_balance")
+                    or not reservation.get("wallet_before_as_of")
+                    or not reservation.get("wallet_step_rate_usd")
+                ):
+                    raise TinyFishSpendError("bound provider run lacks pre-call wallet evidence; manual reconciliation required")
+                before_balance = _decimal(reservation["wallet_before_balance"], "wallet_before_balance")
+                before_wallet_as_of = reservation["wallet_before_as_of"]
+                rate = _decimal(reservation["wallet_step_rate_usd"], "wallet_step_rate_usd")
+                if rate != STEP_RATE_USD:
+                    raise TinyFishSpendError("stored TinyFish step rate differs from the reviewed adapter rate")
+                current_wallet = await self._get_json(client, WALLET_URL, tf_headers)
+                if _wallet_configuration(current_wallet) != rate:
+                    raise TinyFishSpendError("TinyFish wallet configuration changed while run was pending")
                 run_id = str(provider_run_id)
             else:
+                before_wallet = await self._get_json(client, WALLET_URL, tf_headers)
+                before_balance, rate = _wallet_preflight(
+                    before_wallet,
+                    reservation_minor=reserved_minor,
+                    expected_funding_account_ref=reservation["funding_account_ref"],
+                    runtime_funding_account_ref=self.funding_account_ref,
+                )
+                before_wallet_as_of = before_wallet.get("as_of")
+                if not isinstance(before_wallet_as_of, str) or not before_wallet_as_of:
+                    raise TinyFishSpendError("TinyFish wallet response lacks a pre-run timestamp")
                 if reservation.get("execution_claim_id") is not None:
                     raise TinyFishSpendError(
                         "execution was claimed but no provider run ID was recorded; manual reconciliation required"
@@ -323,7 +348,13 @@ class TinyFishSpendExecutor:
                 bound = await client.post(
                     f"{self.agentz_url}/agentz/spend/reservations/{reservation_id}/provider-run",
                     headers=headers,
-                    json={"claim_id": claim_id, "provider_run_id": run_id},
+                    json={
+                        "claim_id": claim_id,
+                        "provider_run_id": run_id,
+                        "wallet_before_balance": str(before_balance),
+                        "wallet_before_as_of": before_wallet_as_of,
+                        "wallet_step_rate_usd": str(rate),
+                    },
                 )
                 bound.raise_for_status()
 
@@ -350,6 +381,8 @@ class TinyFishSpendExecutor:
             if isinstance(steps, bool) or not isinstance(steps, int) or steps < 0:
                 raise TinyFishSpendError("TinyFish run did not return a trustworthy step count; reservation remains held")
             after_wallet = await self._get_json(client, WALLET_URL, tf_headers)
+            if _wallet_configuration(after_wallet) != rate:
+                raise TinyFishSpendError("TinyFish Agent step rate changed during the run; manual reconciliation required")
             after_balance = _decimal(after_wallet.get("available_balance"), "available_balance")
             wallet_delta = before_balance - after_balance
             expected_cost = Decimal(steps) * rate
@@ -393,7 +426,7 @@ class TinyFishSpendExecutor:
                 "num_of_steps": steps,
                 "step_rate_usd": str(rate),
                 "expected_cost_usd": str(expected_cost),
-                "before_wallet_as_of": before_wallet.get("as_of"),
+                "before_wallet_as_of": before_wallet_as_of,
                 "after_wallet_as_of": after_wallet.get("as_of"),
                 "before_balance": str(before_balance),
                 "after_balance": str(after_balance),
