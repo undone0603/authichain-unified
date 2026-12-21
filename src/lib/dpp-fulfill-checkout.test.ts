@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DPP_OFFER_KEY } from "./plans";
+import { DPP_INTRO_PRICE_ID, DPP_OFFER_KEY } from "./plans";
 import { DPP_PRICE_ID } from "./dpp-loop";
 
 vi.mock("./email", () => ({
@@ -455,6 +455,32 @@ describe("fulfillDppPaidSession", () => {
     expect(
       rows.map(r => (r.metadata as { loop_stage?: string }).loop_stage)
     ).toEqual(["payment_succeeded", "provisioned"]);
+  });
+
+  it("grants the exact $2.99 introductory DPP price through the durable fulfillment path", async () => {
+    const { supabase, rows } = fakeSupabase();
+    const result = await fulfillDppPaidSession(supabase, {
+      id: "cs_dpp_intro_299",
+      mode: "payment",
+      status: "complete",
+      payment_status: "paid",
+      amount_subtotal: 299,
+      amount_total: 299,
+      currency: "usd",
+      line_items: {
+        data: [{ quantity: 1, price: { id: DPP_INTRO_PRICE_ID } }],
+        has_more: false,
+      },
+      customer_details: { email: "intro-buyer@example.com" },
+      client_reference_id: "intro_visit_1",
+      metadata: {},
+    });
+    expect(result.handled).toBe(true);
+    expect(result.profileId).toBe("prof_1");
+    expect(rows.map(r => (r.metadata as { loop_stage?: string }).loop_stage)).toEqual([
+      "payment_succeeded",
+      "provisioned",
+    ]);
   });
 
   it("does not skip $0 DPP-SMOKE sessions (is_demo + smoke_* visit id)", async () => {

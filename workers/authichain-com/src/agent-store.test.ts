@@ -103,6 +103,45 @@ describe("AuthiChain Agent Store", () => {
     expect(quote.body.next_action).toContain("human buyer");
   });
 
+  it("publishes and quotes the one-completion $2.99 DPP first-engagement offer without authorizing payment", async () => {
+    const { live, catalog } = await fixture();
+    const service = catalog.services.find(
+      item => item.service_id === "dpp.workspace.first_engagement"
+    );
+    expect(service).toMatchObject({
+      status: "human_checkout_available",
+      price_usd: 2.99,
+      currency: "USD",
+      billing: "one_time",
+      buyer: "human_operator",
+      payment: {
+        rail: "stripe",
+        checkout: "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l",
+        price_id: "price_1UovQpGqTruSqV8TZ6DEwjSI",
+      },
+      offer_limit: { type: "completed_sessions", maximum: 1 },
+      human_action_required: true,
+    });
+    const quote = quoteAgentService(
+      { service_id: "dpp.workspace.first_engagement", max_budget_usd: 2.99 },
+      catalog,
+      live
+    );
+    expect(quote.body.status).toBe("human_checkout_only");
+    expect(quote.body.price_usd).toBe(2.99);
+    expect(quote.body.checkout).toBe(
+      "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l"
+    );
+    expect(quote.body.offer_limit).toEqual({
+      type: "completed_sessions",
+      maximum: 1,
+    });
+    expect(quote.body.human_action_required).toBe(true);
+    expect(quote.body.payment_authorized).toBe(false);
+    expect(quote.body.settled).toBe(false);
+    expect(quote.body.side_effects).toBe(false);
+  });
+
   it("rejects unknown services, tiers, extra terms, and invalid budgets", async () => {
     const { live, catalog } = await fixture();
     expect(
