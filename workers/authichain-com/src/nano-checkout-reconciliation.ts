@@ -169,36 +169,18 @@ export function parseNanoCheckoutStatus(
     return { ok: false, reason: "checkout_id_mismatch" };
   }
 
-  // The Nano wallet SDK treats status=detected as not yet confirmed.
-  // Accept only a terminal checkout state with a block.
   const state = String(payload.status || payload.state || "").toLowerCase();
   if (payload.expired === true || state === "expired") {
     return { ok: false, reason: "checkout_expired" };
   }
-  if (state !== "complete" && state !== "confirmed") {
-    return { ok: false, reason: state === "detected" ? "block_not_confirmed" : "checkout_not_complete" };
+  if (state === "detected" || state === "pending") {
+    return { ok: false, reason: "block_not_confirmed" };
   }
 
-  if (payload.address !== order.receive_address) {
-    return { ok: false, reason: "provider_destination_mismatch" };
-  }
-  if (payload.currency !== "USD") {
-    return { ok: false, reason: "provider_currency_mismatch" };
-  }
-  const expectedFiatAmount = (order.amount_usd_cents / 100).toFixed(2);
-  if (payload.fiat_amount !== expectedFiatAmount) {
-    return { ok: false, reason: "provider_fiat_amount_mismatch" };
-  }
-
-  if (
-    !isRecord(payload.metadata) ||
-    payload.metadata.request_id !== order.request_id ||
-    payload.metadata.offer_id !== order.offer_id ||
-    payload.metadata.merchant !== "AuthiChain"
-  ) {
-    return { ok: false, reason: "provider_metadata_mismatch" };
-  }
-
+  // The official @nano/wallet monitor considers a check result confirmed when
+  // it contains a block and is not in the intermediate "detected" state.
+  // The SDK's successful response example uses a block hash string and a
+  // top-level amount_raw, not necessarily a nested block object.
   let blockHash: unknown = payload.block;
   if (isRecord(payload.block)) blockHash = payload.block.hash;
   if (
@@ -216,6 +198,34 @@ export function parseNanoCheckoutStatus(
         : null;
   if (!amountRaw || !/^[1-9][0-9]*$/.test(amountRaw)) {
     return { ok: false, reason: "provider_raw_amount_missing" };
+  }
+
+  // The original checkout creation response and the stored order are the
+  // authority for merchant address and fiat quote. Check-response copies are
+  // optional; when supplied, any mismatch is rejected.
+  if (payload.address !== undefined && payload.address !== order.receive_address) {
+    return { ok: false, reason: "provider_destination_mismatch" };
+  }
+  if (payload.currency !== undefined && payload.currency !== "USD") {
+    return { ok: false, reason: "provider_currency_mismatch" };
+  }
+  const expectedFiatAmount = (order.amount_usd_cents / 100).toFixed(2);
+  if (
+    payload.fiat_amount !== undefined &&
+    payload.fiat_amount !== expectedFiatAmount
+  ) {
+    return { ok: false, reason: "provider_fiat_amount_mismatch" };
+  }
+  if (
+    isRecord(payload.metadata) &&
+    ((payload.metadata.request_id !== undefined &&
+      payload.metadata.request_id !== order.request_id) ||
+      (payload.metadata.offer_id !== undefined &&
+        payload.metadata.offer_id !== order.offer_id) ||
+      (payload.metadata.merchant !== undefined &&
+        payload.metadata.merchant !== "AuthiChain"))
+  ) {
+    return { ok: false, reason: "provider_metadata_mismatch" };
   }
 
   return { ok: true, blockHash, amountRaw };
