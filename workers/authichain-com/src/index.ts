@@ -29,6 +29,7 @@ import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
 import { tryHandleAgentStore } from "./agent-store";
 import { tryHandleQronRestoreRedirect } from "./qron-restore";
 import { tryHandleX402Receipt } from "./x402-receipt";
+import { tryHandleNanoPayments } from "./nano-payments";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
@@ -3256,6 +3257,10 @@ interface Env {
   AGENTZ_READINESS_PRIVATE_KEY_PEM?: string;
   /** Header x-dpp-smoke-secret. Unset or shorter than 16 fails closed. */
   DPP_SMOKE_SECRET?: string;
+  /** Nano.to server-side Checkout API key. Never a wallet seed or signing key. */
+  NANO_RPC_API_KEY?: string;
+  /** AuthiChain-owned Nano receive-only merchant address. */
+  NANO_RECEIVE_ADDRESS?: string;
   X402_PAY_TO?: string;
   X402_FACILITATOR_URL?: string;
   X402_NETWORK?: string;
@@ -3758,6 +3763,8 @@ async function handleAuthichainCom(
     if (baseReadApi) return baseReadApi;
     // CD-23: paid receipt (POST /api/x402/receipt). 503 before any quote
     // until RECEIPT_SIGNING_KEY + RECEIPT_SIGNING_KID + RECEIPT_JWKS_URL are set.
+    const nanoPayments = await tryHandleNanoPayments(request, env);
+    if (nanoPayments) return nanoPayments;
     const x402Receipt = await tryHandleX402Receipt(request, env);
     if (x402Receipt) return x402Receipt;
     const agentStore = await tryHandleAgentStore(request, env);
