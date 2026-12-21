@@ -495,7 +495,6 @@ class SpendMandateStore:
         if amount_minor > payload["max_per_transaction_minor"]:
             raise SpendDenied("transaction exceeds the per-transaction cap")
         now_iso = _iso(now)
-        day_start = now.date().isoformat() + "T00:00:00+00:00"
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
@@ -510,6 +509,7 @@ class SpendMandateStore:
                     raise SpendDenied("a different mandate replaced the requested authority")
                 payload = current_payload
                 now = _now()
+                day_start = now.date().isoformat() + "T00:00:00+00:00"
                 if _parse_time(payload["not_before"], "not_before") > now:
                     raise SpendDenied("mandate is not active yet")
                 if _parse_time(payload["expires_at"], "expires_at") <= now:
