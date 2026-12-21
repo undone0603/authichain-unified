@@ -676,7 +676,7 @@ class SpendMandateStore:
             ("wallet_before_balance", wallet_before_balance),
             ("wallet_step_rate_usd", wallet_step_rate_usd),
         ):
-            if not isinstance(value, str) or not re.fullmatch(r"-?\\d+(?:\\.\\d{1,9})?", value):
+            if not isinstance(value, str) or not re.fullmatch(r"-?\d+(?:\.\d{1,9})?", value):
                 raise SpendMandateError(f"{name} must be a canonical decimal string")
         _parse_time(wallet_before_as_of, "wallet_before_as_of")
         with self._lock:
