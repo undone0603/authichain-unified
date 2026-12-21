@@ -1,21 +1,12 @@
-// Defense in depth, not caller authentication.
-const TRUSTED = new Set(["https://authichain.com", "https://authichain.govchain.us"]);
+// Public MCP endpoint: CORS permits browser clients but is not authentication.
+// No Access-Control-Allow-Credentials header is emitted; payment and tool
+// authorization remain enforced by the MCP handlers themselves.
 
 export async function withMcpOrigin(
   request: Request,
   dispatch: () => Promise<Response | null>
 ): Promise<Response | null> {
   const origin = request.headers.get("Origin");
-  if (origin !== null && !TRUSTED.has(origin)) {
-    return new Response(JSON.stringify({ error: "invalid_origin" }), {
-      status: 403,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "private, no-store",
-        Vary: "Origin",
-      },
-    });
-  }
   const response = await dispatch();
   if (!response) return null;
   const headers = new Headers(response.headers);
