@@ -91,7 +91,7 @@ function env(db?: D1Like): NanoPaymentsEnv {
     DB: db,
     NANO_RPC_API_KEY: "server-only-test-key",
     NANO_RECEIVE_ADDRESS: RECEIVE,
-    IP_HASH_SALT: "unit-test-salt",
+    X402_FREE_IP_SALT: "unit-test-salt",
   };
 }
 
