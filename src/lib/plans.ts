@@ -37,6 +37,8 @@ export interface Plan {
   description: string;
   generations: number;
   stripe_price_id: string | null;
+  /** Additional exact Stripe Price IDs for the same plan, never amount-matched. */
+  additional_stripe_price_ids?: readonly string[];
   stripe_payment_link?: string;
   stripe_mode: "payment" | "subscription" | null;
   tier: "free" | "pro" | "enterprise";
@@ -50,6 +52,8 @@ export interface Plan {
   /** Where the gated checkout returns the buyer (path on GATED_CHECKOUT_ORIGIN). */
   return_path?: string;
 }
+
+export const DPP_INTRO_PRICE_ID = "price_1UovQpGqTruSqV8TZ6DEwjSI";
 
 export const PLANS: Plan[] = [
   {
@@ -198,6 +202,7 @@ export const PLANS: Plan[] = [
       "One-time checkout that opens an AuthiChain workspace. Not an audit, not a certification, not legal advice.",
     generations: 50,
     stripe_price_id: "price_1TwmD8GqTruSqV8TpAF8dfyA",
+    additional_stripe_price_ids: [DPP_INTRO_PRICE_ID],
     // 2026-11-02: the earlier link was deleted and every card rendered dead.
     // This one is active on the same $299 one-time price (verified live in
     // Stripe: active=true, line item price_1TwmD8GqTruSqV8TpAF8dfyA), so the
@@ -459,7 +464,9 @@ export function planByStripePriceId(
   priceId: string | null | undefined
 ): Plan | undefined {
   if (!priceId) return undefined;
-  return PLANS.find(p => p.stripe_price_id === priceId);
+  return PLANS.find(
+    p => p.stripe_price_id === priceId || p.additional_stripe_price_ids?.includes(priceId)
+  );
 }
 
 /**
