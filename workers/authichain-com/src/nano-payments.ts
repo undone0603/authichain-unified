@@ -464,7 +464,7 @@ export async function tryHandleNanoPayments(
     returnedAddress !== env.NANO_RECEIVE_ADDRESS ||
     currency !== "USD" ||
     typeof fiatAmount !== "string" ||
-    Number(fiatAmount) !== offer.amountUsdCents / 100
+    fiatAmount !== offer.amountUsd
   ) {
     try {
       await run(
