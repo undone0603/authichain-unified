@@ -38,11 +38,15 @@ class SpendSettlementInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider_transaction_ref: str = Field(min_length=1, max_length=200)
     receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    verified_at: str = Field(min_length=20, max_length=40)
+    executor_signature_b64: str = Field(min_length=1, max_length=256)
 
 
 class SpendReleaseInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reason: str = Field(min_length=1, max_length=300)
+    verified_at: str = Field(min_length=20, max_length=40)
+    executor_signature_b64: str = Field(min_length=1, max_length=256)
 
 
 def _store():
@@ -125,6 +129,8 @@ async def settle_spend(reservation_id: str, data: SpendSettlementInput):
                 reservation_id,
                 provider_transaction_ref=data.provider_transaction_ref,
                 receipt_sha256=data.receipt_sha256,
+                verified_at=data.verified_at,
+                executor_signature_b64=data.executor_signature_b64,
             )
     except SpendMandateError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -138,7 +144,12 @@ async def release_spend(reservation_id: str, data: SpendReleaseInput):
     from agentz.core.spend_mandate import SpendMandateError, SpendDenied
     try:
         with _store() as store:
-            return store.release(reservation_id, reason=data.reason)
+            return store.release(
+                reservation_id,
+                reason=data.reason,
+                verified_at=data.verified_at,
+                executor_signature_b64=data.executor_signature_b64,
+            )
     except SpendMandateError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SpendDenied as exc:
