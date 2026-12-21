@@ -16,6 +16,7 @@ from agentz.core.spend_mandate import (
     SpendMandateError,
     SpendMandateStore,
     canonical_payload,
+    executor_attestation_payload,
 )
 
 
@@ -27,9 +28,17 @@ class SpendMandateTests(unittest.TestCase):
             encoding=serialization.Encoding.PEM,
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         ).decode("ascii")
+        self.executor_private = Ed25519PrivateKey.generate()
+        self.executor_public_pem = self.executor_private.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        ).decode("ascii")
         self.env = patch.dict(
             os.environ,
-            {"AGENTZ_SPEND_OWNER_PUBLIC_KEY_PEM": self.public_pem},
+            {
+                "AGENTZ_SPEND_OWNER_PUBLIC_KEY_PEM": self.public_pem,
+                "AGENTZ_SPEND_EXECUTOR_PUBLIC_KEY_PEM": self.executor_public_pem,
+            },
         )
         self.env.start()
 
@@ -70,6 +79,17 @@ class SpendMandateTests(unittest.TestCase):
         payload = self.mandate_payload(**overrides)
         result = self.store.activate(payload, self.sign(payload))
         return payload, result
+
+    def sign_executor(self, reservation, *, outcome, verified_at, provider_transaction_ref=None, receipt_sha256=None, reason=None):
+        payload = executor_attestation_payload(
+            reservation,
+            outcome=outcome,
+            verified_at=verified_at,
+            provider_transaction_ref=provider_transaction_ref,
+            receipt_sha256=receipt_sha256,
+            reason=reason,
+        )
+        return base64.b64encode(self.executor_private.sign(canonical_payload(payload))).decode("ascii")
 
     def reserve(self, key="run-000000000000001", amount=300, **overrides):
         args = {
@@ -132,31 +152,78 @@ class SpendMandateTests(unittest.TestCase):
     def test_release_only_returns_reserved_budget_after_executor_action(self):
         self.activate()
         first = self.reserve()
-        released = self.store.release(first["reservation_id"], reason="provider confirmed no charge")
+        verified_at = datetime.now(timezone.utc).isoformat()
+        signature = self.sign_executor(
+            first,
+            outcome="not_charged",
+            verified_at=verified_at,
+            reason="provider confirmed no charge",
+        )
+        released = self.store.release(
+            first["reservation_id"],
+            reason="provider confirmed no charge",
+            verified_at=verified_at,
+            executor_signature_b64=signature,
+        )
         self.assertEqual(released["state"], "released")
         with self.assertRaises(SpendDenied):
-            self.store.release(first["reservation_id"], reason="duplicate release")
+            self.store.release(
+                first["reservation_id"],
+                reason="duplicate release",
+                verified_at=verified_at,
+                executor_signature_b64=signature,
+            )
         second = self.reserve(key="run-after-release-0001", amount=300)
         self.assertEqual(second["state"], "reserved")
 
     def test_settlement_retains_spent_budget_and_requires_receipt_hash(self):
         self.activate()
         reservation = self.reserve()
+        verified_at = datetime.now(timezone.utc).isoformat()
         with self.assertRaises(SpendMandateError):
             self.store.settle(
                 reservation["reservation_id"],
                 provider_transaction_ref="tf_123",
                 receipt_sha256="not-a-hash",
+                verified_at=verified_at,
+                executor_signature_b64="invalid",
             )
+        signature = self.sign_executor(
+            reservation,
+            outcome="settled",
+            verified_at=verified_at,
+            provider_transaction_ref="tf_123",
+            receipt_sha256="a" * 64,
+        )
         settled = self.store.settle(
             reservation["reservation_id"],
             provider_transaction_ref="tf_123",
             receipt_sha256="a" * 64,
+            verified_at=verified_at,
+            executor_signature_b64=signature,
         )
         self.assertEqual(settled["state"], "settled")
         self.assertEqual(self.store.summary()["reserved_or_settled_minor"], 300)
         with self.assertRaises(SpendDenied):
             self.store.release(reservation["reservation_id"], reason="cannot undo settlement")
+
+    def test_settlement_without_the_separate_executor_signature_is_refused(self):
+        self.activate()
+        reservation = self.reserve()
+        with self.assertRaises(SpendDenied):
+            self.store.settle(
+                reservation["reservation_id"],
+                provider_transaction_ref="tf_123",
+                receipt_sha256="a" * 64,
+                verified_at=datetime.now(timezone.utc).isoformat(),
+                executor_signature_b64=base64.b64encode(b"x" * 64).decode("ascii"),
+            )
+
+    def test_reservation_is_bound_to_the_exact_owner_authorized_prepaid_account(self):
+        self.activate()
+        reservation = self.reserve()
+        self.assertEqual(reservation["funding_account_ref"], "tinyfish:account-main")
+        self.assertEqual(reservation["amount_minor"], 300)
 
     def test_revocation_blocks_new_reservations_but_keeps_history(self):
         self.activate()
