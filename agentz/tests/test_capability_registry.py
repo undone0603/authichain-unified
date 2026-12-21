@@ -77,6 +77,12 @@ def test_shipped_registry_loads_and_is_consistent(registry):
     }
     assert local["isolation"] == "node_permission_model"
     assert registry.capabilities["authichain.mcp.verify"]["status"] == "BLOCKED"
+    assert registry.capabilities["agentz.ard.discovery_search"]["status"] == "INTEGRATION_READY"
+    assert registry.capabilities["agentz.ard.discovery_search"]["agentz_executable"] is False
+    assert registry.capabilities["agentz.a2a.one_message_send"]["status"] == "BLOCKED"
+    assert registry.capabilities["agentz.a2a.one_message_send"]["agentz_executable"] is False
+    assert registry.capabilities["agentz.mcp.external_server_discovery"]["status"] == "INTEGRATION_READY"
+    assert registry.capabilities["agentz.mcp.one_tool_call"]["status"] == "BLOCKED"
 
 
 def write(tmp_path, entries):

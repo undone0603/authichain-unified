@@ -25,6 +25,8 @@ REQUIRED_FIELDS = ("id", "name", "purpose", "source", "entrypoint", "risk",
                    "policy_capability", "status", "agentz_executable")
 MAX_ATTEMPTS = 3
 DEFAULT_TIMEOUT_S = 15.0
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+MAX_SSE_LINE_BYTES = MAX_RESPONSE_BYTES
 
 # A transport takes a JSON-RPC payload and returns (http_status, parsed_body).
 Transport = Callable[[dict[str, Any]], tuple[int, Any]]
@@ -107,21 +109,158 @@ def load_registry(path: Path = REGISTRY_PATH) -> Registry:
                     revision=data["baseline_revision"], capabilities=caps)
 
 
+def _decode_utf8_line(raw: bytearray) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise CapabilityError(
+            "upstream_invalid_response", "SSE response contains invalid UTF-8") from None
+
+
+def _iter_sse_lines(chunks: Any, max_line_bytes: int = MAX_SSE_LINE_BYTES):
+    """Yield UTF-8 SSE lines from arbitrary byte chunks, preserving split code points.
+
+    CR, LF and CRLF are line endings. Delimiters are recognized at the byte level;
+    UTF-8 decoding happens only after a complete line is assembled, so a multi-byte
+    character split over network chunks is never decoded prematurely.
+    """
+    line = bytearray()
+    skip_lf = False
+    for chunk in chunks:
+        if not isinstance(chunk, (bytes, bytearray, memoryview)):
+            raise CapabilityError(
+                "upstream_invalid_response", "SSE transport yielded a non-byte chunk")
+        for value in chunk:
+            if skip_lf:
+                skip_lf = False
+                if value == 0x0A:  # LF completing a CRLF split across chunks
+                    continue
+            if value in (0x0A, 0x0D):
+                yield _decode_utf8_line(line)
+                line.clear()
+                skip_lf = value == 0x0D
+            else:
+                line.append(value)
+                if len(line) > max_line_bytes:
+                    raise CapabilityError(
+                        "upstream_invalid_response", "SSE line exceeds the response size limit")
+    if line:
+        yield _decode_utf8_line(line)
+
+
+def _parse_sse_jsonrpc(chunks: Any, request_id: Any,
+                       max_response_bytes: int = MAX_RESPONSE_BYTES) -> dict[str, Any]:
+    """Return the SSE JSON-RPC message matching request_id, within a strict byte bound."""
+    total_bytes = 0
+
+    def bounded_chunks():
+        nonlocal total_bytes
+        for chunk in chunks:
+            total_bytes += len(chunk)
+            if total_bytes > max_response_bytes:
+                raise CapabilityError(
+                    "upstream_invalid_response", "SSE response exceeds the size limit")
+            yield chunk
+
+    event_name = ""
+    data_lines: list[str] = []
+    first_line = True
+
+    def dispatch() -> dict[str, Any] | None:
+        nonlocal event_name, data_lines
+        name = event_name or "message"
+        raw_data = "\n".join(data_lines)
+        event_name = ""
+        data_lines = []
+        if not raw_data or name != "message":
+            return None
+        try:
+            message = json.loads(raw_data)
+        except (TypeError, ValueError):
+            raise CapabilityError(
+                "upstream_invalid_response", "SSE message event does not contain valid JSON") from None
+        if not isinstance(message, dict):
+            raise CapabilityError(
+                "upstream_invalid_response", "SSE message event is not a JSON-RPC object")
+        # Notifications and events for other requests may precede the response on
+        # the same stream. Ignore them and return only this POST's matching response.
+        if message.get("id") != request_id:
+            return None
+        if "result" not in message and "error" not in message:
+            raise CapabilityError(
+                "upstream_invalid_response", "matching SSE message is not a JSON-RPC response")
+        return message
+
+    for line in _iter_sse_lines(bounded_chunks()):
+        if first_line:
+            first_line = False
+            if line.startswith("\ufeff"):
+                line = line[1:]  # optional UTF-8 BOM at the start of an event stream
+        if line == "":
+            message = dispatch()
+            if message is not None:
+                return message
+            continue
+        if line.startswith(":"):
+            continue  # SSE comment / keep-alive
+        field, separator, value = line.partition(":")
+        if separator and value.startswith(" "):
+            value = value[1:]
+        if field == "event":
+            event_name = value
+        elif field == "data":
+            data_lines.append(value)
+
+    # SSE dispatches only on a blank line. Pending fields at EOF are an
+    # incomplete event and must be discarded rather than accepted as a response.
+    raise CapabilityError(
+        "upstream_invalid_response", "SSE stream ended without this request's JSON-RPC response")
+
+
+def _read_bounded_body(chunks: Any, max_bytes: int = MAX_RESPONSE_BYTES) -> bytes:
+    body = bytearray()
+    for chunk in chunks:
+        body.extend(chunk)
+        if len(body) > max_bytes:
+            raise CapabilityError(
+                "upstream_invalid_response", "JSON response exceeds the size limit")
+    return bytes(body)
+
+
+def _decode_mcp_http_response(response: Any, request_id: Any) -> Any:
+    media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if media_type == "text/event-stream":
+        return _parse_sse_jsonrpc(response.iter_bytes(), request_id)
+    if media_type == "application/json" or media_type.endswith("+json"):
+        raw = _read_bounded_body(response.iter_bytes())
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise CapabilityError(
+                "upstream_invalid_response", "HTTP JSON response is not valid UTF-8 JSON") from None
+    return None
+
+
 def httpx_transport(endpoint: str, timeout: float = DEFAULT_TIMEOUT_S) -> Transport:
     import httpx
 
     def send(payload: dict[str, Any]) -> tuple[int, Any]:
-        resp = httpx.post(
-            endpoint, json=payload, timeout=timeout,
+        # Stream the body so SSE responses can be bounded and closed as soon as the
+        # matching JSON-RPC response arrives. httpx decodes transfer/content encoding;
+        # the parser below handles UTF-8 and SSE line framing itself.
+        with httpx.stream(
+            "POST", endpoint, json=payload, timeout=timeout,
             headers={"accept": "application/json, text/event-stream",
-                     "user-agent": "agentz-capability-client/1"})
-        try:
-            body = resp.json()
-        except ValueError:
-            body = None
-        return resp.status_code, body
+                     "user-agent": "agentz-capability-client/1"},
+        ) as response:
+            # Preserve the client's bounded retry policy for throttling and server errors.
+            if response.status_code != 200:
+                return response.status_code, None
+            body = _decode_mcp_http_response(response, payload.get("id"))
+            return response.status_code, body
 
     return send
+
 
 
 class HostedMCPClient:
@@ -139,6 +278,8 @@ class HostedMCPClient:
         for attempt in range(MAX_ATTEMPTS):
             try:
                 status, body = self.transport(payload)
+            except CapabilityError:
+                raise
             except Exception as exc:  # network error: retry; every call here is read-only
                 last = f"transport error: {type(exc).__name__}"
             else:

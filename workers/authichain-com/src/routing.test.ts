@@ -15,6 +15,7 @@ import { X402_PUBLISHED_PAY_TO } from "../../../src/lib/x402.ts";
 import { LEGAL_EFFECTIVE, TERMS_EFFECTIVE } from "./legal-pages.ts";
 import worker from "./index.ts";
 import { VS_PAGES } from "./vs-pages.ts";
+import { renderContactPage } from "./contact-page.ts";
 
 type Env = Parameters<typeof worker.fetch>[1];
 
@@ -294,12 +295,14 @@ test("the apex still renders the homepage", async () => {
   );
   assert.doesNotMatch(html, /QRON Launch \$190\/yr/);
   assert.match(html, /Start DPP checkout/);
-  assert.match(html, /Signed QR seals for real products\./);
+  assert.match(html, /Make product identity scannable\. Make claims verifiable\./);
   assert.doesNotMatch(html, /Agent consensus/);
-  assert.match(html, /Public certificate registry: in development\./);
+  assert.match(html, /Try the open verifier/);
+  assert.match(html, /Read the open protocol/);
+  assert.match(html, /View raw result/);
   assert.match(html, /not a customer product/);
   assert.match(html, /not a physical inspection/);
-  assert.match(html, /does not itself read the anchor transaction/);
+  assert.match(html, /does not inspect a physical item/);
   assert.ok(html.includes('href="/api/verify?id=polygon-anchor-1"'));
   assert.ok(html.includes('href="/verify?id=polygon-anchor-1"'));
   assert.equal(html.includes("polygonscan.com"), false);
@@ -1962,6 +1965,7 @@ test("JWKS and issuer.json are served here, not the stale edge-router proxy", as
   const kids = jwksBody.keys.map(k => k.kid);
   assert.ok(kids.includes("jWTo5QsZfTVi2oQqsfq9E-aSB2XZ0vrXmfE3h0amEDM"));
   assert.ok(kids.includes("T3AL7c4wZVoXk1IXvpaaHGUmoZHZ3k1mTommJu9wToQ"));
+  assert.ok(kids.includes("1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI"));
   assert.equal(
     kids.includes("lue84wJNZjRSQ2IcOamnl9JNlOtuaD0Go4amAL6ccIE"),
     false
@@ -2155,4 +2159,157 @@ test("GET /coffee/jwks.json and sample-receipt.json answer 200", async () => {
   assert.equal(jwks.status, 200);
   const sample = await get("/coffee/sample-receipt.json");
   assert.equal(sample.status, 200);
+});
+
+test("founders paths forward to authichain-app (VERIFY_APP) on the apex only, unchanged", async () => {
+  const seen: string[] = [];
+  const env = {
+    APP_WORKER: { fetch: async () => new Response("edge-router", { status: 200 }) },
+    VERIFY_APP: {
+      fetch: async (req: Request) => {
+        seen.push(`${req.method} ${new URL(req.url).pathname}${new URL(req.url).search}`);
+        return new Response("next-app", { status: 200 });
+      },
+    },
+  } as unknown as Env;
+  const apex = (path: string, init?: RequestInit) =>
+    worker.fetch(new Request(`https://authichain.com${path}`, init), env);
+
+  for (const path of [
+    "/founders",
+    "/founders/",
+    "/founders/board",
+    "/api/founders",
+    "/api/founders/dashboard",
+    "/api/founders/cycle",
+    "/api/founders/digest",
+    "/api/founders/leads",
+    "/api/founders/agentz",
+    "/_next/static/chunks/app.js",
+    "/login",
+    "/login/",
+    "/auth/callback",
+    "/auth/callback/",
+  ]) {
+    const res = await apex(path);
+    assert.equal(res.status, 200, path);
+    assert.equal(await res.text(), "next-app", `${path} should reach authichain-app`);
+  }
+  const post = await apex("/api/founders/leads?x=1", { method: "POST", body: "{}" });
+  assert.equal(await post.text(), "next-app");
+  assert.ok(seen.includes("POST /api/founders/leads?x=1"), "method and query pass through");
+
+  // Lookalike paths and other hosts are untouched.
+  for (const path of [
+    "/foundersx", "/api/foundersx", "/founder", "/api/founders-x", "/_nextx",
+    "/loginx", "/login-something-unrelated", "/login/extra", "/login.html",
+    "/auth", "/auth/", "/auth/callbackx", "/auth/callback/extra", "/auth/other",
+    "/logout", "/signup", "/authenticate",
+  ]) {
+    const res = await apex(path);
+    assert.notEqual(await res.text(), "next-app", `${path} must not forward`);
+  }
+  const loginQuery = await apex("/login?next=%2Ffounders");
+  assert.equal(await loginQuery.text(), "next-app", "login with query forwards");
+  assert.ok(seen.includes("GET /login?next=%2Ffounders"), "query preserved on /login");
+  const cb = await apex("/auth/callback?code=abc&next=%2Ffounders");
+  assert.equal(await cb.text(), "next-app");
+  assert.ok(seen.includes("GET /auth/callback?code=abc&next=%2Ffounders"), "query preserved on callback");
+  // Unchanged old path: the rest of the previously forwarded app paths still use the edge router.
+  for (const path of ["/auth/other", "/auth/callbackx", "/login/extra", "/logout", "/signup", "/authenticate"]) {
+    const res = await apex(path);
+    assert.equal(await res.text(), "edge-router", `${path} still goes to the edge router`);
+  }
+  // Not an app prefix today, so these stay the landing Worker's own 404.
+  for (const path of ["/loginx", "/login-something-unrelated", "/login.html"]) {
+    const res = await apex(path);
+    assert.equal(res.status, 404, `${path} stays a landing 404`);
+  }
+  const other = await worker.fetch(new Request("https://authichain.govchain.us/founders"), env);
+  assert.equal(other.status, 404);
+  const wwwHost = await worker.fetch(new Request("https://www.authichain.com/founders"), env);
+  assert.equal(wwwHost.status, 301);
+
+  // Existing app prefixes still use the edge router; landing still serves.
+  assert.equal(await (await apex("/onboard")).text(), "edge-router");
+  assert.equal(await (await apex("/api/other")).text(), "edge-router");
+  const home = await apex("/");
+  assert.equal(home.status, 200);
+  assert.match(await home.text(), /<html/i);
+  const dpp = await apex("/dpp");
+  assert.equal(dpp.status, 200);
+
+  // No binding: loud 502, never the marketing 404 or a fallthrough to the edge router.
+  const noBinding = await worker.fetch(
+    new Request("https://authichain.com/founders"),
+    { APP_WORKER: (env as unknown as { APP_WORKER: unknown }).APP_WORKER } as unknown as Env
+  );
+  assert.equal(noBinding.status, 502);
+});
+
+test("contact page routes buyer intent without submitting email automatically", () => {
+  const html = renderContactPage();
+  assert.match(html, /What are you trying to get done/);
+  assert.match(html, /View self-serve plans &amp; prices/);
+  assert.match(html, /Discuss a scoped pilot/);
+  assert.match(html, /subject=AuthiChain%20%E2%80%94%20scoped%20pilot%20inquiry/);
+  assert.match(html, /technical support/);
+  assert.match(html, /Discuss a government opportunity/);
+  assert.match(html, /subject=AuthiChain%20%E2%80%94%20government%20inquiry/);
+  assert.match(html, /mailto:hello@authichain.com/);
+  assert.match(html, /mailto:support@authichain.com/);
+  assert.match(html, /mailto:proposals@authichain.com/);
+  assert.match(html, /nothing is submitted automatically/);
+  assert.match(html, /do not email passwords, API secrets, or private keys/);
+  assert.match(html, /public demo verifier/);
+});
+
+
+test("AI Catalog, ARD and MCP Server Card publish on the canonical AuthiChain host", async () => {
+  const catalog = await worker.fetch(
+    new Request("https://authichain.com/.well-known/ai-catalog.json"),
+    ENV
+  );
+  assert.equal(catalog.status, 200);
+  assert.match(catalog.headers.get("content-type") ?? "", /application\/ai-catalog\+json/);
+  const catalogBody = await catalog.json() as {
+    specVersion: string;
+    host: { identifier: string };
+    entries: Array<{ type: string; url: string }>;
+  };
+  assert.equal(catalogBody.specVersion, "1.0");
+  assert.equal(catalogBody.host.identifier, "did:web:authichain.com");
+  assert.equal(catalogBody.entries.length, 2);
+  assert.equal(catalogBody.entries[0].url, "https://authichain.com/.well-known/agent-card.json");
+  assert.equal(catalogBody.entries[1].url, "https://authichain.com/mcp/server-card");
+
+  const ard = await worker.fetch(
+    new Request("https://authichain.com/.well-known/ard.json"),
+    ENV
+  );
+  assert.equal(ard.status, 200);
+  const ardBody = await ard.json() as { entries: Array<{ representativeQueries: string[] }> };
+  assert.equal(ardBody.entries.length, 2);
+  for (const entry of ardBody.entries) {
+    assert.ok(entry.representativeQueries.length >= 2);
+    assert.ok(entry.representativeQueries.length <= 5);
+  }
+
+  const serverCard = await worker.fetch(
+    new Request("https://authichain.com/mcp/server-card"),
+    ENV
+  );
+  assert.equal(serverCard.status, 200);
+  assert.match(serverCard.headers.get("content-type") ?? "", /application\/mcp-server-card\+json/);
+  const card = await serverCard.json() as {
+    name: string;
+    remotes: Array<{ url: string }>;
+  };
+  assert.equal(card.name, "com.authichain/authichain");
+  assert.equal(card.remotes[0].url, "https://authichain.com/mcp");
+});
+
+test("publisher manifests are not advertised under a different hostname", async () => {
+  const res = await get("/.well-known/ard.json");
+  assert.notEqual(res.status, 200);
 });
