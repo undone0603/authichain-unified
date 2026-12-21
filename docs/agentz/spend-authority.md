@@ -81,7 +81,7 @@ provider account ID or owner-defined opaque alias; this does not fund or connect
   "max_daily_minor": 1200,
   "max_per_transaction_minor": 500,
   "max_transactions": 5,
-  "provider_allowlist": ["tinyfish.ai"],
+  "provider_allowlist": ["agent.tinyfish.ai"],
   "purpose_allowlist": ["acquisition_research", "checkout_verification"],
   "not_before": "2026-12-21T00:00:00Z",
   "expires_at": "2026-12-22T00:00:00Z",
@@ -140,14 +140,39 @@ payment tokens, bank credentials or raw receipts.
 
 ## Current integration status
 
-The policy, API, and reservation ledger do not automatically bind themselves
+The policy, API, reservation ledger, and separate TinyFish executor do not automatically bind themselves
 to every third-party agent wallet. In particular, the TinyFish connector
 wallet is separate from AgentZ's runtime and cannot consume an AgentZ
 reservation until a provider-specific executor is implemented and connected
 to the same funded account. This PR does not add a wallet, switch accounts,
 top up funds, execute purchases, or make a live payment.
 
-The owner must configure the dedicated owner and executor public keys and
-separate owner/executor API secrets on the AgentZ host. The independent
-provider adapter must be implemented, reviewed and connected to the exact
-prepaid account before live spend can be enabled.
+The owner must configure the dedicated owner public key and owner API token on
+the AgentZ host. The separate executor runs outside the AgentZ API process and
+holds its own Ed25519 private key, executor API token, and
+`AGENTZ_TINYFISH_SPEND_API_KEY`. The executor's expected account alias is
+`AGENTZ_TINYFISH_FUNDING_ACCOUNT_REF`; it must exactly match the signed
+`funding_account_ref` in every reservation. The wallet API does not return a
+stable provider account ID, so the owner must create the API key while signed
+into the intended TinyFish account, retain the key only in the executor's
+secret environment, and attest to the alias. Never put the spend API key in
+chat, source control, build logs, or the AgentZ API environment.
+
+The executor only starts one strict-mode automation run after an atomic
+one-shot claim and a live wallet preflight. It pins the TinyFish run ID and
+pre-call wallet snapshot before polling. It settles the actual step cost using
+the published TinyFish Agent step rate and checks the before/after wallet delta.
+It refuses negative balances, auto-reload, pending top-ups, changed prices,
+insufficient pre-funding, wallet deltas that do not reconcile, and changed
+funding references. A timeout or ambiguous POST is never retried or released
+automatically; it remains reserved for manual reconciliation.
+
+The adapter's current published rate ceiling is USD 0.016 per TinyFish Agent
+step, hard capped at 50 steps and 300 seconds per run. This is a rate-derived
+reservation ceiling, not authorization to spend: a valid, owner-signed
+mandate and a settled, funded balance are both required.
+
+Live spend remains disabled until the correct funded account has been signed
+into, a new API key is secured on the executor, the owner and executor keys
+are provisioned separately, all required CI passes, and the adapter receives
+independent code review.
