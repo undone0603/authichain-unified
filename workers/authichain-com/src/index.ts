@@ -30,6 +30,7 @@ import { tryHandleAgentStore } from "./agent-store";
 import { tryHandleQronRestoreRedirect } from "./qron-restore";
 import { tryHandleX402Receipt } from "./x402-receipt";
 import { tryHandleNanoPayments } from "./nano-payments";
+import { tryHandleNanoCheckoutReconciliation } from "./nano-checkout-reconciliation";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
@@ -3765,6 +3766,8 @@ async function handleAuthichainCom(
     if (baseReadApi) return baseReadApi;
     // CD-23: paid receipt (POST /api/x402/receipt). 503 before any quote
     // until RECEIPT_SIGNING_KEY + RECEIPT_SIGNING_KID + RECEIPT_JWKS_URL are set.
+    const nanoReconciliation = await tryHandleNanoCheckoutReconciliation(request, env);
+    if (nanoReconciliation) return nanoReconciliation;
     const nanoPayments = await tryHandleNanoPayments(request, env);
     if (nanoPayments) return nanoPayments;
     const x402Receipt = await tryHandleX402Receipt(request, env);
