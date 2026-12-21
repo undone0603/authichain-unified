@@ -27,7 +27,7 @@ MAX_LIFETIME = timedelta(days=7)
 MAX_TOTAL_MINOR = 100_000  # USD 1,000 absolute software ceiling
 MAX_PER_TX_MINOR = 25_000  # USD 250 absolute per-transaction ceiling
 MAX_TX_COUNT = 100
-SUPPORTED_CURRENCIES = frozenset({"USD", "USDC"})
+SUPPORTED_CURRENCIES = frozenset({"USD"})
 ALLOWED_PURPOSES = frozenset({
     "acquisition_research",
     "checkout_verification",
@@ -313,11 +313,21 @@ class SpendMandateStore:
         if row is None:
             return None
         payload = json.loads(row["payload_json"])
+        now = _now()
+        effective_active = bool(row["active"])
+        try:
+            effective_active = (
+                effective_active
+                and _parse_time(payload["not_before"], "not_before") <= now
+                and _parse_time(payload["expires_at"], "expires_at") > now
+            )
+        except (KeyError, SpendMandateError):
+            effective_active = False
         return {
             "mandate": payload,
             "signature_b64": row["signature_b64"],
             "owner_key_fingerprint": row["owner_key_fingerprint"],
-            "active": bool(row["active"]),
+            "active": effective_active,
             "created_at": row["created_at"],
         }
 
@@ -460,9 +470,15 @@ class SpendMandateStore:
                 "SELECT 1 FROM spend_mandates WHERE mandate_id=? AND active=1",
                 (row["mandate_id"],),
             ).fetchone()
+        active_mandate = self.get_active()
         return {
             "reservation": dict(row),
-            "mandate_active": active is not None,
+            "mandate_active": bool(
+                active is not None
+                and active_mandate
+                and active_mandate["active"]
+                and active_mandate["mandate"]["mandate_id"] == row["mandate_id"]
+            ),
         }
 
     def settle(
