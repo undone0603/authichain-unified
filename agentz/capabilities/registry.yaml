@@ -325,3 +325,16 @@ capabilities:
     status: PROPOSED
     agentz_executable: false
     missing: Deployment and routes not verified.
+
+  - id: agentz.gifts.owner_concierge
+    name: Owner gift concierge
+    purpose: Public gift research, hash-linked product/return-policy evidence, owner-approved per-item or budget-mandated spend reservation, and receiptless return evidence.
+    source: agentz/core/gift_concierge.py
+    entrypoint: {adapter: rest, routes: [/gifts/research, /gifts/snapshot, /gifts/intents, /gifts/mandate, /gifts/budget-builder, /gifts/budget/credit-settlement]}
+    auth: AgentZ RUN for research/proposals/mandate reservation; dedicated AGENT_SECRET_GIFT_OWNER for owner review/approval/evidence
+    risk: financial
+    policy_capability: payment
+    status: PARTIAL
+    agentz_executable: false
+    evidence: Synthetic local unit/API tests added; no live checkout attempted. Browser subprocess uses the existing environment allowlist and does not inherit owner/payment secrets.
+    missing: Checkout blocked until a reviewed merchant-specific tokenized-payment adapter, deployed HTTPS API or isolated remote MCP wrapper, exact final-total verification, and order/payment reconciliation are configured and independently tested. Earned-budget credits are from owner-allowlisted external Base USDC EIP-3009 settlements only. Synthetic settlement fixtures are tests, not revenue. Owner policy review does not guarantee merchant return acceptance.
