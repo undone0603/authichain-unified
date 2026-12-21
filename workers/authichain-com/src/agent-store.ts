@@ -74,6 +74,8 @@ export function buildAgentStoreCatalog(
     };
   });
   const dppCheckout = x402.humanCheckout.dppPaymentLink ?? null;
+  const dppIntroCheckout =
+    x402.humanCheckout.dppFirstEngagementPaymentLink ?? null;
   const starterCheckout = x402.humanCheckout.starterPaymentLink ?? null;
 
   return {
@@ -222,6 +224,31 @@ export function buildAgentStoreCatalog(
         payment: { rail: "stripe", checkout: dppCheckout },
         description:
           "Human-completed Stripe checkout for the DPP workspace. Agent discovery does not authorize a purchase.",
+      },
+      {
+        service_id: "dpp.workspace.first_engagement",
+        name: "EU DPP Workspace — first engagement",
+        category: "human_checkout",
+        buyer: "human_operator",
+        status: dppIntroCheckout
+          ? "human_checkout_available"
+          : "checkout_not_published",
+        fulfillment: "human_checkout",
+        price_usd: x402.humanCheckout.dppFirstEngagementUsd ?? 2.99,
+        currency: "USD",
+        billing: "one_time",
+        payment: {
+          rail: "stripe",
+          checkout: dppIntroCheckout,
+          price_id: x402.humanCheckout.dppFirstEngagementPriceId ?? null,
+        },
+        offer_limit: {
+          type: "completed_sessions",
+          maximum: x402.humanCheckout.dppFirstEngagementMaxCompletedSessions ?? 1,
+        },
+        human_action_required: true,
+        description:
+          "One-time $2.99 first-engagement checkout for an EU DPP readiness workspace. The Stripe Payment Link is limited to one completed purchase in total. A human operator must review and complete hosted Stripe Checkout; agent discovery or quote does not authorize a purchase. Workspace fulfillment requires a verified Stripe payment webhook. Not an audit, certification, issued passport, or legal advice.",
       },
       {
         service_id: "qron.starter",
@@ -388,6 +415,10 @@ export function quoteAgentService(
         checkout:
           (service.payment as { checkout?: string | null } | undefined)
             ?.checkout ?? null,
+        payment_rail:
+          (service.payment as { rail?: string | null } | undefined)?.rail ?? null,
+        ...(service.offer_limit ? { offer_limit: service.offer_limit } : {}),
+        human_action_required: true,
         next_action:
           "a human buyer must review terms and complete checkout; agent quote is not authorization",
         binding: false,
