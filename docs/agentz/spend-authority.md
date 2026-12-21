@@ -56,7 +56,8 @@ or `AGENT_SECRET_GIFT_OWNER`. Missing configuration fails closed.
 
 Create a JSON payload that conforms exactly to
 `authichain.agent-spend-mandate.v1`. Example policy for an existing USD 12
-prepaid balance (illustrative only; it does not fund or connect an account):
+prepaid balance (illustrative only; replace the funding reference with the exact
+provider account ID or owner-defined opaque alias; this does not fund or connect an account):
 
 ```json
 {
@@ -65,6 +66,7 @@ prepaid balance (illustrative only; it does not fund or connect an account):
   "issuer": "owner",
   "agent_id": "did:web:authichain.com:agents:agentz",
   "currency": "USD",
+  "funding_account_ref": "tinyfish:account-main",
   "max_total_minor": 1200,
   "max_daily_minor": 1200,
   "max_per_transaction_minor": 500,
