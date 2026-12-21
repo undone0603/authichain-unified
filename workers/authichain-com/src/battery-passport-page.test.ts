@@ -225,7 +225,10 @@ describe("battery gap-map result opt-in", () => {
     expect(section).toContain('product_interest: "battery_passport_gap_followup_v2"');
     expect(section).toContain("consentVersion: \"BP-GAP-FOLLOWUP-v2\"");
     expect(section).toContain("gapIds: gapIds.slice(0, 20)");
-    expect(section).not.toContain("statedWh: wh");
-    expect(section).not.toContain("model: model");
+    const fetchAt = section.indexOf('fetch("/api/leads/capture"');
+    const payload = section.slice(fetchAt, section.indexOf("}).then", fetchAt));
+    expect(payload.startsWith('fetch("/api/leads/capture"')).toBe(true);
+    expect(payload).not.toContain("statedWh");
+    expect(payload).not.toContain("model");
   });
 });
