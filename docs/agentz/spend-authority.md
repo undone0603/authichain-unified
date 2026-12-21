@@ -1,0 +1,134 @@
+# AgentZ spend authority
+
+## Purpose and boundary
+
+This is a general, owner-signed spend authorization mechanism for AgentZ. It
+allows AgentZ to reserve a purchase without asking for a per-transaction human
+approval **only when a current Ed25519 owner mandate already allows that exact
+provider, purpose, currency and amount**.
+
+The API is an authorization ledger, not a payment processor. It does not create
+funds, move money, top up a wallet, provide card credentials, or execute a
+provider checkout. A provider-specific executor must consume the reservation,
+independently check the provider's prepaid balance and checkout amount, and
+verify the receipt before posting settlement.
+
+Hard boundaries are non-configurable in v1:
+
+- Existing prepaid balance only. Credit, overdraft and wallet top-up are
+  prohibited.
+- Auto-reload, recurring charges and transfers are prohibited.
+- USD only in v1. Amounts use integer cents; there are no floating-point amounts.
+- Total budget is capped at USD 1,000, per-transaction at USD 250, and mandate
+  lifetime at seven days.
+- Exact lowercase provider domains and a closed purpose vocabulary are
+  required. No wildcard providers.
+- Revocation blocks new reservations. A settled reservation cannot be released.
+- Ambiguous checkout outcomes must remain reserved pending reconciliation;
+  never release or retry a transaction whose payment state is unknown.
+
+## Owner key setup
+
+The owner signing key is separate from AgentZ's own identity key. Do not reuse
+the AgentZ runtime key, `AGENT_SECRET`, a RUN token, or the gift-owner token.
+
+Generate a dedicated Ed25519 owner key **on an owner-controlled machine** and
+keep the private key outside the repository and outside the AgentZ runtime:
+
+```sh
+openssl genpkey -algorithm ED25519 -out spend-owner-private.pem
+openssl pkey -in spend-owner-private.pem -pubout -out spend-owner-public.pem
+```
+
+Configure the public key PEM on the AgentZ host as
+`AGENTZ_SPEND_OWNER_PUBLIC_KEY_PEM`. Also configure two independent secrets:
+
+- `AGENT_SECRET_SPEND_OWNER`: only the owner can issue, inspect or revoke a
+  mandate.
+- `AGENT_SECRET_SPEND_EXECUTOR`: only the payment executor can look up
+  reservations, record verified settlement or release a reservation after
+  proving that no charge occurred.
+
+Neither secret is interchangeable with `AGENT_SECRET`, `AGENT_SECRET_RUN`,
+or `AGENT_SECRET_GIFT_OWNER`. Missing configuration fails closed.
+
+## Issue a mandate
+
+Create a JSON payload that conforms exactly to
+`authichain.agent-spend-mandate.v1`. Example policy for an existing USD 12
+prepaid balance (illustrative only; it does not fund or connect an account):
+
+```json
+{
+  "schema": "authichain.agent-spend-mandate.v1",
+  "mandate_id": "owner-20261221-acquisition-01",
+  "issuer": "owner",
+  "agent_id": "did:web:authichain.com:agents:agentz",
+  "currency": "USD",
+  "max_total_minor": 1200,
+  "max_daily_minor": 1200,
+  "max_per_transaction_minor": 500,
+  "max_transactions": 5,
+  "provider_allowlist": ["tinyfish.ai"],
+  "purpose_allowlist": ["acquisition_research", "checkout_verification"],
+  "not_before": "2026-12-21T00:00:00Z",
+  "expires_at": "2026-12-22T00:00:00Z",
+  "funding_mode": "prepaid_balance",
+  "allow_auto_reload": false,
+  "allow_recurring": false,
+  "allow_transfers": false,
+  "allow_credit": false
+}
+```
+
+All fields and their values are signed. Use the offline helper to produce the
+Ed25519 signature:
+
+```sh
+python scripts/agentz/sign-spend-mandate.py \
+  --payload spend-mandate.json \
+  --private-key spend-owner-private.pem
+```
+
+Send the emitted `mandate` and `signature_b64` to
+`POST /agentz/spend/mandate` with the dedicated owner bearer token. The API
+verifies the signature against `AGENTZ_SPEND_OWNER_PUBLIC_KEY_PEM` before it
+activates the policy. A new mandate deactivates the previous one. Use
+`DELETE /agentz/spend/mandate` to revoke immediately.
+
+## Agent spend cycle
+
+1. AgentZ calls `POST /agentz/spend/reservations` using its RUN token, with
+   exact provider domain, approved purpose, amount in integer cents, USD and
+   a unique idempotency key.
+2. AgentZ atomically reserves the amount against the mandate's total, UTC-day,
+   per-transaction and transaction-count limits. A successful response says
+   `approval_required=false`, but also `payment_executed=false`.
+3. A provider-specific executor uses its separate executor token to fetch
+   `GET /agentz/spend/reservations/{reservation_id}`. It must verify the
+   active mandate, bind the exact provider and amount, check the available
+   prepaid balance, use the reservation as its idempotency key, and refuse
+   extra products, add-ons, auto-reloads, subscription terms, or changed totals.
+4. Only after independently verifying a settled provider receipt may the
+   executor call `POST /agentz/spend/reservations/{reservation_id}/settle`
+   with a provider transaction reference and SHA-256 of the retained receipt.
+5. It may call `POST /agentz/spend/reservations/{reservation_id}/release`
+   only after it has verified that no charge occurred. Unknown outcomes stay
+   reserved until reconciled.
+
+The ledger stores the mandate, owner-key fingerprint, reservations, receipt
+hashes and append-only audit events. It does not store card numbers, reusable
+payment tokens, bank credentials or raw receipts.
+
+## Current integration status
+
+The policy, API, and reservation ledger do not automatically bind themselves
+to every third-party agent wallet. In particular, the TinyFish connector
+wallet is separate from AgentZ's runtime and cannot consume an AgentZ
+reservation until a provider-specific executor is implemented and connected
+to the same funded account. This PR does not add a wallet, switch accounts,
+top up funds, execute purchases, or make a live payment.
+
+The owner must configure the dedicated public key and owner/executor secrets
+on the AgentZ host, and the provider adapter must independently pass its own
+security and receipt-verification review before live spend can be enabled.
