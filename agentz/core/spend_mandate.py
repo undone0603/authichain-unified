@@ -92,6 +92,84 @@ def _trusted_owner_key() -> tuple[Ed25519PublicKey, bytes, str]:
     return key, der, hashlib.sha256(der).hexdigest()
 
 
+def _trusted_executor_key() -> Ed25519PublicKey:
+    raw = os.environ.get("AGENTZ_SPEND_EXECUTOR_PUBLIC_KEY_PEM", "").replace("\\n", "\n")
+    if not raw.strip():
+        raise SpendMandateError("AGENTZ_SPEND_EXECUTOR_PUBLIC_KEY_PEM is not configured")
+    try:
+        key = serialization.load_pem_public_key(raw.encode("utf-8"))
+    except (TypeError, ValueError):
+        raise SpendMandateError("executor public key is not valid PEM") from None
+    if not isinstance(key, Ed25519PublicKey):
+        raise SpendMandateError("executor public key must be Ed25519")
+    return key
+
+
+def executor_attestation_payload(
+    reservation: dict[str, Any],
+    *,
+    outcome: str,
+    verified_at: str,
+    provider_transaction_ref: str | None = None,
+    receipt_sha256: str | None = None,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    """Exact claims a separately operated executor must sign after provider verification."""
+    if outcome not in {"settled", "not_charged"}:
+        raise SpendMandateError("executor outcome must be settled or not_charged")
+    return {
+        "schema": "authichain.agent-spend-executor-attestation.v1",
+        "outcome": outcome,
+        "reservation_id": reservation["reservation_id"],
+        "mandate_id": reservation["mandate_id"],
+        "funding_account_ref": reservation["funding_account_ref"],
+        "provider": reservation["provider"],
+        "purpose": reservation["purpose"],
+        "amount_minor": reservation["amount_minor"],
+        "currency": reservation["currency"],
+        "idempotency_key": reservation["idempotency_key"],
+        "provider_transaction_ref": provider_transaction_ref,
+        "receipt_sha256": receipt_sha256,
+        "reason": reason,
+        "verified_at": verified_at,
+    }
+
+
+def _verify_executor_attestation(
+    reservation: dict[str, Any],
+    *,
+    outcome: str,
+    verified_at: str,
+    signature_b64: str,
+    provider_transaction_ref: str | None = None,
+    receipt_sha256: str | None = None,
+    reason: str | None = None,
+) -> tuple[str, str]:
+    verified_dt = _parse_time(verified_at, "verified_at")
+    created_dt = _parse_time(reservation["created_at"], "reservation.created_at")
+    if verified_dt < created_dt or verified_dt > _now() + timedelta(minutes=5):
+        raise SpendDenied("executor attestation timestamp is outside the reservation window")
+    if len(signature_b64) > 256 or not signature_b64:
+        raise SpendMandateError("executor_signature_b64 is required")
+    payload = executor_attestation_payload(
+        reservation,
+        outcome=outcome,
+        verified_at=verified_at,
+        provider_transaction_ref=provider_transaction_ref,
+        receipt_sha256=receipt_sha256,
+        reason=reason,
+    )
+    try:
+        signature = base64.b64decode(signature_b64, validate=True)
+        _trusted_executor_key().verify(signature, canonical_payload(payload))
+    except SpendMandateError:
+        raise
+    except Exception:
+        raise SpendDenied("independent executor signature verification failed") from None
+    attestation_hash = hashlib.sha256(canonical_payload(payload)).hexdigest()
+    return _iso(verified_dt), attestation_hash
+
+
 def validate_mandate(payload: dict[str, Any]) -> dict[str, Any]:
     required = {
         "schema", "mandate_id", "issuer", "agent_id", "currency",
@@ -235,6 +313,10 @@ class SpendMandateStore:
             if "funding_account_ref" not in reservation_columns:
                 self._db.execute(
                     "ALTER TABLE spend_reservations ADD COLUMN funding_account_ref TEXT NOT NULL DEFAULT 'legacy-unbound'"
+                )
+            if "executor_attestation_sha256" not in reservation_columns:
+                self._db.execute(
+                    "ALTER TABLE spend_reservations ADD COLUMN executor_attestation_sha256 TEXT"
                 )
         if raw_path != ":memory:":
             try:
@@ -512,7 +594,7 @@ class SpendMandateStore:
 
     def settle(
         self, reservation_id: str, *, provider_transaction_ref: str,
-        receipt_sha256: str,
+        receipt_sha256: str, verified_at: str, executor_signature_b64: str,
     ) -> dict[str, Any]:
         if not isinstance(provider_transaction_ref, str) or not 1 <= len(provider_transaction_ref) <= 200:
             raise SpendMandateError("provider transaction reference is required")
@@ -529,15 +611,28 @@ class SpendMandateStore:
                     raise SpendMandateError("reservation not found")
                 if row["state"] != "reserved":
                     raise SpendDenied("only a reserved transaction can be settled")
+                settlement_time, attestation_hash = _verify_executor_attestation(
+                    dict(row),
+                    outcome="settled",
+                    verified_at=verified_at,
+                    signature_b64=executor_signature_b64,
+                    provider_transaction_ref=provider_transaction_ref,
+                    receipt_sha256=receipt_sha256,
+                )
                 self._db.execute(
                     """UPDATE spend_reservations SET state='settled',settled_at=?,
-                    provider_transaction_ref=?,provider_receipt_sha256=?
+                    provider_transaction_ref=?,provider_receipt_sha256=?,
+                    executor_attestation_sha256=?
                     WHERE reservation_id=? AND state='reserved'""",
-                    (_iso(_now()), provider_transaction_ref, receipt_sha256, reservation_id),
+                    (
+                        settlement_time, provider_transaction_ref, receipt_sha256,
+                        attestation_hash, reservation_id,
+                    ),
                 )
                 self._audit(row["mandate_id"], reservation_id, "spend_settled", {
                     "provider_transaction_ref": provider_transaction_ref,
                     "receipt_sha256": receipt_sha256,
+                    "executor_attestation_sha256": attestation_hash,
                 })
                 result = dict(self._db.execute(
                     "SELECT * FROM spend_reservations WHERE reservation_id=?",
@@ -549,7 +644,10 @@ class SpendMandateStore:
                 self._db.execute("ROLLBACK")
                 raise
 
-    def release(self, reservation_id: str, *, reason: str) -> dict[str, Any]:
+    def release(
+        self, reservation_id: str, *, reason: str,
+        verified_at: str, executor_signature_b64: str,
+    ) -> dict[str, Any]:
         if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 300:
             raise SpendMandateError("release reason is required")
         with self._lock:
@@ -563,12 +661,22 @@ class SpendMandateStore:
                     raise SpendMandateError("reservation not found")
                 if row["state"] != "reserved":
                     raise SpendDenied("only an unspent reservation can be released")
+                settlement_time, attestation_hash = _verify_executor_attestation(
+                    dict(row),
+                    outcome="not_charged",
+                    verified_at=verified_at,
+                    signature_b64=executor_signature_b64,
+                    reason=reason.strip(),
+                )
                 self._db.execute(
-                    "UPDATE spend_reservations SET state='released' WHERE reservation_id=? AND state='reserved'",
-                    (reservation_id,),
+                    """UPDATE spend_reservations SET state='released',
+                    settled_at=?,executor_attestation_sha256=?
+                    WHERE reservation_id=? AND state='reserved'""",
+                    (settlement_time, attestation_hash, reservation_id),
                 )
                 self._audit(row["mandate_id"], reservation_id, "spend_released", {
                     "reason": reason.strip(),
+                    "executor_attestation_sha256": attestation_hash,
                 })
                 result = dict(self._db.execute(
                     "SELECT * FROM spend_reservations WHERE reservation_id=?",
