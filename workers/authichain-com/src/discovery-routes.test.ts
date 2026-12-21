@@ -33,6 +33,8 @@ describe("public agent discovery routes", () => {
     expect(body.entries[1]["@context"]).toBe("https://agenticresourcediscovery.org/context/v1");
     expect(body.entries[0].url).toBe(ORIGIN + "/.well-known/agent-card.json");
     expect(body.entries[1].url).toBe(ORIGIN + "/mcp/server-card");
+    expect(body.entries[0].capabilities).toContain("dpp-workspace-first-engagement");
+    expect(body.entries[1].capabilities).toContain("get_dpp_workspace_checkout");
   });
 
   it("publishes a conformant ARD manifest with 2–5 representative queries per entry", async () => {
@@ -65,10 +67,11 @@ describe("public agent discovery routes", () => {
       "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
     );
     expect(body.name).toBe("com.authichain/authichain");
-    expect(body.version).toBe("1.4.0");
+    expect(body.version).toBe("1.4.1");
     expect(body.remotes[0].type).toBe("streamable-http");
     expect(body.remotes[0].url).toBe(ORIGIN + "/mcp");
     expect(body.remotes[0].supportedProtocolVersions).toContain("2026-07-28");
+    expect(body.description).toContain("$2.99");
     expect(body.tools).toBeUndefined();
   });
 
