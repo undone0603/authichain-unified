@@ -56,6 +56,24 @@ def test_spend_owner_and_executor_tokens_are_distinct_from_run_and_general(monke
         "/agentz/spend/reservations/unknown",
         headers=bearer("executor-only-token"),
     ).status_code == 404
+    executor_claim_without_executor_auth = client.post(
+        "/agentz/spend/reservations/unknown/claim",
+        headers=bearer("run-token"),
+        json={"claim_id": "executor-claim-test-001"},
+    )
+    assert executor_claim_without_executor_auth.status_code == 401
+    executor_bind_without_executor_auth = client.post(
+        "/agentz/spend/reservations/unknown/provider-run",
+        headers=bearer("run-token"),
+        json={
+            "claim_id": "executor-claim-test-001",
+            "provider_run_id": "run_123",
+            "wallet_before_balance": "12.00",
+            "wallet_before_as_of": "2026-12-21T12:00:00Z",
+            "wallet_step_rate_usd": "0.016",
+        },
+    )
+    assert executor_bind_without_executor_auth.status_code == 401
 
 
 def test_missing_spend_owner_and_executor_secrets_fail_closed(client):
@@ -85,7 +103,7 @@ def test_run_scope_can_only_reserve_and_never_install_a_mandate(monkeypatch, cli
         "/agentz/spend/reservations",
         headers=bearer("owner-only-token"),
         json={
-            "provider": "tinyfish.ai",
+            "provider": "agent.tinyfish.ai",
             "purpose": "acquisition_research",
             "amount_minor": 100,
             "currency": "USD",
