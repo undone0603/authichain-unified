@@ -5,6 +5,7 @@ import {
   PLAN_TIER,
   isPurchasable,
   listedPlans,
+  DPP_INTRO_PRICE_ID,
   planByAmountCents,
   planById,
   planByStripePriceId,
@@ -100,6 +101,7 @@ describe("plan catalogue integrity", () => {
     expect(PLAN_CREDITS.qron_launch_annual).toBe(1200);
     expect(planUsd("dpp_readiness")).toBe(299);
     expect(planById("dpp_readiness")?.name).toBe("EU DPP Workspace");
+    expect(planByStripePriceId(DPP_INTRO_PRICE_ID)?.id).toBe("dpp_readiness");
   });
 });
 
