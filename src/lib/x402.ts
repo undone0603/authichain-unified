@@ -1413,7 +1413,7 @@ export async function x402AgentCard(
     name: "AuthiChain",
     description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
     url: "https://authichain.com/api/a2a",
-    version: "1.3.2",
+    version: "1.3.3",
     documentationUrl: "https://authichain.com/x402",
     provider: {
       organization: "AuthiChain",
