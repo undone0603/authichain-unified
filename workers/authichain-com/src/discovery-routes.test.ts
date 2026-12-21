@@ -20,7 +20,12 @@ describe("public agent discovery routes", () => {
     const body = await response.json() as {
       specVersion: string;
       host: { identifier: string };
-      entries: Array<{ type: string; url: string; identifier: string }>;
+      entries: Array<{
+        type: string;
+        url: string;
+        identifier: string;
+        capabilities: string[];
+      }>;
     };
     expect(body.specVersion).toBe("1.0");
     expect(body.host.identifier).toBe("did:web:authichain.com");
