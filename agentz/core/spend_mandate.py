@@ -112,7 +112,7 @@ def validate_mandate(payload: dict[str, Any]) -> dict[str, Any]:
     if payload["agent_id"] != AGENT_ID:
         raise SpendMandateError("mandate audience must be the canonical AgentZ identity")
     currency = payload["currency"]
-    if currency not in SUPPORTED_CURRENCIES:
+    if not isinstance(currency, str) or currency not in SUPPORTED_CURRENCIES:
         raise SpendMandateError("currency must be USD in v1")
     funding_ref = payload["funding_account_ref"]
     if (
@@ -147,9 +147,13 @@ def validate_mandate(payload: dict[str, Any]) -> dict[str, Any]:
     if len(set(normalized)) != len(normalized):
         raise SpendMandateError("provider_allowlist cannot contain duplicates")
     purposes = payload["purpose_allowlist"]
-    if not isinstance(purposes, list) or not purposes:
-        raise SpendMandateError("purpose_allowlist must contain at least one approved purpose")
-    if len(set(purposes)) != len(purposes) or any(p not in ALLOWED_PURPOSES for p in purposes):
+    if (
+        not isinstance(purposes, list)
+        or not purposes
+        or any(not isinstance(purpose, str) for purpose in purposes)
+    ):
+        raise SpendMandateError("purpose_allowlist must contain approved purpose strings")
+    if len(set(purposes)) != len(purposes) or any(purpose not in ALLOWED_PURPOSES for purpose in purposes):
         raise SpendMandateError("purpose_allowlist contains duplicates or an unsupported purpose")
     start = _parse_time(payload["not_before"], "not_before")
     expiry = _parse_time(payload["expires_at"], "expires_at")
@@ -382,7 +386,7 @@ class SpendMandateStore:
             raise SpendMandateError("unsupported spend purpose")
         if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0:
             raise SpendMandateError("amount_minor must be a positive integer")
-        if currency not in SUPPORTED_CURRENCIES:
+        if not isinstance(currency, str) or currency not in SUPPORTED_CURRENCIES:
             raise SpendMandateError("currency must be USD")
         if not isinstance(idempotency_key, str) or not 16 <= len(idempotency_key) <= 128:
             raise SpendMandateError("idempotency_key must be 16-128 characters")
