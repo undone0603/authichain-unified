@@ -109,6 +109,34 @@ jobs:
       - store_test_results:
           path: /tmp/pytest-results
 
+  # Fast, dependency-light feedback for AgentZ buyer-response changes.
+  # Runs beside the complete AgentZ suite; it does not replace the full gate.
+  agentz-buyer-response:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: small
+    working_directory: ~/project
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - agentz-pytest-v1-py312
+      - run:
+          name: Fast AgentZ buyer response regression suite
+          command: |
+            set -euo pipefail
+            test "$(git rev-parse HEAD)" = "${CIRCLE_SHA1:?missing exact SHA}"
+            timeout --signal=TERM --kill-after=5s 180s /bin/bash -eu -o pipefail -c '
+              python -m venv /tmp/agentz-fast-venv
+              /tmp/agentz-fast-venv/bin/python -m pip install --disable-pip-version-check --cache-dir ~/.cache/pip pytest==9.0.3
+              PYTHONPATH="$PWD" /tmp/agentz-fast-venv/bin/python -m pytest -q agentz/tests/test_buyer_response.py
+            '
+          no_output_timeout: 5m
+      - save_cache:
+          key: agentz-pytest-v1-py312
+          paths:
+            - ~/.cache/pip
+
   runtime-db-attestation-postgres:
     docker:
       - image: cimg/node:22.23.3
@@ -210,6 +238,9 @@ workflows:
       # AgentZ does not wait on AuthiChain's test-workers.
       - agentz:
           filters: *quality-branches
+      # Fast focused feedback runs concurrently with the comprehensive AgentZ suite.
+      - agentz-buyer-response:
+          filters: *quality-branches
       - authichain-quality-gate:
           requires:
             - quality
@@ -221,9 +252,11 @@ workflows:
             - runtime-db-attestation-postgres
           filters: *quality-branches
       - agentz-quality-gate:
+          # AgentZ has its own fast and comprehensive checks. The final
+          # main-quality-gate still waits for authichain-quality-gate too.
           requires:
-            - quality
             - agentz
+            - agentz-buyer-response
           filters: *quality-branches
       - main-quality-gate:
           requires:

@@ -479,7 +479,25 @@ ${estateHero({
 })}
 <section class="estate-section" id="pricing">
   <div class="wrap">
-    <h2>Plans</h2>
+    ${origin === "authichain" ? `    <h2>Choose the right starting point</h2>
+    <div class="pricing-grid" style="margin-bottom:2rem">
+      <article class="price-card">
+        <h3>QRON generation</h3>
+        <p class="section-sub">For teams that need scannable QR experiences now. Start with 5 free sample generations, then choose a one-time pack: $29 for 100 or $99 for 500.</p>
+        <a class="btn btn-outline" style="width:100%;text-align:center" href="https://authichain.com/verify">See the public verifier</a>
+      </article>
+      <article class="price-card">
+        <h3>EU DPP readiness</h3>
+        <p class="section-sub">For manufacturers preparing product and battery-passport information. The $299 one-time workspace opens a readiness workflow; it is not an audit, certification, filing, or legal opinion.</p>
+        <a class="btn btn-outline" style="width:100%;text-align:center" href="/battery-passport">Review the battery-passport scope</a>
+      </article>
+      <article class="price-card">
+        <h3>Need a scoped evaluation?</h3>
+        <p class="section-sub">For integrations, interoperability testing, or a buyer-specific pilot. Agree on deliverables, access, evidence, timing, and price before any work begins.</p>
+        <a class="btn btn-outline" style="width:100%;text-align:center" href="/contact?intent=pilot">Discuss a scoped pilot</a>
+      </article>
+    </div>` : ""}
+    <h2>Published plans and prices</h2>
     <p class="section-sub">${esc(page.plansNote)}</p>
     ${estatePricingGrid(origin)}
   </div>

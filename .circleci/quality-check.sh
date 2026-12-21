@@ -109,6 +109,10 @@ case "$task" in
     export PYTHONPATH="$PWD"
     export TINYFISH_API_KEY=""
     export AGENTZ_TINYFISH_SCOUT_ENABLED=""
+    # Offline integration contract for the self-hosted protected-origin workflow.
+    # Executes its actual embedded probe against fake HTTP responses: no network,
+    # production credentials, Cloudflare calls, or external service dependencies.
+    /tmp/agentz-ci-venv/bin/python scripts/ops/test_agentz_health_only_workflow.py
     /tmp/agentz-ci-venv/bin/python -m pytest -q agentz/tests tests/test_agentz_*.py --junitxml=/tmp/pytest-results/agentz.xml
     # Run the multi-UID socket and key-isolation test as root ONLY inside
     # CircleCI's disposable Docker executor; never on an untrusted WSL runner.
