@@ -29,6 +29,7 @@ const FIELDS = ["service", "mode", "currency", "max_budget_usd"] as const;
 
 export const NEGOTIATE_TOOL = {
   name: "negotiate",
+  title: "Capability negotiation",
   description:
     "Free, read-only, non-binding agent-to-agent capability/price-class quote. " +
     "Returns available service, free vs separately authorized paid rail, and " +
@@ -63,6 +64,7 @@ export const NEGOTIATE_TOOL = {
     required: ["service"],
   },
   annotations: {
+    title: "Capability negotiation",
     readOnlyHint: true,
     destructiveHint: false,
     openWorldHint: false,
