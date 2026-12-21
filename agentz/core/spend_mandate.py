@@ -560,8 +560,8 @@ class SpendMandateStore:
                     return dict(existing)
                 totals = self._db.execute(
                     """SELECT
-                        COALESCE(SUM(amount_minor),0) AS total_minor,
-                        COALESCE(SUM(CASE WHEN created_at>=? THEN amount_minor ELSE 0 END),0) AS daily_minor,
+                        COALESCE(SUM(CASE WHEN state='settled' THEN settled_amount_minor ELSE amount_minor END),0) AS total_minor,
+                        COALESCE(SUM(CASE WHEN created_at>=? THEN CASE WHEN state='settled' THEN settled_amount_minor ELSE amount_minor END ELSE 0 END),0) AS daily_minor,
                         COUNT(*) AS tx_count
                     FROM spend_reservations
                     WHERE mandate_id=? AND state IN ('reserved','settled')""",
