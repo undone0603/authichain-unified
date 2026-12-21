@@ -217,6 +217,33 @@ describe("Nano checkout reconciliation", () => {
     });
   });
 
+  it("accepts the official Nano SDK check shape with top-level block hash and amount_raw", () => {
+    const sdkShape = {
+      id: CHECKOUT_ID,
+      status: "complete",
+      block: HASH,
+      amount_raw: RAW,
+    };
+    expect(parseNanoCheckoutStatus(sdkShape, order)).toEqual({
+      ok: true,
+      blockHash: HASH,
+      amountRaw: RAW,
+    });
+  });
+
+  it("keeps a block in the intermediate detected state pending", () => {
+    const detected = {
+      id: CHECKOUT_ID,
+      status: "detected",
+      block: HASH,
+      amount_raw: RAW,
+    };
+    expect(parseNanoCheckoutStatus(detected, order)).toEqual({
+      ok: false,
+      reason: "block_not_confirmed",
+    });
+  });
+
   it("does not persist a pending or detected payment", async () => {
     const { db, inserted } = fakeDb();
     const { fetchImpl, calls } = makeFetch({
