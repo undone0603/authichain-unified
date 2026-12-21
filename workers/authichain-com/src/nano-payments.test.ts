@@ -38,17 +38,17 @@ function fakeDb(initialHits = 0) {
                 const requestId = String(args[0]);
                 const order = orders.get(requestId);
                 if (order) {
-                  if (sql.includes("provider_checkout_id = ?2")) {
-                    order.provider_checkout_id = args[1];
-                    order.check_url = args[2];
-                    order.state = "reconcile_required";
-                    order.updated_at = args[3];
-                  } else {
+                  if (sql.includes("browser_url = ?3")) {
                     order.provider_checkout_id = args[1];
                     order.browser_url = args[2];
                     order.check_url = args[3];
                     order.state = "pending_confirmation";
                     order.updated_at = args[4];
+                  } else {
+                    order.provider_checkout_id = args[1];
+                    order.check_url = args[2];
+                    order.state = "reconcile_required";
+                    order.updated_at = args[3];
                   }
                 }
               }
