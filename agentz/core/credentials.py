@@ -57,6 +57,8 @@ CRED_KEY_TO_ENV = {
     "agent_secret_run":     "AGENT_SECRET_RUN",
     "agent_secret_credentials": "AGENT_SECRET_CREDENTIALS",
     "agent_secret_gift_owner": "AGENT_SECRET_GIFT_OWNER",
+    "agent_secret_spend_owner": "AGENT_SECRET_SPEND_OWNER",
+    "agent_secret_spend_executor": "AGENT_SECRET_SPEND_EXECUTOR",
     "tinyfish_api_key":     "TINYFISH_API_KEY",
     # OpenClaw bridge (AgentZ → claw.authichain.com)
     "openclaw_api_key":     "OPENCLAW_API_KEY",
