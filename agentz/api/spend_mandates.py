@@ -43,6 +43,9 @@ class SpendProviderRunInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     claim_id: str = Field(min_length=16, max_length=128)
     provider_run_id: str = Field(min_length=1, max_length=200)
+    wallet_before_balance: str = Field(pattern=r"^-?\d+(?:\.\d{1,9})?$")
+    wallet_before_as_of: str = Field(min_length=20, max_length=40)
+    wallet_step_rate_usd: str = Field(pattern=r"^\d+(?:\.\d{1,9})?$")
 
 
 class SpendSettlementInput(BaseModel):
@@ -154,6 +157,9 @@ async def bind_spend_provider_run(reservation_id: str, data: SpendProviderRunInp
                 reservation_id,
                 claim_id=data.claim_id,
                 provider_run_id=data.provider_run_id,
+                wallet_before_balance=data.wallet_before_balance,
+                wallet_before_as_of=data.wallet_before_as_of,
+                wallet_step_rate_usd=data.wallet_step_rate_usd,
             )
     except SpendMandateError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
