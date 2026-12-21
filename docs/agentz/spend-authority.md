@@ -41,7 +41,17 @@ openssl pkey -in spend-owner-private.pem -pubout -out spend-owner-public.pem
 ```
 
 Configure the public key PEM on the AgentZ host as
-`AGENTZ_SPEND_OWNER_PUBLIC_KEY_PEM`. Also configure two independent secrets:
+`AGENTZ_SPEND_OWNER_PUBLIC_KEY_PEM`. The dedicated owner private key remains
+under owner custody and is used only to sign mandate payloads.
+
+The payment executor must have a separate Ed25519 identity, with its private
+key held outside the AgentZ runtime and outside the repository. Configure only
+its public key on AgentZ as `AGENTZ_SPEND_EXECUTOR_PUBLIC_KEY_PEM`. This key
+signs exact reservation outcome attestations after the adapter verifies the
+provider's actual account, transaction state, amount, currency and receipt.
+It is not the owner key or AgentZ runtime key.
+
+Also configure two independent API credentials:
 
 - `AGENT_SECRET_SPEND_OWNER`: only the owner can issue, inspect or revoke a
   mandate.
@@ -108,18 +118,24 @@ activates the policy. A new mandate deactivates the previous one. Use
    `approval_required=false`, but also `payment_executed=false`.
 3. A provider-specific executor uses its separate executor token to fetch
    `GET /agentz/spend/reservations/{reservation_id}`. It must verify the
-   active mandate, bind the exact provider and amount, check the available
-   prepaid balance, use the reservation as its idempotency key, and refuse
-   extra products, add-ons, auto-reloads, subscription terms, or changed totals.
-4. Only after independently verifying a settled provider receipt may the
-   executor call `POST /agentz/spend/reservations/{reservation_id}/settle`
-   with a provider transaction reference and SHA-256 of the retained receipt.
-5. It may call `POST /agentz/spend/reservations/{reservation_id}/release`
-   only after it has verified that no charge occurred. Unknown outcomes stay
-   reserved until reconciled.
+   active mandate, exact `funding_account_ref`, provider and amount; check
+   the available prepaid balance; use the reservation ID as its idempotency
+   key; and refuse add-ons, auto-reload, recurring terms, transfers, credit,
+   or changed totals.
+4. The separately operated executor signs a canonical outcome attestation
+   containing the reservation ID, mandate ID, funding account, provider,
+   purpose, integer amount, currency, idempotency key, provider transaction
+   reference, receipt SHA-256, outcome, and verification timestamp. AgentZ
+   verifies this Ed25519 signature using
+   `AGENTZ_SPEND_EXECUTOR_PUBLIC_KEY_PEM`.
+5. Only after independently verifying a settled provider receipt may the
+   executor call `POST /agentz/spend/reservations/{reservation_id}/settle`.
+   Only after independently verifying that no charge occurred may it call
+   `POST /agentz/spend/reservations/{reservation_id}/release` with a
+   signed `not_charged` outcome and reason. Unknown outcomes stay reserved.
 
 The ledger stores the mandate, owner-key fingerprint, reservations, receipt
-hashes and append-only audit events. It does not store card numbers, reusable
+hashes, executor-attestation hashes and append-only audit events. It does not store card numbers, reusable
 payment tokens, bank credentials or raw receipts.
 
 ## Current integration status
@@ -131,6 +147,7 @@ reservation until a provider-specific executor is implemented and connected
 to the same funded account. This PR does not add a wallet, switch accounts,
 top up funds, execute purchases, or make a live payment.
 
-The owner must configure the dedicated public key and owner/executor secrets
-on the AgentZ host, and the provider adapter must independently pass its own
-security and receipt-verification review before live spend can be enabled.
+The owner must configure the dedicated owner and executor public keys and
+separate owner/executor API secrets on the AgentZ host. The independent
+provider adapter must be implemented, reviewed and connected to the exact
+prepaid account before live spend can be enabled.
