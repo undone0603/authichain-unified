@@ -36,6 +36,7 @@ function providerStatus(overrides: Record<string, unknown> = {}) {
     metadata: {
       request_id: REQUEST_ID,
       offer_id: "mcp-a2a-pilot",
+      merchant: "AuthiChain",
     },
     ...overrides,
   };
@@ -233,6 +234,24 @@ describe("Nano checkout reconciliation", () => {
       fulfillment: "disabled",
     });
     expect(calls).toHaveLength(1);
+    expect(inserted).toHaveLength(0);
+  });
+
+  it("keeps a provider-complete payment pending until Nano confirms the send block", async () => {
+    const { db, inserted } = fakeDb();
+    const notConfirmed = blockInfo({ confirmed: "false" });
+    const { fetchImpl } = makeFetch({ block: notConfirmed });
+    const response = await tryHandleNanoCheckoutReconciliation(
+      makeRequest(),
+      { DB: db, NANO_RPC_API_KEY: "server-only-test-key", X402_FREE_IP_SALT: "unit-test-salt" },
+      { fetchImpl, now: NOW }
+    );
+    expect(response?.status).toBe(202);
+    expect(await response?.json()).toMatchObject({
+      state: "pending_confirmation",
+      reason: "block_not_confirmed",
+      fulfillment: "disabled",
+    });
     expect(inserted).toHaveLength(0);
   });
 
