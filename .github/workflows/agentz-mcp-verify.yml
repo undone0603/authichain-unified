@@ -53,6 +53,7 @@ jobs:
           .venv/bin/python -m pytest -q agentz/tests/test_gift_concierge_api.py
           .venv/bin/python -m pytest -q agentz/tests/test_spend_mandate.py
           .venv/bin/python -m pytest -q agentz/tests/test_spend_mandate_api.py
+          .venv/bin/python -m pytest -q agentz/tests/test_tinyfish_spend_executor.py
       - name: AgentZ edge and scheduler Node integration tests
         run: |
           node --test agentz/cloudflare-mcp/worker-runtime.test.mjs agentz/cloudflare-mcp/automation-integration.test.mjs
