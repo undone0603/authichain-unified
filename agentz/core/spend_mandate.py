@@ -300,6 +300,9 @@ class SpendMandateStore:
                     execution_claim_id TEXT,
                     execution_claimed_at TEXT,
                     provider_run_id TEXT,
+                    wallet_before_balance TEXT,
+                    wallet_before_as_of TEXT,
+                    wallet_step_rate_usd TEXT,
                     settled_amount_minor INTEGER,
                     UNIQUE(mandate_id,idempotency_key),
                     FOREIGN KEY(mandate_id) REFERENCES spend_mandates(mandate_id)
@@ -333,6 +336,9 @@ class SpendMandateStore:
                 ("execution_claim_id", "TEXT"),
                 ("execution_claimed_at", "TEXT"),
                 ("provider_run_id", "TEXT"),
+                ("wallet_before_balance", "TEXT"),
+                ("wallet_before_as_of", "TEXT"),
+                ("wallet_step_rate_usd", "TEXT"),
                 ("settled_amount_minor", "INTEGER"),
             ):
                 if column not in reservation_columns:
@@ -658,12 +664,21 @@ class SpendMandateStore:
 
     def bind_provider_run(
         self, reservation_id: str, *, claim_id: str, provider_run_id: str,
+        wallet_before_balance: str, wallet_before_as_of: str,
+        wallet_step_rate_usd: str,
     ) -> dict[str, Any]:
-        """Persist the provider run ID before polling; it cannot be replaced."""
+        """Persist run ID and pre-call wallet evidence before polling."""
         if not isinstance(claim_id, str) or not 16 <= len(claim_id) <= 128:
             raise SpendMandateError("claim_id must be 16-128 characters")
         if not isinstance(provider_run_id, str) or not 1 <= len(provider_run_id) <= 200:
             raise SpendMandateError("provider_run_id is required")
+        for name, value in (
+            ("wallet_before_balance", wallet_before_balance),
+            ("wallet_step_rate_usd", wallet_step_rate_usd),
+        ):
+            if not isinstance(value, str) or not re.fullmatch(r"-?\\d+(?:\\.\\d{1,9})?", value):
+                raise SpendMandateError(f"{name} must be a canonical decimal string")
+        _parse_time(wallet_before_as_of, "wallet_before_as_of")
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
@@ -677,17 +692,37 @@ class SpendMandateStore:
                     raise SpendDenied("only a reserved transaction can bind a provider run")
                 if not row["execution_claim_id"] or row["execution_claim_id"] != claim_id:
                     raise SpendDenied("provider run does not match the reservation execution claim")
+                snapshot = (
+                    wallet_before_balance,
+                    wallet_before_as_of,
+                    wallet_step_rate_usd,
+                )
                 if row["provider_run_id"] and row["provider_run_id"] != provider_run_id:
                     raise SpendDenied("provider run ID is already bound and cannot be replaced")
-                if not row["provider_run_id"]:
+                if row["provider_run_id"]:
+                    stored = (
+                        row["wallet_before_balance"],
+                        row["wallet_before_as_of"],
+                        row["wallet_step_rate_usd"],
+                    )
+                    if stored != snapshot:
+                        raise SpendDenied("wallet pre-run evidence is immutable once bound")
+                else:
                     self._db.execute(
-                        """UPDATE spend_reservations SET provider_run_id=?
+                        """UPDATE spend_reservations SET provider_run_id=?,
+                        wallet_before_balance=?,wallet_before_as_of=?,wallet_step_rate_usd=?
                         WHERE reservation_id=? AND state='reserved'
                         AND execution_claim_id=? AND provider_run_id IS NULL""",
-                        (provider_run_id, reservation_id, claim_id),
+                        (
+                            provider_run_id, wallet_before_balance, wallet_before_as_of,
+                            wallet_step_rate_usd, reservation_id, claim_id,
+                        ),
                     )
                     self._audit(row["mandate_id"], reservation_id, "provider_run_bound", {
                         "provider_run_id": provider_run_id,
+                        "wallet_before_balance": wallet_before_balance,
+                        "wallet_before_as_of": wallet_before_as_of,
+                        "wallet_step_rate_usd": wallet_step_rate_usd,
                     })
                 result = dict(self._db.execute(
                     "SELECT * FROM spend_reservations WHERE reservation_id=?",
