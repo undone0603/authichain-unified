@@ -553,7 +553,7 @@ class SpendMandateStore:
 
     def summary(self) -> dict[str, Any]:
         active = self.get_active()
-        if active is None:
+        if active is None or not active["active"]:
             return {"active": False, "reserved_or_settled_minor": 0, "today_minor": 0}
         mandate = active["mandate"]
         day_start = _now().date().isoformat() + "T00:00:00+00:00"
