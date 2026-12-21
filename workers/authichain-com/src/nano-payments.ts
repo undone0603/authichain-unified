@@ -266,7 +266,9 @@ export async function tryHandleNanoPayments(
       rail: "nano",
       configured,
       mode: "hosted_checkout_only",
-      settlementVerification: "not_enabled",
+      settlementVerification: configured
+        ? "provider_contract_test_and_confirmed_block_proof_required"
+        : "not_configured",
       fulfillment: "disabled",
     });
   }
