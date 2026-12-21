@@ -34,10 +34,22 @@ class SpendReservationInput(BaseModel):
     idempotency_key: str = Field(min_length=16, max_length=128)
 
 
+class SpendClaimInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    claim_id: str = Field(min_length=16, max_length=128)
+
+
+class SpendProviderRunInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    claim_id: str = Field(min_length=16, max_length=128)
+    provider_run_id: str = Field(min_length=1, max_length=200)
+
+
 class SpendSettlementInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider_transaction_ref: str = Field(min_length=1, max_length=200)
     receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    settled_amount_minor: int = Field(gt=0)
     verified_at: str = Field(min_length=20, max_length=40)
     executor_signature_b64: str = Field(min_length=1, max_length=256)
 
@@ -119,6 +131,36 @@ async def get_spend_reservation(reservation_id: str):
         return result
 
 
+@router.post("/reservations/{reservation_id}/claim", dependencies=[Depends(verify_executor)])
+async def claim_spend_execution(reservation_id: str, data: SpendClaimInput):
+    """Atomically claim one external provider invocation; repeats are denied."""
+    from agentz.core.spend_mandate import SpendMandateError, SpendDenied
+    try:
+        with _store() as store:
+            return store.claim_execution(reservation_id, claim_id=data.claim_id)
+    except SpendMandateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SpendDenied as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.post("/reservations/{reservation_id}/provider-run", dependencies=[Depends(verify_executor)])
+async def bind_spend_provider_run(reservation_id: str, data: SpendProviderRunInput):
+    """Persist the provider run ID before polling; prevents duplicate runs after restart."""
+    from agentz.core.spend_mandate import SpendMandateError, SpendDenied
+    try:
+        with _store() as store:
+            return store.bind_provider_run(
+                reservation_id,
+                claim_id=data.claim_id,
+                provider_run_id=data.provider_run_id,
+            )
+    except SpendMandateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SpendDenied as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
 @router.post("/reservations/{reservation_id}/settle", dependencies=[Depends(verify_executor)])
 async def settle_spend(reservation_id: str, data: SpendSettlementInput):
     """Record a receipt only after the adapter verifies actual provider settlement."""
@@ -129,6 +171,7 @@ async def settle_spend(reservation_id: str, data: SpendSettlementInput):
                 reservation_id,
                 provider_transaction_ref=data.provider_transaction_ref,
                 receipt_sha256=data.receipt_sha256,
+                settled_amount_minor=data.settled_amount_minor,
                 verified_at=data.verified_at,
                 executor_signature_b64=data.executor_signature_b64,
             )
