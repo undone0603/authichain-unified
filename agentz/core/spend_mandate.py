@@ -456,7 +456,7 @@ class SpendMandateStore:
                     """INSERT INTO spend_reservations(
                         reservation_id,mandate_id,idempotency_key,funding_account_ref,
                         provider,purpose,amount_minor,currency,state,created_at
-                    ) VALUES(?,?,?,?,?,?,?,?,?,'reserved',?)""",
+                    ) VALUES(?,?,?,?,?,?,?,?,'reserved',?)""",
                     (reservation_id, mandate_row["mandate_id"], idempotency_key,
                      payload["funding_account_ref"], provider, purpose,
                      amount_minor, currency, now_iso),
