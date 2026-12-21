@@ -138,6 +138,7 @@ const JSON_HEADERS = {
  */
 export function dppPaidOption(inScope: boolean): {
   paidOption?: Record<string, unknown>;
+  firstEngagementOption?: ReturnType<typeof dppFirstEngagementOffer>;
 } {
   const plan = planById("dpp_readiness");
   const checkout = planPaymentLink("dpp_readiness");
