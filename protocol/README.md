@@ -45,7 +45,7 @@ A Python port (`authichain_verify`, depends only on `cryptography`) lives in the
 ```bash
 npm install authichain-verify
 npx authichain-verify node_modules/authichain-verify/examples/record.json
-node -e "import('authichain-verify').then(({verifyRecord})=>console.log(verifyRecord(require('./node_modules/authichain-verify/examples/record.json')).verdict))"
+node --input-type=module -e 'import { readFileSync } from "node:fs"; import { verifyRecord } from "authichain-verify"; const record = JSON.parse(readFileSync("node_modules/authichain-verify/examples/record.json", "utf8")); console.log(verifyRecord(record).verdict);'
 ```
 
 Both of the last two lines verify the bundled example record offline and report `valid-unanchored`. To check a record anchored on Polygon mainnet, run:
