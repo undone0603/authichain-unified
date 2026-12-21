@@ -1,0 +1,75 @@
+# Manual only. Dry-run by default; live needs two independent explicit gates.
+name: Battery Passport gap-map follow-up (opt-in, manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (run every gate, send nothing). Live also requires OWNER_LIVE_SEND and BATTERY_GAP_FOLLOWUP_LIVE_SEND."
+        required: false
+        default: true
+        type: boolean
+      max_sends:
+        description: "Maximum live sends this run (hard cap 3)"
+        required: false
+        default: "1"
+        type: string
+
+concurrency:
+  group: battery-passport-gap-followup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  PNPM_VERSION: "10.28.2"
+
+jobs:
+  followup:
+    name: Battery Passport follow-up (${{ inputs.dry_run == false && 'live if separately authorized' || 'dry run' }})
+    runs-on: [self-hosted, Linux, ARM64, authichain-wsl]
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f pnpm-lock.yaml
+      - name: Setup pnpm
+        timeout-minutes: 15
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Setup Node.js
+        timeout-minutes: 15
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
+      - name: Evaluate consented follow-ups
+        run: pnpm exec tsx scripts/battery-passport-gap-followup.ts
+        env:
+          DRY_RUN: ${{ inputs.dry_run == false && 'false' || 'true' }}
+          OWNER_LIVE_SEND: ${{ vars.OWNER_LIVE_SEND }}
+          BATTERY_GAP_FOLLOWUP_LIVE_SEND: ${{ vars.BATTERY_GAP_FOLLOWUP_LIVE_SEND }}
+          MAX_LIVE_SENDS: ${{ inputs.max_sends }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_API_KEY2: ${{ secrets.RESEND_API_KEY2 }}
+          RESEND_FROM: ${{ secrets.OUTREACH_FROM_EMAIL || 'AuthiChain <hello@authichain.com>' }}
+          RESEND_REPLY_TO: ${{ secrets.RESEND_REPLY_TO || 'hello@authichain.com' }}
+          MAILING_ADDRESS: ${{ secrets.MAILING_ADDRESS }}
+          UNSUBSCRIBE_URL: ${{ secrets.UNSUBSCRIBE_URL }}
+          OUTREACH_UNSUBSCRIBE_SECRET: ${{ secrets.OUTREACH_UNSUBSCRIBE_SECRET }}
+          UNSUBSCRIBE_ORIGIN: ${{ vars.UNSUBSCRIBE_ORIGIN }}
+          OUTREACH_ALLOW_MAILTO_OPTOUT: ${{ vars.OUTREACH_ALLOW_MAILTO_OPTOUT }}

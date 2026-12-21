@@ -34,6 +34,7 @@ import {
   type StripeWebhookDeliveryStatus,
 } from "../../src/lib/stripe-webhook-log";
 import {
+  DPP_INTRO_PRICE_ID,
   DPP_OFFER_KEY,
   planByAmountCents,
   planById,
@@ -339,10 +340,9 @@ function isDppRecoverySession(session: Stripe.Checkout.Session): boolean {
   const meta = session.metadata || {};
   const offer = String(meta.offer || meta.offer_key || "");
   if (meta.plan === "dpp_readiness" || offer === DPP_OFFER_KEY) return true;
-  const dpp = planById("dpp_readiness");
   const linePriceId = checkoutLinePriceId(session);
-  // Amount alone is not used: another one-time plan is also $299.
-  return Boolean(dpp?.stripe_price_id && linePriceId === dpp.stripe_price_id);
+  // Resolve only exact Stripe Price IDs; never infer DPP from amount alone.
+  return planByStripePriceId(linePriceId)?.id === "dpp_readiness";
 }
 
 export function buildCheckoutRecoveryEmail(
@@ -358,7 +358,8 @@ export function buildCheckoutRecoveryEmail(
   if (isDppRecoverySession(session)) {
     const dpp = planById("dpp_readiness");
     const productName = dpp?.name ?? "EU DPP Workspace";
-    const price = dpp?.price ?? 299;
+    const linePriceId = checkoutLinePriceId(session);
+    const price = linePriceId === DPP_INTRO_PRICE_ID ? 2.99 : dpp?.price ?? 299;
     return {
       template: "dpp_readiness",
       subject: `You left something behind — complete your AuthiChain ${productName} checkout`,
