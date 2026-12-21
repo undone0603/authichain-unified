@@ -43,6 +43,7 @@ type CheckoutSettlement = {
 export type NanoCheckoutReconciliationEnv = {
   DB?: D1Like;
   NANO_RPC_API_KEY?: string;
+  X402_FREE_IP_SALT?: string;
 };
 
 export type NanoCheckoutReconciliationOptions = {
@@ -52,6 +53,45 @@ export type NanoCheckoutReconciliationOptions = {
 
 const STATUS_PATH = "/api/nano/reconcile";
 const MAX_BODY_BYTES = 1_024;
+
+const RECONCILE_RATE_LIMIT = 10;
+const RATE_WINDOW_SECONDS = 3_600;
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value)
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function chargeReconcileRateLimit(
+  db: D1Like,
+  salt: string,
+  ip: string,
+  now: Date
+): Promise<boolean> {
+  const ipHash = await sha256Hex(salt + ":" + ip);
+  const epoch = Math.floor(now.getTime() / 1000);
+  await run(
+    db,
+    "INSERT INTO nano_checkout_rate (ip_hash, window_start, hits) VALUES (?1, ?2, 1) " +
+      "ON CONFLICT(ip_hash) DO UPDATE SET " +
+      "hits = CASE WHEN nano_checkout_rate.window_start <= (?2 - ?3) THEN 1 ELSE nano_checkout_rate.hits + 1 END, " +
+      "window_start = CASE WHEN nano_checkout_rate.window_start <= (?2 - ?3) THEN ?2 ELSE nano_checkout_rate.window_start END",
+    ipHash,
+    epoch,
+    RATE_WINDOW_SECONDS
+  );
+  const row = await first<{ hits: number }>(
+    db,
+    "SELECT hits FROM nano_checkout_rate WHERE ip_hash = ?1",
+    ipHash
+  );
+  return Boolean(row && Number(row.hits) <= RECONCILE_RATE_LIMIT);
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -233,8 +273,28 @@ export async function tryHandleNanoCheckoutReconciliation(
   if (normalizePath(new URL(request.url).pathname) !== STATUS_PATH) return null;
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!allowedOrigin(request)) return json({ error: "forbidden_origin" }, 403);
-  if (!env.DB || !env.NANO_RPC_API_KEY?.trim()) {
+  if (
+    !env.DB ||
+    !env.NANO_RPC_API_KEY?.trim() ||
+    !env.X402_FREE_IP_SALT?.trim()
+  ) {
     return json({ error: "nano_reconciliation_not_configured" }, 503);
+  }
+  const ip = request.headers.get("cf-connecting-ip")?.trim();
+  if (!ip || ip.length > 128) {
+    return json({ error: "client_ip_unavailable" }, 503);
+  }
+  const now = options.now ?? new Date();
+  try {
+    const allowed = await chargeReconcileRateLimit(
+      env.DB,
+      env.X402_FREE_IP_SALT,
+      ip,
+      now
+    );
+    if (!allowed) return json({ error: "rate_limited" }, 429);
+  } catch {
+    return json({ error: "rate_limit_unavailable" }, 503);
   }
   if (request.headers.get("content-type")?.toLowerCase().includes("application/json") !== true) {
     return json({ error: "application_json_required" }, 415);
@@ -356,7 +416,7 @@ export async function tryHandleNanoCheckoutReconciliation(
     );
   }
 
-  const verifiedAt = (options.now ?? new Date()).toISOString();
+  const verifiedAt = now.toISOString();
   const proofJson = JSON.stringify({
     version: "nano-confirmed-send-proof/v1",
     provider: "nano.to",
