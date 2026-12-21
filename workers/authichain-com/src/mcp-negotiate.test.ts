@@ -6,8 +6,9 @@ import {
 } from "./mcp-negotiate";
 import { TOOLS, tryHandleMcp } from "./mcp-routes";
 
-const ALL_TEN = [
+const ALL_ELEVEN = [
   "get_pricing",
+  "get_dpp_workspace_checkout",
   "verify",
   "query_provenance",
   "verify_attestation",
@@ -36,10 +37,10 @@ function request(method: string, path: string, args?: unknown): Request {
 }
 
 describe("MCP callable negotiate (quote only)", () => {
-  it("advertises exactly ten unique tools and a strict read-only schema", async () => {
+  it("advertises exactly eleven unique tools and a strict read-only schema", async () => {
     expect(NEGOTIABLE_SERVICES).toHaveLength(7);
-    expect(TOOLS.map(t => t.name)).toEqual(ALL_TEN);
-    expect(new Set(TOOLS.map(t => t.name)).size).toBe(10);
+    expect(TOOLS.map(t => t.name)).toEqual(ALL_ELEVEN);
+    expect(new Set(TOOLS.map(t => t.name)).size).toBe(11);
     expect(NEGOTIATE_TOOL.inputSchema).toMatchObject({
       type: "object",
       additionalProperties: false,
@@ -56,7 +57,7 @@ describe("MCP callable negotiate (quote only)", () => {
       const body = (await response!.json()) as {
         result: { tools: Array<{ name: string }> };
       };
-      expect(body.result.tools.map(t => t.name)).toEqual(ALL_TEN);
+      expect(body.result.tools.map(t => t.name)).toEqual(ALL_ELEVEN);
     }
   });
 
