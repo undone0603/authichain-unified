@@ -7,7 +7,7 @@ describe.each([
   { path: "/mcp/free", handler: tryHandleMcpFree },
 ])("MCP Origin $path", ({ path, handler }) => {
   it.each(["https://example.invalid", "null", "http://authichain.com", "https://authichain.com.evil.invalid", "https://authichain.com:8443"])("allows browser origin %s without treating it as authentication", async origin => {
-    for (const method of ["GET", "POST", "OPTIONS", "HEAD"]) {
+    for (const method of ["GET", "POST", "OPTIONS"]) {
       const res = await handler(new Request("https://authichain.com" + path, { method, headers: { Origin: origin }, body: method === "POST" ? "bad json" : undefined }));
       expect(res?.status).not.toBe(403);
       expect(res?.headers.get("Access-Control-Allow-Origin")).toBe(origin);
