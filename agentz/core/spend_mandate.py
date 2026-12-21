@@ -331,9 +331,9 @@ class SpendMandateStore:
         payload = json.loads(row["payload_json"])
         try:
             validate_mandate(payload)
-            key = serialization.load_pem_public_key(row["owner_public_key_pem"].encode("ascii"))
-            if not isinstance(key, Ed25519PublicKey):
-                raise SpendDenied("stored owner key is not Ed25519")
+            key, der, fingerprint = _trusted_owner_key()
+            if fingerprint != row["owner_key_fingerprint"]:
+                raise SpendDenied("trusted owner key changed; mandate must be reissued")
             key.verify(
                 base64.b64decode(row["signature_b64"], validate=True),
                 canonical_payload(payload),
@@ -379,6 +379,21 @@ class SpendMandateStore:
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                current = self._db.execute(
+                    "SELECT active FROM spend_mandates WHERE mandate_id=?",
+                    (mandate_row["mandate_id"],),
+                ).fetchone()
+                if current is None or not current["active"]:
+                    raise SpendDenied("mandate was revoked before reservation")
+                current_row, current_payload = self._verified_active_row()
+                if current_row["mandate_id"] != mandate_row["mandate_id"]:
+                    raise SpendDenied("a different mandate replaced the requested authority")
+                payload = current_payload
+                now = _now()
+                if _parse_time(payload["not_before"], "not_before") > now:
+                    raise SpendDenied("mandate is not active yet")
+                if _parse_time(payload["expires_at"], "expires_at") <= now:
+                    raise SpendDenied("mandate has expired")
                 existing = self._db.execute(
                     """SELECT * FROM spend_reservations
                     WHERE mandate_id=? AND idempotency_key=?""",
@@ -432,6 +447,23 @@ class SpendMandateStore:
             except Exception:
                 self._db.execute("ROLLBACK")
                 raise
+
+    def get_reservation(self, reservation_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM spend_reservations WHERE reservation_id=?",
+                (reservation_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            active = self._db.execute(
+                "SELECT 1 FROM spend_mandates WHERE mandate_id=? AND active=1",
+                (row["mandate_id"],),
+            ).fetchone()
+        return {
+            "reservation": dict(row),
+            "mandate_active": active is not None,
+        }
 
     def settle(
         self, reservation_id: str, *, provider_transaction_ref: str,
