@@ -27,7 +27,7 @@
         "cli": "npx authichain-verify node_modules/authichain-verify/examples/record.json"
       },
       "consumerRepositories": [],
-      "consumerRepositoryStatus": "No downstream consumer repositories are verified in this repo inventory; no adopters are inferred."
+      "consumerRepositoryStatus": "No verified downstream runtime dependency found. API/MCP clients and related source repositories are listed separately; documentation install examples alone are not proof of package use."
     },
     {
       "id": "authichain-verify-python",
@@ -47,7 +47,7 @@
         "cli": "authichain-verify protocol/examples/record.json"
       },
       "consumerRepositories": [],
-      "consumerRepositoryStatus": "Local/source distribution only; no external consumer repo or PyPI publication is claimed."
+      "consumerRepositoryStatus": "No external Python consumer or PyPI publication verified; this port remains source-only."
     }
   ],
   "sourceOnlyComponents": [
@@ -62,6 +62,32 @@
         "development": "pnpm --dir mcp dev"
       },
       "note": "Source-only proprietary platform component; no public package install is advertised."
+    }
+  ],
+  "apiConsumerIntegrations": [
+    {
+      "repository": "undone0603/authichain-grok-plugin",
+      "url": "https://github.com/undone0603/authichain-grok-plugin",
+      "type": "remote_mcp_http",
+      "endpoint": "https://authichain.com/mcp/free",
+      "evidence": ["README.md", ".mcp.json", ".grok-plugin/plugin.json"],
+      "consumesNpmPackage": false,
+      "status": "declared_integration",
+      "usageVerified": false
+    }
+  ],
+  "relatedSourceRepositories": [
+    {
+      "repository": "undone0603/authichain-verify",
+      "url": "https://github.com/undone0603/authichain-verify",
+      "relationship": "standalone verifier source and npm package repository",
+      "classification": "related_source_not_consumer"
+    },
+    {
+      "repository": "undone0603/authichain-spec",
+      "url": "https://github.com/undone0603/authichain-spec",
+      "relationship": "related protocol/spec source with its own package manifest and install docs",
+      "classification": "related_source_not_verified_consumer"
     }
   ]
 }
