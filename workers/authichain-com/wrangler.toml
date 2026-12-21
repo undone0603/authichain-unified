@@ -43,6 +43,11 @@ zone_name = "authichain.com"
 pattern = "authichain.com/api/x402*"
 zone_name = "authichain.com"
 
+# Nano receive-only hosted checkout API. More specific than the edge-router API wildcard.
+[[routes]]
+pattern = "authichain.com/api/nano*"
+zone_name = "authichain.com"
+
 [[routes]]
 pattern = "authichain.com/api/v1/agent-verify"
 zone_name = "authichain.com"
