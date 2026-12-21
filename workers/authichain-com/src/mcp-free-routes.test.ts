@@ -397,7 +397,9 @@ describe("/mcp unchanged", () => {
       result: { tools: Array<{ name: string }> };
     };
     // /mcp adds Agent Store, negotiation, and DPP checkout discovery tools.
-    // The original seven service schemas remain byte-for-byte stable;
+    // Those four names are removed before the snapshot. get_pricing's
+    // description names the $2.99 first-engagement link; the other six
+    // original schemas stay byte-for-byte stable.
     // /mcp/free has its own separate fixed allowlist and is tested above.
     expect(body.result.tools.map(t => t.name)).toEqual([
       "get_pricing",
