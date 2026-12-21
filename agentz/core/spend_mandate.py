@@ -336,12 +336,19 @@ class SpendMandateStore:
         now = _now()
         effective_active = bool(row["active"])
         try:
+            validate_mandate(payload)
+            key, _, fingerprint = _trusted_owner_key()
             effective_active = (
                 effective_active
+                and fingerprint == row["owner_key_fingerprint"]
                 and _parse_time(payload["not_before"], "not_before") <= now
                 and _parse_time(payload["expires_at"], "expires_at") > now
             )
-        except (KeyError, SpendMandateError):
+            key.verify(
+                base64.b64decode(row["signature_b64"], validate=True),
+                canonical_payload(payload),
+            )
+        except Exception:
             effective_active = False
         return {
             "mandate": payload,
@@ -487,11 +494,12 @@ class SpendMandateStore:
             ).fetchone()
             if row is None:
                 return None
-            active = self._db.execute(
-                "SELECT 1 FROM spend_mandates WHERE mandate_id=? AND active=1",
-                (row["mandate_id"],),
-            ).fetchone()
         active_mandate = self.get_active()
+        active = (
+            active_mandate
+            if active_mandate and active_mandate["mandate"]["mandate_id"] == row["mandate_id"]
+            else None
+        )
         return {
             "reservation": dict(row),
             "mandate_active": bool(
