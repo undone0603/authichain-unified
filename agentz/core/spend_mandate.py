@@ -781,8 +781,8 @@ class SpendMandateStore:
                     raise SpendMandateError("reservation not found")
                 if row["state"] != "reserved":
                     raise SpendDenied("only an unspent reservation can be released")
-                if row["execution_claim_id"] is not None or row["provider_run_id"] is not None:
-                    raise SpendDenied("claimed or attempted provider runs cannot be released automatically")
+                if row["execution_claim_id"] is not None and row["provider_run_id"] is None:
+                    raise SpendDenied("claimed execution has no provider run ID; outcome is ambiguous and cannot be released")
                 settlement_time, attestation_hash = _verify_executor_attestation(
                     dict(row),
                     outcome="not_charged",
