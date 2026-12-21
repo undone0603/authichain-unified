@@ -304,7 +304,8 @@
         "anchor-polygon-record.yml": "manual",
         "battery-passport-gap-followup.yml": "manual",
         "fulfillment-private-report.yml": "manual",
-        "agentz-health-only-self-hosted.yml": "manual"
+        "agentz-health-only-self-hosted.yml": "manual",
+        "pre-migration-gates.yml": "manual"
       }
     },
     "retired": {
