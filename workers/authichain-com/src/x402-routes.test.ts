@@ -515,7 +515,11 @@ describe("tryHandleX402", () => {
     expect(res?.status).toBe(200);
     const body = (await res!.json()) as {
       schema: string;
-      plans: Array<{ id: string; price: { amount: number; currency: string } }>;
+      plans: Array<{
+        id: string;
+        price: { amount: number; currency: string; billing: string };
+        checkoutUrl: string | null;
+      }>;
       introductoryOffers: Array<{
         service_id: string;
         price_usd: number;
@@ -528,6 +532,13 @@ describe("tryHandleX402", () => {
     };
     expect(body.schema).toBe("https://authichain.com/schemas/plans/v1");
     expect(body.plans.some(plan => plan.id === "dpp_readiness")).toBe(true);
+    expect(body.plans.find(plan => plan.id === "free")).toMatchObject({
+      price: { amount: 0, currency: "USD", billing: "free" },
+      checkoutUrl: null,
+    });
+    expect(body.plans.find(plan => plan.id === "starter")).toMatchObject({
+      price: { amount: 29, currency: "USD", billing: "one_time" },
+    });
     expect(body.introductoryOffers[0]).toMatchObject({
       service_id: "dpp.workspace.first_engagement",
       price_usd: 2.99,

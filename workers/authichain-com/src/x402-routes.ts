@@ -435,7 +435,11 @@ async function plansResponse(env?: X402Env): Promise<Response> {
         amount: plan.price,
         currency: "USD",
         billing:
-          plan.stripe_mode === "subscription" ? "subscription" : "one_time",
+          plan.price === 0
+            ? "free"
+            : plan.stripe_mode === "subscription"
+              ? "subscription"
+              : "one_time",
         suffix: plan.price_suffix ?? null,
       },
       entitlements: { generations: plan.generations },
