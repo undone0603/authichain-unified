@@ -437,3 +437,31 @@ def test_consequential_dispatch_rejects_caller_digest_not_matching_payload(tmp_p
             request_digest="sha256:" + "f" * 64,
             appraisal_evidence=[{"appraisal": "verified"}],
         )
+
+
+def test_evidence_minimum_source_count_is_enforced():
+    payload = plan_payload()
+    payload["steps"][0]["evidence_requirements"][0]["minimum_sources"] = 2
+    result = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    assert result.gate_status == "INDETERMINATE"
+    assert "needs 2 source(s), found 1" in " ".join(result.gate_reasons)
+
+
+def test_evidence_freshness_and_independence_require_appraisal():
+    payload = plan_payload()
+    requirement = payload["steps"][0]["evidence_requirements"][0]
+    requirement["freshness_max_seconds"] = 60
+    requirement["independent_source_required"] = True
+    old_record = evidence_record()
+    old_record["captured_at"] = "2020-01-01T00:00:00+00:00"
+    result = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[old_record],
+    )
+    assert result.gate_status == "INDETERMINATE"
+    reasons = " ".join(result.gate_reasons)
+    assert "stale evidence" in reasons
+    assert "independent source appraisal" in reasons
