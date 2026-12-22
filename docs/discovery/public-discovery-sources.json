@@ -233,5 +233,70 @@
     "HTTP 401/403 implies vulnerability",
     "missing conventional path implies no agent exists",
     "payment listing implies spending authorization"
+  ],
+  "observations": [
+    {
+      "id": "obs-a2acards-directory-2026-12-22",
+      "source_id": "a2acards",
+      "checked_at": "2026-12-22",
+      "method": "public HTTPS GET via web open",
+      "url": "https://a2acards.com/directory/",
+      "result": "fetch_observed",
+      "details": "Directory page returned and stated 387 public Agent Cards. It exposes index.json and a search/browse interface. Count is volatile; this is a snapshot, not a durable total.",
+      "not_checked": [
+        "individual card URLs",
+        "catalog JSON contents",
+        "endpoint ownership",
+        "A2A handshake",
+        "task behavior"
+      ]
+    },
+    {
+      "id": "obs-ora-ard-manifest-2026-12-22",
+      "source_id": "ora-ard",
+      "checked_at": "2026-12-22",
+      "method": "public HTTPS GET via web open",
+      "url": "https://ora.ai/.well-known/ard.json",
+      "result": "fetch_observed",
+      "details": "ARD JSON manifest returned. It publishes MCP Server Card references at https://ora.ai/api/mcp/server-card and https://ora.ai/api/docs/mcp/server-card, an A2A Agent Card reference at https://ora.ai/.well-known/agent-card.json, an ARD registry at https://ora.ai/api/ard, and an OpenAPI document.",
+      "not_checked": [
+        "referenced Agent Card body",
+        "referenced MCP Server Card bodies",
+        "protocol handshakes",
+        "tools/list",
+        "tool behavior",
+        "cryptographic validation of did:web trustManifest"
+      ]
+    },
+    {
+      "id": "obs-nevermined-ard-manifest-2026-12-22",
+      "source_id": "nevermined-catalog",
+      "checked_at": "2026-12-22",
+      "method": "public HTTPS GET via web open",
+      "url": "https://api.live.nevermined.app/.well-known/ard.json",
+      "result": "fetch_observed",
+      "details": "ARD v1.0 manifest returned. It contains many agent/service entries with heterogeneous media types and payment metadata. A sample entry is labelled application/a2a-agent-card+json but its URL is a routed service endpoint; do not treat media-type declaration alone as an independently validated A2A Agent Card. Some service listings carry per-call prices; no paid endpoint was invoked.",
+      "not_checked": [
+        "each referenced endpoint",
+        "A2A or MCP handshakes",
+        "payment execution",
+        "tool behavior",
+        "publisher identity signature verification"
+      ]
+    },
+    {
+      "id": "obs-cisco-ard-fetch-attempt-2026-12-22",
+      "source_id": "cisco-ai-catalog",
+      "checked_at": "2026-12-22",
+      "method": "public HTTPS GET attempt via web open",
+      "url": "https://ai-catalog.outshift.io/.well-known/ard.json",
+      "result": "not_observed_by_this_fetcher",
+      "details": "The web retrieval tool could not access this URL. This is a tool-level retrieval failure, not evidence that the host or manifest is down or absent.",
+      "not_checked": [
+        "host availability by alternate client",
+        "manifest content",
+        "registry endpoints"
+      ]
+    }
   ]
 }
