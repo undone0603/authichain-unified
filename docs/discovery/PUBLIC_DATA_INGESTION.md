@@ -2,36 +2,32 @@
 
 ## Initial source
 
-The first bounded dataset is the U.S. Census Bureau TIGERweb States and Counties service, County layer, queried for Michigan (\`STATE='26'\`). The request retrieves only \`NAME\`, \`STATE\`, \`COUNTY\`, and \`GEOID\` attributes; it does not request polygon geometry.
+The first bounded dataset is the U.S. Census Bureau TIGERweb States and Counties service, County layer, queried for Michigan (`STATE='26'`). The request retrieves only `NAME`, `STATE`, `COUNTY`, and `GEOID` attributes; it does not request polygon geometry.
 
 Source:
 - Service directory: https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer
 - Layer query endpoint: https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/1/query
 - Census TIGERweb documentation: https://www.census.gov/data/developers/data-sets/TIGERweb-map-service.html
 
-The source catalog is \`config/public_data_sources.json\`. Its \`allowed_hosts\` field is an explicit egress allowlist; a newly discovered URL never expands that allowlist automatically.
+The source catalog is `config/public_data_sources.json`. Its `allowed_hosts` field is an explicit egress allowlist; a newly discovered URL never expands that allowlist automatically.
 
 ## Run
 
 From the repository root, using Python 3.10+ and the standard library only:
 
-\`\`\`bash
+```bash
 python scripts/ingest_public_data.py --dataset census_michigan_counties
-\`\`\`
+```
 
 Optional bounds:
 
-\`\`\`bash
-python scripts/ingest_public_data.py \\
-  --dataset census_michigan_counties \\
-  --timeout 20 \\
-  --max-bytes 5000000 \\
-  --output data/public_ingest
-\`\`\`
+```bash
+python scripts/ingest_public_data.py --dataset census_michigan_counties --timeout 20 --max-bytes 5000000 --output data/public_ingest
+```
 
 Expected artifacts:
-- \`data/public_ingest/census_michigan_counties/<sha256>.json\`: exact response bytes, content-addressed.
-- \`data/public_ingest/census_michigan_counties/latest.manifest.json\`: source, license/attribution, timestamp, HTTP status, content type, byte count, resolved IP, TLS hostname, SHA-256, record count, and limitations.
+- `data/public_ingest/census_michigan_counties/<sha256>.json`: exact response bytes, content-addressed.
+- `data/public_ingest/census_michigan_counties/latest.manifest.json`: source, license/attribution, timestamp, HTTP status, content type, byte count, resolved IP, TLS hostname, SHA-256, record count, and limitations.
 
 The same response bytes produce the same snapshot filename. A later changed response produces a different immutable snapshot; the latest manifest points to the latest successful retrieval. The program never deletes prior snapshots.
 
@@ -49,7 +45,7 @@ This is a bounded public-data fetcher, not a universal crawler. DNS/IP policy at
 
 ## Workspace integration
 
-Instantiate \`PublicDatasetIngestor(config_path, output_dir, discovery_reader=...)\` and pass it as the \`reader\` to \`DiscoveryWorkspace\`. Its \`read_dataset(dataset_id)\` method returns both the parsed dataset and the ingestion manifest. A separate discovery reader must be supplied for A2A card GETs and MCP \`tools/list\`; the ingestion adapter does not implement A2A task submission or MCP \`tools/call\`.
+Instantiate `PublicDatasetIngestor(config_path, output_dir, discovery_reader=...)` and pass it as the `reader` to `DiscoveryWorkspace`. Its `read_dataset(dataset_id)` method returns both the parsed dataset and the ingestion manifest. A separate discovery reader must be supplied for A2A card GETs and MCP `tools/list`; the ingestion adapter does not implement A2A task submission or MCP `tools/call`.
 
 The existing SI execution broker remains the authorization boundary for workspace reads. The ingestor itself only performs the bounded GET and local snapshot writes after the workspace has authorized the operation.
 
