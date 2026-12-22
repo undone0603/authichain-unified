@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -20,6 +21,7 @@ from typing import Any, Callable, Protocol
 from jsonschema import Draft202012Validator, FormatChecker
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "si-task-envelope.v1.schema.json"
+REQUEST_DIGEST_RE = re.compile(r"^sha256:[a-fA-F0-9]{64}$")
 class EnvelopeError(ValueError):
     pass
 
@@ -161,10 +163,14 @@ class PolicyEvaluator:
     def evaluate(self, envelope: dict, *, operation: str, target: str, mode: str,
                  actor: dict, estimated_cost_usd: float = 0.0,
                  payment: bool = False, approval_reference: str | None = None,
+                 request_digest: str | None = None,
                  now: datetime | None = None) -> AuthorizationDecision:
         reasons: list[str] = []
         evaluated = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        digest = sha256_digest({"operation": operation, "target": target, "mode": mode})
+        digest = sha256_digest({
+            "operation": operation, "target": target, "mode": mode,
+            "request_digest": request_digest,
+        })
         try:
             task = validate_task_envelope(envelope)
         except EnvelopeError as exc:
@@ -189,7 +195,10 @@ class PolicyEvaluator:
                 reasons.append("requesting principal is not trusted or trust status unavailable")
             if not agent_ok:
                 reasons.append("executing agent is not trusted or trust status unavailable")
-            chain = task.get("delegation", {}).get("chain", [])
+            delegation = task.get("delegation", {})
+            chain = delegation.get("chain", [])
+            if len(chain) > 1 and delegation.get("redelegation_allowed") is not True:
+                reasons.append("redelegation is not authorized")
             if task["requesting_principal"] != task["executing_agent"] and not chain:
                 reasons.append("delegation chain required")
             expected_delegator = task["requesting_principal"]
@@ -225,6 +234,14 @@ class PolicyEvaluator:
                         if a["operation"] == operation and a["target"] == target and a["mode"] == mode]
             if not matching:
                 reasons.append("operation, target, and mode are not explicitly permitted")
+            if mode in {"write", "execute"} or payment_action:
+                guard_digest = task.get("replay_guard", {}).get("request_digest")
+                if not request_digest or not REQUEST_DIGEST_RE.fullmatch(request_digest):
+                    reasons.append("high-consequence action requires a canonical request SHA-256 digest")
+                if not matching or matching[0].get("request_digest") != request_digest:
+                    reasons.append("request digest does not match the owner-permitted action")
+                if guard_digest != request_digest:
+                    reasons.append("request digest does not match the single-use replay guard")
             scope = set(task["human_approval"].get("approval_scope", []))
             required_scope_name = ("payment" if payment_action else
                 "data_mutation" if mode == "write" else "other" if mode == "execute" else None)
@@ -258,7 +275,7 @@ class ExecutionBroker:
         decision = self.evaluator.evaluate(
             envelope, operation=operation, target=target, mode=mode, actor=actor,
             estimated_cost_usd=estimated_cost_usd, payment=payment,
-            approval_reference=approval_reference,
+            approval_reference=approval_reference, request_digest=request_digest,
         )
         started = datetime.now(timezone.utc).isoformat()
         task = envelope if isinstance(envelope, dict) else {}
