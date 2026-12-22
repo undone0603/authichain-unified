@@ -10,6 +10,7 @@ from agentz.core.si_kernel import (
     ExecutionBroker,
     InMemoryReplayStore,
     PolicyEvaluator,
+    sha256_digest,
 )
 from agentz.core.si_reasoner import (
     ReasoningPlanError,
@@ -346,3 +347,83 @@ def test_consequential_step_requires_independent_appraisal(tmp_path):
             approval_reference="owner-approval-1",
         )
     assert called == []
+
+
+def test_consequential_dispatch_uses_canonical_payload_digest(tmp_path):
+    payload = plan_payload()
+    payload["steps"][0]["operation"] = "write_public_record"
+    payload["steps"][0]["mode"] = "write"
+    payload["steps"][0]["risk_level"] = "high"
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Write an approved public record",
+        evidence=[evidence_record()],
+    )
+    broker, identity, task = make_broker(tmp_path)
+    request_payload = {"record": {"id": "public-1", "status": "reviewed"}}
+    request_digest = sha256_digest(request_payload)
+    task["permitted_actions"] = [{
+        "operation": "write_public_record",
+        "target": "dataset:counties",
+        "mode": "write",
+        "request_digest": request_digest,
+    }]
+    task["replay_guard"]["request_digest"] = request_digest
+    task["delegation"]["chain"] = [{
+        "delegator": task["requesting_principal"],
+        "delegate": task["executing_agent"],
+        "scope": ["write_public_record|dataset:counties|write"],
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+        "jti": "delegation-write-0001",
+    }]
+    task["human_approval"] = {
+        "required": True,
+        "approval_scope": ["data_mutation"],
+        "approval_reference": "approved-1",
+    }
+    adapter = SIExecutionAdapter(
+        broker,
+        identity,
+        appraisal_verifier=lambda plan, step, records: any(
+            record.get("verified_by") == "authichain" for record in records
+        ),
+    )
+
+    result, decision, receipt = adapter.execute_step(
+        plan,
+        "step.fetch.001",
+        task,
+        lambda canonical_payload: {"written": canonical_payload},
+        request_payload=request_payload,
+        appraisal_evidence=[{"verified_by": "authichain", "appraisal_ref": "appraisal:1"}],
+        approval_reference="approved-1",
+    )
+
+    assert result == {"written": request_payload}
+    assert decision.allowed and receipt.status == "executed"
+
+
+def test_consequential_dispatch_rejects_caller_digest_not_matching_payload(tmp_path):
+    payload = plan_payload()
+    payload["steps"][0]["operation"] = "write_public_record"
+    payload["steps"][0]["mode"] = "write"
+    payload["steps"][0]["risk_level"] = "high"
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Write an approved public record",
+        evidence=[evidence_record()],
+    )
+    broker, identity, task = make_broker(tmp_path)
+    adapter = SIExecutionAdapter(
+        broker,
+        identity,
+        appraisal_verifier=lambda plan, step, records: True,
+    )
+    with pytest.raises(ReasoningPlanError, match="does not match canonical request payload"):
+        adapter.execute_step(
+            plan,
+            "step.fetch.001",
+            task,
+            lambda canonical_payload: pytest.fail("must not dispatch"),
+            request_payload={"record": "actual"},
+            request_digest="sha256:" + "f" * 64,
+            appraisal_evidence=[{"appraisal": "verified"}],
+        )
