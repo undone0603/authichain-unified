@@ -224,6 +224,7 @@ def build_evaluation_record(
         "type": "AgentZEvaluationRecord",
         "record_id": record_id,
         "case_id": case_id,
+        "authority_id": "urn:authichain:agentz:assurance",
         "issuer": signer.did_key,
         "agent": DID_WEB,
         "issued_at": issued_at,
