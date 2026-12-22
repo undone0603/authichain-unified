@@ -23,6 +23,7 @@ import argparse
 import json
 import sys
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from agentz.core.modes import Mode, parse_mode
