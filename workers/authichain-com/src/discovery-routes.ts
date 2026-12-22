@@ -10,6 +10,8 @@ const ORIGIN = "https://authichain.com";
 const AI_CATALOG_PATH = "/.well-known/ai-catalog.json";
 const ARD_MANIFEST_PATH = "/.well-known/ard.json";
 const MCP_SERVER_CARD_PATH = "/mcp/server-card";
+/** Same card at the well-known path MCP clients and catalogs probe. */
+const MCP_SERVER_CARD_WELL_KNOWN_PATH = "/.well-known/mcp/server-card.json";
 
 const A2A_CARD_URL = ORIGIN + "/.well-known/agent-card.json";
 const MCP_ENDPOINT = ORIGIN + "/mcp";
@@ -149,7 +151,10 @@ export function tryHandleAgentDiscovery(request: Request): Response | null {
     body = PUBLISHER_MANIFEST;
     contentType = "application/ai-catalog+json; charset=utf-8";
     etag = MANIFEST_ETAG;
-  } else if (path === MCP_SERVER_CARD_PATH) {
+  } else if (
+    path === MCP_SERVER_CARD_PATH ||
+    path === MCP_SERVER_CARD_WELL_KNOWN_PATH
+  ) {
     body = MCP_SERVER_CARD;
     contentType = "application/mcp-server-card+json; charset=utf-8";
     etag = SERVER_CARD_ETAG;
