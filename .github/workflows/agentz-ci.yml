@@ -77,7 +77,7 @@ jobs:
 
           wf = runner.load_registry()["tinyfish_a2a_scout"]
           assert wf.requires == ["tinyfish_api_key"], wf.requires
-                    log = Path(tempfile.mkdtemp()) / "runs.jsonl"
+          log = Path(tempfile.mkdtemp()) / "runs.jsonl"
           res = runner.execute(wf, Mode.CONFIRM, verbose=False, audit_log_path=log)
           assert res.status == "blocked", res
           assert "SI broker HOLD" in res.notes, res.notes
