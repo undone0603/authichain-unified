@@ -147,6 +147,28 @@ class LaunchGovernor:
           RISK SCORE → EXECUTE SAFE ACTION → VERIFY OUTCOME →
           RECORD RESULT → UPDATE PRIORITIES
         """
+        # Direct API/CLI callers can invoke LaunchGovernor without the
+        # workflow Runner. Keep that legacy entry point fail-closed too.
+        if self.mode != Mode.DRY_RUN:
+            now = datetime.now(timezone.utc).isoformat()
+            cycle_id = f"gov-hold-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}"
+            return GovernorCycle(
+                cycle_id=cycle_id,
+                started_at=now,
+                finished_at=now,
+                stage_before=self.state_machine.current_stage.value,
+                stage_after=self.state_machine.current_stage.value,
+                actions_blocked=[{
+                    "workflow_id": "launch_governor",
+                    "reason": (
+                        "SI broker HOLD: direct LaunchGovernor execution is "
+                        "disabled until an authoritative SI broker runtime is configured"
+                    ),
+                }],
+                veto_exercised=True,
+                veto_reason="legacy execution path has no authoritative SI broker runtime",
+            )
+
         # Clear the conformance cache so each cycle runs fresh checks
         try:
             from agentz.core.launch_gates import clear_conformance_cache
