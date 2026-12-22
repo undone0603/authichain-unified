@@ -333,6 +333,8 @@ def _execute_impl(
                 finished_at=datetime.now(timezone.utc).isoformat(),
                 duration_s=time.time() - started,
                 error=f"{type(e).__name__}: {e}\n{traceback.format_exc()}",
+                token_usage=ctx.get_usage()[0],
+                cost_usd=ctx.get_usage()[1],
             )
             _trigger_notifications(wf, "Failed", f"Workflow {wf.id} failed.\nError: {e}")
             return res
