@@ -383,6 +383,17 @@ def build_production_runtime() -> SIProductionRuntime:
     ) -> bool:
         if appraisal_public_key is None or appraisal_key_id == owner_key_id:
             return False
+        if appraiser_subject in {owner_subject, AGENT_ID}:
+            return False
+        from cryptography.hazmat.primitives import serialization
+        owner_raw = owner_public_key.public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        appraiser_raw = appraisal_public_key.public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        if owner_raw == appraiser_raw:
+            return False
         appraisal = task.get("si_appraisal")
         if not isinstance(appraisal, dict):
             return False
