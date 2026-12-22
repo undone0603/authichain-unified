@@ -92,11 +92,15 @@ export function canonicalizeTrustJson(value: unknown): string {
           fail("JCS rejects unpaired UTF-16 surrogates");
         }
       }
-      return JSON.stringify(item);
+      const encoded = JSON.stringify(item);
+      if (typeof encoded !== "string") fail("JCS string serialization failed");
+      return encoded;
     }
     if (typeof item === "number") {
       if (!Number.isFinite(item)) fail("JCS rejects non-finite numbers");
-      return JSON.stringify(Object.is(item, -0) ? 0 : item);
+      const encoded = JSON.stringify(Object.is(item, -0) ? 0 : item);
+      if (typeof encoded !== "string") fail("JCS number serialization failed");
+      return encoded;
     }
     if (Array.isArray(item)) return "[" + item.map(encode).join(",") + "]";
     if (!isRecord(item)) fail("JCS accepts only JSON values");
