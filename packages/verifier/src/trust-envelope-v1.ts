@@ -1,5 +1,4 @@
 import {
-  calculateJwkThumbprint,
   compactVerify,
   decodeProtectedHeader,
   importJWK,
@@ -178,9 +177,8 @@ export async function verifyTrustEnvelopeV1(
   catch { jwk = null; }
   if (!jwk) { add("issuer-key", "hold", "issuer key unavailable or not trusted"); return finish(envelope.envelope_id); }
   try {
-    const thumbprint = await calculateJwkThumbprint(jwk);
-    if (thumbprint !== envelope.proof.key_id) {
-      add("issuer-key", "fail", "issuer key thumbprint does not match proof.key_id");
+    if (typeof jwk.kid === "string" && jwk.kid !== envelope.proof.key_id) {
+      add("issuer-key", "fail", "resolved issuer JWK kid does not match proof.key_id");
       return finish(envelope.envelope_id);
     }
     const verified = await compactVerify(envelope.proof.jws, await importJWK(jwk, "EdDSA"));
@@ -206,15 +204,21 @@ export async function verifyTrustEnvelopeV1(
   if (envelope.authority.decision === "denied") add("authority", "fail", "authority was explicitly denied");
   else if (envelope.authority.decision !== "authorized") add("authority", "hold", "authority was not established");
   else if (envelope.authority.principal.id !== envelope.issuer.id && !envelope.authority.delegation_chain?.length) add("authority", "hold", "delegated authority has no delegation chain");
+  else if (envelope.authority.issued_at && Date.parse(envelope.authority.issued_at) > now + 300_000) add("authority", "fail", "authority grant is issued in the future");
   else add("authority", "pass", "authority decision is authorized");
 
   const chain = envelope.authority.delegation_chain ?? [];
   if (chain.length && !options.resolveDelegation) add("delegation", "hold", "delegation status resolver unavailable");
   else if (chain.length) {
     let delegationFailure: GateResult = "pass";
-    for (const grant of chain) {
+    for (let index = 0; index < chain.length; index++) {
+      const grant = chain[index]!;
       if (grant.expires_at && Date.parse(grant.expires_at) <= now) { delegationFailure = "fail"; break; }
-      if (grant.delegate === "" || grant.scopes.some(scope => !envelope.authority.scopes.includes(scope))) { delegationFailure = "fail"; break; }
+      if (Date.parse(grant.issued_at) > now + 300_000) { delegationFailure = "fail"; break; }
+      if (grant.scopes.some(scope => !envelope.authority.scopes.includes(scope))) { delegationFailure = "fail"; break; }
+      if (index === 0 && grant.delegator !== envelope.issuer.id) { delegationFailure = "fail"; break; }
+      if (index > 0 && chain[index - 1]!.delegate !== grant.delegator) { delegationFailure = "fail"; break; }
+      if (index === chain.length - 1 && grant.delegate !== envelope.authority.principal.id) { delegationFailure = "fail"; break; }
       const status = await options.resolveDelegation!(grant).catch(() => "unknown" as const);
       if (status === "revoked") { delegationFailure = "fail"; break; }
       if (status !== "active") delegationFailure = "hold";
@@ -224,6 +228,7 @@ export async function verifyTrustEnvelopeV1(
 
   if (envelope.execution.state === "not-observed") add("execution", "hold", "execution was not observed");
   else if (envelope.execution.state === "partially-observed") add("execution", "hold", "execution evidence is partial");
+  else if (envelope.execution.events.length === 0) add("execution", "hold", "execution is marked observed but contains no events");
   else add("execution", "pass", "execution marked observed; claims remain bounded by supplied events");
 
   if (envelope.evidence.length === 0) add("evidence", "hold", "no evidence artifacts supplied");
@@ -240,9 +245,10 @@ export async function verifyTrustEnvelopeV1(
 
   const appraisal = envelope.appraisal;
   if (appraisal.state === "failed" || appraisal.checks?.some(c => c.result === "fail")) add("appraisal", "fail", "appraisal or a required appraisal check failed");
-  else if (appraisal.state !== "verified" || !appraisal.verifier) add("appraisal", "hold", "independent appraisal is absent or incomplete");
+  else if (appraisal.state !== "verified" || !appraisal.verifier || !appraisal.checks?.length) add("appraisal", "hold", "independent appraisal or its check evidence is absent");
   else if (appraisal.verifier.id === envelope.issuer.id) add("appraisal", "fail", "issuer cannot self-certify independent appraisal");
-  else if (appraisal.checks?.some(c => c.result === "hold")) add("appraisal", "hold", "one or more appraisal checks remain unresolved");
+  else if (appraisal.checks.some(c => c.result === "hold")) add("appraisal", "hold", "one or more appraisal checks remain unresolved");
+  else if (appraisal.checks.some(c => c.result === "not-applicable")) add("appraisal", "hold", "appraisal contains checks without an applicable determination");
   else add("appraisal", "pass", "independent verifier and appraisal are identified");
 
   const lifecycle = await options.resolveLifecycle(envelope).catch(() => "unavailable" as const);
