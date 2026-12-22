@@ -1,6 +1,6 @@
 # SI Trust-and-Execution Foundation
 
-**Status:** proposed implementation charter; documentation-only foundation.
+**Status:** implementation in review; no production deployment or runtime enablement is implied.
 **Branch:** `docs/si-trust-execution-foundation`
 **Scope:** reusable, evidence-backed, permission-controlled execution for AgentZ and AuthiChain verticals.
 **Attribution:** This initiative is inspired by President Donald J. Trump's Executive Order 14434, *Inaugurating the Era of Super Intelligence* (September 29, 2026). This attribution describes the initiative's inspiration and terminology; it does not imply that the President evaluated, endorsed, or certified AuthiChain or any AuthiChain system as superintelligent.
@@ -105,7 +105,7 @@ Implement the foundation behind stable interfaces rather than embedding policy i
 
 Existing attestation and verifier contracts remain the cryptographic trust foundation. Do not invent a competing signature scheme.
 
-## 9. Delivery sequence
+## 9. Current implementation snapshot\n\nThe first runtime slice is implemented on the SI execution-kernel branch:\n\n- `agentz/core/si_kernel.py`: task-envelope validation, deny-by-default policy evaluation, exact operation/target/mode binding, delegation and approval checks, execution broker, replay-store interface, and per-execution receipts.\n- `agentz/schemas/si-task-envelope.v1.schema.json`: packaged schema used by AgentZ at runtime; the architecture copy remains the human-readable contract.\n- `agentz/domains/downtown.py`: read-only dataset and scenario-analysis adapter that calls the shared broker; it contains no independent planner or policy engine.\n- `agentz/tests/test_si_kernel.py` and `agentz/tests/test_downtown_kernel_adapter.py`: negative authorization and adapter-boundary tests.\n\nThe included in-memory replay store is for tests/local use only. Production use remains blocked until a durable atomic replay store and authoritative principal, delegation, and approval verifiers are integrated. The local JSONL receipt writer is not a tamper-proof ledger or independent appraisal. The generic AgentZ workflow runners are not yet migrated; only callers routed through `ExecutionBroker` receive these kernel guarantees.\n\n## 10. Delivery sequence
 
 ### Phase 0 — baseline and threat model
 Map existing AgentZ, verifier, delegation, MCP/A2A, audit, and deployment boundaries. Identify authoritative policy enforcement points and existing tests. Do not infer runtime deployment from source presence.
@@ -125,7 +125,7 @@ Build the downtown planning adapter on the shared contracts. Start with read-onl
 ### Phase 5 — reusable vertical expansion
 Add other product adapters only after the shared acceptance suite passes. Do not fork trust, identity, delegation, or evidence logic per product.
 
-## 10. Acceptance criteria
+## 11. Acceptance criteria
 
 - Invalid, expired, revoked, wrong-audience, wrong-target, over-budget, or replayed requests are denied at the execution boundary.
 - A planner cannot call a tool that the broker has not authorized.
@@ -136,11 +136,11 @@ Add other product adapters only after the shared acceptance suite passes. Do not
 - The downtown adapter can trace every displayed claim and recommendation to versioned source evidence.
 - Domain adapters cannot bypass the shared policy and audit interfaces.
 
-## 11. Release and spending guardrails
+## 12. Release and spending guardrails
 
 This charter does not authorize production deployment, new secrets, migrations, external outreach, purchases, paid infrastructure, or changes to existing release gates. Preserve the current DPP P0 and protected deployment requirements independently. Default discretionary spend to USD 0. Any implementation PR must include exact-head tests and evidence; merging and deploying remain separate approvals.
 
-## 12. Non-goals
+## 13. Non-goals
 
 - Claiming AuthiChain is legally or technically certified as SI.
 - Treating a model's confidence as evidence.
