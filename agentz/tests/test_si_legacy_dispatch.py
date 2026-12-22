@@ -1,0 +1,33 @@
+"""Legacy AgentZ execution entry points must not bypass the SI broker."""
+from pathlib import Path
+from unittest.mock import patch
+
+from agentz.core.modes import Mode
+from agentz.core.runner import Workflow, execute
+
+
+def test_runner_blocks_live_dispatch_before_context_fetcher_or_handler(tmp_path):
+    workflow = Workflow(
+        id="legacy-test", title="legacy test", priority="high",
+        blocks_revenue=False, handler="does_not_exist", type="task",
+        estimated_minutes=1, context_fetcher="touch SHOULD_NOT_EXIST",
+    )
+    with patch("agentz.core.runner.importlib.import_module") as importer:
+        result = execute(workflow, Mode.AUTO, verbose=False,
+                         audit_log_path=tmp_path / "audit.jsonl")
+    assert result.status == "blocked"
+    assert "SI broker HOLD" in result.notes
+    importer.assert_not_called()
+    assert not (tmp_path / "SHOULD_NOT_EXIST").exists()
+
+
+def test_governor_direct_live_entry_returns_hold_without_cycle_mutation(tmp_path):
+    from agentz.core.governor import LaunchGovernor
+
+    governor = LaunchGovernor(mode=Mode.AUTO, audit_log_path=tmp_path / "audit.jsonl")
+    with patch.object(governor, "_observe", side_effect=AssertionError("must not observe")):
+        cycle = governor.run_cycle(verbose=False)
+    assert cycle.veto_exercised is True
+    assert cycle.actions_blocked
+    assert "SI broker HOLD" in cycle.actions_blocked[0]["reason"]
+    assert not (tmp_path / "audit.jsonl").exists()
