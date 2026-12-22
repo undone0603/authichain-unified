@@ -281,6 +281,7 @@ def test_external_signed_challenge_and_reviewer_signed_appeal(assurance_env):
         "type": "AgentZAssuranceAppealDecision",
         "case_id": case["case_id"],
         "appeal_id": submitted["appeal_id"],
+        "assignment_id": nomination["assignment_id"],
         "reviewer_did": reviewer_did,
         "decision": "remand",
         "reason": "The subject-to-item binding evidence needs a separate test.",
@@ -312,6 +313,13 @@ def test_external_signed_challenge_and_reviewer_signed_appeal(assurance_env):
         signature=acceptance_signature,
     )
     assert accepted["identity_status"] == "did_key_signature_verified_key_possession_proven"
+    mismatched_decision = {**decision, "conflict_declaration": "No conflicts exist; revised without review."}
+    mismatched_signature = sign_with_ed25519(mismatched_decision, reviewer_key, reviewer_did)
+    with pytest.raises(ValueError, match="does not match the accepted role declaration"):
+        store.submit_appeal_decision(
+            statement=mismatched_decision,
+            signature=mismatched_signature,
+        )
     assert accepted["competence_status"] == "unverified"
     assert accepted["independence_status"] == "self_declared_not_independently_verified"
 
