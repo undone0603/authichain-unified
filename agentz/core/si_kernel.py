@@ -232,13 +232,13 @@ class PolicyEvaluator:
                 reasons.append("payment not explicitly authorized")
             matching = [a for a in task["permitted_actions"]
                         if a["operation"] == operation and a["target"] == target and a["mode"] == mode]
-            if not matching:
-                reasons.append("operation, target, and mode are not explicitly permitted")
+            if len(matching) != 1:
+                reasons.append("operation, target, and mode must match exactly one permitted action")
             if mode in {"write", "execute"} or payment_action:
                 guard_digest = task.get("replay_guard", {}).get("request_digest")
                 if not isinstance(request_digest, str) or not REQUEST_DIGEST_RE.fullmatch(request_digest):
                     reasons.append("high-consequence action requires a canonical request SHA-256 digest")
-                if not matching or matching[0].get("request_digest") != request_digest:
+                if len(matching) != 1 or matching[0].get("request_digest") != request_digest:
                     reasons.append("request digest does not match the owner-permitted action")
                 if guard_digest != request_digest:
                     reasons.append("request digest does not match the single-use replay guard")
