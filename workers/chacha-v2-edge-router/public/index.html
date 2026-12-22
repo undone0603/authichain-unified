@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChaCha v2 (242-242) × AuthiChain — SMS Routing Simulator</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+    body { font-family: 'Inter', system-ui, sans-serif; background: #090d16; color: #e2e8f0; }
+    code, pre, .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    .glass { background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(51, 65, 85, 0.65); backdrop-filter: blur(12px); }
+    .bubble-in { background: rgba(30, 41, 59, 0.92); border: 1px solid rgba(71, 85, 105, 0.55); }
+    .bubble-out { background: linear-gradient(135deg, #10b981, #06b6d4); color: #022c22; }
+    pre::-webkit-scrollbar { height: 8px; }
+    pre::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-emerald-500/30">
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden rounded-xl border border-emerald-500/40 bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-emerald-200 shadow-2xl"></div>
+
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-[#090d16]/90 backdrop-blur-md">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-500 font-mono text-xs font-extrabold text-slate-950 shadow-lg">
+          242
+        </div>
+        <div>
+          <h1 class="text-base font-extrabold tracking-tight text-white sm:text-lg">
+            ChaCha v2 <span class="text-emerald-400">×</span> AuthiChain
+          </h1>
+          <p class="text-xs text-slate-400">Ask a text → 21Q disambiguates if vague → 1 verified answer back</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="tabChatBtn" type="button" class="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950">Live SMS Thread</button>
+        <button id="tabCodeBtn" type="button" class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white">Worker &amp; Webhook Code</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+    <div class="mb-4 rounded-xl border border-amber-500/40 bg-amber-950/40 p-3 text-xs text-amber-100">SIMULATOR ONLY: Answers and receipt identifiers on this page are local demo data, not live verification, delivery, or payment evidence.</div>
+    <!-- CHAT VIEW -->
+    <section id="viewChat" class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <!-- Phone SMS Thread -->
+      <div class="lg:col-span-7">
+        <div class="glass flex h-[560px] flex-col overflow-hidden rounded-3xl shadow-2xl">
+          <!-- Contact Bar -->
+          <div class="flex items-center justify-between border-b border-slate-800 bg-slate-950/70 px-4 py-3">
+            <div class="flex items-center gap-2.5">
+              <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+              <div>
+                <p class="text-sm font-bold text-white">242-242 · AgentZ Desk</p>
+                <p class="text-[11px] text-slate-400">Browser-only simulator · no live SMS or verification</p>
+              </div>
+            </div>
+            <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+              <input id="receiptToggle" type="checkbox" checked class="h-3.5 w-3.5 accent-emerald-400" />
+              Attach simulated receipt
+            </label>
+          </div>
+
+          <!-- Messages -->
+          <div id="chatLog" class="flex-1 space-y-3 overflow-y-auto p-4 text-sm"></div>
+
+          <!-- Quick Prompts -->
+          <div class="border-t border-slate-800/80 bg-slate-950/50 px-3 py-2">
+            <div class="flex flex-wrap gap-1.5">
+              <button data-q="How much does a pilot cost?" type="button" class="quick-btn rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-300 hover:border-emerald-500/50 hover:text-emerald-200">How much is a pilot?</button>
+              <button data-q="Is this real?" type="button" class="quick-btn rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-200 hover:bg-amber-500/20">Is this real? (vague)</button>
+              <button data-q="When did ChaCha shut down?" type="button" class="quick-btn rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-300 hover:border-emerald-500/50 hover:text-emerald-200">When did ChaCha close?</button>
+              <button data-q="EU battery passport" type="button" class="quick-btn rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-300 hover:border-emerald-500/50 hover:text-emerald-200">EU battery passport</button>
+              <button data-q="verify" type="button" class="quick-btn rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-200 hover:bg-amber-500/20">"verify" (triggers 21Q)</button>
+            </div>
+          </div>
+
+          <!-- Input Bar -->
+          <form id="chatForm" class="flex items-center gap-2 border-t border-slate-800 bg-slate-950/80 p-3">
+            <input id="chatInput" type="text" placeholder="Text a question to 242-242..." class="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none" />
+            <button type="submit" class="rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400">Send</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Right Telemetry & Economics -->
+      <div class="space-y-4 lg:col-span-5">
+        <div class="glass rounded-2xl p-4">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Last Turn Router Telemetry</h2>
+          <div class="mt-3 grid grid-cols-2 gap-3">
+            <div class="rounded-xl bg-slate-950/70 p-3">
+              <p class="text-[10px] uppercase tracking-wider text-slate-500">Ambiguity (Entropy)</p>
+              <p id="statEntropy" class="mt-1 font-mono text-xl font-extrabold text-cyan-400">0.00 b</p>
+            </div>
+            <div class="rounded-xl bg-slate-950/70 p-3">
+              <p class="text-[10px] uppercase tracking-wider text-slate-500">SMS Length</p>
+              <p id="statChars" class="mt-1 font-mono text-xl font-extrabold text-emerald-400">0 / 160</p>
+            </div>
+            <div class="rounded-xl bg-slate-950/70 p-3">
+              <p class="text-[10px] uppercase tracking-wider text-slate-500">Route Action</p>
+              <p id="statAction" class="mt-1 font-mono text-sm font-bold text-white">READY</p>
+            </div>
+            <div class="rounded-xl bg-slate-950/70 p-3">
+              <p class="text-[10px] uppercase tracking-wider text-slate-500">Proof Mode</p>
+              <p id="statProof" class="mt-1 font-mono text-sm font-bold text-amber-300">Simulation only</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Captured Q&amp;A Receipts</h2>
+            <button id="exportBtn" type="button" class="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700">Export JSON</button>
+          </div>
+          <div id="receiptList" class="mt-3 max-h-56 space-y-2 overflow-y-auto text-xs text-slate-400">
+            <p class="text-slate-500">Answered texts appear here with simulated receipt IDs.</p>
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-4 text-xs text-slate-300">
+          <p class="font-bold text-white">Why it beats Classic ChaCha (2006–2016)</p>
+          <p class="mt-1 text-slate-400">
+            Classic ChaCha fielded ~1M texts/day in 2009 via freelance guides on shrinking ad revenue and closed Dec 12, 2016. This browser-only demo uses a bundled knowledge table and 21Q-style disambiguation. Its receipt IDs are simulated; it does not perform verification or payment.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- CODE VIEW -->
+    <section id="viewCode" class="hidden space-y-4">
+      <div class="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-xs text-amber-200">
+        <strong>Simulation note:</strong> The chat shown above is browser-only. It does not send SMS or Telegram messages, call AuthiChain, verify products, or create payment receipts. The deployed webhook Worker is a separate, signature-validated read-only reply service.
+      </div>
+
+      <div class="glass rounded-2xl p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-white">Standalone Worker deployment</h2>
+            <p class="text-xs text-slate-400">The actual deployable source is <code>src/chacha-v2-worker.ts</code>. It validates Twilio and Telegram webhook secrets and does not perform authenticity verification or paid calls.</p>
+          </div>
+          <button id="copyWorkerBtn" type="button" class="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400">Copy deployment note</button>
+        </div>
+        <pre id="workerCode" class="mt-3 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs leading-relaxed text-cyan-200"><code></code></pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const KNOWLEDGE = [
+      {
+        id: "chacha_history",
+        keys: ["chacha", "242", "shut down", "close", "founded", "history", "scott jones"],
+        answer: "ChaCha (242-242) launched Sep 2006 in Carmel, IN, hit ~1M texts/day in 2009, raised $84M, and shut down Dec 12, 2016 when ad revenue fell.",
+        source: "Wikipedia / Startup Graveyard"
+      },
+      {
+        id: "pilot_pricing",
+        keys: ["cost", "price", "pricing", "pilot", "quote", "how much", "budget", "usd"],
+        answer: "AuthiChain single-batch pilots run $250 (step-down) to $1,500 (ITAD), $950 (EU Battery), or $10 MI SOS readiness. API verify: $0.05 USDC (x402).",
+        source: "authichain.com/pricing"
+      },
+      {
+        id: "eu_battery",
+        keys: ["eu", "battery", "passport", "dpp", "ebike", "ev", "compliance"],
+        answer: "EU Battery Passport DPP readiness maps serialized SKU history to QRON scan cards. Run dpp_readiness_check on authichain.com/mcp to start.",
+        source: "authichain.com/mcp"
+      },
+      {
+        id: "itad",
+        keys: ["itad", "laptop", "refurb", "recycle", "hardware", "asset", "serial"],
+        answer: "ITAD pilot serializes a single batch of retired hardware with tamper-evident QRON chain-of-custody records and 100% upfront kickoff SOW.",
+        source: "AuthiChain ITAD Playbook"
+      },
+      {
+        id: "cannabis",
+        keys: ["cannabis", "strainchain", "coa", "lab", "dispensary", "hemp", "clab"],
+        answer: "StrainChain links COA lab proofs directly to mobile QRON scans in under 3 seconds so buyers verify authenticity without paper binders.",
+        source: "joinclab.com checklist"
+      },
+      {
+        id: "x402",
+        keys: ["x402", "usdc", "base", "agent", "mcp", "api", "endpoint", "verify"],
+        answer: "POST https://authichain.com/api/v1/agent-verify accepts x402 v2 ($0.05 USDC / 50000 atomic on Base eip155:8453) with 11 MCP tools at /mcp.",
+        source: "authichain.com/api/x402/health"
+      }
+    ];
+
+    const VAGUE_TRIGGERS = {
+      "is this real": {
+        prompt: "Quick check so I give you the right proof — what are you checking?",
+        options: [
+          { label: "Physical product / QR tag", route: "cannabis" },
+          { label: "ITAD / hardware batch", route: "itad" },
+          { label: "Agent / x402 API", route: "x402" }
+        ]
+      },
+      "verify": {
+        prompt: "Which verification flow do you need?",
+        options: [
+          { label: "x402 Agent-Verify ($0.05)", route: "x402" },
+          { label: "EU Battery DPP", route: "eu_battery" },
+          { label: "Cannabis COA / StrainChain", route: "cannabis" }
+        ]
+      }
+    };
+
+    const WORKER_TS = `Deployable Worker source: src/chacha-v2-worker.ts
+
+Security controls:
+- Twilio POST /sms validates X-Twilio-Signature using TWILIO_AUTH_TOKEN.
+- Telegram POST /telegram validates X-Telegram-Bot-Api-Secret-Token.
+- TELEGRAM_BOT_TOKEN is used only for Telegram sendMessage.
+- Missing secrets fail closed.
+- No call is made to the paid AuthiChain x402 verification endpoint.
+- No product authenticity decision or payment receipt is produced.
+
+See README.md for local deployment and webhook configuration.`;
+
+    let receipts = [];
+    const chatLog = document.getElementById("chatLog");
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 2300);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function appendBubble(side, htmlContent) {
+      const wrap = document.createElement("div");
+      wrap.className = `flex ${side === "out" ? "justify-end" : "justify-start"}`;
+      const bubble = document.createElement("div");
+      bubble.className = `max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm shadow ${
+        side === "out" ? "bubble-out font-semibold rounded-br-sm" : "bubble-in text-slate-100 rounded-bl-sm"
+      }`;
+      bubble.innerHTML = htmlContent;
+      wrap.appendChild(bubble);
+      chatLog.appendChild(wrap);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    function updateTelemetry(entropyBits, chars, actionText) {
+      const proofOn = document.getElementById("receiptToggle").checked;
+      document.getElementById("statEntropy").textContent = `${entropyBits.toFixed(2)} b`;
+      document.getElementById("statChars").textContent = `${chars} / 160`;
+      document.getElementById("statAction").textContent = actionText;
+      document.getElementById("statProof").textContent = proofOn ? "Simulated receipt" : "No receipt";
+    }
+
+    function renderReceipts() {
+      const list = document.getElementById("receiptList");
+      if (receipts.length === 0) {
+        list.innerHTML = `<p class="text-slate-500">Answered texts appear here with simulated receipt IDs.</p>`;
+        return;
+      }
+      list.innerHTML = receipts.map((r) => `
+        <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-mono text-[10px] text-emerald-400">${r.id}</span>
+            <span class="text-[10px] text-slate-500">${r.source}</span>
+          </div>
+          <p class="mt-1 truncate text-slate-200">${escapeHtml(r.question)}</p>
+        </div>
+      `).join("");
+    }
+
+    function deliverAnswer(entry, userQuestion) {
+      const attach = document.getElementById("receiptToggle").checked;
+      const rid = `rcpt_${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const proofLine = attach
+        ? `<div class="mt-1.5 flex items-center gap-1.5 border-t border-slate-700/70 pt-1.5 font-mono text-[10px] text-emerald-300"><span>✓ Sim Proof: ${rid}</span><span>·</span><span>${escapeHtml(entry.source)}</span></div>`
+        : `<div class="mt-1 font-mono text-[10px] text-slate-400">Source: ${escapeHtml(entry.source)}</div>`;
+
+      appendBubble("in", `<p>${escapeHtml(entry.answer)}</p>${proofLine}`);
+      updateTelemetry(0.18, entry.answer.length, "ANSWERED");
+      receipts.unshift({ id: rid, question: userQuestion, answer: entry.answer, source: entry.source, at: new Date().toISOString() });
+      renderReceipts();
+    }
+
+    function handleQuery(rawText) {
+      const q = rawText.trim();
+      if (!q) return;
+      appendBubble("out", escapeHtml(q));
+
+      const low = q.toLowerCase().replace(/[?!.]/g, "").trim();
+
+      // Check explicit vague triggers (21Q disambiguation)
+      if (VAGUE_TRIGGERS[low]) {
+        const trig = VAGUE_TRIGGERS[low];
+        const btnHtml = trig.options.map((o) =>
+          `<button type="button" data-route="${o.route}" data-orig="${escapeHtml(q)}" class="clarify-chip rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/25">${escapeHtml(o.label)}</button>`
+        ).join("");
+        appendBubble("in", `<p class="font-medium text-amber-200">${escapeHtml(trig.prompt)}</p><div class="mt-2 flex flex-wrap gap-1.5">${btnHtml}</div>`);
+        updateTelemetry(1.58, trig.prompt.length, "DISAMBIGUATE");
+        chatLog.querySelectorAll(".clarify-chip").forEach((b) => {
+          b.onclick = () => {
+            const target = KNOWLEDGE.find((k) => k.id === b.dataset.route);
+            if (target) {
+              appendBubble("out", escapeHtml(b.textContent));
+              deliverAnswer(target, `${b.dataset.orig} → ${b.textContent}`);
+            }
+          };
+        });
+        return;
+      }
+
+      // Score knowledge entries
+      const scored = KNOWLEDGE.map((item) => {
+        const hits = item.keys.reduce((s, k) => s + (low.includes(k) ? 1 : 0), 0);
+        return { item, hits };
+      }).sort((a, b) => b.hits - a.hits);
+
+      if (scored[0].hits > 0) {
+        deliverAnswer(scored[0].item, q);
+      } else {
+        const msg = "High ambiguity — I didn't match that to a verified fact. Reply with a topic (ITAD, EU Battery, StrainChain, Pricing, or ChaCha history).";
+        appendBubble("in", `<p>${escapeHtml(msg)}</p>`);
+        updateTelemetry(2.45, msg.length, "ASK_CLARIFY");
+      }
+    }
+
+    // Wire UI
+    document.getElementById("chatForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      handleQuery(input.value);
+      input.value = "";
+    });
+
+    document.querySelectorAll(".quick-btn").forEach((btn) => {
+      btn.addEventListener("click", () => handleQuery(btn.dataset.q));
+    });
+
+    document.getElementById("tabChatBtn").addEventListener("click", () => {
+      document.getElementById("viewChat").classList.remove("hidden");
+      document.getElementById("viewCode").classList.add("hidden");
+      document.getElementById("tabChatBtn").className = "rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950";
+      document.getElementById("tabCodeBtn").className = "rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white";
+    });
+
+    document.getElementById("tabCodeBtn").addEventListener("click", () => {
+      document.getElementById("viewChat").classList.add("hidden");
+      document.getElementById("viewCode").classList.remove("hidden");
+      document.getElementById("tabCodeBtn").className = "rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950";
+      document.getElementById("tabChatBtn").className = "rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white";
+    });
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(receipts, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "chacha-v2-receipts.json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("Exported chacha-v2-receipts.json");
+    });
+
+    document.getElementById("workerCode").querySelector("code").textContent = WORKER_TS;
+    document.getElementById("copyWorkerBtn").addEventListener("click", () => {
+      const ta = document.createElement("textarea");
+      ta.value = WORKER_TS;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Copied deployment note!");
+      } catch (e) {
+        showToast("Copy failed — select manually.");
+      }
+      document.body.removeChild(ta);
+    });
+
+    // Welcome message
+    appendBubble("in", `<p><strong>Welcome to 242-242.</strong> Text any question below—or tap a vague one like <em>"Is this real?"</em> to watch the 21Q disambiguator kick in before answering.</p>`);
+  </script>
+</body>
+</html>

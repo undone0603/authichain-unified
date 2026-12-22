@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>21Q Bayesian Oracle — Improved Information-Gain Guessing Engine</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+    body { font-family: 'Inter', system-ui, sans-serif; background: #090d16; color: #e2e8f0; }
+    code, pre, .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    .glass { background: rgba(15, 23, 42, 0.86); border: 1px solid rgba(51, 65, 85, 0.65); backdrop-filter: blur(12px); }
+    .ans-btn { transition: transform 0.1s ease, filter 0.15s ease; }
+    .ans-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+    .ans-btn:active:not(:disabled) { transform: translateY(0); }
+    pre::-webkit-scrollbar { height: 8px; }
+    pre::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-emerald-500/30">
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden rounded-xl border border-emerald-500/40 bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-emerald-200 shadow-2xl"></div>
+
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-[#090d16]/90 backdrop-blur-md">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div>
+        <h1 class="text-base font-extrabold tracking-tight text-white sm:text-lg">
+          21Q Bayesian Oracle <span class="text-emerald-400">v2</span>
+        </h1>
+        <p class="text-xs text-slate-400">Soft Bayesian inference + Maximum Expected Information Gain (Shannon entropy)</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="modeWordsBtn" type="button" class="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950">Word Game (21Q)</button>
+        <button id="modeCustomerBtn" type="button" class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white">AuthiChain Qualifier</button>
+        <button id="algoBtn" type="button" class="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20">Algo &amp; Code</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+    <div class="mb-4 rounded-xl border border-amber-500/40 bg-amber-950/40 p-3 text-xs text-amber-100">BROWSER-ONLY ORACLE: This page runs its 21-question inference demo in your browser with a bundled sample dataset. It does not query a production database, persist training, or verify product authenticity.</div>
+    <!-- Top Telemetry Strip -->
+    <section class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div class="glass rounded-xl p-3.5">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Question #</p>
+        <p id="kpiStep" class="mt-1 font-mono text-2xl font-extrabold text-white">1 <span class="text-xs text-slate-500">/ 21</span></p>
+      </div>
+      <div class="glass rounded-xl p-3.5">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Entropy Remaining</p>
+        <p id="kpiEntropy" class="mt-1 font-mono text-2xl font-extrabold text-cyan-400">0.00 <span class="text-xs text-slate-500">bits</span></p>
+      </div>
+      <div class="glass rounded-xl p-3.5">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Top Confidence</p>
+        <p id="kpiConf" class="mt-1 font-mono text-2xl font-extrabold text-emerald-400">0%</p>
+      </div>
+      <div class="glass rounded-xl p-3.5">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Slip Tolerance (ε)</p>
+        <div class="mt-1 flex items-center gap-2">
+          <input id="noiseSlider" type="range" min="0.02" max="0.25" step="0.01" value="0.08" class="w-full accent-emerald-400" aria-label="Noise tolerance epsilon" />
+          <span id="noiseVal" class="font-mono text-xs font-bold text-amber-300">0.08</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Game View -->
+    <section id="viewGame" class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <!-- Left: Question / Guess Stage -->
+      <div class="space-y-4 lg:col-span-7">
+        <div id="stageCard" class="glass rounded-2xl p-6 shadow-xl">
+          <!-- Rendered by JS -->
+        </div>
+
+        <!-- History Log -->
+        <div class="glass rounded-2xl p-4">
+          <div class="mb-2 flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Inference Trace</h2>
+            <div class="flex items-center gap-2">
+              <button id="undoBtn" type="button" class="rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-40">Undo</button>
+              <button id="restartBtn" type="button" class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/20">New Game</button>
+            </div>
+          </div>
+          <div id="historyList" class="max-h-48 space-y-1.5 overflow-y-auto text-xs text-slate-300">
+            <p class="text-slate-500">Pick a word in your head and answer the first question to watch the Bayesian distribution collapse.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Live Posterior & Entropy Chart -->
+      <div class="space-y-4 lg:col-span-5">
+        <div class="glass rounded-2xl p-4">
+          <div class="mb-2 flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Top-6 Live Probabilities</h2>
+            <span id="candidateCountBadge" class="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300"></span>
+          </div>
+          <div id="posteriorBars" class="space-y-2.5"></div>
+        </div>
+
+        <div class="glass rounded-2xl p-4">
+          <h2 class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">Entropy Decay (Bits per Question)</h2>
+          <div class="relative h-44 w-full">
+            <canvas id="entropyChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Algo & Code View -->
+    <section id="viewAlgo" class="hidden space-y-4">
+      <div class="glass rounded-2xl p-5">
+        <h2 class="text-base font-bold text-white">What This Algorithm Upgrades vs. Naive 21Q</h2>
+        <div class="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+          <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+            <p class="font-bold text-emerald-400">1. Soft Bayesian Updates</p>
+            <p class="mt-1 text-slate-400">Instead of hard-deleting items on a "No" (which breaks if a user slips), every answer multiplies probabilities by a noise-tolerant likelihood controlled by ε.</p>
+          </div>
+          <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+            <p class="font-bold text-cyan-400">2. Expected Info Gain (EIG)</p>
+            <p class="mt-1 text-slate-400">Scores every unasked question by exact Shannon entropy drop <code class="text-cyan-300">H(P) − E[H(P|a)]</code>, always choosing the sharpest split across remaining probability mass.</p>
+          </div>
+          <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+            <p class="font-bold text-amber-400">3. Early Stop + Active Learning</p>
+            <p class="mt-1 text-slate-400">Guesses immediately when top probability ≥ 85% (saving questions), and lets users add a missed word right into the live matrix so the oracle learns.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold text-white">Drop-in TypeScript Core (for <code class="text-emerald-300">authichain-unified</code>)</h3>
+            <p class="text-xs text-slate-400">Zero dependencies — works in Cloudflare Workers, Next.js API routes, or MCP tools.</p>
+          </div>
+          <button id="copyTsBtn" type="button" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700">Copy TS</button>
+        </div>
+        <pre id="tsSnippet" class="mt-3 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs leading-relaxed text-cyan-200"><code></code></pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // --- Dataset 1: Classic 21Q Word Oracle (soft truth scores 0..1) ---
+    const WORD_QUESTIONS = [
+      { id: "living", text: "Is it a living thing (or was it alive naturally)?" },
+      { id: "human_made", text: "Is it manufactured or built by humans?" },
+      { id: "animal", text: "Is it an animal?" },
+      { id: "edible", text: "Do people commonly eat or drink it?" },
+      { id: "bigger_microwave", text: "Is it usually bigger than a microwave?" },
+      { id: "electronic", text: "Does it use electricity or a battery?" },
+      { id: "indoor", text: "Do you usually find or use it indoors?" },
+      { id: "handheld", text: "Can you comfortably hold it in one hand?" },
+      { id: "water", text: "Is it strongly associated with water or the ocean?" },
+      { id: "flies", text: "Can it fly or travel through the air?" },
+      { id: "legs4", text: "Does it typically have four legs?" },
+      { id: "sweet", text: "Is it usually sweet or dessert-like?" },
+      { id: "metal", text: "Is it mostly made of metal?" },
+      { id: "screen", text: "Does it have a screen or display?" },
+      { id: "pet", text: "Do people commonly keep it as a pet?" },
+      { id: "wheels", text: "Does it have wheels?" },
+      { id: "round", text: "Is it mostly round or spherical?" },
+      { id: "liquid", text: "Is it a liquid or mostly liquid?" }
+    ];
+
+    const WORD_ITEMS = [
+      { name: "Dog", cat: "Animal", prior: 1.4, a: { living: .99, animal: .99, bigger_microwave: .55, indoor: .75, legs4: .99, pet: .98 } },
+      { name: "Cat", cat: "Animal", prior: 1.4, a: { living: .99, animal: .99, bigger_microwave: .25, indoor: .9, legs4: .99, pet: .98 } },
+      { name: "Elephant", cat: "Animal", prior: 1.0, a: { living: .99, animal: .99, bigger_microwave: .99, legs4: .99, water: .25 } },
+      { name: "Dolphin", cat: "Animal", prior: 0.9, a: { living: .99, animal: .99, bigger_microwave: .99, water: .99 } },
+      { name: "Eagle", cat: "Animal", prior: 0.9, a: { living: .99, animal: .99, bigger_microwave: .4, flies: .99 } },
+      { name: "Shark", cat: "Animal", prior: 0.9, a: { living: .99, animal: .99, bigger_microwave: .99, water: .99 } },
+      { name: "Butterfly", cat: "Animal", prior: 0.8, a: { living: .99, animal: .95, flies: .99, handheld: .9 } },
+      { name: "Penguin", cat: "Animal", prior: 0.9, a: { living: .99, animal: .99, bigger_microwave: .65, water: .9 } },
+      { name: "Smartphone", cat: "Tech", prior: 1.5, a: { human_made: .99, electronic: .99, indoor: .75, handheld: .99, metal: .75, screen: .99 } },
+      { name: "Laptop", cat: "Tech", prior: 1.3, a: { human_made: .99, electronic: .99, indoor: .9, bigger_microwave: .3, metal: .8, screen: .99 } },
+      { name: "Drone", cat: "Tech", prior: 1.0, a: { human_made: .99, electronic: .99, flies: .99, handheld: .45, metal: .5 } },
+      { name: "Television", cat: "Tech", prior: 1.1, a: { human_made: .99, electronic: .99, indoor: .99, bigger_microwave: .95, screen: .99 } },
+      { name: "Car", cat: "Vehicle", prior: 1.4, a: { human_made: .99, electronic: .75, bigger_microwave: .99, metal: .95, wheels: .99, screen: .7 } },
+      { name: "Bicycle", cat: "Vehicle", prior: 1.1, a: { human_made: .99, bigger_microwave: .95, metal: .9, wheels: .99 } },
+      { name: "Airplane", cat: "Vehicle", prior: 1.1, a: { human_made: .99, electronic: .95, bigger_microwave: .99, flies: .99, metal: .98, wheels: .95 } },
+      { name: "Apple", cat: "Food", prior: 1.3, a: { living: .6, edible: .99, handheld: .99, sweet: .85, round: .9 } },
+      { name: "Pizza", cat: "Food", prior: 1.4, a: { human_made: .9, edible: .99, indoor: .85, round: .8 } },
+      { name: "Coffee", cat: "Food", prior: 1.3, a: { human_made: .7, edible: .99, indoor: .85, handheld: .9, water: .6, liquid: .99 } },
+      { name: "Ice Cream", cat: "Food", prior: 1.2, a: { human_made: .95, edible: .99, indoor: .8, handheld: .9, sweet: .99 } },
+      { name: "Banana", cat: "Food", prior: 1.1, a: { living: .5, edible: .99, handheld: .99, sweet: .9 } },
+      { name: "Tree", cat: "Nature", prior: 1.2, a: { living: .99, bigger_microwave: .99 } },
+      { name: "Ocean", cat: "Nature", prior: 1.0, a: { bigger_microwave: .99, water: .99, liquid: .99 } },
+      { name: "Cloud", cat: "Nature", prior: 0.9, a: { bigger_microwave: .99, water: .85, flies: .8 } },
+      { name: "Guitar", cat: "Object", prior: 1.0, a: { human_made: .99, indoor: .85, bigger_microwave: .8, electronic: .35 } },
+      { name: "Chair", cat: "Object", prior: 1.1, a: { human_made: .99, indoor: .95, bigger_microwave: .85, legs4: .9 } },
+      { name: "Hammer", cat: "Object", prior: 0.9, a: { human_made: .99, handheld: .95, metal: .85, indoor: .7 } },
+      { name: "Watch", cat: "Object", prior: 1.0, a: { human_made: .99, handheld: .99, electronic: .65, metal: .8, screen: .5, round: .75 } },
+      { name: "Soccer Ball", cat: "Object", prior: 0.9, a: { human_made: .99, handheld: .8, round: .99 } },
+      { name: "Book", cat: "Object", prior: 1.2, a: { human_made: .99, indoor: .95, handheld: .95 } },
+      { name: "Microwave", cat: "Object", prior: 0.8, a: { human_made: .99, electronic: .99, indoor: .99, metal: .8, screen: .45 } }
+    ];
+
+    // --- Dataset 2: AuthiChain Customer Use-Case Qualifier ---
+    const CUST_QUESTIONS = [
+      { id: "physical", text: "Does your product involve physical serialized hardware or inventory?" },
+      { id: "eu_export", text: "Do you sell, ship, or comply in the EU market?" },
+      { id: "cannabis", text: "Is this in the regulated cannabis / hemp / COA sector?" },
+      { id: "agentic", text: "Do you need AI agents or APIs to pay/verify automatically (MCP / x402)?" },
+      { id: "events", text: "Are you engaging customers live at events, retail pop-ups, or packaging?" },
+      { id: "itad", text: "Is it IT asset disposition (ITAD), refurbishing, or resale?" },
+      { id: "battery", text: "Does it involve batteries, e-bikes, or EV components?" },
+      { id: "fast_pilot", text: "Do you want a single-batch pilot live inside 14 days?" }
+    ];
+
+    const CUST_ITEMS = [
+      { name: "ITAD Single-Batch Pilot ($250–$1,500)", cat: "B2B Pilot", prior: 1.3, a: { physical: .99, itad: .99, fast_pilot: .85, eu_export: .2 } },
+      { name: "EU Battery Passport DPP Readiness", cat: "Compliance", prior: 1.2, a: { physical: .99, eu_export: .99, battery: .99, fast_pilot: .7 } },
+      { name: "StrainChain COA Verification", cat: "Cannabis", prior: 1.2, a: { physical: .95, cannabis: .99, events: .65, fast_pilot: .8 } },
+      { name: "QRON Live Event & Packaging Tags", cat: "Retail / QRON", prior: 1.1, a: { physical: .9, events: .99, fast_pilot: .9 } },
+      { name: "x402 Agent-Verify API ($0.05 USDC)", cat: "Developer / MCP", prior: 1.2, a: { agentic: .99, fast_pilot: .9, physical: .3 } },
+      { name: "AuthiChain MCP Integration (11 Tools)", cat: "Developer / MCP", prior: 1.1, a: { agentic: .99, physical: .45, eu_export: .4 } },
+      { name: "Custom Multi-Vertical IP Hub Pilot", cat: "Enterprise", prior: 0.9, a: { physical: .95, events: .7, eu_export: .5, agentic: .4 } }
+    ];
+
+    const TS_CODE = `// Drop-in Bayesian + Shannon Entropy 21Q Engine (Zero Dependencies)
+export type Answer = 'yes' | 'prob_yes' | 'unknown' | 'prob_no' | 'no';
+
+export function entropy(probs: number[]): number {
+  let h = 0;
+  for (const p of probs) if (p > 1e-12) h -= p * Math.log2(p);
+  return h;
+}
+
+export function likelihood(pAttr: number, ans: Answer, eps = 0.08): number {
+  if (ans === 'unknown') return 1;
+  const weights: Record<Exclude<Answer, 'unknown'>, number> = {
+    yes: 1 - eps,
+    prob_yes: 0.72,
+    prob_no: 0.28,
+    no: eps,
+  };
+  const w = weights[ans];
+  // Soft likelihood blending truth probability pAttr with user slip rate eps
+  return pAttr * w + (1 - pAttr) * (1 - w);
+}
+
+export function selectBestQuestion(
+  probs: number[],
+  items: { a: Record<string, number> }[],
+  unaskedIds: string[],
+  eps = 0.08
+) {
+  const baseH = entropy(probs);
+  let best = { id: unaskedIds[0], gain: -1 };
+  const answers: Answer[] = ['yes', 'prob_yes', 'prob_no', 'no'];
+
+  for (const qId of unaskedIds) {
+    let expectedH = 0;
+    for (const ans of answers) {
+      let mass = 0;
+      const post = probs.map((p, i) => {
+        const w = p * likelihood(items[i].a[qId] ?? 0.05, ans, eps);
+        mass += w;
+        return w;
+      });
+      if (mass > 1e-12) {
+        expectedH += mass * entropy(post.map((v) => v / mass));
+      }
+    }
+    const gain = baseH - expectedH;
+    if (gain > best.gain) best = { id: qId, gain };
+  }
+  return best;
+}`;
+
+    // --- Engine State ---
+    let mode = "words"; // 'words' | 'customer'
+    let eps = 0.08;
+    let items = [];
+    let questions = [];
+    let probs = [];
+    let history = []; // { qId, qText, ans, eig, entropyAfter }
+    let entropySeries = [];
+    let gameOver = false;
+    let guessedItem = null;
+    let chart = null;
+
+    function getDataset() {
+      return mode === "words"
+        ? { items: WORD_ITEMS.map((x) => ({ ...x, a: { ...x.a } })), questions: [...WORD_QUESTIONS] }
+        : { items: CUST_ITEMS.map((x) => ({ ...x, a: { ...x.a } })), questions: [...CUST_QUESTIONS] };
+    }
+
+    function normalize(arr) {
+      const sum = arr.reduce((s, v) => s + v, 0);
+      return sum > 0 ? arr.map((v) => v / sum) : arr.map(() => 1 / arr.length);
+    }
+
+    function calcEntropy(arr) {
+      let h = 0;
+      for (const p of arr) if (p > 1e-12) h -= p * Math.log2(p);
+      return h;
+    }
+
+    function likelihood(pAttr, ans) {
+      if (ans === "unknown") return 1;
+      const map = { yes: 1 - eps, prob_yes: 0.72, prob_no: 0.28, no: eps };
+      const w = map[ans];
+      return pAttr * w + (1 - pAttr) * (1 - w);
+    }
+
+    function getBestQuestion() {
+      const asked = new Set(history.map((h) => h.qId));
+      const remaining = questions.filter((q) => !asked.has(q.id));
+      if (remaining.length === 0) return null;
+
+      const baseH = calcEntropy(probs);
+      let best = { q: remaining[0], gain: -1 };
+      const ansList = ["yes", "prob_yes", "prob_no", "no"];
+
+      for (const q of remaining) {
+        let expH = 0;
+        for (const ans of ansList) {
+          let mass = 0;
+          const post = probs.map((p, idx) => {
+            const pAttr = items[idx].a[q.id] ?? 0.05;
+            const w = p * likelihood(pAttr, ans);
+            mass += w;
+            return w;
+          });
+          if (mass > 1e-12) {
+            expH += mass * calcEntropy(post.map((v) => v / mass));
+          }
+        }
+        const gain = baseH - expH;
+        if (gain > best.gain) best = { q, gain };
+      }
+      return best;
+    }
+
+    function resetGame() {
+      const ds = getDataset();
+      items = ds.items;
+      questions = ds.questions;
+      probs = normalize(items.map((x) => x.prior || 1));
+      history = [];
+      entropySeries = [calcEntropy(probs)];
+      gameOver = false;
+      guessedItem = null;
+      render();
+    }
+
+    function recomputeFromHistory() {
+      probs = normalize(items.map((x) => x.prior || 1));
+      entropySeries = [calcEntropy(probs)];
+      for (const h of history) {
+        probs = normalize(probs.map((p, i) => p * likelihood(items[i].a[h.qId] ?? 0.05, h.ans)));
+        entropySeries.push(calcEntropy(probs));
+      }
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      setTimeout(() => t.classList.add("hidden"), 2400);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function answerQuestion(qObj, eig, ans) {
+      probs = normalize(probs.map((p, i) => p * likelihood(items[i].a[qObj.id] ?? 0.05, ans)));
+      const hAfter = calcEntropy(probs);
+      history.push({ qId: qObj.id, qText: qObj.text, ans, eig, entropyAfter: hAfter });
+      entropySeries.push(hAfter);
+
+      const ranked = items.map((it, idx) => ({ ...it, p: probs[idx] })).sort((a, b) => b.p - a.p);
+      const maxP = ranked[0].p;
+      if (maxP >= 0.85 || history.length >= 21 || history.length >= questions.length) {
+        gameOver = true;
+        guessedItem = ranked[0];
+      }
+      render();
+    }
+
+    function renderStage() {
+      const stage = document.getElementById("stageCard");
+      const ranked = items.map((it, idx) => ({ ...it, p: probs[idx] })).sort((a, b) => b.p - a.p);
+
+      if (gameOver && guessedItem) {
+        const conf = Math.round(guessedItem.p * 100);
+        stage.innerHTML = `
+          <div class="text-center py-3">
+            <span class="rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-300">Oracle Guess (${conf}% Confidence)</span>
+            <h2 class="mt-3 text-3xl font-extrabold text-white">${escapeHtml(guessedItem.name)}</h2>
+            <p class="mt-1 text-sm text-slate-400">${escapeHtml(guessedItem.cat)} · Narrowed in <strong class="text-white">${history.length}</strong> question${history.length === 1 ? "" : "s"}</p>
+            <div class="mt-5 flex flex-wrap justify-center gap-2.5">
+              <button id="guessRightBtn" type="button" class="rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400">Nailed it!</button>
+              <button id="guessWrongBtn" type="button" class="rounded-xl border border-amber-500/40 bg-amber-500/15 px-5 py-2.5 text-sm font-semibold text-amber-300 hover:bg-amber-500/25">Nope — keep / teach</button>
+              <button id="playAgainBtn" type="button" class="rounded-xl border border-slate-700 bg-slate-800 px-5 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700">Play Again</button>
+            </div>
+            <div id="teachBox" class="mt-5 hidden rounded-xl border border-slate-700 bg-slate-950/80 p-4 text-left">
+              <p class="text-xs font-bold text-white">Teach the Oracle (adds to live session matrix):</p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <input id="teachName" type="text" placeholder="What were you thinking of?" class="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none" />
+                <button id="teachSaveBtn" type="button" class="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-400">Save &amp; Restart</button>
+              </div>
+            </div>
+          </div>
+        `;
+        document.getElementById("guessRightBtn").addEventListener("click", () => showToast(`Boom! Guessed "${guessedItem.name}" in ${history.length} questions.`));
+        document.getElementById("playAgainBtn").addEventListener("click", resetGame);
+        document.getElementById("guessWrongBtn").addEventListener("click", () => {
+          document.getElementById("teachBox").classList.remove("hidden");
+        });
+        document.getElementById("teachSaveBtn").addEventListener("click", () => {
+          const val = document.getElementById("teachName").value.trim();
+          if (!val) return;
+          const attrMap = {};
+          for (const h of history) {
+            if (h.ans === "yes") attrMap[h.qId] = 0.95;
+            else if (h.ans === "prob_yes") attrMap[h.qId] = 0.72;
+            else if (h.ans === "prob_no") attrMap[h.qId] = 0.25;
+            else if (h.ans === "no") attrMap[h.qId] = 0.05;
+          }
+          const target = mode === "words" ? WORD_ITEMS : CUST_ITEMS;
+          target.push({ name: val, cat: "Learned", prior: 1.0, a: attrMap });
+          showToast(`Learned "${val}" from your answer trail!`);
+          resetGame();
+        });
+        return;
+      }
+
+      const best = getBestQuestion();
+      if (!best) {
+        gameOver = true;
+        guessedItem = ranked[0];
+        renderStage();
+        return;
+      }
+
+      stage.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="rounded-full bg-cyan-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-cyan-300">
+            EIG: +${best.gain.toFixed(2)} bits
+          </span>
+          <span class="text-xs text-slate-400">Best split across ${items.length} candidates</span>
+        </div>
+        <h2 class="mt-4 text-xl font-extrabold leading-snug text-white sm:text-2xl">${escapeHtml(best.q.text)}</h2>
+        <div class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          <button data-ans="yes" type="button" class="ans-btn rounded-xl bg-emerald-500 px-3 py-3 text-xs font-extrabold text-slate-950">Yes</button>
+          <button data-ans="prob_yes" type="button" class="ans-btn rounded-xl bg-emerald-500/25 border border-emerald-500/40 px-3 py-3 text-xs font-bold text-emerald-200">Probably</button>
+          <button data-ans="unknown" type="button" class="ans-btn rounded-xl bg-slate-700/70 border border-slate-600 px-3 py-3 text-xs font-bold text-slate-200">Unsure</button>
+          <button data-ans="prob_no" type="button" class="ans-btn rounded-xl bg-rose-500/20 border border-rose-500/40 px-3 py-3 text-xs font-bold text-rose-200">Prob. Not</button>
+          <button data-ans="no" type="button" class="ans-btn col-span-2 sm:col-span-1 rounded-xl bg-rose-500 px-3 py-3 text-xs font-extrabold text-white">No</button>
+        </div>
+        <div class="mt-4 flex items-center justify-between text-[11px] text-slate-500">
+          <span>Leading hypothesis: <strong class="text-slate-300">${escapeHtml(ranked[0].name)}</strong> (${Math.round(ranked[0].p * 100)}%)</span>
+          <button id="forceGuessBtn" type="button" class="text-cyan-400 hover:underline">Guess now</button>
+        </div>
+      `;
+
+      stage.querySelectorAll("[data-ans]").forEach((btn) => {
+        btn.addEventListener("click", () => answerQuestion(best.q, best.gain, btn.dataset.ans));
+      });
+      document.getElementById("forceGuessBtn").addEventListener("click", () => {
+        gameOver = true;
+        guessedItem = ranked[0];
+        render();
+      });
+    }
+
+    function renderRightPanel() {
+      const ranked = items.map((it, idx) => ({ ...it, p: probs[idx] })).sort((a, b) => b.p - a.p);
+      document.getElementById("candidateCountBadge").textContent = `${items.length} total`;
+      document.getElementById("posteriorBars").innerHTML = ranked.slice(0, 6).map((it, i) => {
+        const pct = Math.max(1, Math.round(it.p * 100));
+        return `
+          <div>
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold ${i === 0 ? "text-emerald-300" : "text-slate-200"}">${escapeHtml(it.name)} <span class="text-[10px] text-slate-500">${escapeHtml(it.cat)}</span></span>
+              <span class="font-mono font-bold text-slate-300">${(it.p * 100).toFixed(1)}%</span>
+            </div>
+            <div class="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div class="h-full rounded-full ${i === 0 ? "bg-emerald-400" : "bg-cyan-500/70"}" style="width: ${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const ctx = document.getElementById("entropyChart");
+      if (!ctx || typeof Chart === "undefined") return;
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: entropySeries.map((_, i) => `Q${i}`),
+          datasets: [{
+            label: "Remaining Entropy (bits)",
+            data: entropySeries.map((v) => Number(v.toFixed(2))),
+            borderColor: "#22d3ee",
+            backgroundColor: "rgba(34,211,238,0.12)",
+            fill: true,
+            tension: 0.25,
+            pointRadius: 3
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(51,65,85,0.25)" } },
+            y: { beginAtZero: true, ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(51,65,85,0.35)" } }
+          }
+        }
+      });
+    }
+
+    function render() {
+      const h = calcEntropy(probs);
+      const maxP = Math.max(...probs);
+      document.getElementById("kpiStep").innerHTML = `${Math.min(history.length + (gameOver ? 0 : 1), 21)} <span class="text-xs text-slate-500">/ 21</span>`;
+      document.getElementById("kpiEntropy").innerHTML = `${h.toFixed(2)} <span class="text-xs text-slate-500">bits</span>`;
+      document.getElementById("kpiConf").textContent = `${Math.round(maxP * 100)}%`;
+
+      document.getElementById("undoBtn").disabled = history.length === 0;
+      const histEl = document.getElementById("historyList");
+      if (history.length === 0) {
+        histEl.innerHTML = `<p class="text-slate-500">Pick a word in your head and answer the first question to watch the Bayesian distribution collapse.</p>`;
+      } else {
+        const labels = { yes: "YES", prob_yes: "PROB YES", unknown: "UNSURE", prob_no: "PROB NO", no: "NO" };
+        histEl.innerHTML = history.map((item, i) => `
+          <div class="flex items-center justify-between gap-2 rounded-lg bg-slate-950/60 px-2.5 py-1.5">
+            <span class="truncate"><strong class="font-mono text-slate-500">Q${i + 1}</strong> ${escapeHtml(item.qText)}</span>
+            <span class="shrink-0 font-mono text-[10px] font-bold text-emerald-300">${labels[item.ans]} · ${item.entropyAfter.toFixed(2)}b</span>
+          </div>
+        `).reverse().join("");
+      }
+
+      renderStage();
+      renderRightPanel();
+    }
+
+    // --- Event Wiring ---
+    function showView(view) {
+      document.getElementById("viewGame").classList.toggle("hidden", view !== "game");
+      document.getElementById("viewAlgo").classList.toggle("hidden", view !== "algo");
+    }
+
+    document.getElementById("modeWordsBtn").addEventListener("click", () => {
+      mode = "words";
+      document.getElementById("modeWordsBtn").className = "rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950";
+      document.getElementById("modeCustomerBtn").className = "rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white";
+      showView("game");
+      resetGame();
+    });
+
+    document.getElementById("modeCustomerBtn").addEventListener("click", () => {
+      mode = "customer";
+      document.getElementById("modeCustomerBtn").className = "rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950";
+      document.getElementById("modeWordsBtn").className = "rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white";
+      showView("game");
+      resetGame();
+    });
+
+    document.getElementById("algoBtn").addEventListener("click", () => {
+      const hidden = document.getElementById("viewAlgo").classList.contains("hidden");
+      showView(hidden ? "algo" : "game");
+    });
+
+    document.getElementById("noiseSlider").addEventListener("input", (e) => {
+      eps = Number(e.target.value);
+      document.getElementById("noiseVal").textContent = eps.toFixed(2);
+      recomputeFromHistory();
+      render();
+    });
+
+    document.getElementById("undoBtn").addEventListener("click", () => {
+      if (history.length === 0) return;
+      history.pop();
+      gameOver = false;
+      guessedItem = null;
+      recomputeFromHistory();
+      render();
+    });
+
+    document.getElementById("restartBtn").addEventListener("click", resetGame);
+
+    document.getElementById("tsSnippet").querySelector("code").textContent = TS_CODE;
+    document.getElementById("copyTsBtn").addEventListener("click", () => {
+      const ta = document.createElement("textarea");
+      ta.value = TS_CODE;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Copied TypeScript engine!");
+      } catch (e) {
+        showToast("Copy failed — select manually.");
+      }
+      document.body.removeChild(ta);
+    });
+
+    resetGame();
+  </script>
+</body>
+</html>
