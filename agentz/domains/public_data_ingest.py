@@ -199,6 +199,23 @@ def ingest_dataset(
     return manifest
 
 
+
+class PublicDatasetIngestor:
+    """Adapter used by DiscoveryWorkspace to fetch and persist configured datasets."""
+
+    def __init__(self, config_path: Path, output_dir: Path):
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        self.datasets = {item["id"]: item for item in config["datasets"]}
+        self.output_dir = output_dir
+
+    def read_dataset(self, dataset_id: str) -> dict[str, Any]:
+        if dataset_id not in self.datasets:
+            raise KeyError(f"Unknown configured public dataset: {dataset_id}")
+        manifest = ingest_dataset(self.datasets[dataset_id], output_dir=self.output_dir)
+        payload = json.loads(Path(manifest["snapshot_path"]).read_text(encoding="utf-8"))
+        return {"manifest": manifest, "data": payload}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="config/public_data_sources.json")
