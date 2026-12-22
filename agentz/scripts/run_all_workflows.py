@@ -1,13 +1,14 @@
 import os
-import importlib.util
 import sys
 from pathlib import Path
-from agentz.core.modes import ExecutionContext, Mode
+from agentz.core.modes import Mode
+from agentz.core.runner import execute, load_registry
 
 def run_all_workflows():
     # Adjusted to root directory relative path
     handlers_dir = Path("agentz/workflows/handlers")
     log_file = Path("workflow_execution_summary.log")
+    registry = load_registry()
     
     with open(log_file, "w") as f:
         f.write("Workflow Execution Summary\n")
@@ -22,18 +23,20 @@ def run_all_workflows():
             f.flush()
             
             try:
-                # Dynamic import
-                spec = importlib.util.spec_from_file_location(workflow_id, handler_file)
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-                
-                if hasattr(module, "run"):
-                    ctx = ExecutionContext(mode=Mode.AUTO, workflow_id=workflow_id)
-                    # We assume it runs successfully if it doesn't raise
-                    result = module.run(ctx)
-                    f.write(f"SUCCESS: {result}\n")
+                # Never import and invoke a handler directly. Resolve it through
+                # the canonical registry and runner so the shared SI boundary
+                # can authorize or HOLD the dispatch.
+                workflow = registry.get(workflow_id)
+                if workflow is None:
+                    f.write("BLOCKED: no canonical registry entry; SI dispatch not attempted\n")
+                    continue
+                result = execute(workflow, Mode.AUTO, verbose=False)
+                if result.status == "blocked":
+                    f.write(f"BLOCKED: {result.notes}\n")
+                elif result.status == "ok":
+                    f.write(f"SUCCESS: {result.notes}\n")
                 else:
-                    f.write("SKIPPED: No run() function\n")
+                    f.write(f"{result.status.upper()}: {result.notes or result.error or ''}\n")
             
             except Exception as e:
                 f.write(f"FAILED: {e}\n")
