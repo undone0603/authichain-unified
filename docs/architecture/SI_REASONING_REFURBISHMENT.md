@@ -4,7 +4,7 @@
 
 Refurbish the AgentZ reasoning path as a planning capability under the shared AuthiChain SI kernel. The language model is an untrusted proposal generator. It is not an authority, evidence issuer, evidence appraiser, or execution broker.
 
-This is an additive first slice. It does not claim that all legacy AgentZ workflows or the Launch Governor have been migrated to the shared kernel.
+This is an additive SI reasoning and broker-integration slice. Legacy runner and Governor entry points now route through the broker in source, but remain fail-closed until authority keys, database migration, appraisal authority, and per-workflow classifications are provisioned.
 
 ## Architecture and separation of duties
 
@@ -28,13 +28,13 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 ## Legacy execution containment
 
 - `agentz/core/runner.py::execute` returns `blocked` for every non-dry-run invocation before credential checks, context fetchers, handler imports, or handler execution. This is the common choke point for the direct workflow API, Architect plan dispatch, and Governor child-workflow dispatch.
-- `LaunchGovernor.run_cycle` independently returns a `GovernorCycle` with an explicit SI broker HOLD for non-dry-run direct calls. This closes the direct API/CLI/registered-handler route that does not enter `runner.execute` first.
+- `LaunchGovernor.run_cycle` wraps the full live cycle in `ExecutionBroker` and requires a separately signed cycle envelope plus separately signed child workflow envelopes. Direct calls without these envelopes return HOLD.
 - `ArchitectAgent.execute_plan` and `ArchitectAgent.run_cycle` inherit these protections through the runner and Governor respectively.
 - `agentz/scripts/run_all_workflows.py` no longer imports handler files and calls `module.run(ctx)` directly; it enumerates the canonical workflow registry and calls `runner.execute()`.
 - `agentz.workflows.runner` no longer imports or invokes handlers directly; registered dry-runs and live requests are routed through `agentz.core.runner.execute()`, and unregistered handlers are refused in every mode.
-- `ExecutionContext.step(action=...)` and `ExecutionContext.gated_step(...)` reject non-dry-run direct side effects while the broker runtime is absent, providing defense-in-depth for handlers invoked outside the supported runners.
-- These barriers intentionally disable legacy live execution rather than pretend a risk firewall or interactive prompt is equivalent to SI authorization. Re-enable only after a trusted runtime injects authoritative identity/delegation/approval/appraisal verifiers, durable replay storage, owner-issued envelopes, and an audit receipt sink, then route the actual handler callback through `ExecutionBroker`.
-- `agentz/tests/test_si_legacy_dispatch.py` asserts the runner blocks before context fetcher/handler invocation, direct Governor execution returns HOLD without observing or mutating the cycle, and the bulk runner no longer directly invokes handlers. The legacy workflow CLI and direct `ExecutionContext` side-effect helpers are also covered by the existing legacy-runner policy tests.
+- `ExecutionContext.step(action=...)` and `ExecutionContext.gated_step(...)` reject live side effects unless the internal broker capability is present. Internal runner and Governor cores also refuse direct live calls without that capability.
+- Live workflow dispatch additionally requires a reviewed `si_action_class`; every existing workflow defaults to `unclassified` and therefore remains HOLD. The existing deny-only root-owned containment policy remains an additional veto.
+- `agentz/tests/test_si_legacy_dispatch.py` asserts runner pre-dispatch blocking without authority, direct Governor HOLD without an envelope, internal core token enforcement, unclassified workflow HOLD, bulk-runner routing, and direct context-action denial.
 
 ## Gate semantics
 
@@ -46,10 +46,10 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 
 ## Known gaps / production HOLDs
 
-1. The shared SI kernel in PR #2942 remains draft. Its in-memory replay store is test/local only; production requires a durable atomic replay store.
-2. Production principal trust, delegation/revocation, and human-approval callbacks must be connected to authoritative AuthiChain/AVA verifiers. Test lambdas are not production authority.
+1. The shared SI kernel in PR #2942 remains draft. A Supabase unique-key replay adapter and migration are now present in source, but the migration has not been applied or independently verified.
+2. The production runtime now verifies a pinned owner signature, published AgentZ key possession, owner-signed delegation scope, append-only revocation state, scoped owner approval, and an independently pinned appraisal signature. Its required keys and service-role DB binding are not configured in the current AgentZ Worker, so no live authorization is possible.
 3. AuthiChain's independent appraisal service and authoritative evidence store are not connected by this PR. The evidence inventory validator checks field shape, evidence class/type, timestamp format, and digest syntax; it does not fetch artifacts, recompute their hashes, validate signatures, or prove truth.
-4. Legacy live dispatch is now fail-closed at both `agentz.core.runner.execute()` and direct `LaunchGovernor.run_cycle()` entry points. This prevents context fetchers, workflow handlers, and Governor cycles from executing through the old path while no authoritative SI broker runtime is configured. It is a containment barrier, not a completed broker migration: the legacy paths do not yet submit owner-issued envelopes to `ExecutionBroker`. Dry-run/observation remains available. Every additional direct side-effect entry point must still be inventoried and covered by tests before claiming system-wide conformance.
+4. Legacy live dispatch now submits owner-issued envelopes to `ExecutionBroker` in source. It remains HOLD until the runtime configuration, migration, appraiser authority, root-owned containment policy, and workflow action classifications are available. Dry-run remains available. Additional direct handler entry points still require inventory and independent review before system-wide conformance.
 5. No local model availability or successful model inference is claimed. The reasoning-model backlog remains blocked until a local model is installed and its health/dry-run are independently observed.
 6. No tests or CI are claimed as passing until they execute on the exact PR head.
 
@@ -71,8 +71,8 @@ For an authorized step, construct `SIExecutionAdapter` with the shared `Executio
 - A local-only model health check and representative SI dry-run produce a schema-valid plan without remote provider calls.
 - Prompt-injection, malformed JSON, hallucinated evidence IDs, malformed hashes/timestamps, unsupported claims, plan mutation, expired/revoked delegation, unauthorized redelegation, wrong audience/actor, wrong target/mode, over-budget, replay, missing/mismatched request digest, missing approval, dependency-receipt forgery, missing independent appraisal, and broker bypass tests all deny or HOLD.
 - Evidence artifacts are fetched and hashed by trusted code; AuthiChain independently appraises them.
-- Production broker integrations use durable replay protection and authoritative identity/delegation/approval verifiers.
-- Legacy workflow paths are either migrated to the broker or remain explicitly non-SI / disabled for the relevant consequence classes.
+- Production broker adapters and migration are implemented in source; production use remains HOLD until migration, trust-root provisioning, and exact-head verification.
+- Legacy workflow paths are broker-wrapped in source; unclassified workflows remain explicitly disabled.
 - No self-certification, fabricated external acceptance, settlement, delivery, or runtime success.
 
 No production enablement, deployment, paid model use, external outreach, or change to protected release gates is authorized by this implementation.
