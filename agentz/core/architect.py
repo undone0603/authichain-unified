@@ -543,6 +543,8 @@ class ArchitectAgent:
         goal: str = "Assess fleet health, fix failing workflows, and run priority jobs.",
         mode: Mode = Mode.AUTO,
         verbose: bool = True,
+        si_task_envelopes: dict[str, dict[str, Any]] | None = None,
+        si_cycle_envelope: dict[str, Any] | None = None,
     ) -> CycleReport:
         """
         Execute one architect cycle.
@@ -557,6 +559,8 @@ class ArchitectAgent:
         governor = LaunchGovernor(
             mode=mode,
             audit_log_path=self.audit_log_path,
+            si_task_envelopes=si_task_envelopes,
+            si_cycle_envelope=si_cycle_envelope,
         )
 
         if verbose:
