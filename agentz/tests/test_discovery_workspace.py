@@ -78,3 +78,24 @@ def test_unknown_dataset_rejected(workspace):
 def test_no_a2a_task_submission_or_mcp_tool_call_surface(workspace):
     assert not hasattr(workspace, "submit_a2a_task")
     assert not hasattr(workspace, "call_mcp_tool")
+
+
+def test_dataset_config_url_is_checked_and_attached_to_evidence(workspace):
+    workspace.datasets = {
+        "public": {
+            "url": "https://data.example.gov/api",
+            "license": "CC0-1.0",
+            "provenance": "publisher catalog",
+        }
+    }
+    workspace.inspect_public_dataset({}, "public")
+    evidence = workspace.broker.calls[0]["evidence"]
+    assert evidence[0]["source_url"] == "https://data.example.gov/api"
+    assert evidence[0]["license"] == "CC0-1.0"
+
+
+def test_dataset_config_url_rejects_unapproved_host(workspace):
+    workspace.datasets = {"public": {"url": "https://evil.example/api"}}
+    with pytest.raises(ValueError):
+        workspace.inspect_public_dataset({}, "public")
+    assert workspace.broker.calls == []
