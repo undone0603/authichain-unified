@@ -76,3 +76,33 @@ For an authorized step, construct `SIExecutionAdapter` with the shared `Executio
 - No self-certification, fabricated external acceptance, settlement, delivery, or runtime success.
 
 No production enablement, deployment, paid model use, external outreach, or change to protected release gates is authorized by this implementation.
+
+## Authoritative runtime wiring
+
+The source branch now includes a production runtime composition in `agentz/core/si_runtime.py`:
+
+- Owner authorization is an Ed25519 signature over the complete canonical task envelope (excluding only the signature object). The owner public key, key ID, issuer, and principal subject are pinned through explicit `SI_OWNER_*` configuration. The private signing key stays with the owner; `sign_task_envelope()` signs locally.
+- Agent identity is bound to the published AgentZ DID and local key-possession check. The runtime refuses if the private key at `AGENTZ_KEY_DIR/agentz.ed25519.pem` does not prove the published `did:key`.
+- Delegation scope and expiry are checked by the kernel. Revocation is checked against the append-only `public.si_delegation_revocations` table. `record_delegation_revocation()` accepts only a valid owner-signed revocation event.
+- Human approval is carried inside the owner-signed envelope; the approval reference and scope must match the exact action.
+- Consequential actions require a separate Ed25519 appraisal signature under domain `authichain-si-appraisal/1`, bound to task ID, operation, target, mode, request digest, timestamp, and non-empty evidence references. The appraiser key must be cryptographically distinct from both owner and AgentZ keys. Missing appraiser identity/key or invalid appraisal is a HOLD.
+- `public.si_task_nonces` provides atomic cross-process replay consumption through a unique Postgres primary key. The existing `public.agent_action_receipts` hash-chain trigger is the authoritative receipt sink.
+- `runner.execute()` wraps live handler invocation in `ExecutionBroker`; the internal core refuses direct live calls without the broker capability. `ExecutionContext.step/gated_step` accept live actions only when the broker capability is present.
+- `LaunchGovernor.run_cycle()` wraps its complete live cycle in the broker and requires a separate signed envelope for each child workflow. Its internal core also refuses direct live calls. Architect and API routes pass the envelope(s) through; CLI/bulk callers without envelopes remain HOLD.
+- Every workflow defaults to `si_action_class="unclassified"`. Live execution requires a reviewed classification (`read_only`, `mutation`, `external`, or `payment`) and an exact permitted action in the signed envelope. Payment-class workflows require an explicit positive estimated cost and `payment_authorized=true`.
+
+### Required configuration and remaining deployment gates
+
+The runtime is wired in source but is not active in production. The current Cloudflare Worker settings read for `authichain-agentz` exposed `AGENT_SECRET`, `AGENTZ`, and `SUPABASE_URL`; they did not expose the Supabase service-role key, owner trust-root bindings, appraisal trust-root bindings, or `AGENTZ_KEY_DIR`. The AgentZ container image contains the public identity roster but does not include the private AgentZ key. Therefore the production runtime factory must currently fail closed.
+
+The new migration `supabase/migrations/20261222143000_si_authority_runtime.sql` creates the append-only delegation-revocation and replay tables. It has **not** been applied. The existing hash-chained `agent_action_receipts` table is reused; no production database write was made in this work.
+
+The runtime will not authorize consequential actions until all of the following are true:
+1. The migration is applied to the correct AuthiChain Supabase project and the service-role-only ACLs are independently verified.
+2. The owner public key, issuer, key ID, and subject are pinned in protected Worker/container configuration, and a real owner-signed task envelope is supplied.
+3. AgentZ's private key is mounted read-only at the configured `AGENTZ_KEY_DIR` and possession matches the published DID.
+4. A separate AuthiChain appraisal service/key is provisioned and independently controlled; it must not reuse the owner or AgentZ key.
+5. Each workflow that may run live is reviewed and assigned an explicit `si_action_class`; the existing deny-only root-owned containment policy must also admit it.
+6. Exact-head tests pass and an independent reviewer verifies the database replay and receipt behavior.
+
+No key values were added to the repository, no secrets were configured, no migration was applied, and no deployment or live workflow was run. The dedicated Cloudflare `authichain-si` D1 database was inspected read-only and is not currently the authority store used by this runtime; the runtime uses the existing Supabase receipt chain plus the new Supabase authority tables.
