@@ -373,10 +373,10 @@ def execute(
     )
     from agentz.core.si_runtime import (
         SIProductionRuntimeUnavailable,
-        build_production_runtime,
+        get_production_runtime,
     )
     try:
-        runtime = build_production_runtime()
+        runtime = get_production_runtime()
         request_payload = {
             "workflow_id": wf.id,
             "handler": wf.handler,
@@ -386,8 +386,10 @@ def execute(
         request_digest = sha256_digest(request_payload)
         approval = task_envelope.get("human_approval", {})
         def dispatch():
+            # The signed owner envelope is the human approval. Avoid a
+            # second terminal prompt inside a non-interactive API/container.
             return asdict(_execute_core(
-                wf, mode, verbose=verbose, audit_log_path=audit_log_path,
+                wf, Mode.AUTO, verbose=verbose, audit_log_path=audit_log_path,
                 parameters=handler_parameters,
                 _si_broker_token=_BROKER_EXECUTION_TOKEN,
             ))
