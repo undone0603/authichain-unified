@@ -236,7 +236,7 @@ class PolicyEvaluator:
                 reasons.append("operation, target, and mode are not explicitly permitted")
             if mode in {"write", "execute"} or payment_action:
                 guard_digest = task.get("replay_guard", {}).get("request_digest")
-                if not request_digest or not REQUEST_DIGEST_RE.fullmatch(request_digest):
+                if not isinstance(request_digest, str) or not REQUEST_DIGEST_RE.fullmatch(request_digest):
                     reasons.append("high-consequence action requires a canonical request SHA-256 digest")
                 if not matching or matching[0].get("request_digest") != request_digest:
                     reasons.append("request digest does not match the owner-permitted action")
