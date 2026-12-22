@@ -4,19 +4,17 @@ agentz.workflows.runner
 CLI runner for AgentZ workflow handlers. Invoked by GitHub Actions via:
     python -m agentz.workflows.runner --handler <name> [--mode dry-run|confirm|auto]
 
-Policy (#2289). This entry point fails closed:
+SI boundary:
+- The default mode is ``dry-run``; all registered dispatches go through
+  ``agentz.core.runner.execute()``. This CLI never imports or invokes a handler itself.
+- Unregistered handlers are refused in every mode.
+- Non-dry-run dispatch is held before handler code until the authoritative SI
+  broker runtime (identity, delegation, approval, appraisal, durable replay,
+  owner-issued task envelope, and receipts) is configured.
+- Direct handler actions through ``ExecutionContext.step`` and
+  ``ExecutionContext.gated_step`` are also held outside dry-run.
 
-- The default mode is ``dry-run``. ``auto`` happens only when a caller asks for it,
-  with ``--mode auto`` or ``AGENTZ_MODE=auto``.
-- The handler is looked up in ``agentz/workflows/registry.yaml``. A handler with no
-  registry entry may only run in dry-run.
-- The risk firewall is applied with the registry entry's real ``risk_class``,
-  ``financial_limit_usd`` and ``requires_human_approval``, not placeholder values.
-  ``confirm_before_run`` also promotes AUTO to CONFIRM, as in ``agentz.core.runner``.
-- CONFIRM needs a person at a terminal. Without a TTY the run is refused rather than
-  left to hang or crash on ``input()``.
-
-Exit codes: 0 handler completed, 1 handler or argument error, 2 refused by policy.
+Exit codes: 0 completed/dry-run, 1 handler or argument error, 2 refused by SI/policy.
 """
 from __future__ import annotations
 
