@@ -6,7 +6,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.exceptions import InvalidSignature
 
 from agentz.core.si_kernel import canonical_json
 from agentz.core.si_runtime import (
@@ -76,7 +75,7 @@ def test_supabase_replay_store_uses_atomic_unique_insert():
             return FakeTable(self.seen)
 
     store = SupabaseReplayStore(FakeClient())
-    key = "task:one:delegation:one:nonce:one"
+    key = '{"jti":"delegation:one","nonce":"nonce:one","task_id":"task:one"}'
     assert store.consume(key) is True
     assert store.consume(key) is False
 
