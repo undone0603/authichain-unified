@@ -18,7 +18,7 @@ from typing import Any, Callable, Protocol
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-SCHEMA_PATH = Path(__file__).resolve().parents[2] / "docs" / "architecture" / "SI_TASK_ENVELOPE.schema.json"
+SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "si-task-envelope.v1.schema.json"
 HIGH_CONSEQUENCE = {
     "external_message", "public_post", "form_submission", "purchase", "payment",
     "contract", "production_deployment", "data_mutation", "rights_affecting_decision",
