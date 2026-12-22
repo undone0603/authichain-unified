@@ -78,6 +78,11 @@ async function signJws(payload: Record<string, unknown>, env: Env): Promise<stri
 function validIssuedTime(value: unknown, now: number): boolean {
   if (typeof value !== "string") return false;
   const t = Date.parse(value);
+  return Number.isFinite(t) && t <= now + MAX_CLOCK_SKEW_MS && t > now - 30 * 86_400_000;
+}
+function validRecentIssuedTime(value: unknown, now: number): boolean {
+  if (typeof value !== "string") return false;
+  const t = Date.parse(value);
   return Number.isFinite(t) && t <= now + MAX_CLOCK_SKEW_MS && t > now - 86_400_000;
 }
 function validFutureTime(value: unknown, now: number, maxFutureMs = 30 * 86_400_000): boolean {
@@ -117,17 +122,24 @@ async function authorize(request: Request, env: Env): Promise<Response> {
     agentRequest = await verifyJws(agent_request_jws, String(attestation.public_key_ed25519_b64 || ""), "JWT");
   } catch { return fail("SIGNATURE_OR_ATTESTATION_INVALID"); }
   const now = Date.now();
+  if (envelope.schema_version !== "1.0.0" || typeof envelope.objective !== "string" ||
+      typeof envelope.domain !== "string" || !Array.isArray(envelope.permitted_actions) ||
+      envelope.permitted_actions.length < 1 || envelope.permitted_actions.length > 100 ||
+      !envelope.requesting_principal?.subject || !envelope.executing_agent?.subject ||
+      !Number.isFinite(envelope.spend_limit_usd) || envelope.spend_limit_usd < 0 ||
+      typeof envelope.payment_authorized !== "boolean" ||
+      !envelope.human_approval || typeof envelope.human_approval.required !== "boolean") return fail("TASK_ENVELOPE_SCHEMA_INVALID");
   const taskId = String(envelope.task_id || "");
   const taskJti = String(envelope.replay_guard?.jti || "");
   const requestJti = String(agentRequest.jti || "");
   if (!taskId || !taskJti || !requestJti || envelope.replay_guard?.single_use !== true ||
       !validIssuedTime(envelope.issued_at, now) || !validFutureTime(envelope.expires_at, now)) return fail("TASK_TIME_OR_ID_INVALID");
-  if (attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
+  if (typeof attestation.jti !== "string" || !attestation.jti || attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
       !validNotBeforeEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
-  if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.aud !== envelope.executing_agent?.audience ||
+  if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.grant_jti !== taskJti || agentRequest.aud !== envelope.executing_agent?.audience ||
       !validIssuedEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now || agentRequest.exp * 1000 > now + 300_000) return fail("AGENT_REQUEST_BINDING_INVALID");
   if (await isRevoked(env.SI_DB, taskJti) || await isRevoked(env.SI_DB, String(attestation.jti || "")) || await isRevoked(env.SI_DB, requestJti)) return fail("AUTHORITY_REVOKED");
-  if (agentRequest.operation !== operation || agentRequest.target !== target || agentRequest.mode !== mode) return fail("SIGNED_ACTION_MISMATCH");
+  if (typeof agentRequest.jti !== "string" || !agentRequest.jti || agentRequest.operation !== operation || agentRequest.target !== target || agentRequest.mode !== mode) return fail("SIGNED_ACTION_MISMATCH");
   const actionScope = operation + "|" + target + "|" + mode;
   if (!Array.isArray(attestation.scopes) || !attestation.scopes.includes(actionScope)) return fail("AGENT_CAPABILITY_SCOPE_DENIED");
   if (typeof agentRequest.plan_digest !== "string" || !/^sha256:[a-f0-9]{64}$/i.test(agentRequest.plan_digest)) return fail("PLAN_DIGEST_REQUIRED");
@@ -163,7 +175,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
       if (approval.iss !== "authichain-owner" || approval.task_id !== taskId || approval.action_digest !== actionDigest ||
           !Array.isArray(envelope.human_approval?.approval_scope) ||
           !envelope.human_approval.approval_scope.includes(requiredApprovalScope) ||
-          !validIssuedTime(approval.issued_at, now) ||
+          !validRecentIssuedTime(approval.issued_at, now) ||
           !validFutureTime(approval.expires_at, now, 86_400_000) ||
           !Array.isArray(approval.scopes) || !approval.scopes.includes(paymentAction ? "payment" : mode === "write" ? "data_mutation" : "other") ||
           await isRevoked(env.SI_DB, String(approval.jti || ""))) return fail("OWNER_APPROVAL_INVALID");
@@ -183,7 +195,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
           appraisal.evidence_digest !== evidenceDigest || appraisal.verdict !== "ALLOW" ||
           !Array.isArray(appraisal.verified_dependency_step_ids) ||
           dependencies.some((id: string) => !appraisal.verified_dependency_step_ids.includes(id)) ||
-          !validIssuedTime(appraisal.issued_at, now) || !validFutureTime(appraisal.expires_at, now, 900_000) || await isRevoked(env.SI_DB, String(appraisal.jti || ""))) return fail("AUTHICHAIN_APPRAISAL_INVALID");
+          !validRecentIssuedTime(appraisal.issued_at, now) || !validFutureTime(appraisal.expires_at, now, 900_000) || await isRevoked(env.SI_DB, String(appraisal.jti || ""))) return fail("AUTHICHAIN_APPRAISAL_INVALID");
     } catch { return fail("AUTHICHAIN_APPRAISAL_SIGNATURE_INVALID"); }
   }
   const consumedAt = new Date(now).toISOString();
