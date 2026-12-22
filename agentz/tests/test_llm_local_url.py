@@ -54,3 +54,22 @@ def test_load_and_unload_post_to_local_model_url(monkeypatch):
         "http://127.0.0.1:5555/api/v1/models/load",
         "http://127.0.0.1:5555/api/v1/models/unload",
     ]
+
+
+def test_si_local_only_provider_list_excludes_all_remote_providers(monkeypatch):
+    monkeypatch.delenv("LOCAL_MODEL_ID_FALLBACK", raising=False)
+    providers = [name for name, _ in LimitProofLLM(local_only=True).providers]
+    assert providers == ["local-lmstudio", "local-ollama"]
+    assert not any(
+        name in {"groq", "gemini-2.0-flash", "cerebras-llama3.1",
+                 "openrouter-auto", "deepseek-chat", "gpt-4o", "claude-3-5-sonnet"}
+        for name in providers
+    )
+
+
+def test_si_local_only_keeps_optional_local_fallback(monkeypatch):
+    monkeypatch.setenv("LOCAL_MODEL_ID_FALLBACK", "local-backup-model")
+    providers = [name for name, _ in LimitProofLLM(local_only=True).providers]
+    assert providers == [
+        "local-lmstudio", "local-lmstudio-fallback", "local-ollama"
+    ]
