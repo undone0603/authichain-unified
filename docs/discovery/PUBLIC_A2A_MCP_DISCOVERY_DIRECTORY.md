@@ -119,3 +119,15 @@ Allowed aggregate labels: `UNVERIFIED_LEAD`, `PUBLISHED`, `REACHABLE`, `SCHEMA_V
 ## Next engineering step
 
 Implement a scheduled, rate-limited collector that ingests these public catalogs and domain manifests into append-only observations. Each observation should carry the raw response hash, source URL, fetched-at timestamp, redirect chain, schema version, and verifier version. Do not connect collector results directly to execution authorization.
+
+
+## Live public spot checks (2026-12-22)
+
+These are narrow GET observations through the available public web retrieval client—not a full crawler or protocol conformance run.
+
+- **A2A Cards Directory:** the public directory page was fetched and reported 387 public Agent Cards. The count is volatile. Individual card endpoints, the linked JSON catalog, endpoint ownership and A2A handshakes were not checked.
+- **Ora ARD manifest:** `https://ora.ai/.well-known/ard.json` was fetched successfully. Its manifest advertises two MCP Server Card URLs, an A2A Agent Card URL, an ARD registry, and an OpenAPI document. The referenced cards were not fetched, and no MCP/A2A handshake or tool call was performed.
+- **Nevermined ARD manifest:** `https://api.live.nevermined.app/.well-known/ard.json` was fetched successfully and declares ARD v1.0. It contains many heterogeneous agent/service entries. Some entries expose price/settlement metadata; no paid endpoint was invoked. A media-type label alone is not accepted as proof of an A2A card or working A2A transport.
+- **Cisco AI Catalog manifest:** the retrieval client could not access the URL during this check. This is not a finding that the endpoint is offline or absent.
+
+The machine-readable observations are appended to `public-discovery-sources.json`. Each is timestamped and records what was *not* tested. Do not promote a manifest reference to `REACHABLE`, `SCHEMA_VALID`, `IDENTITY_BOUND`, or `HANDSHAKE_ONLY` without the corresponding evidence.
