@@ -23,6 +23,9 @@
   //   SUPABASE_URL                 — get("supabase_url")
   //   SUPABASE_SERVICE_KEY         — alias accepted by this Worker
   //   SUPABASE_SERVICE_ROLE_KEY    — get("supabase_service_key")
+  //   AGENTZ_KEY_DIR               — mounted read-only directory containing the published AgentZ key
+  //   SI_OWNER_SUBJECT / SI_OWNER_ISSUER / SI_OWNER_KEY_ID / SI_OWNER_PUBLIC_KEY
+  //   SI_APPRAISAL_PUBLIC_KEY / SI_APPRAISAL_KEY_ID / SI_APPRAISER_SUBJECT
   //
   // Keep Cloudflare Access on agentz.authichain.com (do not bypass).
   // Do not invent OPENCLAW_GATEWAY_URL here; that stays owner-set on claw.
