@@ -17,6 +17,13 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SI_OWNER_SUBJECT?: string;
+  SI_OWNER_ISSUER?: string;
+  SI_OWNER_KEY_ID?: string;
+  SI_OWNER_PUBLIC_KEY?: string;
+  SI_APPRAISAL_PUBLIC_KEY?: string;
+  SI_APPRAISAL_KEY_ID?: string;
+  SI_APPRAISER_SUBJECT?: string;
 }
 
 export class AgentZContainer extends Container<Env> {
