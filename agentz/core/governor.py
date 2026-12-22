@@ -166,7 +166,7 @@ class LaunchGovernor:
             return held("owner-signed cycle envelope required; no Governor observation or execution occurred")
 
         try:
-            from agentz.core.si_kernel import AuthorizationDenied, sha256_digest
+            from agentz.core.si_kernel import AuthorizationDenied, _BROKER_EXECUTION_TOKEN, sha256_digest
             from agentz.core.si_runtime import SIProductionRuntimeUnavailable, get_production_runtime
 
             runtime = get_production_runtime()
@@ -188,7 +188,7 @@ class LaunchGovernor:
                 operation="agentz.launch_governor.cycle",
                 target="launch_governor",
                 mode="execute",
-                action=lambda: asdict(self._run_cycle_core(verbose=verbose)),
+                action=lambda: asdict(self._run_cycle_core(verbose=verbose, _si_broker_token=_BROKER_EXECUTION_TOKEN)),
                 estimated_cost_usd=0.0,
                 approval_reference=approval.get("approval_reference"),
                 request_digest=request_digest,
@@ -205,13 +205,21 @@ class LaunchGovernor:
         except Exception as exc:
             return held(f"brokered Governor cycle failed: {type(exc).__name__}")
 
-    def _run_cycle_core(self, verbose: bool = True) -> GovernorCycle:
+    def _run_cycle_core(
+        self, verbose: bool = True, _si_broker_token: object | None = None
+    ) -> GovernorCycle:
         """
         Execute one full autonomous loop inside the outer SI broker dispatch:
           OBSERVE → MEASURE → IDENTIFY BOTTLENECK → GENERATE ACTIONS →
           RISK SCORE → EXECUTE SAFE ACTION → VERIFY OUTCOME →
           RECORD RESULT → UPDATE PRIORITIES
         """
+        if self.mode != Mode.DRY_RUN:
+            from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
+            if _si_broker_token is not _BROKER_EXECUTION_TOKEN:
+                raise PermissionError(
+                    "SI broker HOLD: internal Governor core cannot be called directly"
+                )
 
         # Clear the conformance cache so each cycle runs fresh checks
         try:
