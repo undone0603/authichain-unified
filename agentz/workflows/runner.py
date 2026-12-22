@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from agentz.core.modes import Mode, parse_mode
+from agentz.core.modes import parse_mode
 
 POLICY_REFUSED = 2
 _HANDLER_NAME = re.compile(r"^[a-z0-9_]+$")
