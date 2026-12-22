@@ -17,13 +17,13 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 
 ## Implemented in this branch
 
-- `agentz/core/si_reasoner.py`: strict schema parsing, unique step IDs, dependency graph cycle checks, evidence inventory structure checks, rejection of invented evidence references, explicit assumptions/unknowns, and a non-authorizing plan digest.
+- `agentz/core/si_reasoner.py`: strict schema parsing, unique step IDs, dependency graph cycle checks, evidence inventory structure checks, rejection of invented evidence references, per-step evidence-type/minimum-source/freshness checks, independent-source HOLD/INDETERMINATE handling, explicit assumptions/unknowns, and a non-authorizing plan digest.
 - `agentz/schemas/si-reasoning-plan.v1.schema.json`: additional-properties-deny schema. There are no fields for model-granted authorization or model-declared verification.
 - `SIExecutionAdapter`: recomputes the plan digest before dispatch; only dispatches an exact plan step when the supplied SI task envelope permits the exact operation, target, and mode; delegates execution to the shared broker. Dependency steps require an injected authoritative receipt verifier. High/critical or write/execute steps additionally require an injected independent AuthiChain appraisal verifier. Missing verifier means HOLD.
 - Shared kernel hardening: multi-link delegation is denied unless redelegation is explicitly authorized; consequential write/execute/payment actions require one exact permitted action whose request digest matches both the owner-permitted action and the single-use replay guard. The SI adapter canonicalizes the request payload, computes its digest, and passes that canonical payload to the trusted action handler.
 - `ArchitectAgent.generate_si_plan()`: exposes the SI plan path using the existing AgentZ model wrapper, but in strict local-only mode.
 - `LimitProofLLM(local_only=True)`: permits only LM Studio/Ollama loopback endpoints. It excludes Groq, Gemini, Cerebras, OpenRouter, DeepSeek, OpenAI, and Anthropic. A missing local model or timeout returns HOLD; it does not fall back to a paid provider or a deterministic execution plan.
-- Tests cover invented evidence IDs, malformed provenance, missing claims, dependency cycles, model failure, plan mutation/digest mismatch, exact-envelope mismatch, dependency receipt verification, consequential-action appraisal, request-digest mismatch, canonical payload binding, redelegation denial, and local-only provider selection/host restrictions.
+- Tests cover invented evidence IDs, malformed provenance, missing claims, evidence counts/freshness/independence, dependency cycles, model failure, plan mutation/digest mismatch, exact-envelope mismatch, dependency receipt verification, consequential-action appraisal, request-digest mismatch, canonical payload binding, redelegation denial, and local-only provider selection/host restrictions.
 
 ## Gate semantics
 
@@ -37,7 +37,7 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 
 1. The shared SI kernel in PR #2942 remains draft. Its in-memory replay store is test/local only; production requires a durable atomic replay store.
 2. Production principal trust, delegation/revocation, and human-approval callbacks must be connected to authoritative AuthiChain/AVA verifiers. Test lambdas are not production authority.
-3. AuthiChain's independent appraisal service and authoritative evidence store are not connected by this PR. The evidence inventory validator checks field shape and digest syntax; it does not fetch artifacts, recompute their hashes, validate signatures, or prove truth.
+3. AuthiChain's independent appraisal service and authoritative evidence store are not connected by this PR. The evidence inventory validator checks field shape, evidence class/type, timestamp format, and digest syntax; it does not fetch artifacts, recompute their hashes, validate signatures, or prove truth.
 4. The legacy `ArchitectAgent.run_cycle` / `LaunchGovernor` and generic AgentZ workflow runners still have execution paths outside this SI broker. They are not to be described as SI-gated or production-authorized. Migration is a separate task; no claim is made that every AgentZ action is already broker-enforced.
 5. No local model availability or successful model inference is claimed. The reasoning-model backlog remains blocked until a local model is installed and its health/dry-run are independently observed.
 6. No tests or CI are claimed as passing until they execute on the exact PR head.
