@@ -3,6 +3,7 @@
 -- workspace logs, so a missing local file must never mean a $0 spend balance.
 -- Data is written only through service_role-executable SECURITY DEFINER RPCs.
 -- No provider-payment credential, request payload, or personal information is stored.
+-- supabase-grants-exempt: public.agentz_workflow_budget_runs RPC-only table accessed via service_role-executable SECURITY DEFINER functions; direct table grants intentionally prohibited.
 
 CREATE TABLE IF NOT EXISTS public.agentz_workflow_budget_runs (
   run_id uuid PRIMARY KEY,
