@@ -373,12 +373,12 @@ describe("generated SEO money-path CTAs", () => {
     );
   });
 
-  it("links QRON hubs to qron.space/pricing and GovChain hubs to live onboard", () => {
+  it("links QRON hubs to authichain.com/pricing and GovChain hubs to live onboard", () => {
     const qron = getSeoPageBySlug("gs1-digital-link-sunrise-2027");
     const gov = getSeoPageBySlug(
       "product-authentication-for-government-supply-chain"
     );
-    expect(qron?.bodyHtml).toContain('href="https://qron.space/pricing"');
+    expect(qron?.bodyHtml).toContain('href="https://authichain.com/pricing"');
     expect(qron?.bodyHtml).not.toContain("/api/checkout/");
     // govchain.us/pricing 404s; /onboard is the live conversion path
     expect(gov?.bodyHtml).toContain('href="https://govchain.us/onboard"');
@@ -432,7 +432,7 @@ describe("generated SEO money-path CTAs", () => {
     expect(gov?.bodyHtml).not.toContain("/api/checkout/");
 
     const qron = getSeoPageBySlug("ai-qr-code-art-generator");
-    expect(qron?.bodyHtml).toContain('href="https://qron.space/pricing"');
+    expect(qron?.bodyHtml).toContain('href="https://authichain.com/pricing"');
     expect(qron?.bodyHtml).not.toContain("/api/checkout/");
   });
 
