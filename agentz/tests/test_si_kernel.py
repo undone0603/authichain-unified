@@ -41,6 +41,7 @@ def broker(tmp_path):
         "agentz", principal_trusted=lambda identity: True,
         delegation_active=lambda link: True,
         approval_valid=lambda ref, task: ref == "approved-1",
+        appraisal_valid=lambda task, operation, target, mode, digest: True,
     )
     return ExecutionBroker(evaluator, InMemoryReplayStore(), AuditRecorder(tmp_path / "audit.jsonl"))
 
