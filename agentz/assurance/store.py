@@ -441,8 +441,15 @@ class AssuranceStore:
             ), None)
             if not nomination:
                 raise KeyError("role nomination not found")
-            for field in ("role", "principal_did", "scope_id", "scope_version"):
-                if statement[field] != nomination[field]:
+            for field in (
+                "role",
+                "principal_did",
+                "scope_id",
+                "scope_version",
+                "conflict_declaration",
+                "competence_reference",
+            ):
+                if statement.get(field, "") != nomination.get(field, ""):
                     raise ValueError(f"role acceptance {field} does not match nomination")
             if any(
                 e["event_type"] == "role.accepted"
