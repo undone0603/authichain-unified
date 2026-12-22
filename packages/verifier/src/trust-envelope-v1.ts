@@ -80,7 +80,11 @@ function nonempty(value: unknown): value is string {
 /** RFC 8785-compatible JSON serialization for the JSON value domain. */
 export function canonicalizeTrustJson(value: unknown): string {
   const encode = (item: unknown): string => {
-    if (item === null || typeof item === "boolean") return JSON.stringify(item);
+    if (item === null || typeof item === "boolean") {
+      const encoded = JSON.stringify(item);
+      if (typeof encoded !== "string") fail("JCS primitive serialization failed");
+      return encoded;
+    }
     if (typeof item === "string") {
       for (let i = 0; i < item.length; i++) {
         const c = item.charCodeAt(i);
