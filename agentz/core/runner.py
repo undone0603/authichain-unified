@@ -11,7 +11,7 @@ import json
 import sys
 import time
 import traceback
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -366,17 +366,16 @@ def execute(
     if not isinstance(task_envelope, dict):
         return held("owner-signed task envelope is required; no legacy dispatch occurred")
 
+    from agentz.core.si_kernel import (
+        _BROKER_EXECUTION_TOKEN,
+        AuthorizationDenied,
+        sha256_digest,
+    )
+    from agentz.core.si_runtime import (
+        SIProductionRuntimeUnavailable,
+        build_production_runtime,
+    )
     try:
-        from agentz.core.si_kernel import (
-            _BROKER_EXECUTION_TOKEN,
-            AuthorizationDenied,
-            sha256_digest,
-        )
-        from agentz.core.si_runtime import (
-            SIProductionRuntimeUnavailable,
-            build_production_runtime,
-        )
-
         runtime = build_production_runtime()
         request_payload = {
             "workflow_id": wf.id,
@@ -386,16 +385,19 @@ def execute(
         }
         request_digest = sha256_digest(request_payload)
         approval = task_envelope.get("human_approval", {})
-        result, decision, receipt = runtime.execute(
+        def dispatch():
+            return asdict(_execute_core(
+                wf, mode, verbose=verbose, audit_log_path=audit_log_path,
+                parameters=handler_parameters,
+                _si_broker_token=_BROKER_EXECUTION_TOKEN,
+            ))
+
+        result_data, decision, receipt = runtime.execute(
             task_envelope,
             operation="agentz.workflow.execute",
             target=wf.id,
             mode="execute",
-            action=lambda: _execute_core(
-                wf, mode, verbose=verbose, audit_log_path=audit_log_path,
-                parameters=handler_parameters,
-                _si_broker_token=_BROKER_EXECUTION_TOKEN,
-            ),
+            action=dispatch,
             estimated_cost_usd=float(getattr(wf, "financial_limit_usd", 0.0) or 0.0),
             approval_reference=approval.get("approval_reference"),
             request_digest=request_digest,
@@ -406,7 +408,7 @@ def execute(
                 "risk_class": getattr(wf, "risk_class", "unknown"),
             }],
         )
-        return result
+        return RunResult(**result_data)
     except AuthorizationDenied as exc:
         return held("; ".join(exc.decision.reasons))
     except SIProductionRuntimeUnavailable as exc:
