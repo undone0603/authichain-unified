@@ -4,6 +4,8 @@
 create table if not exists public.si_delegation_revocations (
   delegation_jti text primary key,
   owner_subject text not null,
+  owner_key_id text not null,
+  owner_signature text not null,
   revoked_at timestamptz not null default now(),
   reason text not null,
   revocation_digest text not null,
