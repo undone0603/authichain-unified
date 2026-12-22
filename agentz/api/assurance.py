@@ -174,6 +174,22 @@ def assign_assurance_role(case_id: str, request: AssignmentRequest):
         _raise(exc)
 
 
+# External role acceptance proves that the nominated principal controls
+# the assigned did:key and has accepted the exact case scope. It does not
+# establish competence or impartiality.
+@router.post("/assignments/acceptances", status_code=status.HTTP_202_ACCEPTED)
+def accept_assurance_role(request: SignedMessageRequest):
+    if os.environ.get("AGENTZ_ASSURANCE_PUBLIC_INTAKE_ENABLED", "").lower() != "true":
+        raise HTTPException(status_code=503, detail="public assurance intake is disabled pending abuse controls")
+    try:
+        return _store().accept_role_assignment(
+            statement=request.statement,
+            signature=request.signature,
+        )
+    except Exception as exc:
+        _raise(exc)
+
+
 # Challenge intake and appeal decisions authenticate the submitter's own
 # Ed25519 did:key signature rather than accepting an AuthiChain/AgentZ token.
 # This permits external challenges without granting the submitter runtime access.
