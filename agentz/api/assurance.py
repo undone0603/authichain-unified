@@ -97,6 +97,7 @@ def assurance_status():
             "issuer_did_web": store.signer.did_web,
             "key_possession": "proven_by_matching_private_key",
             "authichain_key_separation": store.signer.did_key != authichain_issuer_did_key(),
+            "control_separation": "not_established_common_operator_disclosed",
             "event_chain": chain,
             "certification_authority": False,
             "accredited": False,
