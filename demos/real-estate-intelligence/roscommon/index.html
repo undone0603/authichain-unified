@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A no-cost, evidence-led public real-estate intelligence demonstration for downtown Roscommon, Michigan.">
+<title>AuthiChain | Real Estate Intelligence Workspace</title>
+<style>
+:root{color-scheme:light;--ink:#17251f;--muted:#65736b;--paper:#f5f6f1;--card:#fff;--line:#dce3dc;--green:#176b50;--mint:#e7f1eb;--gold:#a86a18;--goldbg:#fbf1df;--blue:#315f87;--bluebg:#eaf1f7;--shadow:0 12px 32px #18291e0d}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+a{color:var(--green);text-decoration-thickness:1px;text-underline-offset:3px}button,select,input{font:inherit}button{cursor:pointer}
+.shell{max-width:1180px;margin:auto;padding:28px 22px 64px}.top{display:flex;justify-content:space-between;gap:24px;align-items:center;margin-bottom:28px}.brand{font-size:13px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--green)}.top small{color:var(--muted)}
+.hero{background:#183c31;color:#fff;border-radius:22px;padding:36px;display:grid;grid-template-columns:1.4fr .8fr;gap:28px;box-shadow:var(--shadow)}
+.eyebrow{font-size:12px;letter-spacing:.13em;text-transform:uppercase;color:#b7d5c4;font-weight:700}.hero h1{font-size:clamp(30px,4vw,48px);line-height:1.05;letter-spacing:-.04em;margin:12px 0 16px;max-width:720px}.hero p{color:#d5e4dc;max-width:690px;margin:0}.hero-panel{align-self:stretch;background:#ffffff12;border:1px solid #ffffff2b;border-radius:16px;padding:20px;display:flex;flex-direction:column;justify-content:space-between}.hero-panel strong{font-size:13px;color:#c2ddcf}.hero-panel .big{font-size:28px;font-weight:750;margin:6px 0}.hero-panel p{font-size:13px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.pill{font-size:12px;border-radius:99px;padding:5px 10px;background:#ffffff18;color:#e8f2ec;border:1px solid #ffffff30}
+.section-head{display:flex;justify-content:space-between;align-items:end;gap:18px;margin:34px 0 14px}.section-head h2{font-size:21px;letter-spacing:-.02em;margin:0}.section-head p{color:var(--muted);font-size:13px;margin:4px 0 0}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow)}.span-8{grid-column:span 8}.span-4{grid-column:span 4}.span-6{grid-column:span 6}.span-12{grid-column:span 12}
+.card h3{font-size:16px;margin:0 0 7px}.muted{color:var(--muted)}.tiny{font-size:12px}.metric{font-size:25px;font-weight:750;letter-spacing:-.03em}.metric-label{font-size:12px;color:var(--muted)}
+.status{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:4px 9px;font-size:11px;font-weight:700;background:var(--mint);color:var(--green)}.status.gold{background:var(--goldbg);color:var(--gold)}.status.blue{background:var(--bluebg);color:var(--blue)}
+.source-list{display:grid;gap:10px}.source{display:grid;grid-template-columns:1fr auto;gap:10px;border-top:1px solid var(--line);padding-top:12px}.source:first-child{border:0;padding-top:0}.source p{font-size:13px;color:var(--muted);margin:4px 0}.source a{font-weight:650}
+.principles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}.principle{background:#f7f9f6;border:1px solid var(--line);border-radius:12px;padding:13px}.principle b{display:block;font-size:13px}.principle span{font-size:12px;color:var(--muted)}
+.scenario-controls{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 16px}.scenario-controls select,.scenario-controls input{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink)}.scenario-controls input{flex:1;min-width:220px}
+.scenario-body{background:#f7f9f6;border:1px solid var(--line);border-radius:13px;padding:16px}.scenario-body h4{margin:0 0 6px}.scenario-body p{margin:0;color:var(--muted);font-size:13px}.checks{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-top:13px}.check{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px;font-size:12px}.check b{display:block;font-size:12px;margin-bottom:3px}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:14px}.step{border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#fff;font-size:12px;font-weight:650}.arrow{color:#95a39a}
+.callout{border-left:3px solid var(--gold);background:var(--goldbg);padding:13px 15px;border-radius:0 10px 10px 0;font-size:13px;color:#674716;margin-top:14px}
+.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:16px}.btn{border:1px solid var(--line);border-radius:10px;padding:9px 13px;background:#fff;color:var(--ink);font-weight:650;font-size:13px}.btn.primary{background:var(--green);border-color:var(--green);color:#fff}.btn:hover{filter:brightness(.97)}
+footer{margin-top:28px;border-top:1px solid var(--line);padding-top:18px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+@media(max-width:760px){.hero{grid-template-columns:1fr;padding:25px}.span-8,.span-4,.span-6{grid-column:span 12}.principles{grid-template-columns:1fr}.checks{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}}
+@media print{body{background:#fff}.shell{max-width:none;padding:0}.hero{print-color-adjust:exact}.btn{display:none}.card{box-shadow:none;break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="top"><div><div class="brand">AuthiChain · Public intelligence demo</div><small>Real Estate Intelligence Workspace</small></div><small>Prototype · Read-only · No account required</small></div>
+  <header class="hero">
+    <div>
+      <div class="eyebrow">Downtown Roscommon · Michigan</div>
+      <h1>Make the evidence visible before the decision.</h1>
+      <p>A compact workspace for exploring public planning context, locating authoritative records, comparing early design questions, and keeping unknowns visible. Built as a complimentary demonstration of evidence-linked real-estate intelligence.</p>
+      <div class="pills"><span class="pill">Public sources only</span><span class="pill">$0 spend by default</span><span class="pill">No property-owner data</span><span class="pill">No transaction authority</span></div>
+    </div>
+    <aside class="hero-panel">
+      <div><strong>WORKSPACE STATE</strong><div class="big">Evidence-first</div><p>Four public source pathways identified. Parcel-level facts and current zoning determinations remain unverified until checked against official records.</p></div>
+      <div><span class="status gold">REVIEW REQUIRED · NOT A SITE APPROVAL</span></div>
+    </aside>
+  </header>
+
+  <div class="section-head"><div><h2>Evidence register</h2><p>Source, authority, vintage, and what it can—and cannot—establish.</p></div><span class="status">4 public pathways</span></div>
+  <div class="grid">
+    <section class="card span-8">
+      <h3>Planning and land-use context</h3>
+      <div class="source-list">
+        <article class="source"><div><a href="https://cms9files.revize.com/roscommonmi/Village%20of%20Roscommon%20Master%20Plan%202019.pdf" target="_blank" rel="noopener">Village of Roscommon Master Plan (2019)</a><p>Describes downtown as the Village focal point, with pedestrian-oriented commercial and service uses; includes goals for streetscape, design guidance, and rehabilitation. Policy context—not parcel-specific zoning approval.</p></div><span class="status blue">Policy · 2019</span></article>
+        <article class="source"><div><a href="https://cms9files.revize.com/roscommonmi/Document_Center/Departments_Boards/Building%20%26%20Zoning/Village-of-Roscommon-Zoning-OrdinanceEffective-2-20-20-1.pdf" target="_blank" rel="noopener">Village Zoning Ordinance</a><p>Official regulatory document identified as effective February 20, 2020. Confirm amendments, district mapping, definitions, and parcel applicability with Village staff before relying on it.</p></div><span class="status gold">Regulatory · verify current</span></article>
+        <article class="source"><div><a href="https://cms9files.revize.com/roscommonmi/Guide%20to%20Development%20Final%20%28R01.27.22%29.pdf" target="_blank" rel="noopener">Guide to Development (2022)</a><p>Explains local development review and directs applicants to consult Village staff; complex changes may require Planning Commission site-plan review and approval.</p></div><span class="status blue">Process · 2022</span></article>
+        <article class="source"><div><a href="https://www.roscommoncounty.net/302/Maps" target="_blank" rel="noopener">Roscommon County GIS maps</a><p>Official county entry point for its online map and GIS services. This demo links to the map; it does not ingest, geocode, or assert ownership of individual parcels.</p></div><span class="status gold">Parcel lookup · external</span></article>
+      </div>
+    </section>
+    <aside class="card span-4">
+      <h3>What the evidence says</h3>
+      <div class="metric">2019</div><div class="metric-label">Master Plan vintage</div>
+      <div style="height:12px"></div>
+      <div class="metric">2020</div><div class="metric-label">Zoning ordinance effective date shown in source title</div>
+      <div style="height:12px"></div>
+      <div class="metric">2022</div><div class="metric-label">Development guide vintage</div>
+      <div class="callout"><b>Freshness warning.</b> The linked planning documents are not a live zoning feed. Confirm all amendments and current parcel records before any acquisition, financing, design, or permit decision.</div>
+    </aside>
+  </div>
+
+  <div class="section-head"><div><h2>Scenario workbench</h2><p>Explore questions to ask—not an automated entitlement or investment decision.</p></div><span class="status gold">Concept stage</span></div>
+  <div class="grid">
+    <section class="card span-8">
+      <h3>Choose a planning lens</h3>
+      <div class="scenario-controls">
+        <select id="scenario" aria-label="Select planning lens">
+          <option value="mainstreet">Pedestrian-oriented main street</option>
+          <option value="reuse">Existing-building reuse</option>
+          <option value="publicrealm">Public-realm connection</option>
+        </select>
+        <input id="question" aria-label="Project question" placeholder="Add a project question (optional)">
+      </div>
+      <div class="scenario-body" aria-live="polite">
+        <h4 id="scenario-title">Pedestrian-oriented main street</h4>
+        <p id="scenario-desc">A concept lens for storefront activity, walkability, street trees, seating, wayfinding, and accessible pedestrian routes—consistent with themes in the 2019 Master Plan. It does not establish permitted uses or design compliance.</p>
+        <div class="checks" id="scenario-checks">
+          <div class="check"><b>Verify land use</b>Check the parcel's mapped district, permitted-use table, and current amendments.</div>
+          <div class="check"><b>Verify site access</b>Confirm sidewalk, crossing, driveway, and accessible-route conditions on site.</div>
+          <div class="check"><b>Verify design review</b>Ask whether local design guidance or site-plan review applies.</div>
+          <div class="check"><b>Verify utilities</b>Obtain provider-confirmed water, sewer, electric, and capacity information.</div>
+        </div>
+      </div>
+      <div class="actions"><button class="btn primary" id="export">Export scenario brief (.json)</button><button class="btn" onclick="window.print()">Print workspace</button></div>
+    </section>
+    <aside class="card span-4">
+      <h3>Evidence gaps to close</h3>
+      <div class="source-list">
+        <div class="source"><div><b>Parcel identity and boundary</b><p>Choose a parcel using the official county GIS; record parcel ID and retrieval date.</p></div><span class="status gold">Open</span></div>
+        <div class="source"><div><b>Current zoning</b><p>Confirm the district and all amendments with Village zoning staff.</p></div><span class="status gold">Open</span></div>
+        <div class="source"><div><b>Physical conditions</b><p>Field survey, building condition, access, utilities, wetlands/flood review as relevant.</p></div><span class="status gold">Open</span></div>
+        <div class="source"><div><b>Owner / stakeholder authority</b><p>Obtain consent and approvals directly from authorized parties; none are implied here.</p></div><span class="status gold">Open</span></div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="section-head"><div><h2>Governed workflow</h2><p>The same shared authorization kernel is intended to govern each permitted operation.</p></div><span class="status blue">Architecture preview</span></div>
+  <div class="grid">
+    <section class="card span-12">
+      <div class="principles">
+        <div class="principle"><b>01 · Scope</b><span>Exact dataset, operation, actor, expiry, and output contract.</span></div>
+        <div class="principle"><b>02 · Authorize</b><span>Deny by default; no spend or payment authority in this demo.</span></div>
+        <div class="principle"><b>03 · Execute</b><span>Read-only public-source navigation; no external writes or submissions.</span></div>
+        <div class="principle"><b>04 · Preserve</b><span>Record source, retrieval time, version, digest, and limitations.</span></div>
+        <div class="principle"><b>05 · Appraise</b><span>Keep evidence status separate from a recommendation or decision.</span></div>
+        <div class="principle"><b>06 · Hold</b><span>Unknown zoning, ownership, capacity, or consent remains unresolved.</span></div>
+      </div>
+      <div class="flow"><span class="step">Task envelope</span><span class="arrow">→</span><span class="step">Policy evaluation</span><span class="arrow">→</span><span class="step">Execution boundary</span><span class="arrow">→</span><span class="step">Evidence receipt</span><span class="arrow">→</span><span class="step">Independent appraisal</span></div>
+      <p class="tiny muted" style="margin:14px 0 0">This browser prototype is a presentation layer. It does not claim to invoke the production AgentZ broker, authenticate a user, fetch live parcel geometry, or write an authoritative audit ledger. Those integrations remain gated on the shared SI kernel's production prerequisites.</p>
+    </section>
+  </div>
+
+  <footer><span>AuthiChain · complimentary public-data demonstration · no endorsement implied</span><span>Not legal, engineering, appraisal, brokerage, or investment advice. Verify with the relevant public authority and licensed professionals.</span></footer>
+</div>
+<script>
+const lenses={
+ mainstreet:{title:"Pedestrian-oriented main street",desc:"A concept lens for storefront activity, walkability, street trees, seating, wayfinding, and accessible pedestrian routes—consistent with themes in the 2019 Master Plan. It does not establish permitted uses or design compliance.",checks:[["Verify land use","Check the parcel's mapped district, permitted-use table, and current amendments."],["Verify site access","Confirm sidewalk, crossing, driveway, and accessible-route conditions on site."],["Verify design review","Ask whether local design guidance or site-plan review applies."],["Verify utilities","Obtain provider-confirmed water, sewer, electric, and capacity information."]]},
+ reuse:{title:"Existing-building reuse",desc:"A concept lens for evaluating whether an existing downtown structure could support a new commercial or service use. No building condition, code status, ownership, or use entitlement is asserted.",checks:[["Confirm building record","Verify address, parcel match, year built, additions, and public record discrepancies."],["Inspect condition","Commission qualified structural, environmental, fire/life-safety, and accessibility reviews."],["Check use and occupancy","Confirm permitted use, change-of-use triggers, parking, and current building-code requirements."],["Confirm infrastructure","Verify utility service, capacity, and any required upgrades with providers."]]},
+ publicrealm:{title:"Public-realm connection",desc:"A concept lens for connecting sidewalks, crossings, civic destinations, seating, and wayfinding. Public right-of-way ownership, accessibility, traffic control, and municipal authority must be independently confirmed.",checks:[["Confirm right-of-way","Verify ownership, easements, road jurisdiction, and the actual public/private boundary."],["Assess accessibility","Have qualified reviewers assess routes, grades, crossings, and applicable accessibility standards."],["Coordinate agencies","Identify the road authority, utility owners, Village departments, and required permits."],["Document operations","Clarify maintenance, snow removal, liability, and long-term operating responsibility."]]}
+};
+const selector=document.getElementById("scenario"),title=document.getElementById("scenario-title"),desc=document.getElementById("scenario-desc"),checks=document.getElementById("scenario-checks");
+function render(){const x=lenses[selector.value];title.textContent=x.title;desc.textContent=x.desc;checks.replaceChildren(...x.checks.map(([h,t])=>{const d=document.createElement("div");d.className="check";const b=document.createElement("b");b.textContent=h;d.append(b,document.createTextNode(t));return d;}));}
+selector.addEventListener("change",render);
+document.getElementById("export").addEventListener("click",()=>{const x=lenses[selector.value];const brief={workspace:"AuthiChain Real Estate Intelligence Workspace",area:"Downtown Roscommon, Michigan",generated_at:new Date().toISOString(),mode:"illustrative_concept_only",scenario:{id:selector.value,title:x.title,description:x.desc,project_question:document.getElementById("question").value,verification_questions:x.checks},sources:[{title:"Village of Roscommon Master Plan (2019)",url:"https://cms9files.revize.com/roscommonmi/Village%20of%20Roscommon%20Master%20Plan%202019.pdf",role:"planning_policy_context"},{title:"Village Zoning Ordinance (effective date shown: 2020-02-20)",url:"https://cms9files.revize.com/roscommonmi/Document_Center/Departments_Boards/Building%20%26%20Zoning/Village-of-Roscommon-Zoning-OrdinanceEffective-2-20-20-1.pdf",role:"regulatory_source_to_confirm_current"},{title:"Guide to Development (2022)",url:"https://cms9files.revize.com/roscommonmi/Guide%20to%20Development%20Final%20%28R01.27.22%29.pdf",role:"process_guidance"},{title:"Roscommon County GIS maps",url:"https://www.roscommoncounty.net/302/Maps",role:"official_parcel_map_entry_point"}],limitations:["No parcel has been selected or verified.","No current zoning determination or permit decision is made.","No ownership, consent, utility capacity, cost, valuation, or financing data is asserted.","Scenario is a planning prompt, not a recommendation or entitlement opinion.","This browser prototype does not invoke the production execution broker."]};const blob=new Blob([JSON.stringify(brief,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="authichain-roscommon-scenario-brief.json";a.click();URL.revokeObjectURL(url);});
+</script>
+</body></html>
