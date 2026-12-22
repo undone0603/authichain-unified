@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0.0",
+  "catalog_title": "AuthiChain public-data ingestion seed catalog",
+  "datasets": [
+    {
+      "id": "census_michigan_counties",
+      "title": "Michigan county boundary attributes (TIGERweb Counties layer)",
+      "publisher": "U.S. Census Bureau",
+      "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/1/query?where=STATE%3D%2726%27&outFields=NAME%2CSTATE%2CCOUNTY%2CGEOID&returnGeometry=false&f=json&orderByFields=NAME",
+      "allowed_hosts": ["tigerweb.geo.census.gov"],
+      "license": "U.S. federal government work; public-domain baseline, with source attribution retained",
+      "attribution": "Source: U.S. Census Bureau, TIGERweb States and Counties service. Retrieved data vintage is the service's current layer at fetch time.",
+      "update_frequency": "Census TIGERweb service updates; record each retrieval timestamp and raw-response hash",
+      "expected_top_level_key": "features",
+      "limitations": [
+        "Attributes only; geometry is deliberately excluded from this initial bounded ingestion.",
+        "This is county-level context, not parcel ownership, zoning, valuation, title, or legal boundary certification.",
+        "The service's current layer/vintage may change; retain every content-addressed raw snapshot and retrieval manifest.",
+        "A successful fetch proves this client retrieved the response at the recorded time; it does not independently certify publisher ownership or data accuracy."
+      ]
+    }
+  ]
+}
