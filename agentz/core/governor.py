@@ -136,7 +136,7 @@ class LaunchGovernor:
         self.mode = mode
         self.audit_log_path = audit_log_path
         self.daily_budget = daily_budget
-        self.si_task_envelopes = dict(si_task_envelopes or {})
+        self.si_task_envelopes = dict(si_task_envelopes) if isinstance(si_task_envelopes, dict) else {}
         self.si_cycle_envelope = si_cycle_envelope
         self.supervisor = Supervisor(log_path=audit_log_path)
         self.state_machine = LaunchStateMachine()
@@ -170,8 +170,8 @@ class LaunchGovernor:
             from agentz.core.si_runtime import SIProductionRuntimeUnavailable, get_production_runtime
 
             runtime = get_production_runtime()
-            child_task_ids = {
-                workflow_id: task.get("task_id")
+            child_task_digests = {
+                workflow_id: sha256_digest(task)
                 for workflow_id, task in sorted(self.si_task_envelopes.items())
                 if isinstance(task, dict)
             }
@@ -179,7 +179,7 @@ class LaunchGovernor:
                 "cycle": "launch_governor",
                 "mode": self.mode.value,
                 "daily_budget_usd": self.daily_budget,
-                "child_task_ids": child_task_ids,
+                "child_task_digests": child_task_digests,
             }
             request_digest = sha256_digest(request_payload)
             approval = self.si_cycle_envelope.get("human_approval", {})
@@ -194,7 +194,7 @@ class LaunchGovernor:
                 request_digest=request_digest,
                 evidence=[{
                     "kind": "governor_child_task_envelopes",
-                    "workflow_ids": sorted(child_task_ids),
+                    "workflow_ids": sorted(child_task_digests),
                 }],
             )
             return GovernorCycle(**cycle_data)
