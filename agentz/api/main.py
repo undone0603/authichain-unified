@@ -255,7 +255,10 @@ async def api_run_workflow(
         endpoint="workflow",
     )
     m = parse_mode(resolved)
-    result = execute(wf, m, verbose=False, parameters=body)
+    result = execute(
+        wf, m, verbose=False, parameters=body,
+        task_envelope=body.get("si_task_envelope"),
+    )
     return {
         "workflow_id": result.workflow_id,
         "status": result.status,
@@ -303,7 +306,9 @@ async def api_architect_cycle(
     # (AGENTZ_PLAN_TIMEOUT); keep it off the event loop so /health and other
     # requests are still served meanwhile.
     report = await run_in_threadpool(
-        architect.run_cycle, goal=effective_goal, mode=m, verbose=False
+        architect.run_cycle, goal=effective_goal, mode=m, verbose=False,
+        si_task_envelopes=body.get("si_task_envelopes"),
+        si_cycle_envelope=body.get("si_cycle_envelope")
     )
     return {
         "report": report.to_dict(),
@@ -406,7 +411,12 @@ async def api_governor_cycle(
         if budget is not None
         else body_budget if isinstance(body_budget, (int, float)) else DEFAULT_DAILY_BUDGET_USD
     )
-    governor = LaunchGovernor(mode=parse_mode(resolved), daily_budget=float(daily_budget))
+    governor = LaunchGovernor(
+        mode=parse_mode(resolved),
+        daily_budget=float(daily_budget),
+        si_task_envelopes=body.get("si_task_envelopes"),
+        si_cycle_envelope=body.get("si_cycle_envelope"),
+    )
     cycle = governor.run_cycle(verbose=False)
     return {
         "cycle": cycle.to_dict(),
