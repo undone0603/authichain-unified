@@ -11,7 +11,7 @@ interface Env {
   SI_DB: D1Database;
   SI_SERVICE_TOKEN?: string;
   SI_OWNER_PUBLIC_KEY_ED25519_B64?: string;
-  SI_APPRAISER_PUBLIC_KEY_ED25519_B64?: string;
+  SI_APPRAISER_ATTESTATION_JWS?: string;
   SI_BROKER_SIGNING_PRIVATE_KEY_ED25519_B64?: string;
   SI_BROKER_PUBLIC_KEY_ED25519_B64?: string;
   SI_BROKER_KEY_ID?: string;
@@ -131,7 +131,7 @@ function hasScope(chain: any[], operation: string, target: string, mode: string)
   return chain.length === 1 && Array.isArray(chain[0]?.scope) && chain[0].scope.includes(scope);
 }
 async function authorize(request: Request, env: Env): Promise<Response> {
-  if (!env.SI_OWNER_PUBLIC_KEY_ED25519_B64 || !env.SI_APPRAISER_PUBLIC_KEY_ED25519_B64) return fail("TRUST_ROOTS_NOT_CONFIGURED", 503);
+  if (!env.SI_OWNER_PUBLIC_KEY_ED25519_B64) return fail("OWNER_TRUST_ROOT_NOT_CONFIGURED", 503);
   if (!await ownerKeyMatchesPin(env.SI_OWNER_PUBLIC_KEY_ED25519_B64)) return fail("OWNER_KEY_PIN_MISMATCH", 503);
   const body = await request.json() as Record<string, any>;
   const { owner_envelope_jws, agent_attestation_jws, agent_request_jws, approval_jws, appraisal_jws,
@@ -212,15 +212,29 @@ async function authorize(request: Request, env: Env): Promise<Response> {
     envelope.evidence_requirements.some((item: any) => item?.independent_source_required === true);
   if (["high", "critical"].includes(risk) || ["write", "execute"].includes(mode) ||
       paymentAction || dependencies.length > 0 || independentEvidenceRequired) {
-    if (typeof appraisal_jws !== "string") return fail("AUTHICHAIN_APPRAISAL_REQUIRED");
+    if (typeof appraisal_jws !== "string" || !env.SI_APPRAISER_ATTESTATION_JWS) return fail("AUTHICHAIN_APPRAISAL_REQUIRED");
     try {
-      const appraisal = await verifyJws(appraisal_jws, env.SI_APPRAISER_PUBLIC_KEY_ED25519_B64, "JWT");
+      const appraiserAttestation = await verifyJws(
+        env.SI_APPRAISER_ATTESTATION_JWS, env.SI_OWNER_PUBLIC_KEY_ED25519_B64, "JWT"
+      );
+      if (appraiserAttestation.iss !== "authichain-owner" ||
+          appraiserAttestation.sub !== "authichain-appraiser" ||
+          appraiserAttestation.aud !== "authichain-si-broker" ||
+          !Array.isArray(appraiserAttestation.scopes) ||
+          !appraiserAttestation.scopes.includes("APPRAISE_SI_ACTION") ||
+          typeof appraiserAttestation.jti !== "string" ||
+          !validNotBeforeEpoch(appraiserAttestation.nbf, now) ||
+          typeof appraiserAttestation.exp !== "number" || appraiserAttestation.exp * 1000 <= now ||
+          typeof appraiserAttestation.public_key_ed25519_b64 !== "string" ||
+          await isRevoked(env.SI_DB, appraiserAttestation.jti)) return fail("APPRAISER_ATTESTATION_INVALID");
+      const appraisal = await verifyJws(appraisal_jws, appraiserAttestation.public_key_ed25519_b64, "JWT");
       if (appraisal.iss !== "authichain-appraiser" || appraisal.task_id !== taskId ||
           appraisal.action_digest !== actionDigest || appraisal.plan_digest !== agentRequest.plan_digest ||
           appraisal.evidence_digest !== evidenceDigest || appraisal.verdict !== "ALLOW" ||
           !Array.isArray(appraisal.verified_dependency_step_ids) ||
           dependencies.some((id: string) => !appraisal.verified_dependency_step_ids.includes(id)) ||
-          !validRecentIssuedTime(appraisal.issued_at, now) || !validFutureTime(appraisal.expires_at, now, 900_000) || await isRevoked(env.SI_DB, String(appraisal.jti || ""))) return fail("AUTHICHAIN_APPRAISAL_INVALID");
+          !validRecentIssuedTime(appraisal.issued_at, now) || !validFutureTime(appraisal.expires_at, now, 900_000) ||
+          typeof appraisal.jti !== "string" || await isRevoked(env.SI_DB, appraisal.jti)) return fail("AUTHICHAIN_APPRAISAL_INVALID");
     } catch { return fail("AUTHICHAIN_APPRAISAL_SIGNATURE_INVALID"); }
   }
   const consumedAt = new Date(now).toISOString();
