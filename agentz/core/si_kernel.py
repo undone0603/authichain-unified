@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import threading
 import uuid
@@ -19,12 +20,6 @@ from typing import Any, Callable, Protocol
 from jsonschema import Draft202012Validator, FormatChecker
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "si-task-envelope.v1.schema.json"
-HIGH_CONSEQUENCE = {
-    "external_message", "public_post", "form_submission", "purchase", "payment",
-    "contract", "production_deployment", "data_mutation", "rights_affecting_decision",
-}
-
-
 class EnvelopeError(ValueError):
     pass
 
@@ -207,16 +202,20 @@ class PolicyEvaluator:
                 expected_delegator = link["delegate"]
             if chain and expected_delegator != task["executing_agent"]:
                 reasons.append("delegation chain does not terminate at executing agent")
-            if estimated_cost_usd < 0 or estimated_cost_usd > float(task["spend_limit_usd"]):
-                reasons.append("spend limit exceeded")
-            if payment and (not task["payment_authorized"] or estimated_cost_usd <= 0):
+            payment_action = payment or any(token in operation.lower()
+                for token in ("payment", "charge", "transfer", "purchase", "refund"))
+            if (isinstance(estimated_cost_usd, bool) or not isinstance(estimated_cost_usd, (int, float))
+                    or not math.isfinite(estimated_cost_usd) or estimated_cost_usd < 0
+                    or estimated_cost_usd > float(task["spend_limit_usd"])):
+                reasons.append("spend limit exceeded or cost is invalid")
+            if payment_action and (not task["payment_authorized"] or estimated_cost_usd <= 0):
                 reasons.append("payment not explicitly authorized")
             matching = [a for a in task["permitted_actions"]
                         if a["operation"] == operation and a["target"] == target and a["mode"] == mode]
             if not matching:
                 reasons.append("operation, target, and mode are not explicitly permitted")
             scope = set(task["human_approval"].get("approval_scope", []))
-            required_scope_name = ("payment" if payment else
+            required_scope_name = ("payment" if payment_action else
                 "data_mutation" if mode == "write" else "other" if mode == "execute" else None)
             required = bool(task["human_approval"].get("required")) or required_scope_name is not None
             if required:
