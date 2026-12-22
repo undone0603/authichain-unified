@@ -167,9 +167,9 @@ class LaunchGovernor:
 
         try:
             from agentz.core.si_kernel import AuthorizationDenied, sha256_digest
-            from agentz.core.si_runtime import SIProductionRuntimeUnavailable, build_production_runtime
+            from agentz.core.si_runtime import SIProductionRuntimeUnavailable, get_production_runtime
 
-            runtime = build_production_runtime()
+            runtime = get_production_runtime()
             child_task_ids = {
                 workflow_id: task.get("task_id")
                 for workflow_id, task in sorted(self.si_task_envelopes.items())
