@@ -130,10 +130,14 @@ class LaunchGovernor:
         mode: Mode = Mode.DRY_RUN,
         audit_log_path: Path = DEFAULT_AUDIT_LOG,
         daily_budget: float = DEFAULT_DAILY_BUDGET_USD,
+        si_task_envelopes: dict[str, dict[str, Any]] | None = None,
+        si_cycle_envelope: dict[str, Any] | None = None,
     ):
         self.mode = mode
         self.audit_log_path = audit_log_path
         self.daily_budget = daily_budget
+        self.si_task_envelopes = dict(si_task_envelopes or {})
+        self.si_cycle_envelope = si_cycle_envelope
         self.supervisor = Supervisor(log_path=audit_log_path)
         self.state_machine = LaunchStateMachine()
         self.protocol_guardian = ProtocolGuardian()
@@ -141,33 +145,73 @@ class LaunchGovernor:
     # ── The Autonomous Loop ──────────────────────────────────────────────────
 
     def run_cycle(self, verbose: bool = True) -> GovernorCycle:
+        """Authorize the complete Governor cycle, then broker each child workflow."""
+        if self.mode == Mode.DRY_RUN:
+            return self._run_cycle_core(verbose=verbose)
+
+        now = datetime.now(timezone.utc).isoformat()
+        def held(reason: str) -> GovernorCycle:
+            return GovernorCycle(
+                cycle_id=f"gov-hold-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}",
+                started_at=now,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                stage_before=self.state_machine.current_stage.value,
+                stage_after=self.state_machine.current_stage.value,
+                actions_blocked=[{"workflow_id": "launch_governor", "reason": f"SI broker HOLD: {reason}"}],
+                veto_exercised=True,
+                veto_reason=reason,
+            )
+
+        if not isinstance(self.si_cycle_envelope, dict):
+            return held("owner-signed cycle envelope required; no Governor observation or execution occurred")
+
+        try:
+            from agentz.core.si_kernel import AuthorizationDenied, sha256_digest
+            from agentz.core.si_runtime import SIProductionRuntimeUnavailable, build_production_runtime
+
+            runtime = build_production_runtime()
+            child_task_ids = {
+                workflow_id: task.get("task_id")
+                for workflow_id, task in sorted(self.si_task_envelopes.items())
+                if isinstance(task, dict)
+            }
+            request_payload = {
+                "cycle": "launch_governor",
+                "mode": self.mode.value,
+                "daily_budget_usd": self.daily_budget,
+                "child_task_ids": child_task_ids,
+            }
+            request_digest = sha256_digest(request_payload)
+            approval = self.si_cycle_envelope.get("human_approval", {})
+            cycle_data, _, _ = runtime.execute(
+                self.si_cycle_envelope,
+                operation="agentz.launch_governor.cycle",
+                target="launch_governor",
+                mode="execute",
+                action=lambda: asdict(self._run_cycle_core(verbose=verbose)),
+                estimated_cost_usd=0.0,
+                approval_reference=approval.get("approval_reference"),
+                request_digest=request_digest,
+                evidence=[{
+                    "kind": "governor_child_task_envelopes",
+                    "workflow_ids": sorted(child_task_ids),
+                }],
+            )
+            return GovernorCycle(**cycle_data)
+        except AuthorizationDenied as exc:
+            return held("; ".join(exc.decision.reasons))
+        except SIProductionRuntimeUnavailable as exc:
+            return held(str(exc))
+        except Exception as exc:
+            return held(f"brokered Governor cycle failed: {type(exc).__name__}")
+
+    def _run_cycle_core(self, verbose: bool = True) -> GovernorCycle:
         """
-        Execute one full autonomous loop:
+        Execute one full autonomous loop inside the outer SI broker dispatch:
           OBSERVE → MEASURE → IDENTIFY BOTTLENECK → GENERATE ACTIONS →
           RISK SCORE → EXECUTE SAFE ACTION → VERIFY OUTCOME →
           RECORD RESULT → UPDATE PRIORITIES
         """
-        # Direct API/CLI callers can invoke LaunchGovernor without the
-        # workflow Runner. Keep that legacy entry point fail-closed too.
-        if self.mode != Mode.DRY_RUN:
-            now = datetime.now(timezone.utc).isoformat()
-            cycle_id = f"gov-hold-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}"
-            return GovernorCycle(
-                cycle_id=cycle_id,
-                started_at=now,
-                finished_at=now,
-                stage_before=self.state_machine.current_stage.value,
-                stage_after=self.state_machine.current_stage.value,
-                actions_blocked=[{
-                    "workflow_id": "launch_governor",
-                    "reason": (
-                        "SI broker HOLD: direct LaunchGovernor execution is "
-                        "disabled until an authoritative SI broker runtime is configured"
-                    ),
-                }],
-                veto_exercised=True,
-                veto_reason="legacy execution path has no authoritative SI broker runtime",
-            )
 
         # Clear the conformance cache so each cycle runs fresh checks
         try:
@@ -865,7 +909,13 @@ class LaunchGovernor:
                     "reason": action.get("reason", ""),
                 })
             else:
-                result = execute(wf, effective_mode, verbose=verbose, audit_log_path=self.audit_log_path)
+                result = execute(
+                    wf,
+                    effective_mode,
+                    verbose=verbose,
+                    audit_log_path=self.audit_log_path,
+                    task_envelope=self.si_task_envelopes.get(wf_id),
+                )
                 executed.append({
                     "workflow_id": wf_id,
                     "status": result.status,
