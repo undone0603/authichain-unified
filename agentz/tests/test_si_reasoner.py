@@ -412,6 +412,15 @@ def test_consequential_dispatch_rejects_caller_digest_not_matching_payload(tmp_p
         evidence=[evidence_record()],
     )
     broker, identity, task = make_broker(tmp_path)
+    request_payload = {"record": "actual"}
+    actual_digest = sha256_digest(request_payload)
+    task["permitted_actions"] = [{
+        "operation": "write_public_record",
+        "target": "dataset:counties",
+        "mode": "write",
+        "request_digest": actual_digest,
+    }]
+    task["replay_guard"]["request_digest"] = actual_digest
     adapter = SIExecutionAdapter(
         broker,
         identity,
@@ -423,7 +432,7 @@ def test_consequential_dispatch_rejects_caller_digest_not_matching_payload(tmp_p
             "step.fetch.001",
             task,
             lambda canonical_payload: pytest.fail("must not dispatch"),
-            request_payload={"record": "actual"},
+            request_payload=request_payload,
             request_digest="sha256:" + "f" * 64,
             appraisal_evidence=[{"appraisal": "verified"}],
         )
