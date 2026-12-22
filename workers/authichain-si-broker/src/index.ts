@@ -114,7 +114,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   if (!taskId || !taskJti || !requestJti || envelope.replay_guard?.single_use !== true ||
       !validTime(envelope.issued_at, now) || !validTime(envelope.expires_at, now) ||
       Date.parse(String(envelope.expires_at)) <= now) return fail("TASK_TIME_OR_ID_INVALID");
-  if (attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
+  if (attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
       !validEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
   if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.aud !== envelope.executing_agent?.audience ||
       !validEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now) return fail("AGENT_REQUEST_BINDING_INVALID");
@@ -136,10 +136,11 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   if (envelope.requesting_principal?.audience !== envelope.executing_agent?.audience) return fail("AUDIENCE_MISMATCH");
   if (envelope.requesting_principal?.subject !== envelope.executing_agent?.subject) {
     const chain = envelope.delegation?.chain;
-    if (!Array.isArray(chain) || !hasScope(chain, operation, target, mode) ||
+    if (!Array.isArray(chain) || chain.length !== 1 || !hasScope(chain, operation, target, mode) ||
         chain[0]?.delegator?.subject !== envelope.requesting_principal.subject ||
         chain[0]?.delegate?.subject !== envelope.executing_agent.subject ||
-        Date.parse(String(chain[0]?.expires_at)) <= now) return fail("DELEGATION_INVALID");
+        !validTime(chain[0]?.expires_at, now) || Date.parse(String(chain[0]?.expires_at)) <= now ||
+        await isRevoked(env.SI_DB, String(chain[0]?.jti || ""))) return fail("DELEGATION_INVALID");
   }
   const paymentAction = /payment|charge|transfer|purchase|refund/i.test(operation);
   if (!Number.isFinite(estimated_cost_usd) || estimated_cost_usd < 0 || estimated_cost_usd > Number(envelope.spend_limit_usd)) return fail("SPEND_LIMIT_EXCEEDED");
@@ -149,7 +150,11 @@ async function authorize(request: Request, env: Env): Promise<Response> {
     if (typeof approval_jws !== "string") return fail("OWNER_APPROVAL_REQUIRED");
     try {
       const approval = await verifyJws(approval_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64, "JWT");
-      if (approval.task_id !== taskId || approval.action_digest !== actionDigest || !validTime(approval.issued_at, now) ||
+      const requiredApprovalScope = paymentAction ? "payment" : mode === "write" ? "data_mutation" : "other";
+      if (approval.iss !== "authichain-owner" || approval.task_id !== taskId || approval.action_digest !== actionDigest ||
+          !Array.isArray(envelope.human_approval?.approval_scope) ||
+          !envelope.human_approval.approval_scope.includes(requiredApprovalScope) ||
+          !validTime(approval.issued_at, now) ||
           typeof approval.expires_at !== "string" || Date.parse(approval.expires_at) <= now ||
           !Array.isArray(approval.scopes) || !approval.scopes.includes(paymentAction ? "payment" : mode === "write" ? "data_mutation" : "other") ||
           await isRevoked(env.SI_DB, String(approval.jti || ""))) return fail("OWNER_APPROVAL_INVALID");
@@ -160,7 +165,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
     if (typeof appraisal_jws !== "string") return fail("AUTHICHAIN_APPRAISAL_REQUIRED");
     try {
       const appraisal = await verifyJws(appraisal_jws, env.SI_APPRAISER_PUBLIC_KEY_ED25519_B64, "JWT");
-      if (appraisal.task_id !== taskId || appraisal.action_digest !== actionDigest || appraisal.plan_digest !== agentRequest.plan_digest || appraisal.verdict !== "ALLOW" ||
+      if (appraisal.iss !== "authichain-appraiser" || appraisal.task_id !== taskId || appraisal.action_digest !== actionDigest || appraisal.plan_digest !== agentRequest.plan_digest || appraisal.verdict !== "ALLOW" ||
           !validTime(appraisal.issued_at, now) || typeof appraisal.expires_at !== "string" ||
           Date.parse(appraisal.expires_at) <= now || await isRevoked(env.SI_DB, String(appraisal.jti || ""))) return fail("AUTHICHAIN_APPRAISAL_INVALID");
     } catch { return fail("AUTHICHAIN_APPRAISAL_SIGNATURE_INVALID"); }
@@ -174,7 +179,8 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   const receiptId = crypto.randomUUID();
   const receipt = {
     receipt_id: receiptId, task_id: taskId, authorization_jti: requestJti, action_digest: actionDigest,
-    request_digest: computedRequestDigest, principal: envelope.requesting_principal.subject,
+    request_digest: computedRequestDigest, plan_digest: agentRequest.plan_digest,
+    principal: envelope.requesting_principal.subject,
     agent: envelope.executing_agent.subject, operation, target, mode, policy_version: POLICY_VERSION,
     status: "authorized", created_at: consumedAt, evidence,
   };
@@ -195,8 +201,14 @@ async function complete(request: Request, env: Env): Promise<Response> {
     grant = await verifyJws(grant_jws, env.SI_BROKER_PUBLIC_KEY_ED25519_B64 || "", "JWT");
   } catch { return fail("INVALID_BROKER_GRANT"); }
   if (grant.typ !== "si-execution-grant" || !grant.receipt_id || !grant.authorization_jti || typeof grant.expires_at !== "string" || Date.parse(grant.expires_at) <= Date.now()) return fail("INVALID_BROKER_GRANT");
-  const row = await env.SI_DB.prepare("SELECT status FROM si_execution_receipts WHERE receipt_id = ? AND authorization_jti = ?").bind(grant.receipt_id, grant.authorization_jti).first<{status:string}>();
-  if (!row || row.status !== "authorized") return fail("GRANT_NOT_PENDING", 409);
+  const row = await env.SI_DB.prepare("SELECT status, result_digest, receipt_json FROM si_execution_receipts WHERE receipt_id = ? AND authorization_jti = ?").bind(grant.receipt_id, grant.authorization_jti).first<{status:string; result_digest:string|null; receipt_json:string}>();
+  if (!row) return fail("GRANT_NOT_FOUND", 404);
+  if (row.status !== "authorized") {
+    if (row.status === status && row.result_digest === (typeof result_digest === "string" ? result_digest : null)) {
+      return json({ completed: true, receipt_jws: row.receipt_json });
+    }
+    return fail("GRANT_ALREADY_FINALIZED", 409);
+  }
   const completedAt = new Date().toISOString();
   const receipt = { ...grant, status, result_digest: typeof result_digest === "string" ? result_digest : null, evidence, completed_at: completedAt };
   const signedReceipt = await signJws(receipt, env);
