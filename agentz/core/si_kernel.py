@@ -180,10 +180,15 @@ class PolicyEvaluator:
                 reasons.append("executing agent audience mismatch")
             if actor != task["executing_agent"]:
                 reasons.append("executing actor mismatch")
-            if not self.principal_trusted(task["requesting_principal"]):
-                reasons.append("requesting principal is not trusted")
-            if not self.principal_trusted(task["executing_agent"]):
-                reasons.append("executing agent is not trusted")
+            try:
+                principal_ok = self.principal_trusted(task["requesting_principal"]) is True
+                agent_ok = self.principal_trusted(task["executing_agent"]) is True
+            except Exception:
+                principal_ok = agent_ok = False
+            if not principal_ok:
+                reasons.append("requesting principal is not trusted or trust status unavailable")
+            if not agent_ok:
+                reasons.append("executing agent is not trusted or trust status unavailable")
             chain = task.get("delegation", {}).get("chain", [])
             if task["requesting_principal"] != task["executing_agent"] and not chain:
                 reasons.append("delegation chain required")
@@ -196,7 +201,13 @@ class PolicyEvaluator:
                 if required_scope not in link["scope"]:
                     reasons.append("delegation scope does not cover requested action")
                     break
-                if not self.delegation_active(link):
+                try:
+                    link_expiry = _parse_time(link["expires_at"])
+                    active = self.delegation_active(link) is True
+                except Exception:
+                    active = False
+                    link_expiry = evaluated
+                if not active or evaluated >= link_expiry:
                     reasons.append("delegation inactive, revoked, expired, or unknown")
                     break
                 expected_delegator = link["delegate"]
@@ -223,8 +234,13 @@ class PolicyEvaluator:
                     reasons.append(f"human approval scope {required_scope_name} absent")
                 if not approval_reference or approval_reference != task["human_approval"].get("approval_reference"):
                     reasons.append("scoped human approval reference missing")
-                elif not self.approval_valid(approval_reference, task):
-                    reasons.append("human approval is invalid or unverified")
+                else:
+                    try:
+                        approval_ok = self.approval_valid(approval_reference, task) is True
+                    except Exception:
+                        approval_ok = False
+                    if not approval_ok:
+                        reasons.append("human approval is invalid or unverified")
         return AuthorizationDecision(str(uuid.uuid4()), str(task.get("task_id", "invalid")),
                                      not reasons, tuple(reasons), evaluated.isoformat(),
                                      self.policy_version, digest)
