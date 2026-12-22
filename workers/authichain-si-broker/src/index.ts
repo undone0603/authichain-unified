@@ -17,6 +17,7 @@ interface Env {
   SI_BROKER_KEY_ID?: string;
 }
 const POLICY_VERSION = "authichain-si-policy/1";
+const OWNER_KEY_FINGERPRINT_PIN = "SHA256:EtU+0KFzTQ9hL1Sty5tsVcNAFm3I58x5yPquQrlPjHg";
 const MAX_CLOCK_SKEW_MS = 60_000;
 const enc = new TextEncoder();
 
@@ -32,6 +33,27 @@ function fromB64url(value: string): Uint8Array {
 }
 function fromB64(value: string): Uint8Array {
   return Uint8Array.from(atob(value), c => c.charCodeAt(0));
+}
+function concatBytes(...parts: Uint8Array[]): Uint8Array {
+  const size = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
+}
+async function ownerKeyMatchesPin(publicKeyB64: string): Promise<boolean> {
+  const raw = fromB64(publicKeyB64);
+  if (raw.length !== 32) return false;
+  const utf8 = enc.encode("ssh-ed25519");
+  const u32 = (n: number) => new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+  const sshBlob = concatBytes(u32(utf8.length), utf8, u32(raw.length), raw);
+  const spkiPrefix = new Uint8Array([0x30,0x2a,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x03,0x21,0x00]);
+  for (const candidate of [raw, concatBytes(spkiPrefix, raw), sshBlob]) {
+    const hash = await crypto.subtle.digest("SHA-256", candidate);
+    const fingerprint = "SHA256:" + btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/=+$/g, "");
+    if (fingerprint === OWNER_KEY_FINGERPRINT_PIN) return true;
+  }
+  return false;
 }
 function canonical(value: unknown): string {
   if (value === null || typeof value !== "object") {
@@ -110,6 +132,7 @@ function hasScope(chain: any[], operation: string, target: string, mode: string)
 }
 async function authorize(request: Request, env: Env): Promise<Response> {
   if (!env.SI_OWNER_PUBLIC_KEY_ED25519_B64 || !env.SI_APPRAISER_PUBLIC_KEY_ED25519_B64) return fail("TRUST_ROOTS_NOT_CONFIGURED", 503);
+  if (!await ownerKeyMatchesPin(env.SI_OWNER_PUBLIC_KEY_ED25519_B64)) return fail("OWNER_KEY_PIN_MISMATCH", 503);
   const body = await request.json() as Record<string, any>;
   const { owner_envelope_jws, agent_attestation_jws, agent_request_jws, approval_jws, appraisal_jws,
     operation, target, mode, request_payload, estimated_cost_usd = 0, evidence = [] } = body;
@@ -133,7 +156,9 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   const taskJti = String(envelope.replay_guard?.jti || "");
   const requestJti = String(agentRequest.jti || "");
   if (!taskId || !taskJti || !requestJti || envelope.replay_guard?.single_use !== true ||
-      !validIssuedTime(envelope.issued_at, now) || !validFutureTime(envelope.expires_at, now)) return fail("TASK_TIME_OR_ID_INVALID");
+      !(envelope.replay_guard?.nonce || envelope.replay_guard?.idempotency_key) ||
+      !validIssuedTime(envelope.issued_at, now) || !validFutureTime(envelope.expires_at, now) ||
+      Date.parse(String(envelope.expires_at)) <= Date.parse(String(envelope.issued_at))) return fail("TASK_TIME_OR_ID_INVALID");
   if (typeof attestation.jti !== "string" || !attestation.jti || attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
       !validNotBeforeEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
   if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.grant_jti !== taskJti || agentRequest.aud !== envelope.executing_agent?.audience ||
