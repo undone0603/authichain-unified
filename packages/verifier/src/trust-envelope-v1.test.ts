@@ -122,10 +122,10 @@ describe("Trust Envelope v1 independent verifier", () => {
 
   it("rejects revoked or expired delegation", async () => {
     const grant = { delegator: "https://issuer.example", delegate: "https://agent.example", scopes: ["mcp:tools/read"], issued_at: "2026-12-22T10:00:00Z", expires_at: "2026-12-22T11:30:00Z" };
-    const f = await fixture({ authority: { principal: { id: "https://issuer.example" }, scopes: ["mcp:tools/read"], decision: "authorized", delegation_chain: [grant] } });
+    const f = await fixture({ authority: { principal: { id: "https://agent.example" }, scopes: ["mcp:tools/read"], decision: "authorized", delegation_chain: [grant] } });
     const expired = await verifyTrustEnvelopeV1(f.envelope, options(f.jwk));
     expect(expired.decision).toBe("FAIL");
-    const revoked = await fixture({ authority: { principal: { id: "https://issuer.example" }, scopes: ["mcp:tools/read"], decision: "authorized", delegation_chain: [{ ...grant, expires_at: "2026-12-23T11:30:00Z" }] } });
+    const revoked = await fixture({ authority: { principal: { id: "https://agent.example" }, scopes: ["mcp:tools/read"], decision: "authorized", delegation_chain: [{ ...grant, expires_at: "2026-12-23T11:30:00Z" }] } });
     const revokedResult = await verifyTrustEnvelopeV1(revoked.envelope, options(revoked.jwk, { resolveDelegation: async () => "revoked" }));
     expect(revokedResult.decision).toBe("FAIL");
   });
