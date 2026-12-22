@@ -11,7 +11,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -23,6 +23,18 @@ PLAN_SCHEMA_PATH = (
     Path(__file__).resolve().parents[1] / "schemas" / "si-reasoning-plan.v1.schema.json"
 )
 DIGEST_RE = re.compile(r"^sha256:[a-fA-F0-9]{64}$")
+EVIDENCE_TYPES = {
+    "source_record",
+    "signed_attestation",
+    "execution_receipt",
+    "independent_reproduction",
+    "external_acceptance",
+    "payment_settlement",
+    "fulfillment",
+    "geospatial_dataset",
+    "professional_review",
+    "other",
+}
 EVIDENCE_CLASSES = {
     "design_or_synthetic_fixture",
     "local_test_result",
@@ -72,7 +84,7 @@ def validate_evidence_inventory(records: list[dict[str, Any]]) -> dict[str, dict
     for record in records:
         if not isinstance(record, dict):
             raise ReasoningPlanError("evidence record must be an object")
-        required = ("evidence_id", "source", "captured_at", "sha256", "evidence_class")
+        required = ("evidence_id", "source", "captured_at", "sha256", "evidence_class", "evidence_type")
         if any(not isinstance(record.get(key), str) or not record[key].strip() for key in required):
             raise ReasoningPlanError("evidence record missing source/provenance fields")
         evidence_id = record["evidence_id"]
@@ -82,6 +94,8 @@ def validate_evidence_inventory(records: list[dict[str, Any]]) -> dict[str, dict
             raise ReasoningPlanError(f"invalid SHA-256 format for {evidence_id}")
         if record["evidence_class"] not in EVIDENCE_CLASSES:
             raise ReasoningPlanError(f"unknown evidence class for {evidence_id}")
+        if record["evidence_type"] not in EVIDENCE_TYPES:
+            raise ReasoningPlanError(f"unknown evidence type for {evidence_id}")
         try:
             _parse_time(record["captured_at"])
         except (TypeError, ValueError) as exc:
@@ -202,10 +216,39 @@ class SIReasoner:
                 raise ReasoningPlanError(
                     f"planner invented or referenced unavailable evidence IDs: {sorted(unknown_refs)}"
                 )
+            reasons = []
+            now = datetime.now(timezone.utc)
+            for step in data["steps"]:
+                for requirement in step["evidence_requirements"]:
+                    matched = [
+                        inventory[ref]
+                        for ref in step["evidence_refs"]
+                        if inventory[ref]["evidence_type"] == requirement["evidence_type"]
+                    ]
+                    if len(matched) < requirement["minimum_sources"]:
+                        reasons.append(
+                            f"step {step['step_id']} evidence requirement not met: "
+                            f"{requirement['evidence_type']} needs {requirement['minimum_sources']} "
+                            f"source(s), found {len(matched)}"
+                        )
+                    freshness = requirement.get("freshness_max_seconds")
+                    if freshness is not None:
+                        stale = [
+                            record["evidence_id"]
+                            for record in matched
+                            if (now - _parse_time(record["captured_at"])).total_seconds() > freshness
+                        ]
+                        if stale:
+                            reasons.append(
+                                f"step {step['step_id']} has stale evidence: " + ", ".join(stale)
+                            )
+                    if requirement["independent_source_required"]:
+                        reasons.append(
+                            f"step {step['step_id']} requires independent source appraisal by AuthiChain"
+                        )
             unsubstantiated = [
                 claim["claim_id"] for claim in data["claims"] if not claim["evidence_refs"]
             ]
-            reasons = []
             if unsubstantiated:
                 reasons.append(
                     "claims have no source evidence: " + ", ".join(unsubstantiated)
