@@ -290,7 +290,7 @@ def test_external_signed_challenge_and_reviewer_signed_appeal(assurance_env):
         "signed_at": "2026-12-22T12:05:00Z",
     }
     decision_signature = sign_with_ed25519(decision, reviewer_key, reviewer_did)
-    with pytest.raises(ValueError, match="assigned appeal authority"):
+    with pytest.raises(ValueError, match="accepted appeal authority"):
         store.submit_appeal_decision(statement=decision, signature=decision_signature)
 
     acceptance = {
