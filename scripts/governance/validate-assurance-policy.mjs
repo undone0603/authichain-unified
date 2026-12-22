@@ -23,8 +23,8 @@ check(
   "policy must remain proposed until owner adoption",
 );
 check(
-  policy.enforcement_state === "reference_policy_only_not_runtime_bound",
-  "policy must not imply runtime enforcement",
+  policy.enforcement_state === "repository_code_added_not_production_deployed",
+  "policy must distinguish repository code from production deployment",
 );
 
 const domains = policy.authority_domains || [];
@@ -39,8 +39,12 @@ check(
   "AuthiChain and AgentZ authority domains must both be declared",
 );
 check(
-  domains.every(domain => domain.signing_identity?.key_ref === null),
-  "this policy proposal must not invent or embed signing-key references",
+  domains.find(domain => domain.id === "agentz-assurance")?.signing_identity?.separate_custody_established === false,
+  "AgentZ key custody must remain explicitly unproven",
+);
+check(
+  domains.find(domain => domain.id === "agentz-assurance")?.signing_identity?.distinct_from_authichain_issuer_key === true,
+  "AgentZ signing identity must remain distinct from the AuthiChain issuer key",
 );
 
 const roles = policy.role_separation || {};
@@ -156,6 +160,11 @@ check(
   recognition.body_name_alone_is_insufficient === true,
   "an accreditation body's name alone is insufficient",
 );
+const operations = policy.assessment_operations || {};
+check(operations.api_mounted_in_repository === true, "AgentZ assurance API is not declared");
+check(operations.public_intake_disabled_by_default !== false, "public intake must not be assumed enabled");
+check(operations.external_checkpointing === "not implemented", "external event-chain checkpoint status must be explicit");
+check(operations.production_deployment === "not performed", "production deployment must not be implied");
 check(
   required(recognition.required_fields || [], [
     "recognizing_party",
