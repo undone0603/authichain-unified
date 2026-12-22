@@ -189,11 +189,13 @@
     "evaluation_records": "AgentZ Ed25519-signed, scope/method/criteria/source/runtime/dependency/evidence/test-outcome bound",
     "evidence": "hashed from private configured evidence root; path traversal and symlinks rejected",
     "case_ledger": "private SQLite; append-only triggers; AgentZ-signed hash-chained events",
-    "reviewer_assignment": "distinct did:key assignments; identity control only; competence and independence unverified",
+    "reviewer_assignment": "role nomination is non-authoritative until the nominated did:key signs exact-case and exact-scope acceptance; DID key possession proven on acceptance; competence and independence remain unverified",
     "challenges": "externally signed did:key messages; public intake disabled by default",
     "appeals": "assigned appeal authority signs outcome; response recorded without automatic certificate/status mutation",
     "external_checkpointing": "not implemented",
     "production_deployment": "not performed",
-    "public_intake_enabled_by_default": false
+    "public_intake_enabled_by_default": false,
+    "role_acceptance": "AgentZAssuranceRoleAcceptance binds assignment ID, role, principal DID, case scope/version, explicit acceptance, scope acknowledgement, conflict declaration, and competence reference",
+    "appeal_requires_accepted_role": true
   }
 }
