@@ -130,6 +130,14 @@ describe("Trust Envelope v1 independent verifier", () => {
     expect(revokedResult.decision).toBe("FAIL");
   });
 
+  it("holds when a delegation status cannot be established", async () => {
+    const grant = { delegator: "https://issuer.example", delegate: "https://agent.example", scopes: ["mcp:tools/read"], issued_at: "2026-12-22T10:00:00Z", expires_at: "2026-12-23T11:30:00Z" };
+    const f = await fixture({ authority: { principal: { id: "https://agent.example" }, scopes: ["mcp:tools/read"], decision: "authorized", delegation_chain: [grant] } });
+    const result = await verifyTrustEnvelopeV1(f.envelope, options(f.jwk, { resolveDelegation: async () => "unknown" }));
+    expect(result.decision).toBe("HOLD");
+    expect(result.reasons.join(" ")).toMatch(/delegation status unavailable/);
+  });
+
   it("holds for partial or unobserved execution and missing appraisal", async () => {
     const partial = await fixture({ execution: { state: "partially-observed", events: [] } });
     expect((await verifyTrustEnvelopeV1(partial.envelope, options(partial.jwk))).decision).toBe("HOLD");
