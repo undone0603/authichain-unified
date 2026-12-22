@@ -95,6 +95,47 @@ def sign_task_envelope(
     return result
 
 
+def record_delegation_revocation(
+    client: Any,
+    event: dict[str, Any],
+    *,
+    owner_public_key: str,
+    owner_subject: str,
+    owner_key_id: str,
+) -> None:
+    """Append an owner-signed revocation event; never update/delete a delegation."""
+    required = {"delegation_jti", "owner_subject", "reason", "revoked_at", "signature"}
+    if not isinstance(event, dict) or set(event) != required:
+        raise ValueError("revocation event fields are invalid")
+    if event["owner_subject"] != owner_subject or not event["delegation_jti"] or not event["reason"]:
+        raise ValueError("revocation event owner or content mismatch")
+    public_key = _load_ed25519_public_key(owner_public_key)
+    signable = {
+        "domain_separator": "authichain-si-delegation-revocation/1",
+        "delegation_jti": event["delegation_jti"],
+        "owner_subject": event["owner_subject"],
+        "reason": event["reason"],
+        "revoked_at": event["revoked_at"],
+    }
+    if not _verify_ed25519(public_key, signable, str(event["signature"])):
+        raise ValueError("owner signature on delegation revocation is invalid")
+    digest = sha256_digest(signable)
+    try:
+        client.table("si_delegation_revocations").insert({
+            "delegation_jti": event["delegation_jti"],
+            "owner_subject": owner_subject,
+            "owner_key_id": owner_key_id,
+            "owner_signature": event["signature"],
+            "revoked_at": event["revoked_at"],
+            "reason": event["reason"],
+            "revocation_digest": digest,
+        }).execute()
+    except Exception as exc:
+        raise SIProductionRuntimeUnavailable(
+            "signed delegation revocation could not be committed"
+        ) from exc
+
+
 class SupabaseReplayStore(ReplayStore):
     """Atomic, cross-process replay consumption using a unique Postgres key."""
 
