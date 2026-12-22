@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -103,9 +104,12 @@ class SupabaseReplayStore(ReplayStore):
     def consume(self, key: str) -> bool:
         replay_key = "sha256:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
         try:
-            parts = key.rsplit(":", 2)
-            task_id = parts[0] if len(parts) == 3 else "unknown"
-            delegation_jti = parts[1] if len(parts) == 3 else "unknown"
+            try:
+                replay_fields = json.loads(key)
+                task_id = str(replay_fields["task_id"])
+                delegation_jti = str(replay_fields["jti"])
+            except (json.JSONDecodeError, KeyError, TypeError):
+                raise SIProductionRuntimeUnavailable("malformed canonical SI replay key")
             self.client.table("si_task_nonces").insert({
                 "replay_key": replay_key,
                 "task_id": task_id[:128],
