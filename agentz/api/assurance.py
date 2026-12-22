@@ -6,6 +6,7 @@ prove key control, not legal identity, competence, impartiality or accreditation
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 from typing import Any
 
@@ -13,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentz.api.auth import Scope, require_scope
-from agentz.assurance.crypto import AgentZSigner, AssuranceUnavailable
+from agentz.assurance.crypto import AgentZSigner, AssuranceUnavailable, authichain_issuer_did_key
 from agentz.assurance.service import build_evaluation_record
 from agentz.assurance.store import AssuranceStore
 
@@ -95,7 +96,7 @@ def assurance_status():
             "issuer_did_key": store.signer.did_key,
             "issuer_did_web": store.signer.did_web,
             "key_possession": "proven_by_matching_private_key",
-            "authichain_key_separation": store.signer.did_key != store.signer.did_web,
+            "authichain_key_separation": store.signer.did_key != authichain_issuer_did_key(),
             "event_chain": chain,
             "certification_authority": False,
             "accredited": False,
@@ -177,6 +178,8 @@ def assign_assurance_role(case_id: str, request: AssignmentRequest):
 # This permits external challenges without granting the submitter runtime access.
 @router.post("/challenges", status_code=status.HTTP_202_ACCEPTED)
 def submit_assurance_challenge(request: SignedMessageRequest):
+    if os.environ.get("AGENTZ_ASSURANCE_PUBLIC_INTAKE_ENABLED", "").lower() != "true":
+        raise HTTPException(status_code=503, detail="public assurance intake is disabled pending abuse controls")
     try:
         return _store().submit_challenge(
             statement=request.statement,
@@ -188,6 +191,8 @@ def submit_assurance_challenge(request: SignedMessageRequest):
 
 @router.post("/appeals/decisions", status_code=status.HTTP_202_ACCEPTED)
 def submit_appeal_decision(request: SignedMessageRequest):
+    if os.environ.get("AGENTZ_ASSURANCE_PUBLIC_INTAKE_ENABLED", "").lower() != "true":
+        raise HTTPException(status_code=503, detail="public assurance intake is disabled pending abuse controls")
     try:
         return _store().submit_appeal_decision(
             statement=request.statement,
