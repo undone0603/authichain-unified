@@ -328,6 +328,10 @@ class SIExecutionAdapter:
         request_digest: str | None = None,
         completed_step_receipts: list[dict[str, Any]] | None = None,
         appraisal_evidence: list[dict[str, Any]] | None = None,
+        owner_envelope_jws: str | None = None,
+        agent_attestation_jws: str | None = None,
+        approval_jws: str | None = None,
+        appraisal_jws: str | None = None,
     ):
         if plan.gate_status == "HOLD":
             raise ReasoningPlanError("HOLD plan cannot be executed")
@@ -348,7 +352,13 @@ class SIExecutionAdapter:
             or step["risk_level"] in {"high", "critical"}
             or payment_action
         )
-        if requires_appraisal:
+        remote_broker = callable(getattr(self.broker, "execute_signed", None))
+        if requires_appraisal and remote_broker:
+            if not appraisal_jws:
+                raise ReasoningPlanError(
+                    "consequential step requires a signed AuthiChain appraisal JWT"
+                )
+        elif requires_appraisal:
             if self.appraisal_verifier is None:
                 raise ReasoningPlanError(
                     "consequential step lacks an authoritative AuthiChain appraisal verifier"
@@ -417,6 +427,28 @@ class SIExecutionAdapter:
                 "authority": "none",
             }
         )
+        if remote_broker:
+            if not owner_envelope_jws or not agent_attestation_jws:
+                raise ReasoningPlanError(
+                    "remote SI broker requires owner-signed task envelope and agent attestation"
+                )
+            return self.broker.execute_signed(
+                envelope,
+                owner_envelope_jws=owner_envelope_jws,
+                agent_attestation_jws=agent_attestation_jws,
+                operation=step["operation"],
+                target=step["target"],
+                mode=step["mode"],
+                actor=self.actor,
+                action=dispatch_action,
+                request_payload=canonical_payload if requires_request_digest else request_payload,
+                plan_digest=plan.plan_digest,
+                risk_level=step["risk_level"],
+                approval_jws=approval_jws,
+                appraisal_jws=appraisal_jws,
+                evidence=receipt_evidence,
+                estimated_cost_usd=estimated_cost_usd,
+            )
         return self.broker.execute(
             envelope,
             operation=step["operation"],
