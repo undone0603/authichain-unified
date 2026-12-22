@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import stat
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,7 +32,17 @@ def _evidence_root(root: str | Path | None = None) -> Path:
     path = Path(configured).expanduser()
     if not path.is_absolute() or path.is_symlink() or not path.is_dir():
         raise ValueError("assurance evidence root must be an existing absolute directory")
-    return path.resolve(strict=True)
+    resolved = path.resolve(strict=True)
+    repo_root = Path(__file__).resolve().parents[2]
+    try:
+        resolved.relative_to(repo_root)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("assurance evidence root must be outside the repository")
+    if os.name != "nt" and stat.S_IMODE(resolved.stat().st_mode) & 0o077:
+        raise ValueError("assurance evidence root permissions must be private (0700)")
+    return resolved
 
 
 def hash_evidence_files(
