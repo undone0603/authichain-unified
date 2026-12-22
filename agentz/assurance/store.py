@@ -286,6 +286,9 @@ class AssuranceStore:
         unsigned = {key: value for key, value in record.items() if key not in {"signature", "record_sha256"}}
         if not isinstance(record_id, str) or not record_id:
             raise ValueError("evaluation record_id is required")
+        expected_record_hash = "sha256:" + sha256(canonical_json(unsigned)).hexdigest()
+        if record.get("record_sha256") != expected_record_hash:
+            raise ValueError("evaluation record digest is invalid")
         if record.get("issuer") != self.signer.did_key or not verify_ed25519_signature(
             unsigned, signature if isinstance(signature, Mapping) else {}, expected_did=self.signer.did_key
         ):
