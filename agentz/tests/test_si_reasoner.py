@@ -26,6 +26,7 @@ def evidence_record(evidence_id="census-snapshot"):
         "captured_at": datetime.now(timezone.utc).isoformat(),
         "sha256": "sha256:" + "a" * 64,
         "evidence_class": "deployed_runtime_observation",
+        "evidence_type": "geospatial_dataset",
     }
 
 
