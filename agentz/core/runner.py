@@ -124,6 +124,12 @@ def _execute_core(
 ) -> RunResult:
     started = time.time()
     started_iso = datetime.now(timezone.utc).isoformat()
+    if _si_broker_token is not None:
+        from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
+        if _si_broker_token is _BROKER_EXECUTION_TOKEN:
+            # The signed owner envelope is the explicit confirmation; no TTY
+            # prompt may run inside an already-authorized broker dispatch.
+            mode = Mode.AUTO
 
     def containment_block() -> RunResult | None:
         reason = live_dispatch_denial(wf, mode.value, parameters)
@@ -231,6 +237,7 @@ def _execute_core(
         workflow_id=wf.id,
         verbose=verbose,
         parameters=parameters or {},
+        _si_broker_token=_si_broker_token,
     )
 
     # 3. Context Fetcher
