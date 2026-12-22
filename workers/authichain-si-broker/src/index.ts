@@ -185,9 +185,10 @@ async function authorize(request: Request, env: Env): Promise<Response> {
     status: "authorized", created_at: consumedAt, evidence,
   };
   await env.SI_DB.prepare(
-    "INSERT INTO si_execution_receipts (receipt_id, task_id, authorization_jti, action_digest, request_digest, principal, agent, operation, target, mode, policy_version, status, evidence_json, created_at, receipt_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'authorized', ?, ?, ?)"
-  ).bind(receiptId, taskId, requestJti, actionDigest, computedRequestDigest, receipt.principal, receipt.agent,
-    operation, target, mode, POLICY_VERSION, JSON.stringify(evidence), consumedAt, JSON.stringify(receipt)).run();
+    "INSERT INTO si_execution_receipts (receipt_id, task_id, authorization_jti, action_digest, request_digest, plan_digest, principal, agent, operation, target, mode, policy_version, evidence_json, created_at, receipt_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(receiptId, taskId, requestJti, actionDigest, computedRequestDigest, agentRequest.plan_digest,
+    receipt.principal, receipt.agent, operation, target, mode, POLICY_VERSION,
+    JSON.stringify(evidence), consumedAt, JSON.stringify(receipt)).run();
   const grant = await signJws({ ...receipt, typ: "si-execution-grant", expires_at: expiresAt }, env);
   return json({ allowed: true, gate_status: "AUTHORIZED_FOR_SINGLE_DISPATCH", grant_jws: grant, receipt_id: receiptId, policy_version: POLICY_VERSION });
 }
@@ -201,20 +202,41 @@ async function complete(request: Request, env: Env): Promise<Response> {
     grant = await verifyJws(grant_jws, env.SI_BROKER_PUBLIC_KEY_ED25519_B64 || "", "JWT");
   } catch { return fail("INVALID_BROKER_GRANT"); }
   if (grant.typ !== "si-execution-grant" || !grant.receipt_id || !grant.authorization_jti || typeof grant.expires_at !== "string" || Date.parse(grant.expires_at) <= Date.now()) return fail("INVALID_BROKER_GRANT");
-  const row = await env.SI_DB.prepare("SELECT status, result_digest, receipt_json FROM si_execution_receipts WHERE receipt_id = ? AND authorization_jti = ?").bind(grant.receipt_id, grant.authorization_jti).first<{status:string; result_digest:string|null; receipt_json:string}>();
-  if (!row) return fail("GRANT_NOT_FOUND", 404);
-  if (row.status !== "authorized") {
-    if (row.status === status && row.result_digest === (typeof result_digest === "string" ? result_digest : null)) {
-      return json({ completed: true, receipt_jws: row.receipt_json });
+  const authorization = await env.SI_DB.prepare(
+    "SELECT receipt_id, task_id, authorization_jti, action_digest FROM si_execution_receipts WHERE receipt_id = ? AND authorization_jti = ?"
+  ).bind(grant.receipt_id, grant.authorization_jti).first<Record<string, string>>();
+  if (!authorization) return fail("GRANT_NOT_FOUND", 404);
+
+  const requestedDigest = typeof result_digest === "string" ? result_digest : null;
+  const existing = await env.SI_DB.prepare(
+    "SELECT status, result_digest, receipt_jws FROM si_execution_completions WHERE receipt_id = ?"
+  ).bind(grant.receipt_id).first<{status:string; result_digest:string|null; receipt_jws:string}>();
+  if (existing) {
+    if (existing.status === status && existing.result_digest === requestedDigest) {
+      return json({ completed: true, receipt_jws: existing.receipt_jws });
     }
     return fail("GRANT_ALREADY_FINALIZED", 409);
   }
+
   const completedAt = new Date().toISOString();
-  const receipt = { ...grant, status, result_digest: typeof result_digest === "string" ? result_digest : null, evidence, completed_at: completedAt };
+  const receipt = {
+    ...grant, typ: "si-execution-receipt", status,
+    result_digest: requestedDigest, evidence, completed_at: completedAt,
+    result_semantics: "agent_reported_not_independently_verified",
+  };
   const signedReceipt = await signJws(receipt, env);
-  const updated = await env.SI_DB.prepare("UPDATE si_execution_receipts SET status = ?, result_digest = ?, evidence_json = ?, completed_at = ?, receipt_json = ? WHERE receipt_id = ? AND status = 'authorized'")
-    .bind(status, receipt.result_digest, JSON.stringify(evidence), completedAt, signedReceipt, grant.receipt_id).run();
-  if (updated.meta?.changes !== 1) return fail("RECEIPT_ALREADY_FINALIZED", 409);
+  const inserted = await env.SI_DB.prepare(
+    "INSERT OR IGNORE INTO si_execution_completions (receipt_id, status, result_digest, evidence_json, completed_at, receipt_jws) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(grant.receipt_id, status, requestedDigest, JSON.stringify(evidence), completedAt, signedReceipt).run();
+  if (inserted.meta?.changes !== 1) {
+    const raced = await env.SI_DB.prepare(
+      "SELECT status, result_digest, receipt_jws FROM si_execution_completions WHERE receipt_id = ?"
+    ).bind(grant.receipt_id).first<{status:string; result_digest:string|null; receipt_jws:string}>();
+    if (raced && raced.status === status && raced.result_digest === requestedDigest) {
+      return json({ completed: true, receipt_jws: raced.receipt_jws });
+    }
+    return fail("GRANT_ALREADY_FINALIZED", 409);
+  }
   return json({ completed: true, receipt_jws: signedReceipt });
 }
 export default {
