@@ -110,6 +110,7 @@ def test_assurance_status_reports_key_separation_not_control_independence(assura
     assert response.status_code == 200
     body = response.json()
     assert body["available"] is True
+    assert body["authority_id"] == "urn:authichain:agentz:assurance"
     assert body["issuer_did_key"] == did
     assert body["authichain_key_separation"] is True
     assert body["control_separation"] == "not_established_common_operator_disclosed"
