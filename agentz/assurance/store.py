@@ -365,7 +365,7 @@ class AssuranceStore:
             assignments = [
                 event["payload"]
                 for event in events
-                if event["event_type"] == "role.assigned"
+                if event["event_type"] == "role.nominated"
             ]
             if any(a["role"] == role for a in assignments):
                 raise ValueError(f"{role} already assigned for this case")
@@ -374,16 +374,96 @@ class AssuranceStore:
             if any(a["role"] == "appeal_authority" and a["principal_did"] == principal_did for a in assignments):
                 raise ValueError("appeal authority must be distinct from other case roles")
 
+            case_row = db.execute(
+                "SELECT metadata_json FROM assurance_cases WHERE case_id=?",
+                (case_id,),
+            ).fetchone()
+            case_metadata = json.loads(case_row["metadata_json"])
             payload = {
+                "assignment_id": f"urn:authichain:assurance-role-assignment:{uuid.uuid4()}",
                 "role": role,
                 "principal_did": principal_did,
+                "scope_id": case_metadata["scope_id"],
+                "scope_version": case_metadata["scope_version"],
                 "conflict_declaration": conflict_declaration.strip(),
                 "competence_reference": competence_reference.strip(),
                 "identity_status": "did_key_syntax_valid_key_possession_unproven",
                 "competence_status": "unverified",
                 "independence_status": "self_declared_not_independently_verified",
+                "assignment_status": "pending_external_acceptance",
             }
-            self._append_event(db, case_id, "role.assigned", payload)
+            self._append_event(db, case_id, "role.nominated", payload)
+            db.execute("COMMIT")
+        except Exception:
+            db.execute("ROLLBACK")
+            raise
+        finally:
+            db.close()
+        return payload
+
+    def accept_role_assignment(
+        self,
+        *,
+        statement: Mapping[str, Any],
+        signature: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        if statement.get("type") != "AgentZAssuranceRoleAcceptance":
+            raise ValueError("role acceptance type is invalid")
+        principal_did = statement.get("principal_did")
+        if not isinstance(principal_did, str):
+            raise ValueError("principal_did is required")
+        public_key_from_did(principal_did)
+        if not verify_ed25519_signature(statement, signature, expected_did=principal_did):
+            raise ValueError("role acceptance signature is invalid")
+        if statement.get("accepted") is not True:
+            raise ValueError("role assignment must be explicitly accepted")
+        for field in ("case_id", "assignment_id", "role", "scope_id", "scope_version", "conflict_declaration"):
+            if not isinstance(statement.get(field), str) or not statement[field].strip():
+                raise ValueError(f"{field} is required")
+        if statement.get("scope_acknowledged") is not True:
+            raise ValueError("reviewer must explicitly acknowledge the assigned scope")
+
+        case_id = statement["case_id"]
+        db = self._connect()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            rows = list(db.execute(
+                "SELECT event_json FROM assurance_events WHERE case_id=? ORDER BY seq",
+                (case_id,),
+            ))
+            if not rows:
+                raise KeyError("assurance case not found")
+            events = [json.loads(row["event_json"]) for row in rows]
+            nomination = next((
+                e["payload"] for e in events
+                if e["event_type"] == "role.nominated"
+                and e["payload"].get("assignment_id") == statement["assignment_id"]
+            ), None)
+            if not nomination:
+                raise KeyError("role nomination not found")
+            for field in ("role", "principal_did", "scope_id", "scope_version"):
+                if statement[field] != nomination[field]:
+                    raise ValueError(f"role acceptance {field} does not match nomination")
+            if any(
+                e["event_type"] == "role.accepted"
+                and e["payload"].get("assignment_id") == statement["assignment_id"]
+                for e in events
+            ):
+                raise ValueError("role nomination already accepted")
+
+            payload = {
+                "assignment_id": statement["assignment_id"],
+                "role": statement["role"],
+                "principal_did": principal_did,
+                "acceptance_statement": dict(statement),
+                "acceptance_signature": dict(signature),
+                "identity_status": "did_key_signature_verified_key_possession_proven",
+                "competence_status": "unverified",
+                "independence_status": "self_declared_not_independently_verified",
+                "assignment_status": "accepted_pending_scope_and_competence_review",
+                "accepted_at": _now(),
+            }
+            self._append_event(db, case_id, "role.accepted", payload, actor_role="external_assignee_intake")
             db.execute("COMMIT")
         except Exception:
             db.execute("ROLLBACK")
@@ -519,7 +599,7 @@ class AssuranceStore:
             assigned = [
                 e["payload"]["principal_did"]
                 for e in events
-                if e["event_type"] == "role.assigned" and e["payload"].get("role") == "appeal_authority"
+                if e["event_type"] == "role.accepted" and e["payload"].get("role") == "appeal_authority"
             ]
             if not assigned or reviewer_did != assigned[-1]:
                 raise ValueError("reviewer is not the assigned appeal authority")
@@ -624,6 +704,8 @@ class AssuranceStore:
         challenges = [e["payload"] for e in events if e["event_type"] == "challenge.submitted"]
         appeals = [e["payload"] for e in events if e["event_type"] == "appeal.requested"]
         appeal_responses = [e["payload"] for e in events if e["event_type"] == "appeal.response_recorded"]
+        role_nominations = [e["payload"] for e in events if e["event_type"] == "role.nominated"]
+        role_acceptances = [e["payload"] for e in events if e["event_type"] == "role.accepted"]
         return {
             "case_id": case_id,
             "metadata": json.loads(case["metadata_json"]),
@@ -632,6 +714,8 @@ class AssuranceStore:
             "challenges": challenges,
             "appeals": appeals,
             "appeal_responses": appeal_responses,
+            "role_nominations": role_nominations,
+            "role_acceptances": role_acceptances,
             "event_chain": chain,
             "certification_state": "not_certified",
             "accreditation_state": "not_claimed",
