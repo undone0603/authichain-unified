@@ -379,7 +379,7 @@ class AssuranceStore:
                 "principal_did": principal_did,
                 "conflict_declaration": conflict_declaration.strip(),
                 "competence_reference": competence_reference.strip(),
-                "identity_status": "did_key_proves_key_control_only",
+                "identity_status": "did_key_syntax_valid_key_possession_unproven",
                 "competence_status": "unverified",
                 "independence_status": "self_declared_not_independently_verified",
             }
