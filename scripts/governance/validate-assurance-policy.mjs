@@ -166,6 +166,12 @@ check(operations.public_intake_enabled_by_default === false, "public intake must
 check(operations.external_checkpointing === "not implemented", "external event-chain checkpoint status must be explicit");
 check(operations.production_deployment === "not performed", "production deployment must not be implied");
 check(
+  typeof operations.reviewer_assignment === "string" &&
+    operations.reviewer_assignment.includes("signs exact-case and exact-scope acceptance"),
+  "reviewer nomination must require a signed exact-scope acceptance",
+);
+check(operations.appeal_requires_accepted_role === true, "appeal decisions must require a signed accepted role");
+check(
   required(recognition.required_fields || [], [
     "recognizing_party",
     "recognized_issuer",
