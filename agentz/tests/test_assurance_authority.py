@@ -168,6 +168,7 @@ def test_record_is_signed_and_tampering_is_rejected(assurance_env):
     store = assurance_env["store"]
     case = _case(store)
     record = _record(assurance_env, case)
+    assert record["authority_id"] == "urn:authichain:agentz:assurance"
     assert record["issuer"] == assurance_env["did"]
     assert record["claims"]["evidence_assessed"] is True
     assert record["claims"]["conformity_certified"] is False
