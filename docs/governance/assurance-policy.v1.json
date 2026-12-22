@@ -2,7 +2,7 @@
   "charter_id": "urn:authichain:assurance-charter:1.0",
   "version": "1.0.0",
   "publication_state": "proposed_pending_owner_merge",
-  "enforcement_state": "reference_policy_only_not_runtime_bound",
+  "enforcement_state": "repository_code_added_not_production_deployed",
   "authority_domains": [
     {
       "id": "authichain-root",
@@ -32,8 +32,12 @@
         "reproducibility"
       ],
       "signing_identity": {
-        "status": "not_yet_published",
-        "key_ref": null
+        "status": "existing_published_agentz_did_key_reused",
+        "key_ref": "AGENTZ_KEY_DIR/agentz.ed25519.pem",
+        "generated_by_runtime": false,
+        "distinct_from_authichain_issuer_key": true,
+        "separate_custody_established": false,
+        "operator_relationship": "AuthiChain is disclosed operator; control independence is not established"
       }
     }
   ],
@@ -98,7 +102,8 @@
       "recusals",
       "safeguards",
       "residual_risk"
-    ]
+    ],
+    "agentz_assessing_non_authichain_subject_under_no_verified_relationship": "independence_not_established"
   },
   "claim_levels": [
     "registered",
@@ -172,6 +177,22 @@
     "published_role_and_conflict_register",
     "runtime_enforcement_and_tests",
     "independent_reproduction_and_appeal_capacity",
-    "public_claim_vocabulary_and_status_semantics"
-  ]
+    "public_claim_vocabulary_and_status_semantics",
+    "durable_private_runtime_storage_and_verified_environment_binding",
+    "public_intake_abuse_controls_and_rate_limiting_before_activation",
+    "externally_held_signed_event_chain_checkpoints",
+    "reviewer_competence_and_conflict_evidence",
+    "separate_agentz_key_custody_or_explicit_common_control_acceptance"
+  ],
+  "assessment_operations": {
+    "api_mounted_in_repository": true,
+    "evaluation_records": "AgentZ Ed25519-signed, scope/method/criteria/source/runtime/dependency/evidence/test-outcome bound",
+    "evidence": "hashed from private configured evidence root; path traversal and symlinks rejected",
+    "case_ledger": "private SQLite; append-only triggers; AgentZ-signed hash-chained events",
+    "reviewer_assignment": "distinct did:key assignments; identity control only; competence and independence unverified",
+    "challenges": "externally signed did:key messages; public intake disabled by default",
+    "appeals": "assigned appeal authority signs outcome; response recorded without automatic certificate/status mutation",
+    "external_checkpointing": "not implemented",
+    "production_deployment": "not performed"
+  }
 }
