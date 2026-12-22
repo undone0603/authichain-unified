@@ -203,10 +203,21 @@ def ingest_dataset(
 class PublicDatasetIngestor:
     """Adapter used by DiscoveryWorkspace to fetch and persist configured datasets."""
 
-    def __init__(self, config_path: Path, output_dir: Path):
+    def __init__(self, config_path: Path, output_dir: Path, discovery_reader=None):
         config = json.loads(config_path.read_text(encoding="utf-8"))
         self.datasets = {item["id"]: item for item in config["datasets"]}
         self.output_dir = output_dir
+        self.discovery_reader = discovery_reader
+
+    def fetch_json(self, url: str) -> dict[str, Any]:
+        if self.discovery_reader is None:
+            raise IngestionError("No separate discovery-card reader was configured")
+        return self.discovery_reader.fetch_json(url)
+
+    def mcp_tools_list(self, endpoint: str) -> dict[str, Any]:
+        if self.discovery_reader is None:
+            raise IngestionError("No separate read-only MCP client was configured")
+        return self.discovery_reader.mcp_tools_list(endpoint)
 
     def read_dataset(self, dataset_id: str) -> dict[str, Any]:
         if dataset_id not in self.datasets:
