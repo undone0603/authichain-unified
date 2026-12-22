@@ -133,7 +133,8 @@ def test_write_without_approval_scope_is_denied(tmp_path):
     with pytest.raises(AuthorizationDenied, match="approval scope data_mutation absent"):
         broker(tmp_path).execute(task, operation="write_plan", target="plan:main",
             mode="write", actor=task["executing_agent"],
-            action=lambda: pytest.fail("must not dispatch"))
+            action=lambda: pytest.fail("must not dispatch"),
+            request_digest=request_digest)
 
 
 def test_wrong_audience_is_denied(tmp_path):
