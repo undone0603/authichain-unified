@@ -218,6 +218,7 @@ def test_conflicted_role_combinations_are_blocked(assurance_env):
         role="independent_reviewer",
         principal_did=reviewer,
         conflict_declaration="No known financial or operational relationship; declaration is self-attested.",
+        competence_reference="https://reviewer.example/qualification-evidence",
     )
     assert assignment["competence_status"] == "unverified"
     assert assignment["independence_status"] == "self_declared_not_independently_verified"
@@ -227,6 +228,7 @@ def test_conflicted_role_combinations_are_blocked(assurance_env):
             role="appeal_authority",
             principal_did=reviewer,
             conflict_declaration="same reviewer",
+            competence_reference="https://reviewer.example/qualification-evidence",
         )
     with pytest.raises(ValueError, match="AgentZ"):
         store.assign_role(
@@ -234,12 +236,14 @@ def test_conflicted_role_combinations_are_blocked(assurance_env):
             role="appeal_authority",
             principal_did=assurance_env["did"],
             conflict_declaration="AgentZ cannot review its own case.",
+            competence_reference="https://reviewer.example/qualification-evidence",
         )
     assert store.assign_role(
         case["case_id"],
         role="appeal_authority",
         principal_did=appeal,
         conflict_declaration="No known conflict; self-declared.",
+        competence_reference="https://appeal.example/qualification-evidence",
     )["role"] == "appeal_authority"
 
 
