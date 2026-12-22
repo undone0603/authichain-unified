@@ -11,8 +11,8 @@ stored here.
 """
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
 import uuid
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 
@@ -116,8 +116,10 @@ def finish_workflow_run(
     allowed_statuses = {"ok", "skipped", "failed", "blocked", "interrupted"}
     if result_status not in allowed_statuses:
         raise BudgetLedgerError("invalid workflow result status")
-    if not isinstance(run_id, str) or len(run_id) != 36:
-        raise BudgetLedgerError("run_id must be a UUID")
+    try:
+        uuid.UUID(run_id)
+    except (TypeError, ValueError, AttributeError):
+        raise BudgetLedgerError("run_id must be a UUID") from None
 
     try:
         return _result_data(
