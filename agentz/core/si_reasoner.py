@@ -361,23 +361,3 @@ class SIExecutionAdapter:
         )
 
 
-def reasoner_with_agentz_llm(llm: Any) -> SIReasoner:
-    """Adapt an existing LimitProofLLM (or compatible LangChain model), no new provider."""
-    def generate(prompt: str) -> str:
-        from langchain_core.messages import HumanMessage, SystemMessage
-
-        response = llm.invoke(
-            [
-                SystemMessage(
-                    content=(
-                        "You are an untrusted planning model. You have no tools and cannot "
-                        "authorize, execute, or appraise."
-                    )
-                ),
-                HumanMessage(content=prompt),
-            ]
-        )
-        content = getattr(response, "content", response)
-        return content if isinstance(content, str) else str(content)
-
-    return SIReasoner(generate)
