@@ -342,6 +342,8 @@ class AssuranceStore:
             raise ValueError("role is not assignable through this interface")
         if not conflict_declaration.strip():
             raise ValueError("reviewer conflict declaration is required")
+        if not competence_reference.strip():
+            raise ValueError("reviewer competence evidence reference is required, even though it remains unverified")
         # Parse the key before granting even a limited assignment.
         public_key_from_did(principal_did)
         if principal_did in {self.signer.did_key, identity.DID_KEY}:
@@ -417,7 +419,7 @@ class AssuranceStore:
             raise ValueError("role acceptance signature is invalid")
         if statement.get("accepted") is not True:
             raise ValueError("role assignment must be explicitly accepted")
-        for field in ("case_id", "assignment_id", "role", "scope_id", "scope_version", "conflict_declaration"):
+        for field in ("case_id", "assignment_id", "role", "scope_id", "scope_version", "conflict_declaration", "competence_reference"):
             if not isinstance(statement.get(field), str) or not statement[field].strip():
                 raise ValueError(f"{field} is required")
         if statement.get("scope_acknowledged") is not True:
