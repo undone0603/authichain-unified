@@ -38,7 +38,8 @@ The routes are mounted under /assurance in the AgentZ FastAPI application.
 | POST /assurance/cases | AgentZ RUN scope | Opens a scoped case and records party/control disclosures. |
 | GET /assurance/cases/{case_id} | AgentZ READ scope | Reads case metadata, signed evaluation records, challenges, appeals, and event history after verifying the full event chain. |
 | POST /assurance/cases/{case_id}/evaluations | AgentZ RUN scope | Hashes real files from the configured evidence root, evaluates the bounded test outcomes, signs and stores an AgentZ Evaluation Record. |
-| POST /assurance/cases/{case_id}/assignments | AgentZ RUN scope | Assigns a distinct reviewer, conformity decision, or appeal principal by did:key; records self-declared conflict and qualification status as unverified. |
+| POST /assurance/cases/{case_id}/assignments | AgentZ RUN scope | Nominates a distinct reviewer, conformity decision, or appeal principal by did:key; nomination alone grants no role. |
+| POST /assurance/assignments/acceptances | External did:key signature; disabled by default | The nominated principal signs acceptance of the exact case scope and conflict/competence declarations. Proves key possession and acceptance, not competence or independence. |
 | POST /assurance/challenges | External did:key signature; disabled by default | Records a signed external challenge. |
 | POST /assurance/appeals/decisions | Signature by the assigned appeal authority; disabled by default | Records a signed appeal response. Does not itself change certificate status. |
 
@@ -59,9 +60,10 @@ Every AgentZ Evaluation Record explicitly sets conformity_certified, accredited_
 
 1. AgentZ opens a case and publishes the technical evaluation.
 2. An external challenger signs an AgentZAssuranceChallenge with its own Ed25519 did:key. The challenge references the case and includes category, statement, evidence references, nonce/creation metadata, and whether an appeal is requested.
-3. An authorized operator assigns a distinct appeal authority to that case. The assigned DID must not be the AgentZ key or AuthiChain issuer key and cannot hold another review/decision/appeal role in the same case.
-4. The assigned reviewer signs an AgentZAssuranceAppealDecision containing the appeal ID, decision (uphold, modify, vacate, or remand), reason, evidence references, and conflict declaration.
-5. AgentZ verifies the signature against the assigned did:key and appends the response. The public case view reports reviewer_response_recorded and independence_not_established.
+3. An authorized operator nominates a distinct appeal authority to that case. The nominated DID must not be the AgentZ key or AuthiChain issuer key and cannot be nominated for another review/decision/appeal role in the same case. A nomination is not an accepted assignment.
+4. The nominated reviewer signs an AgentZAssuranceRoleAcceptance message that binds the assignment ID, exact role, case scope ID/version, explicit acceptance, scope acknowledgement, conflict declaration, and competence reference. AgentZ verifies the signature against the nominated did:key and appends a role.accepted event. This proves key possession and acceptance of the nominated scope; competence and independence remain unverified.
+5. Only an accepted appeal-authority DID may sign an AgentZAssuranceAppealDecision containing the appeal ID, decision (uphold, modify, vacate, or remand), reason, evidence references, and conflict declaration.
+6. AgentZ verifies the signature against the accepted did:key and appends the response. The public case view reports reviewer_response_recorded and independence_not_established.
 
 A did:key signature establishes key control, not the reviewer's civil identity, authority to bind an organization, technical competence, independence, or absence of undisclosed conflicts. Those require separate verifiable credentials, references, qualifications, and/or relying-party checks. The appeal response does not mutate the original evaluation or automatically alter any product certificate or registry status.
 
