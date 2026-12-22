@@ -30,9 +30,11 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 - `agentz/core/runner.py::execute` returns `blocked` for every non-dry-run invocation before credential checks, context fetchers, handler imports, or handler execution. This is the common choke point for the direct workflow API, Architect plan dispatch, and Governor child-workflow dispatch.
 - `LaunchGovernor.run_cycle` independently returns a `GovernorCycle` with an explicit SI broker HOLD for non-dry-run direct calls. This closes the direct API/CLI/registered-handler route that does not enter `runner.execute` first.
 - `ArchitectAgent.execute_plan` and `ArchitectAgent.run_cycle` inherit these protections through the runner and Governor respectively.
-- `agentz/scripts/run_all_workflows.py` no longer imports handler files and calls `module.run(ctx)` directly; it resolves each entry through the canonical workflow registry and calls `runner.execute()`.
+- `agentz/scripts/run_all_workflows.py` no longer imports handler files and calls `module.run(ctx)` directly; it enumerates the canonical workflow registry and calls `runner.execute()`.
+- `agentz.workflows.runner` no longer imports or invokes handlers directly; registered dry-runs and live requests are routed through `agentz.core.runner.execute()`, and unregistered handlers are refused in every mode.
+- `ExecutionContext.step(action=...)` and `ExecutionContext.gated_step(...)` reject non-dry-run direct side effects while the broker runtime is absent, providing defense-in-depth for handlers invoked outside the supported runners.
 - These barriers intentionally disable legacy live execution rather than pretend a risk firewall or interactive prompt is equivalent to SI authorization. Re-enable only after a trusted runtime injects authoritative identity/delegation/approval/appraisal verifiers, durable replay storage, owner-issued envelopes, and an audit receipt sink, then route the actual handler callback through `ExecutionBroker`.
-- `agentz/tests/test_si_legacy_dispatch.py` asserts the runner blocks before context fetcher/handler invocation, direct Governor execution returns HOLD without observing or mutating the cycle, and the bulk runner no longer directly invokes handlers.
+- `agentz/tests/test_si_legacy_dispatch.py` asserts the runner blocks before context fetcher/handler invocation, direct Governor execution returns HOLD without observing or mutating the cycle, and the bulk runner no longer directly invokes handlers. The legacy workflow CLI and direct `ExecutionContext` side-effect helpers are also covered by the existing legacy-runner policy tests.
 
 ## Gate semantics
 
