@@ -296,9 +296,14 @@ class SIExecutionAdapter:
             raise ReasoningPlanError("step is missing or ambiguous")
         step = steps[0]
         appraisal_records = list(appraisal_evidence or [])
+        payment_action = any(
+            token in step["operation"].lower()
+            for token in ("payment", "charge", "transfer", "purchase", "refund")
+        )
         requires_appraisal = (
             step["mode"] in {"write", "execute"}
             or step["risk_level"] in {"high", "critical"}
+            or payment_action
         )
         if requires_appraisal:
             if self.appraisal_verifier is None:
@@ -341,10 +346,6 @@ class SIExecutionAdapter:
             raise ReasoningPlanError(
                 "owner-issued task envelope does not authorize this exact proposed step"
             )
-        payment_action = any(
-            token in step["operation"].lower()
-            for token in ("payment", "charge", "transfer", "purchase", "refund")
-        )
         requires_request_digest = (
             step["mode"] in {"write", "execute"} or payment_action
         )
