@@ -75,12 +75,20 @@ async function signJws(payload: Record<string, unknown>, env: Env): Promise<stri
   const signature = await crypto.subtle.sign({ name: "Ed25519" }, key, input);
   return h + "." + p + "." + b64url(new Uint8Array(signature));
 }
-function validTime(value: unknown, now: number): boolean {
+function validIssuedTime(value: unknown, now: number): boolean {
   if (typeof value !== "string") return false;
   const t = Date.parse(value);
   return Number.isFinite(t) && t <= now + MAX_CLOCK_SKEW_MS && t > now - 86_400_000;
 }
-function validEpoch(value: unknown, now: number): boolean {
+function validFutureTime(value: unknown, now: number, maxFutureMs = 30 * 86_400_000): boolean {
+  if (typeof value !== "string") return false;
+  const t = Date.parse(value);
+  return Number.isFinite(t) && t > now && t <= now + maxFutureMs;
+}
+function validNotBeforeEpoch(value: unknown, now: number): boolean {
+  return typeof value === "number" && Number.isFinite(value) && value * 1000 <= now + MAX_CLOCK_SKEW_MS;
+}
+function validIssuedEpoch(value: unknown, now: number): boolean {
   return typeof value === "number" && Number.isFinite(value) &&
     value * 1000 <= now + MAX_CLOCK_SKEW_MS && value * 1000 > now - 86_400_000;
 }
@@ -100,7 +108,8 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   const body = await request.json() as Record<string, any>;
   const { owner_envelope_jws, agent_attestation_jws, agent_request_jws, approval_jws, appraisal_jws,
     operation, target, mode, request_payload, estimated_cost_usd = 0, evidence = [] } = body;
-  if ([owner_envelope_jws, agent_attestation_jws, agent_request_jws, operation, target, mode].some(x => typeof x !== "string")) return fail("MALFORMED_REQUEST", 400);
+  if ([owner_envelope_jws, agent_attestation_jws, agent_request_jws, operation, target, mode].some(x => typeof x !== "string") ||
+      !Array.isArray(evidence)) return fail("MALFORMED_REQUEST", 400);
   let envelope: Record<string, any>, attestation: Record<string, any>, agentRequest: Record<string, any>;
   try {
     envelope = await verifyJws(owner_envelope_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64, "JWT");
@@ -112,12 +121,11 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   const taskJti = String(envelope.replay_guard?.jti || "");
   const requestJti = String(agentRequest.jti || "");
   if (!taskId || !taskJti || !requestJti || envelope.replay_guard?.single_use !== true ||
-      !validTime(envelope.issued_at, now) || !validTime(envelope.expires_at, now) ||
-      Date.parse(String(envelope.expires_at)) <= now) return fail("TASK_TIME_OR_ID_INVALID");
+      !validIssuedTime(envelope.issued_at, now) || !validFutureTime(envelope.expires_at, now)) return fail("TASK_TIME_OR_ID_INVALID");
   if (attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
-      !validEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
+      !validNotBeforeEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
   if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.aud !== envelope.executing_agent?.audience ||
-      !validEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now) return fail("AGENT_REQUEST_BINDING_INVALID");
+      !validIssuedEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now || agentRequest.exp * 1000 > now + 300_000) return fail("AGENT_REQUEST_BINDING_INVALID");
   if (await isRevoked(env.SI_DB, taskJti) || await isRevoked(env.SI_DB, String(attestation.jti || "")) || await isRevoked(env.SI_DB, requestJti)) return fail("AUTHORITY_REVOKED");
   if (agentRequest.operation !== operation || agentRequest.target !== target || agentRequest.mode !== mode) return fail("SIGNED_ACTION_MISMATCH");
   const actionScope = operation + "|" + target + "|" + mode;
@@ -140,7 +148,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
     if (!Array.isArray(chain) || chain.length !== 1 || !hasScope(chain, operation, target, mode) ||
         chain[0]?.delegator?.subject !== envelope.requesting_principal.subject ||
         chain[0]?.delegate?.subject !== envelope.executing_agent.subject ||
-        !validTime(chain[0]?.expires_at, now) || Date.parse(String(chain[0]?.expires_at)) <= now ||
+        !validFutureTime(chain[0]?.expires_at, now) ||
         await isRevoked(env.SI_DB, String(chain[0]?.jti || ""))) return fail("DELEGATION_INVALID");
   }
   const paymentAction = /payment|charge|transfer|purchase|refund/i.test(operation);
@@ -155,8 +163,8 @@ async function authorize(request: Request, env: Env): Promise<Response> {
       if (approval.iss !== "authichain-owner" || approval.task_id !== taskId || approval.action_digest !== actionDigest ||
           !Array.isArray(envelope.human_approval?.approval_scope) ||
           !envelope.human_approval.approval_scope.includes(requiredApprovalScope) ||
-          !validTime(approval.issued_at, now) ||
-          typeof approval.expires_at !== "string" || Date.parse(approval.expires_at) <= now ||
+          !validIssuedTime(approval.issued_at, now) ||
+          !validFutureTime(approval.expires_at, now, 86_400_000) ||
           !Array.isArray(approval.scopes) || !approval.scopes.includes(paymentAction ? "payment" : mode === "write" ? "data_mutation" : "other") ||
           await isRevoked(env.SI_DB, String(approval.jti || ""))) return fail("OWNER_APPROVAL_INVALID");
     } catch { return fail("OWNER_APPROVAL_SIGNATURE_INVALID"); }
@@ -175,8 +183,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
           appraisal.evidence_digest !== evidenceDigest || appraisal.verdict !== "ALLOW" ||
           !Array.isArray(appraisal.verified_dependency_step_ids) ||
           dependencies.some((id: string) => !appraisal.verified_dependency_step_ids.includes(id)) ||
-          !validTime(appraisal.issued_at, now) || typeof appraisal.expires_at !== "string" ||
-          Date.parse(appraisal.expires_at) <= now || await isRevoked(env.SI_DB, String(appraisal.jti || ""))) return fail("AUTHICHAIN_APPRAISAL_INVALID");
+          !validIssuedTime(appraisal.issued_at, now) || !validFutureTime(appraisal.expires_at, now, 900_000) || await isRevoked(env.SI_DB, String(appraisal.jti || ""))) return fail("AUTHICHAIN_APPRAISAL_INVALID");
     } catch { return fail("AUTHICHAIN_APPRAISAL_SIGNATURE_INVALID"); }
   }
   const consumedAt = new Date(now).toISOString();
