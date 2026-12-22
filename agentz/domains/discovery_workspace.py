@@ -106,7 +106,7 @@ class DiscoveryWorkspace:
         if dataset_id not in self.datasets:
             raise KeyError(f"Unknown public dataset: {dataset_id}")
         spec = self.datasets[dataset_id]
-        source_url = spec.get("source_url")
+        source_url = spec.get("source_url") or spec.get("url")
         if source_url:
             self._check_public_url(source_url)
         return self._run(
