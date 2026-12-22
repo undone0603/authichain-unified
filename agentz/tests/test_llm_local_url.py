@@ -1,5 +1,7 @@
 """LOCAL_MODEL_URL is env-driven and defaults to loopback."""
 
+import pytest
+
 from agentz.core.llm import (
     DEFAULT_LOCAL_MODEL_URL,
     LimitProofLLM,
@@ -73,3 +75,15 @@ def test_si_local_only_keeps_optional_local_fallback(monkeypatch):
     assert providers == [
         "local-lmstudio", "local-lmstudio-fallback", "local-ollama"
     ]
+
+
+def test_si_local_only_rejects_remote_lmstudio_origin(monkeypatch):
+    monkeypatch.setenv("LOCAL_MODEL_URL", "https://model.example/v1")
+    with pytest.raises(RuntimeError, match="loopback-only"):
+        LimitProofLLM(local_only=True)._get_lmstudio()
+
+
+def test_si_local_only_rejects_remote_ollama_origin(monkeypatch):
+    monkeypatch.setenv("OLLAMA_HOST", "https://ollama.example")
+    with pytest.raises(RuntimeError, match="loopback-only"):
+        LimitProofLLM(local_only=True)._get_ollama()
