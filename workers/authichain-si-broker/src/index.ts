@@ -13,6 +13,7 @@ interface Env {
   SI_OWNER_PUBLIC_KEY_ED25519_B64?: string;
   SI_APPRAISER_PUBLIC_KEY_ED25519_B64?: string;
   SI_BROKER_SIGNING_PRIVATE_KEY_ED25519_B64?: string;
+  SI_BROKER_PUBLIC_KEY_ED25519_B64?: string;
   SI_BROKER_KEY_ID?: string;
 }
 const POLICY_VERSION = "authichain-si-policy/1";
@@ -79,6 +80,10 @@ function validTime(value: unknown, now: number): boolean {
   const t = Date.parse(value);
   return Number.isFinite(t) && t <= now + MAX_CLOCK_SKEW_MS && t > now - 86_400_000;
 }
+function validEpoch(value: unknown, now: number): boolean {
+  return typeof value === "number" && Number.isFinite(value) &&
+    value * 1000 <= now + MAX_CLOCK_SKEW_MS && value * 1000 > now - 86_400_000;
+}
 async function isRevoked(db: D1Database, jti: string): Promise<boolean> {
   return (await db.prepare("SELECT 1 AS found FROM si_revocations WHERE jti = ? LIMIT 1").bind(jti).first()) !== null;
 }
@@ -104,13 +109,13 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   } catch { return fail("SIGNATURE_OR_ATTESTATION_INVALID"); }
   const now = Date.now();
   const taskId = String(envelope.task_id || "");
-  const taskJti = String(envelope.jti || "");
+  const taskJti = String(envelope.replay_guard?.jti || "");
   const requestJti = String(agentRequest.jti || "");
   if (!taskId || !taskJti || !requestJti || !validTime(envelope.issued_at, now) || !validTime(envelope.expires_at, now) || Date.parse(String(envelope.expires_at)) <= now) return fail("TASK_TIME_OR_ID_INVALID");
   if (attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
-      !validTime(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
+      !validEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
   if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.aud !== envelope.executing_agent?.audience ||
-      !validTime(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now) return fail("AGENT_REQUEST_BINDING_INVALID");
+      !validEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now) return fail("AGENT_REQUEST_BINDING_INVALID");
   if (await isRevoked(env.SI_DB, taskJti) || await isRevoked(env.SI_DB, String(attestation.jti || "")) || await isRevoked(env.SI_DB, requestJti)) return fail("AUTHORITY_REVOKED");
   if (agentRequest.operation !== operation || agentRequest.target !== target || agentRequest.mode !== mode) return fail("SIGNED_ACTION_MISMATCH");
   const computedRequestDigest = await digest(request_payload ?? null);
