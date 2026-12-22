@@ -11,6 +11,7 @@ import base64
 import json
 import time
 import uuid
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
@@ -178,20 +179,34 @@ class RemoteExecutionBroker:
                 or grant.get("operation") != operation or grant.get("target") != target
                 or grant.get("mode") != mode or grant.get("authorization_jti") != request_jti):
             raise RemoteBrokerError("broker grant does not bind the exact authorized action")
-        if not isinstance(grant.get("expires_at"), str) or grant["expires_at"] <= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()):
+        try:
+            grant_expiry = datetime.fromisoformat(str(grant.get("expires_at")).replace("Z", "+00:00"))
+        except (TypeError, ValueError) as exc:
+            raise RemoteBrokerError("broker grant expiry is malformed") from exc
+        if grant_expiry.tzinfo is None or grant_expiry <= datetime.now(timezone.utc):
             raise RemoteBrokerError("broker grant is expired or malformed")
 
         try:
             result = action()
             status = "executed"
-            result_digest = sha256_digest(result) if result is not None else sha256_digest(None)
+            try:
+                result_digest = sha256_digest(result)
+            except (TypeError, ValueError):
+                status, result_digest = "unknown", None
         except Exception as exc:
             status = "failed"
             result_digest = sha256_digest({"error_type": type(exc).__name__})
             try:
-                self._complete(authorized["grant_jws"], status, result_digest, evidence or [])
+                failed_response = self._complete(authorized["grant_jws"], status, result_digest, evidence or [])
+                failed_receipt = verify_compact_jws(
+                    str(failed_response.get("receipt_jws") or ""), self.broker_public_key_b64
+                )
+                if (failed_receipt.get("receipt_id") != grant.get("receipt_id")
+                        or failed_receipt.get("status") != "failed"
+                        or failed_receipt.get("result_digest") != result_digest):
+                    raise RemoteReceiptUnavailable("failed-action receipt does not match the broker grant")
             except Exception as receipt_exc:
-                raise RemoteReceiptUnavailable("action failed and broker could not persist its completion receipt") from receipt_exc
+                raise RemoteReceiptUnavailable("action failed and broker could not verify its completion receipt") from receipt_exc
             raise
 
         try:
@@ -203,6 +218,8 @@ class RemoteExecutionBroker:
                 or receipt.get("action_digest") != action_digest or receipt.get("result_digest") != result_digest
                 or receipt.get("status") != status):
             raise RemoteReceiptUnavailable("signed broker receipt does not match the completed action")
+        if status != "executed":
+            raise RemoteReceiptUnavailable("action completed without a canonical result digest; receipt is marked unknown")
         decision = RemoteAuthorizationDecision(
             decision_id=str(grant.get("receipt_id")),
             task_id=task_id,
