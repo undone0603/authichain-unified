@@ -16,7 +16,7 @@ This document distinguishes repository implementation from live production state
 | AgentZ signer | agentz/assurance/crypto.py reuses AGENTZ_KEY_DIR/agentz.ed25519.pem, checks the published DID, expiry, file permissions, repository separation, and mismatch with AuthiChain issuer key | Implemented in branch. No key generated, rotated, copied, or bound by this change. Runtime key possession not observed |
 | Evaluation record | agentz/assurance/service.py hashes evidence files from a configured private root and binds scope, method, criteria, source SHA, runtime, dependencies, test results, limitations, issuer, and Ed25519 signature | Implemented in branch. This is a signed technical evaluation, not a conformity certificate |
 | Case and event ledger | agentz/assurance/store.py stores immutable case metadata, evaluation records, and AgentZ-signed hash-chained events in private SQLite | Implemented in branch. Requires a real durable private volume. Hash chain detects modifications but does not prove completeness if an administrator truncates/replaces the whole DB |
-| Role separation | Assignment controls reject AgentZ/AuthiChain issuer keys and prevent one principal from holding reviewer, conformity decision, and appeal roles in one case | Implemented in branch. A did:key establishes key control only; competence, mandate, civil identity, and independence remain unverified |
+| Role separation | Nominations are pending until the nominated did:key signs an exact-scope acceptance; AgentZ/AuthiChain issuer keys are rejected and one principal cannot combine reviewer, conformity decision, and appeal roles | Implemented in branch. Acceptance proves key possession and scope acceptance only; competence, mandate, civil identity, and independence remain unverified |
 | Challenge intake | Externally signed AgentZAssuranceChallenge messages are verified and appended to case history | Implemented in branch. HTTP intake is disabled by default pending rate limits and abuse handling |
 | Appeal response | Only the assigned appeal-authority DID can submit a signed AgentZAssuranceAppealDecision; the event is appended without mutating original records | Implemented in branch. A reviewer response is recorded, not automatically treated as an independent resolution or certification decision |
 | AgentZ API | Scoped READ/RUN routes mounted in agentz/api/assurance.py and included in agentz/api/main.py | Source implementation only. No production deployment or environment binding performed |
@@ -42,8 +42,9 @@ This is **key-identity separation**, not proof of independent control. The curre
 
 - AgentZ can sign its own technical evaluation record and append it to the case ledger.
 - AuthiChain product issuance cannot rewrite AgentZ's signed finding.
-- A different did:key principal must be assigned to reviewer, conformity decision, or appeal roles; those roles cannot be combined within one case.
-- The assignment records conflict declarations and competence references, but marks them unverified.
+- A different did:key principal must be nominated for reviewer, conformity decision, or appeal roles; the nomination grants no role until that principal signs an exact-scope acceptance.
+- The accepted role assignment proves control of the nominated key and acknowledgement of the scope. Conflict declarations and competence references remain unverified until independently reviewed.
+- Appeal decisions are rejected until the appeal-authority nomination has been accepted with that reviewer's signature.
 - External challenges and appeal responses must carry signatures from the challenger's or assigned reviewer's own did:key.
 - An appeal response is preserved as a separate fact; it does not change the original evaluation or a product's registry status.
 - AgentZ does not issue product conformity certificates or claim accreditation through these routes.
@@ -62,7 +63,7 @@ Do not enable public intake on the basis of signed messages alone: an attacker c
 ## Validation in the branch
 
 - scripts/governance/validate-assurance-policy.mjs checks the machine-readable policy and separation gates.
-- agentz/tests/test_assurance_authority.py covers signer binding, signature tampering, evidence path constraints, case/event integrity, role conflicts, external challenges, and assigned reviewer appeal responses.
+- agentz/tests/test_assurance_authority.py covers signer binding, signature tampering, evidence path constraints, case/event integrity, role conflicts, external challenges, required reviewer-signed role acceptance, and assigned reviewer appeal responses.
 - The new tests are included under agentz/tests and are in the existing AgentZ Python test path.
 - A branch/CI result must be checked against the exact final PR head. No passing CI claim is made in this document.
 
