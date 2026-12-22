@@ -124,6 +124,24 @@ def execute(
     started = time.time()
     started_iso = datetime.now(timezone.utc).isoformat()
 
+    # Transitional SI boundary: no legacy runner may dispatch live work until
+    # an authoritative SI broker runtime (identity, delegation, approval,
+    # durable replay, appraisal, and receipt sink) is wired at this boundary.
+    # This guard runs before credentials, context fetchers, imports, or handlers.
+    if mode != Mode.DRY_RUN:
+        return RunResult(
+            workflow_id=wf.id,
+            status="blocked",
+            started_at=started_iso,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            duration_s=time.time() - started,
+            notes=(
+                "SI broker HOLD: legacy workflow dispatch is disabled until "
+                "an authoritative broker runtime is configured; no handler or "
+                "context fetcher was invoked"
+            ),
+        )
+
     def containment_block() -> RunResult | None:
         reason = live_dispatch_denial(wf, mode.value, parameters)
         if reason is None:
