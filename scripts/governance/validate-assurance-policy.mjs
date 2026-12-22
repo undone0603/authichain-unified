@@ -162,7 +162,7 @@ check(
 );
 const operations = policy.assessment_operations || {};
 check(operations.api_mounted_in_repository === true, "AgentZ assurance API is not declared");
-check(operations.public_intake_disabled_by_default !== false, "public intake must not be assumed enabled");
+check(operations.public_intake_enabled_by_default === false, "public intake must be disabled by default");
 check(operations.external_checkpointing === "not implemented", "external event-chain checkpoint status must be explicit");
 check(operations.production_deployment === "not performed", "production deployment must not be implied");
 check(
