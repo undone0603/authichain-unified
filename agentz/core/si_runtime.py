@@ -12,14 +12,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
-from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, Callable
 
 from agentz.core.identity import AGENT_ID, DID_KEY, identity_status
 from agentz.core.si_kernel import (
     AuditRecorder,
-    AuthorizationDecision,
     EvidenceReceipt,
     ExecutionBroker,
     PolicyEvaluator,
@@ -104,10 +102,13 @@ class SupabaseReplayStore(ReplayStore):
     def consume(self, key: str) -> bool:
         replay_key = "sha256:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
         try:
+            parts = key.rsplit(":", 2)
+            task_id = parts[0] if len(parts) == 3 else "unknown"
+            delegation_jti = parts[1] if len(parts) == 3 else "unknown"
             self.client.table("si_task_nonces").insert({
                 "replay_key": replay_key,
-                "task_id": key.split(":", 1)[0][:128],
-                "delegation_jti": key.split(":")[1][:128] if ":" in key else "unknown",
+                "task_id": task_id[:128],
+                "delegation_jti": delegation_jti[:128],
                 "request_digest": sha256_digest({"replay_key": replay_key}),
             }).execute()
             return True
