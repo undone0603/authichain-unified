@@ -32,7 +32,7 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 - `ArchitectAgent.execute_plan` and `ArchitectAgent.run_cycle` inherit these protections through the runner and Governor respectively.
 - `agentz/scripts/run_all_workflows.py` no longer imports handler files and calls `module.run(ctx)` directly; it resolves each entry through the canonical workflow registry and calls `runner.execute()`.
 - These barriers intentionally disable legacy live execution rather than pretend a risk firewall or interactive prompt is equivalent to SI authorization. Re-enable only after a trusted runtime injects authoritative identity/delegation/approval/appraisal verifiers, durable replay storage, owner-issued envelopes, and an audit receipt sink, then route the actual handler callback through `ExecutionBroker`.
-- `agentz/tests/test_si_legacy_dispatch.py` asserts the runner blocks before context fetcher/handler invocation and that direct Governor execution returns HOLD without observing or mutating the cycle.
+- `agentz/tests/test_si_legacy_dispatch.py` asserts the runner blocks before context fetcher/handler invocation, direct Governor execution returns HOLD without observing or mutating the cycle, and the bulk runner no longer directly invokes handlers.
 
 ## Gate semantics
 
