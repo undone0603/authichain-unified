@@ -136,6 +136,7 @@ class RemoteExecutionBroker:
         request_digest = sha256_digest(request_payload)
         action_digest = sha256_digest({
             "task_id": task_id,
+            "grant_jti": str(envelope.get("replay_guard", {}).get("jti") or ""),
             "operation": operation,
             "target": target,
             "mode": mode,
