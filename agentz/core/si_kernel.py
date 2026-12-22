@@ -22,6 +22,9 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "si-task-envelope.v1.schema.json"
 REQUEST_DIGEST_RE = re.compile(r"^sha256:[a-fA-F0-9]{64}$")
+
+# In-process capability passed only by the SI-gated runner into a handler context.
+_BROKER_EXECUTION_TOKEN = object()
 class EnvelopeError(ValueError):
     pass
 
