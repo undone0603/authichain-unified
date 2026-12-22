@@ -39,3 +39,19 @@ def test_bulk_runner_no_longer_invokes_handler_modules_directly():
     assert "from agentz.core.runner import execute, load_registry" in source
     assert "module.run(ctx)" not in source
     assert "spec_from_file_location" not in source
+
+
+def test_execution_context_actions_require_broker_capability():
+    from agentz.core.modes import ExecutionContext, Mode
+    from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
+
+    direct = ExecutionContext(mode=Mode.AUTO, workflow_id="direct")
+    with pytest.raises(PermissionError, match="outside an authorized broker dispatch"):
+        direct.step("write file", action=lambda: "written")
+
+    brokered = ExecutionContext(
+        mode=Mode.AUTO,
+        workflow_id="brokered",
+        _si_broker_token=_BROKER_EXECUTION_TOKEN,
+    )
+    assert brokered.step("write file", action=lambda: "written") == "written"
