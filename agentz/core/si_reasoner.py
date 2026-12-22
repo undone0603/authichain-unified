@@ -281,6 +281,7 @@ class SIExecutionAdapter:
         approval_reference: str | None = None,
         evidence: list[dict[str, Any]] | None = None,
         estimated_cost_usd: float = 0.0,
+        request_digest: str | None = None,
         completed_step_receipts: list[dict[str, Any]] | None = None,
         appraisal_evidence: list[dict[str, Any]] | None = None,
     ):
@@ -357,6 +358,7 @@ class SIExecutionAdapter:
             action=action,
             estimated_cost_usd=estimated_cost_usd,
             approval_reference=approval_reference,
+            request_digest=request_digest,
             evidence=receipt_evidence,
         )
 
