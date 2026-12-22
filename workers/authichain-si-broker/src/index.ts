@@ -124,6 +124,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   if (!Array.isArray(attestation.scopes) || !attestation.scopes.includes(actionScope)) return fail("AGENT_CAPABILITY_SCOPE_DENIED");
   if (typeof agentRequest.plan_digest !== "string" || !/^sha256:[a-f0-9]{64}$/i.test(agentRequest.plan_digest)) return fail("PLAN_DIGEST_REQUIRED");
   const computedRequestDigest = await digest(request_payload ?? null);
+  const evidenceDigest = await digest(evidence);
   if (agentRequest.request_digest !== computedRequestDigest) return fail("REQUEST_DIGEST_MISMATCH");
   const actionDigest = await digest({ task_id: taskId, operation, target, mode, request_digest: computedRequestDigest });
   if (agentRequest.action_digest !== actionDigest) return fail("ACTION_DIGEST_MISMATCH");
@@ -161,11 +162,19 @@ async function authorize(request: Request, env: Env): Promise<Response> {
     } catch { return fail("OWNER_APPROVAL_SIGNATURE_INVALID"); }
   }
   const risk = String(body.risk_level || "unknown");
-  if (["high", "critical"].includes(risk) || ["write", "execute"].includes(mode) || paymentAction) {
+  const dependencies = Array.isArray(agentRequest.dependency_step_ids) ? agentRequest.dependency_step_ids : [];
+  const independentEvidenceRequired = Array.isArray(envelope.evidence_requirements) &&
+    envelope.evidence_requirements.some((item: any) => item?.independent_source_required === true);
+  if (["high", "critical"].includes(risk) || ["write", "execute"].includes(mode) ||
+      paymentAction || dependencies.length > 0 || independentEvidenceRequired) {
     if (typeof appraisal_jws !== "string") return fail("AUTHICHAIN_APPRAISAL_REQUIRED");
     try {
       const appraisal = await verifyJws(appraisal_jws, env.SI_APPRAISER_PUBLIC_KEY_ED25519_B64, "JWT");
-      if (appraisal.iss !== "authichain-appraiser" || appraisal.task_id !== taskId || appraisal.action_digest !== actionDigest || appraisal.plan_digest !== agentRequest.plan_digest || appraisal.verdict !== "ALLOW" ||
+      if (appraisal.iss !== "authichain-appraiser" || appraisal.task_id !== taskId ||
+          appraisal.action_digest !== actionDigest || appraisal.plan_digest !== agentRequest.plan_digest ||
+          appraisal.evidence_digest !== evidenceDigest || appraisal.verdict !== "ALLOW" ||
+          !Array.isArray(appraisal.verified_dependency_step_ids) ||
+          dependencies.some((id: string) => !appraisal.verified_dependency_step_ids.includes(id)) ||
           !validTime(appraisal.issued_at, now) || typeof appraisal.expires_at !== "string" ||
           Date.parse(appraisal.expires_at) <= now || await isRevoked(env.SI_DB, String(appraisal.jti || ""))) return fail("AUTHICHAIN_APPRAISAL_INVALID");
     } catch { return fail("AUTHICHAIN_APPRAISAL_SIGNATURE_INVALID"); }
