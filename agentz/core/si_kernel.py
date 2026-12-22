@@ -192,10 +192,21 @@ class PolicyEvaluator:
             chain = task.get("delegation", {}).get("chain", [])
             if task["requesting_principal"] != task["executing_agent"] and not chain:
                 reasons.append("delegation chain required")
+            expected_delegator = task["requesting_principal"]
+            required_scope = f"{operation}|{target}|{mode}"
             for link in chain:
+                if link["delegator"] != expected_delegator:
+                    reasons.append("delegation chain is not continuous")
+                    break
+                if required_scope not in link["scope"]:
+                    reasons.append("delegation scope does not cover requested action")
+                    break
                 if not self.delegation_active(link):
                     reasons.append("delegation inactive, revoked, expired, or unknown")
                     break
+                expected_delegator = link["delegate"]
+            if chain and expected_delegator != task["executing_agent"]:
+                reasons.append("delegation chain does not terminate at executing agent")
             if estimated_cost_usd < 0 or estimated_cost_usd > float(task["spend_limit_usd"]):
                 reasons.append("spend limit exceeded")
             if payment and (not task["payment_authorized"] or estimated_cost_usd <= 0):
@@ -205,14 +216,16 @@ class PolicyEvaluator:
             if not matching:
                 reasons.append("operation, target, and mode are not explicitly permitted")
             scope = set(task["human_approval"].get("approval_scope", []))
-            required = bool(task["human_approval"].get("required")) or mode in {"write", "execute"}
+            required_scope_name = ("payment" if payment else
+                "data_mutation" if mode == "write" else "other" if mode == "execute" else None)
+            required = bool(task["human_approval"].get("required")) or required_scope_name is not None
             if required:
+                if required_scope_name and required_scope_name not in scope:
+                    reasons.append(f"human approval scope {required_scope_name} absent")
                 if not approval_reference or approval_reference != task["human_approval"].get("approval_reference"):
                     reasons.append("scoped human approval reference missing")
                 elif not self.approval_valid(approval_reference, task):
                     reasons.append("human approval is invalid or unverified")
-            if payment and "payment" not in scope:
-                reasons.append("payment approval scope absent")
         return AuthorizationDecision(str(uuid.uuid4()), str(task.get("task_id", "invalid")),
                                      not reasons, tuple(reasons), evaluated.isoformat(),
                                      self.policy_version, digest)
