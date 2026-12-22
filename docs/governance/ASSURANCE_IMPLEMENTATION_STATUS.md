@@ -62,7 +62,7 @@ Do not enable public intake on the basis of signed messages alone: an attacker c
 
 ## Validation in the branch
 
-- scripts/governance/validate-assurance-policy.mjs checks the machine-readable policy and separation gates.
+- scripts/governance/validate-assurance-policy.mjs checks the machine-readable policy and separation gates; agentz/tests/test_assurance_policy.py executes it inside the existing AgentZ pytest suite.
 - agentz/tests/test_assurance_authority.py covers signer binding, signature tampering, evidence path constraints, case/event integrity, role conflicts, external challenges, required reviewer-signed role acceptance, and assigned reviewer appeal responses.
 - The new tests are included under agentz/tests and are in the existing AgentZ Python test path.
 - A branch/CI result must be checked against the exact final PR head. No passing CI claim is made in this document.
