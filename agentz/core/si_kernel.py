@@ -307,7 +307,11 @@ class ExecutionBroker:
         started = datetime.now(timezone.utc).isoformat()
         task = envelope if isinstance(envelope, dict) else {}
         guard = task.get("replay_guard", {})
-        replay_key = f"{task.get('task_id', '')}:{guard.get('jti', '')}:{guard.get('nonce') or guard.get('idempotency_key', '')}"
+        replay_key = canonical_json({
+            "task_id": str(task.get("task_id", "")),
+            "jti": str(guard.get("jti", "")),
+            "nonce": str(guard.get("nonce") or guard.get("idempotency_key", "")),
+        }).decode("utf-8")
         if decision.allowed and not self.replay_store.consume(replay_key):
             decision = AuthorizationDecision(decision.decision_id, decision.task_id, False,
                 ("replayed task/action rejected",), decision.evaluated_at,
