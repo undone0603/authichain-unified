@@ -17,6 +17,7 @@ from agentz.api.session_credentials import (
     apply_session_credential,
     session_credential_status,
 )
+from agentz.api.assurance import router as assurance_router
 
 from agentz.core.credentials import get
 from supabase import create_client, Client
@@ -38,6 +39,8 @@ app.add_middleware(
     allow_methods=list(CORS_METHODS),
     allow_headers=list(CORS_HEADERS),
 )
+
+app.include_router(assurance_router)
 
 # --- Dependency ---
 def get_supabase():
