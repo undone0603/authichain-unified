@@ -1,0 +1,302 @@
+{
+  "directory": "AuthiChain Public A2A / MCP Discovery Sources",
+  "schema_version": "1.0.0",
+  "snapshot_date": "2026-12-22",
+  "disclaimer": "Discovery-source catalog only. Listed services and records are not endorsements, protocol certifications, or proof that every advertised resource is currently reachable.",
+  "evidence_model": [
+    "source_listed",
+    "publisher_declared",
+    "fetch_observed",
+    "schema_valid",
+    "domain_control_verified",
+    "signature_valid",
+    "transport_handshake_passed",
+    "capability_list_observed",
+    "behavior_independently_tested",
+    "external_acceptance"
+  ],
+  "sources": [
+    {
+      "id": "mcp-registry",
+      "name": "Official MCP Registry",
+      "kind": "official_registry",
+      "protocols": [
+        "MCP"
+      ],
+      "url": "https://registry.modelcontextprotocol.io/",
+      "metadata_format": "server.json",
+      "evidence_status": "official_registry_documented",
+      "notes": "Official metadata catalog; docs say preview. Registry entry may describe package installation or a remote URL; runtime reachability is separate.",
+      "docs": "https://modelcontextprotocol.io/registry/about"
+    },
+    {
+      "id": "a2acards",
+      "name": "A2A Cards Directory",
+      "kind": "community_directory",
+      "protocols": [
+        "A2A"
+      ],
+      "url": "https://a2acards.com/directory/",
+      "catalog_url": "https://a2acards.com/registry/index.json",
+      "metadata_format": "AgentCard",
+      "evidence_status": "directory_page_observed_in_search; catalog_json_not_fetched",
+      "notes": "Independent daily-crawled Agent Card index and validator. Treat as lead source, not identity authority.",
+      "docs": "https://a2acards.com/directory/"
+    },
+    {
+      "id": "hf-discover",
+      "name": "Hugging Face Discover",
+      "kind": "federated_finder",
+      "protocols": [
+        "ARD",
+        "MCP"
+      ],
+      "search_url": "https://huggingface-hf-discover.hf.space/search",
+      "mcp_url": "https://huggingface-hf-discover.hf.space/mcp",
+      "evidence_status": "documented_public_endpoint",
+      "docs": "https://agenticresourcediscovery.org/ref_implementations/"
+    },
+    {
+      "id": "github-agent-finder",
+      "name": "GitHub Agent Finder",
+      "kind": "federated_finder",
+      "protocols": [
+        "ARD",
+        "MCP"
+      ],
+      "base_url": "https://agentfinder.github.com/api/v1",
+      "search_url": "https://agentfinder.github.com/api/v1/search",
+      "mcp_url": "https://agentfinder.github.com/api/v1/mcp",
+      "evidence_status": "documented_public_endpoint",
+      "docs": "https://agenticresourcediscovery.org/ref_implementations/"
+    },
+    {
+      "id": "cisco-ai-catalog",
+      "name": "Cisco AI Catalog / AGNTCY Directory",
+      "kind": "ai_catalog",
+      "protocols": [
+        "ARD",
+        "A2A",
+        "MCP"
+      ],
+      "manifest_url": "https://ai-catalog.outshift.io/.well-known/ard.json",
+      "evidence_status": "documented_public_manifest_and_query_examples",
+      "docs": "https://agenticresourcediscovery.org/ref_implementations/"
+    },
+    {
+      "id": "ora-ard",
+      "name": "Ora Directory",
+      "kind": "federated_registry",
+      "protocols": [
+        "ARD",
+        "MCP"
+      ],
+      "manifest_url": "https://ora.ai/.well-known/ard.json",
+      "api_url": "https://ora.ai/api/ard",
+      "mcp_url": "https://ora.ai/api/mcp",
+      "evidence_status": "documented_public_endpoint",
+      "docs": "https://agenticresourcediscovery.org/ref_implementations/"
+    },
+    {
+      "id": "desvela-ard",
+      "name": "Desvela ARD Registry",
+      "kind": "federated_registry",
+      "protocols": [
+        "ARD",
+        "MCP"
+      ],
+      "base_url": "https://registry.desvela.dev/",
+      "search_url": "https://registry.desvela.dev/search",
+      "mcp_url": "https://registry.desvela.dev/mcp",
+      "evidence_status": "documented_public_endpoint",
+      "docs": "https://agenticresourcediscovery.org/ref_implementations/"
+    },
+    {
+      "id": "nevermined-catalog",
+      "name": "Nevermined Agent Services Catalog",
+      "kind": "agent_service_catalog",
+      "protocols": [
+        "ARD",
+        "A2A",
+        "MCP",
+        "x402",
+        "MPP"
+      ],
+      "manifest_url": "https://api.live.nevermined.app/.well-known/ard.json",
+      "evidence_status": "documented_public_manifest",
+      "notes": "Payment metadata is descriptive; never treat it as spend authorization.",
+      "docs": "https://agenticresourcediscovery.org/ref_implementations/"
+    },
+    {
+      "id": "ans-reference",
+      "name": "Agent Name Service (ANS)",
+      "kind": "reference_implementation",
+      "protocols": [
+        "ARD",
+        "A2A",
+        "MCP"
+      ],
+      "repository_url": "https://github.com/agentnameservice/ans",
+      "evidence_status": "self_hosted_reference_implementation",
+      "notes": "Reference implementation with registration and transparency-log verification; not a shared public finder endpoint.",
+      "docs": "https://agenticresourcediscovery.org/ref_implementations/"
+    },
+    {
+      "id": "a2a-well-known",
+      "name": "A2A Agent Card well-known URI",
+      "kind": "protocol_path",
+      "protocols": [
+        "A2A"
+      ],
+      "url_template": "https://{domain}/.well-known/agent-card.json",
+      "evidence_status": "standardized_path",
+      "docs": "https://a2a-protocol.org/v1.0.1/specification/"
+    },
+    {
+      "id": "ai-catalog-well-known",
+      "name": "AI Catalog well-known URI",
+      "kind": "protocol_path",
+      "protocols": [
+        "AI-Catalog",
+        "ARD",
+        "A2A",
+        "MCP"
+      ],
+      "url_template": "https://{domain}/.well-known/ai-catalog.json",
+      "evidence_status": "standardized_catalog_path",
+      "docs": "https://github.com/modelcontextprotocol/ext-server-card/blob/main/docs/discovery.md"
+    },
+    {
+      "id": "ard-well-known",
+      "name": "ARD well-known URI",
+      "kind": "protocol_path",
+      "protocols": [
+        "ARD"
+      ],
+      "url_template": "https://{domain}/.well-known/ard.json",
+      "evidence_status": "ard-v1.0-standard_path",
+      "docs": "https://agenticresourcediscovery.org/spec/"
+    },
+    {
+      "id": "mcp-server-card",
+      "name": "MCP Server Card well-known URI",
+      "kind": "protocol_path",
+      "protocols": [
+        "MCP"
+      ],
+      "url_template": "https://{domain}/.well-known/mcp/server-card.json",
+      "evidence_status": "extension_discovery_path",
+      "docs": "https://github.com/modelcontextprotocol/ext-server-card/blob/main/docs/discovery.md"
+    },
+    {
+      "id": "dns-agent-draft",
+      "name": "_agent DNS discovery proposal",
+      "kind": "experimental_discovery",
+      "protocols": [
+        "A2A",
+        "MCP",
+        "OpenAPI"
+      ],
+      "dns_name_template": "_agent.{domain}",
+      "evidence_status": "internet_draft_not_universal_standard",
+      "docs": "https://datatracker.ietf.org/doc/draft-morrison-mcp-dns-discovery/00/"
+    },
+    {
+      "id": "dns-mcp-draft",
+      "name": "_mcp DNS discovery proposal",
+      "kind": "experimental_discovery",
+      "protocols": [
+        "MCP"
+      ],
+      "dns_name_template": "_mcp.{domain}",
+      "evidence_status": "internet_draft_not_universal_standard",
+      "docs": "https://datatracker.ietf.org/doc/draft-morrison-mcp-dns-discovery/00/"
+    }
+  ],
+  "heuristic_paths_not_standards": [
+    "/mcp",
+    "/api/mcp",
+    "/a2a",
+    "/api/a2a",
+    "/agents",
+    "/agent",
+    "/llms.txt",
+    "/agents.md",
+    "/openapi.json",
+    "/robots.txt"
+  ],
+  "prohibited_inferences": [
+    "catalog listing implies endpoint reachability",
+    "HTTP 200 implies protocol conformance",
+    "Agent Card schema validity implies identity ownership",
+    "MCP tools/list implies tool behavior or safety",
+    "HTTP 401/403 implies vulnerability",
+    "missing conventional path implies no agent exists",
+    "payment listing implies spending authorization"
+  ],
+  "observations": [
+    {
+      "id": "obs-a2acards-directory-2026-12-22",
+      "source_id": "a2acards",
+      "checked_at": "2026-12-22",
+      "method": "public HTTPS GET via web open",
+      "url": "https://a2acards.com/directory/",
+      "result": "fetch_observed",
+      "details": "Directory page returned and stated 387 public Agent Cards. It exposes index.json and a search/browse interface. Count is volatile; this is a snapshot, not a durable total.",
+      "not_checked": [
+        "individual card URLs",
+        "catalog JSON contents",
+        "endpoint ownership",
+        "A2A handshake",
+        "task behavior"
+      ]
+    },
+    {
+      "id": "obs-ora-ard-manifest-2026-12-22",
+      "source_id": "ora-ard",
+      "checked_at": "2026-12-22",
+      "method": "public HTTPS GET via web open",
+      "url": "https://ora.ai/.well-known/ard.json",
+      "result": "fetch_observed",
+      "details": "ARD JSON manifest returned. It publishes MCP Server Card references at https://ora.ai/api/mcp/server-card and https://ora.ai/api/docs/mcp/server-card, an A2A Agent Card reference at https://ora.ai/.well-known/agent-card.json, an ARD registry at https://ora.ai/api/ard, and an OpenAPI document.",
+      "not_checked": [
+        "referenced Agent Card body",
+        "referenced MCP Server Card bodies",
+        "protocol handshakes",
+        "tools/list",
+        "tool behavior",
+        "cryptographic validation of did:web trustManifest"
+      ]
+    },
+    {
+      "id": "obs-nevermined-ard-manifest-2026-12-22",
+      "source_id": "nevermined-catalog",
+      "checked_at": "2026-12-22",
+      "method": "public HTTPS GET via web open",
+      "url": "https://api.live.nevermined.app/.well-known/ard.json",
+      "result": "fetch_observed",
+      "details": "ARD v1.0 manifest returned. It contains many agent/service entries with heterogeneous media types and payment metadata. A sample entry is labelled application/a2a-agent-card+json but its URL is a routed service endpoint; do not treat media-type declaration alone as an independently validated A2A Agent Card. Some service listings carry per-call prices; no paid endpoint was invoked.",
+      "not_checked": [
+        "each referenced endpoint",
+        "A2A or MCP handshakes",
+        "payment execution",
+        "tool behavior",
+        "publisher identity signature verification"
+      ]
+    },
+    {
+      "id": "obs-cisco-ard-fetch-attempt-2026-12-22",
+      "source_id": "cisco-ai-catalog",
+      "checked_at": "2026-12-22",
+      "method": "public HTTPS GET attempt via web open",
+      "url": "https://ai-catalog.outshift.io/.well-known/ard.json",
+      "result": "not_observed_by_this_fetcher",
+      "details": "The web retrieval tool could not access this URL. This is a tool-level retrieval failure, not evidence that the host or manifest is down or absent.",
+      "not_checked": [
+        "host availability by alternate client",
+        "manifest content",
+        "registry endpoints"
+      ]
+    }
+  ]
+}
