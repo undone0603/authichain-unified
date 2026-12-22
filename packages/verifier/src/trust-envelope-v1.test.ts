@@ -5,6 +5,7 @@ import {
   canonicalizeTrustJson, TRUST_ENVELOPE_V1_SCHEMA, TRUST_ENVELOPE_V1_TYP,
   validateTrustEnvelopeV1, verifyTrustEnvelopeV1,
 } from "./trust-envelope-v1";
+import type { TrustEnvelopeVerifierOptions } from "./trust-envelope-v1";
 
 const now = Date.parse("2026-12-22T12:00:00.000Z");
 const bytes = new TextEncoder().encode("evidence artifact");
@@ -34,7 +35,7 @@ async function fixture(overrides: Record<string, unknown> = {}) {
   const envelope = { ...payload, proof: { type: "JsonWebSignature2020", algorithm: "EdDSA", key_id: kid, jws } };
   return { envelope, jwk: { ...jwk, kid } };
 }
-function options(jwk: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+function options(jwk: Record<string, unknown>, extra: Partial<TrustEnvelopeVerifierOptions> = {}) {
   return {
     expectedAudience: "https://verifier.example",
     now,
