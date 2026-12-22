@@ -242,7 +242,7 @@ def test_execution_adapter_requires_completed_dependencies(tmp_path):
         evidence=[evidence_record()],
     )
     broker, identity, task = make_broker(tmp_path)
-    with pytest.raises(ReasoningPlanError, match="dependencies are not evidenced"):
+    with pytest.raises(ReasoningPlanError, match="dependencies lack independently verified completion receipts"):
         SIExecutionAdapter(broker, identity).execute_step(
             plan,
             "step.analyze.002",
