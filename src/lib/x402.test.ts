@@ -889,6 +889,7 @@ describe("x402Catalog", () => {
   });
 });
 
+describe("x402 Ontario manifest", () => {
   it("publishes both paid REST routes as Ontario-compatible manifest services", async () => {
     const env = {
       X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
@@ -966,6 +967,7 @@ describe("x402Catalog", () => {
     );
     expect(catalog.settlement.challenge_header).toBe("PAYMENT-REQUIRED");
   });
+});
 
 describe("x402AgentCard", () => {
   it("publishes an A2A Agent Card with skills and live x402 payment metadata", async () => {
