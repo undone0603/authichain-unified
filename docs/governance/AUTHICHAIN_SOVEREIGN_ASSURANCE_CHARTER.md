@@ -80,6 +80,8 @@ A common founder, owner, funder, or controller is disclosed where relevant. Cryp
 
 No role may combine evaluator, original decision-maker, and appeal authority for the same case. A person or agent may hold multiple roles in unrelated cases only where the assignment and conflict screening are recorded.
 
+A reviewer, conformity decision-maker, or appeal authority is only **nominated** when the operator records the proposed assignment. The role remains pending until the nominated principal signs a case-specific acceptance that binds the assignment ID, role, exact scope and version, conflict declaration, and competence reference. The signature proves control of that principal's did:key and acceptance of the stated scope; it does not prove civil identity, organizational authority, competence, impartiality, or the truth of the conflict declaration. Appeal responses must reference the exact accepted appeal-authority assignment and preserve its accepted conflict declaration.
+
 ### AgentZ decision boundary
 
 AgentZ is authorized by this charter to produce observations, test results, evidence digests, reproducibility reports, and recommendations within an assigned scope. AgentZ's own signed assessment is a first-party evaluation record. A conformity certificate that is represented as independent requires a separate, qualified decision authority and a disclosed impartiality analysis.
