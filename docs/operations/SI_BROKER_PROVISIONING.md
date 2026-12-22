@@ -10,7 +10,7 @@ The owner signing key remains local and DPAPI CurrentUser protected:
 - Public key: `%LOCALAPPDATA%\AuthiChain\OwnerSigning\owner-ed25519.pub`
 - Previously verified public-key fingerprint: `SHA256:EtU+0KFzTQ9hL1Sty5tsVcNAFm3I58x5yPquQrlPjHg`
 
-Never upload, print, export, or copy the private key. Never substitute AgentZ's signing key, an SSH key, a Cloudflare token, or a service token for owner authority. Before configuring `SI_OWNER_PUBLIC_KEY_ED25519_B64`, export only the public key, verify its fingerprint against the pinned value using the exact same fingerprint encoding used during the prior local verification, and retain the verification receipt. The Worker must fail closed when the owner public key is absent or does not match the owner pin.
+Never upload, print, export, or copy the private key. Never substitute AgentZ's signing key, an SSH key, a Cloudflare token, or a service token for owner authority. Before configuring `SI_OWNER_PUBLIC_KEY_ED25519_B64`, export only the public key and retain the local verification receipt. The Worker pins the previously verified fingerprint in source and checks SHA-256 fingerprints over the raw 32-byte key, Ed25519 SPKI DER, and OpenSSH wire-format blob; if none match, it fails closed. The public key must decode to exactly 32 raw bytes.
 
 ## Required independent trust roots
 
@@ -49,4 +49,4 @@ Do not grant AgentZ direct write access to this D1 database. Only the broker Wor
 
 ## Current state
 
-No D1 migration has been applied. No Worker deployment or route change has been made. No owner or appraiser trust root has been provisioned in Cloudflare. No owner-signed AgentZ attestation or task envelope is available in this branch. Therefore the runtime is not activated, and legacy live AgentZ/LaunchGovernor execution must remain HOLD. This document does not authorize key provisioning, database mutation, deployment, or expanding action scope.
+No D1 migration has been applied. No Worker deployment or route change has been made. No owner or appraiser trust root has been provisioned in Cloudflare. The Worker code now pins the known owner fingerprint, but the public-key bytes and separate appraiser key are not configured. No owner-signed AgentZ attestation or task envelope is available in this branch. Therefore the runtime is not activated, and legacy live AgentZ/LaunchGovernor execution must remain HOLD. This document does not authorize key provisioning, database mutation, deployment, or expanding action scope.
