@@ -300,3 +300,49 @@ def test_dependency_executes_only_after_authoritative_receipt_verification(tmp_p
     )
     assert result == {"analysis": "complete"}
     assert decision.allowed and receipt.status == "executed"
+
+
+def test_plan_mutation_after_generation_is_detected(tmp_path):
+    payload = plan_payload()
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    plan.steps[0]["target"] = "dataset:attacker"
+    broker, identity, task = make_broker(tmp_path)
+    with pytest.raises(ReasoningPlanError, match="digest mismatch"):
+        SIExecutionAdapter(broker, identity).execute_step(
+            plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
+        )
+
+
+def test_consequential_step_requires_independent_appraisal(tmp_path):
+    payload = plan_payload()
+    payload["steps"][0]["mode"] = "write"
+    payload["steps"][0]["risk_level"] = "high"
+    payload["steps"][0]["operation"] = "write_public_record"
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    broker, identity, task = make_broker(tmp_path)
+    task["permitted_actions"] = [{
+        "operation": "write_public_record",
+        "target": "dataset:counties",
+        "mode": "write",
+    }]
+    task["human_approval"] = {
+        "required": True,
+        "approval_scope": ["data_mutation"],
+        "approval_reference": "owner-approval-1",
+    }
+    called = []
+    with pytest.raises(ReasoningPlanError, match="lacks an authoritative AuthiChain appraisal verifier"):
+        SIExecutionAdapter(broker, identity).execute_step(
+            plan,
+            "step.fetch.001",
+            task,
+            lambda: called.append(True),
+            approval_reference="owner-approval-1",
+        )
+    assert called == []
