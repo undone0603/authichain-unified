@@ -579,13 +579,17 @@ class AssuranceStore:
 
         case_id = statement.get("case_id")
         appeal_id = statement.get("appeal_id")
+        assignment_id = statement.get("assignment_id")
         decision = statement.get("decision")
         reason = statement.get("reason")
         conflict_declaration = statement.get("conflict_declaration")
         if decision not in _APPEAL_DECISIONS:
             raise ValueError("appeal decision must be uphold, modify, vacate or remand")
-        if not all(isinstance(v, str) and v.strip() for v in (case_id, appeal_id, reason, conflict_declaration)):
-            raise ValueError("case_id, appeal_id, reason and conflict_declaration are required")
+        if not all(
+            isinstance(v, str) and v.strip()
+            for v in (case_id, appeal_id, assignment_id, reason, conflict_declaration)
+        ):
+            raise ValueError("case_id, appeal_id, assignment_id, reason and conflict_declaration are required")
         if len(reason) > 8000:
             raise ValueError("appeal reason exceeds 8000 characters")
 
@@ -605,13 +609,20 @@ class AssuranceStore:
             ]
             if not requests:
                 raise KeyError("appeal request not found")
-            assigned = [
-                e["payload"]["principal_did"]
-                for e in events
-                if e["event_type"] == "role.accepted" and e["payload"].get("role") == "appeal_authority"
-            ]
-            if not assigned or reviewer_did != assigned[-1]:
-                raise ValueError("reviewer is not the assigned appeal authority")
+            accepted_assignment = next(
+                (
+                    e["payload"] for e in events
+                    if e["event_type"] == "role.accepted"
+                    and e["payload"].get("assignment_id") == assignment_id
+                    and e["payload"].get("role") == "appeal_authority"
+                ),
+                None,
+            )
+            if not accepted_assignment or reviewer_did != accepted_assignment.get("principal_did"):
+                raise ValueError("reviewer is not the accepted appeal authority for this assignment")
+            acceptance_statement = accepted_assignment.get("acceptance_statement", {})
+            if conflict_declaration != acceptance_statement.get("conflict_declaration"):
+                raise ValueError("appeal conflict declaration does not match the accepted role declaration")
             if any(
                 e["event_type"] == "appeal.response_recorded"
                 and e["payload"].get("appeal_id") == appeal_id
@@ -627,6 +638,7 @@ class AssuranceStore:
                 "appeal.response_recorded",
                 {
                     "appeal_id": appeal_id,
+                    "assignment_id": assignment_id,
                     "reviewer_did": reviewer_did,
                     "decision": decision,
                     "reason": reason,
