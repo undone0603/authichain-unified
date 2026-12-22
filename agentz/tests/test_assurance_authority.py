@@ -247,13 +247,14 @@ def test_external_signed_challenge_and_reviewer_signed_appeal(assurance_env):
     store = assurance_env["store"]
     case = _case(store)
     reviewer_did, reviewer_key = _external(Ed25519PrivateKey.generate())
-    store.assign_role(
+    nomination = store.assign_role(
         case["case_id"],
         role="appeal_authority",
         principal_did=reviewer_did,
         conflict_declaration="No known conflict; self-declared by reviewer.",
         competence_reference="Reviewer portfolio URI pending external review",
     )
+    assert nomination["assignment_status"] == "pending_external_acceptance"
 
     challenger_did, challenger_key = _external(Ed25519PrivateKey.generate())
     challenge = {
@@ -284,6 +285,32 @@ def test_external_signed_challenge_and_reviewer_signed_appeal(assurance_env):
         "signed_at": "2026-12-22T12:05:00Z",
     }
     decision_signature = sign_with_ed25519(decision, reviewer_key, reviewer_did)
+    with pytest.raises(ValueError, match="assigned appeal authority"):
+        store.submit_appeal_decision(statement=decision, signature=decision_signature)
+
+    acceptance = {
+        "type": "AgentZAssuranceRoleAcceptance",
+        "case_id": case["case_id"],
+        "assignment_id": nomination["assignment_id"],
+        "role": "appeal_authority",
+        "principal_did": reviewer_did,
+        "scope_id": case["scope_id"],
+        "scope_version": case["scope_version"],
+        "accepted": True,
+        "scope_acknowledged": True,
+        "conflict_declaration": nomination["conflict_declaration"],
+        "competence_reference": nomination["competence_reference"],
+        "accepted_at": "2026-12-22T12:04:00Z",
+    }
+    acceptance_signature = sign_with_ed25519(acceptance, reviewer_key, reviewer_did)
+    accepted = store.accept_role_assignment(
+        statement=acceptance,
+        signature=acceptance_signature,
+    )
+    assert accepted["identity_status"] == "did_key_signature_verified_key_possession_proven"
+    assert accepted["competence_status"] == "unverified"
+    assert accepted["independence_status"] == "self_declared_not_independently_verified"
+
     response = store.submit_appeal_decision(statement=decision, signature=decision_signature)
     assert response["status"] == "reviewer_response_recorded"
     assert response["independence_status"] == "not_independently_established"
@@ -292,6 +319,8 @@ def test_external_signed_challenge_and_reviewer_signed_appeal(assurance_env):
     assert len(view["challenges"]) == 1
     assert len(view["appeals"]) == 1
     assert len(view["appeal_responses"]) == 1
+    assert len(view["role_nominations"]) == 1
+    assert len(view["role_acceptances"]) == 1
     assert view["certification_state"] == "not_certified"
     assert view["event_chain"]["valid"] is True
 
