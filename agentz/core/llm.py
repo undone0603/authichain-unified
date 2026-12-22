@@ -144,8 +144,9 @@ class LimitProofLLM:
     Zero-budget order: local models first, free cloud tiers next, paid APIs
     (OpenAI / OpenRouter / DeepSeek / Anthropic) only as a last resort.
     """
-    def __init__(self, temperature: float = 0.0):
+    def __init__(self, temperature: float = 0.0, *, local_only: bool = False):
         self.temperature = temperature
+        self.local_only = local_only
         self._tools = []
         self._bind_kwargs = {}
 
@@ -165,6 +166,13 @@ class LimitProofLLM:
             ("gpt-4o", self._get_openai),
             ("claude-3-5-sonnet", self._get_claude),
         ]
+        if self.local_only:
+            # SI reasoning must remain $0 by default: no remote provider fallback.
+            self.providers = [
+                (name, factory)
+                for name, factory in self.providers
+                if name in {"local-lmstudio", "local-lmstudio-fallback", "local-ollama"}
+            ]
 
     @property
     def model_name(self):
