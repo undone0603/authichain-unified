@@ -212,3 +212,47 @@ def test_redelegation_requires_explicit_permission(tmp_path):
     task["delegation"]["redelegation_allowed"] = False
     with pytest.raises(AuthorizationDenied, match="redelegation is not authorized"):
         call(broker(tmp_path), task)
+
+
+def test_production_policy_requires_owner_signature_verifier(tmp_path):
+    task = fixture_task()
+    evaluator = PolicyEvaluator(
+        "agentz",
+        principal_trusted=lambda identity: True,
+        delegation_active=lambda link: True,
+        approval_valid=lambda ref, value: True,
+        task_authorized=lambda value: False,
+        appraisal_valid=lambda value, operation, target, mode, digest: True,
+    )
+    b = ExecutionBroker(evaluator, InMemoryReplayStore(), AuditRecorder(tmp_path / "audit.jsonl"))
+    with pytest.raises(AuthorizationDenied, match="owner-signed task envelope invalid"):
+        b.execute(
+            task, operation="read_parcels", target="dataset:parcels:v1", mode="read",
+            actor=task["executing_agent"], action=lambda: pytest.fail("unsigned task must not dispatch"),
+        )
+
+
+def test_consequential_action_requires_independent_appraisal_verifier(tmp_path):
+    task = fixture_task()
+    task["permitted_actions"] = [{
+        "operation": "write_plan", "target": "plan:main", "mode": "write",
+        "request_digest": "sha256:" + "f" * 64,
+    }]
+    task["replay_guard"]["request_digest"] = "sha256:" + "f" * 64
+    task["delegation"]["chain"][0]["scope"] = ["write_plan|plan:main|write"]
+    task["human_approval"] = {
+        "required": True, "approval_scope": ["data_mutation"],
+        "approval_reference": "approved-1",
+    }
+    evaluator = PolicyEvaluator(
+        "agentz", principal_trusted=lambda identity: True,
+        delegation_active=lambda link: True,
+        approval_valid=lambda ref, value: True,
+    )
+    b = ExecutionBroker(evaluator, InMemoryReplayStore(), AuditRecorder(tmp_path / "audit.jsonl"))
+    with pytest.raises(AuthorizationDenied, match="appraisal verifier unavailable"):
+        b.execute(
+            task, operation="write_plan", target="plan:main", mode="write",
+            actor=task["executing_agent"], action=lambda: pytest.fail("unappraised write must not dispatch"),
+            approval_reference="approved-1", request_digest="sha256:" + "f" * 64,
+        )
