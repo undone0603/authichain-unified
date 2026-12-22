@@ -126,6 +126,18 @@ def _execute_core(
 ) -> RunResult:
     started = time.time()
     started_iso = datetime.now(timezone.utc).isoformat()
+    from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
+    if mode != Mode.DRY_RUN and _si_broker_token is not _BROKER_EXECUTION_TOKEN:
+        result = RunResult(
+            workflow_id=wf.id,
+            status="blocked",
+            started_at=started_iso,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            duration_s=time.time() - started,
+            notes="SI broker HOLD: internal runner core cannot be called directly for live dispatch",
+        )
+        write_audit_log([result], audit_log_path)
+        return result
     if _si_broker_token is not None:
         from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
         if _si_broker_token is _BROKER_EXECUTION_TOKEN:
