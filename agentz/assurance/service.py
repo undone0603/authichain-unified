@@ -21,8 +21,8 @@ _MAX_EVIDENCE_FILE_BYTES = 32 * 1024 * 1024
 _MAX_TOTAL_EVIDENCE_BYTES = 128 * 1024 * 1024
 _SECRET_PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]{8,}"),
-    re.compile(r"(?i)\\b(?:api[_-]?key|secret|password|token|authorization|cookie)\\s*[:=]\\s*['\\"]?[^,\\s'\\"]{8,}"),
+    re.compile(r"(?i)Bearer\s+[A-Za-z0-9._~+/=-]{8,}"),
+    re.compile(r"(?i)(?:api[_-]?key|secret|password|token|authorization|cookie)\s*[:=]\s*\S{8,}"),
     re.compile(r"://[^/@:]+:[^/@]+@"),
 )
 _RUNTIME_FIELDS = {
