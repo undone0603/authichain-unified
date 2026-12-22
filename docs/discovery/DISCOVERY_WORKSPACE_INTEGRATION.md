@@ -26,3 +26,12 @@ The workspace requires the caller to supply a valid SI task envelope. Its operat
 - Public dataset catalog: supplied as a domain adapter at construction; no municipal or private dataset is silently presumed.
 - No production network adapter, DNS resolver, card signature verifier, durable replay store or independent identity verifier is included by this change.
 - No endpoint has been promoted to independently tested or externally accepted by this code.
+
+
+## Reproducible public-data ingestion
+
+The first concrete source adapter is documented in [PUBLIC_DATA_INGESTION.md](./PUBLIC_DATA_INGESTION.md). It uses the standard-library-only bounded HTTPS client in `agentz/domains/public_data_ingest.py`, with the Census TIGERweb Michigan county-attributes source registered in `config/public_data_sources.json`.
+
+`PublicDatasetIngestor` implements the workspace reader's dataset method and returns both parsed data and the content-addressed provenance manifest. It can be composed with a separate read-only discovery reader for card fetches and MCP `tools/list`. It does not add A2A task submission or MCP `tools/call`.
+
+Live network acceptance is still pending execution on a network-enabled runner. The previous runtime's DNS failure is not an origin outage and is not silently bypassed by a paid proxy or external crawler.
