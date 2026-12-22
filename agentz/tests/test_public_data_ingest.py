@@ -144,3 +144,40 @@ def test_ingest_rejects_unexpected_payload_shape(tmp_path: Path, monkeypatch):
     with pytest.raises(ingest.IngestionError, match="Expected top-level key"):
         ingest.ingest_dataset(spec, output_dir=tmp_path)
     assert not (tmp_path / "sample").exists()
+
+
+def test_public_dataset_ingestor_is_workspace_reader(tmp_path: Path, monkeypatch):
+    body = b'{"features":[{"id":"26001"}]}'
+    metadata = {
+        "requested_url": "https://data.example.gov/query",
+        "final_url": "https://data.example.gov/query",
+        "http_status": 200,
+        "content_type": "application/json",
+        "content_length": len(body),
+        "resolved_ip": "203.0.113.10",
+        "tls_hostname": "data.example.gov",
+        "fetched_at": "2026-12-22T00:00:00+00:00",
+        "sha256": hashlib.sha256(body).hexdigest(),
+    }
+    monkeypatch.setattr(ingest, "fetch_json", lambda *a, **k: (body, metadata))
+    config = {
+        "datasets": [{
+            "id": "sample",
+            "title": "Sample",
+            "publisher": "Example",
+            "url": "https://data.example.gov/query",
+            "allowed_hosts": ["data.example.gov"],
+            "license": "Public domain",
+            "expected_top_level_key": "features",
+        }]
+    }
+    config_path = tmp_path / "sources.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    adapter = ingest.PublicDatasetIngestor(config_path, tmp_path / "snapshots")
+
+    result = adapter.read_dataset("sample")
+
+    assert result["data"]["features"][0]["id"] == "26001"
+    assert result["manifest"]["retrieval"]["sha256"] == metadata["sha256"]
+    with pytest.raises(KeyError):
+        adapter.read_dataset("not-configured")
