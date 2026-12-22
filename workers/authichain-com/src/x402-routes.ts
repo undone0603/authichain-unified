@@ -117,7 +117,7 @@ const X402_CORS_HEADERS: Readonly<Record<string, string>> = {
   "Access-Control-Allow-Headers":
     "Content-Type, Accept, Authorization, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id, Last-Event-ID, X-PAYMENT, PAYMENT-SIGNATURE",
   "Access-Control-Expose-Headers":
-    "Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate",
+    "Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate, RateLimit, RateLimit-Policy",
 };
 
 const JSON_HEADERS = {
