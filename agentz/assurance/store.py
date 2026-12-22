@@ -44,6 +44,16 @@ def _json(value: Any) -> str:
     return canonical_json(value).decode("utf-8")
 
 
+def _bounded_evidence_refs(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > 64:
+        raise ValueError("evidence_refs must be a list of at most 64 references")
+    if any(not isinstance(ref, str) or not ref.strip() or len(ref) > 512 for ref in value):
+        raise ValueError("each evidence reference must be non-empty text up to 512 characters")
+    return value
+
+
 def _is_authichain_control(value: Any) -> bool:
     if not isinstance(value, str):
         return False
@@ -222,11 +232,19 @@ class AssuranceStore:
         disclosed_relationships: list[str] | None = None,
         opened_by: str = "agentz-api-token-holder",
     ) -> dict[str, Any]:
-        if not subject_ref.strip() or not scope_id.strip() or not scope_version.strip():
-            raise ValueError("subject_ref, scope_id and scope_version are required")
+        if not subject_ref.strip() or len(subject_ref) > 512 or not scope_id.strip() or len(scope_id) > 160 or not scope_version.strip() or len(scope_version) > 80:
+            raise ValueError("subject_ref, scope_id and scope_version are required and must be within length limits")
         relationships = disclosed_relationships or []
-        if not all(isinstance(x, str) and x.strip() for x in relationships):
-            raise ValueError("disclosed_relationships must contain non-empty strings")
+        if len(relationships) > 32 or not all(isinstance(x, str) and x.strip() and len(x) <= 512 for x in relationships):
+            raise ValueError("disclosed_relationships must contain at most 32 non-empty strings up to 512 characters")
+        for field_name, field_value in (
+            ("subject_owner", subject_owner),
+            ("subject_developer", subject_developer),
+            ("subject_operator", subject_operator),
+            ("funder", funder),
+        ):
+            if not isinstance(field_value, str) or len(field_value) > 256:
+                raise ValueError(f"{field_name} must be text up to 256 characters")
 
         related_party = any(
             _is_authichain_control(value)
@@ -340,10 +358,12 @@ class AssuranceStore:
     ) -> dict[str, Any]:
         if role not in _ALLOWED_ASSIGNMENTS:
             raise ValueError("role is not assignable through this interface")
-        if not conflict_declaration.strip():
-            raise ValueError("reviewer conflict declaration is required")
-        if not competence_reference.strip():
-            raise ValueError("reviewer competence evidence reference is required, even though it remains unverified")
+        if not isinstance(principal_did, str) or len(principal_did) > 256:
+            raise ValueError("principal_did must be text up to 256 characters")
+        if not conflict_declaration.strip() or len(conflict_declaration) > 4000:
+            raise ValueError("reviewer conflict declaration is required and limited to 4000 characters")
+        if not competence_reference.strip() or len(competence_reference) > 1000:
+            raise ValueError("reviewer competence evidence reference is required and limited to 1000 characters, even though it remains unverified")
         # Parse the key before granting even a limited assignment.
         public_key_from_did(principal_did)
         if principal_did in {self.signer.did_key, identity.DID_KEY}:
@@ -424,6 +444,8 @@ class AssuranceStore:
                 raise ValueError(f"{field} is required")
         if statement.get("scope_acknowledged") is not True:
             raise ValueError("reviewer must explicitly acknowledge the assigned scope")
+        if len(statement["assignment_id"]) > 256 or len(statement["conflict_declaration"]) > 4000 or len(statement["competence_reference"]) > 1000:
+            raise ValueError("role acceptance fields exceed their length limits")
 
         case_id = statement["case_id"]
         db = self._connect()
@@ -503,8 +525,18 @@ class AssuranceStore:
         category = statement.get("category")
         if not all(isinstance(v, str) and v.strip() for v in (case_id, challenge_id, text, category)):
             raise ValueError("case_id, challenge_id, category and statement are required")
-        if len(text) > 8000:
-            raise ValueError("challenge statement exceeds 8000 characters")
+        if len(text) > 8000 or len(category) > 128 or len(challenge_id) > 160:
+            raise ValueError("challenge fields exceed their length limits")
+        evidence_refs = _bounded_evidence_refs(statement.get("evidence_refs", []))
+        created_at = statement.get("created_at")
+        if not isinstance(created_at, str):
+            raise ValueError("created_at is required on a signed challenge")
+        try:
+            parsed_created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("challenge created_at must be an ISO-8601 timestamp") from exc
+        if parsed_created_at.tzinfo is None:
+            raise ValueError("challenge created_at must include a timezone")
 
         appeal_id = f"urn:authichain:assurance-appeal:{uuid.uuid4()}" if statement.get("request_appeal") is True else None
         db = self._connect()
@@ -528,7 +560,7 @@ class AssuranceStore:
                     "challenger_did": challenger_did,
                     "category": category,
                     "statement": text,
-                    "evidence_refs": statement.get("evidence_refs", []),
+                    "evidence_refs": evidence_refs,
                     "challenger_signature": dict(signature),
                     "identity_status": "did_key_signature_valid_identity_attributes_unverified",
                     "received_at": _now(),
@@ -590,8 +622,9 @@ class AssuranceStore:
             for v in (case_id, appeal_id, assignment_id, reason, conflict_declaration)
         ):
             raise ValueError("case_id, appeal_id, assignment_id, reason and conflict_declaration are required")
-        if len(reason) > 8000:
-            raise ValueError("appeal reason exceeds 8000 characters")
+        if len(reason) > 8000 or len(conflict_declaration) > 4000 or len(assignment_id) > 256:
+            raise ValueError("appeal decision fields exceed their length limits")
+        evidence_refs = _bounded_evidence_refs(statement.get("evidence_refs", []))
 
         db = self._connect()
         try:
@@ -642,7 +675,7 @@ class AssuranceStore:
                     "reviewer_did": reviewer_did,
                     "decision": decision,
                     "reason": reason,
-                    "evidence_refs": statement.get("evidence_refs", []),
+                    "evidence_refs": evidence_refs,
                     "conflict_declaration": conflict_declaration,
                     "reviewer_signature": dict(signature),
                     "reviewer_identity": "did_key_signature_valid",
