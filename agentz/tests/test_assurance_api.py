@@ -23,7 +23,9 @@ def _pem(key: Ed25519PrivateKey) -> bytes:
 
 @pytest.fixture
 def assurance_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    credentials._loaded = True
+    monkeypatch.setattr(credentials, "_loaded", True)
+    for name in ("AGENT_SECRET", "AGENT_SECRET_READ", "AGENT_SECRET_RUN"):
+        monkeypatch.delenv(name, raising=False)
     key = Ed25519PrivateKey.generate()
     pem = _pem(key)
     did = identity.did_key_from_pem(pem)
