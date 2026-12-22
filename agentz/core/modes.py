@@ -28,6 +28,7 @@ class ExecutionContext:
     workflow_id: str
     verbose: bool = True
     parameters: dict[str, Any] = field(default_factory=dict)
+    _si_broker_token: object | None = field(default=None, repr=False, compare=False)
 
     def save_state(self, data: dict[str, Any]) -> None:
         """Persist workflow state to a checkpoint file."""
@@ -68,10 +69,12 @@ class ExecutionContext:
     def step(self, description: str, action: Callable[[], Any] | None = None) -> Any:
         """Execute or describe a single side-effect step."""
         if action is not None and self.mode != Mode.DRY_RUN:
-            raise PermissionError(
-                "SI broker HOLD: direct ExecutionContext.step actions are disabled "
-                "until the authoritative SI broker runtime is configured"
-            )
+            from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
+            if self._si_broker_token is not _BROKER_EXECUTION_TOKEN:
+                raise PermissionError(
+                    "SI broker HOLD: direct ExecutionContext.step actions are disabled "
+                    "outside an authorized broker dispatch"
+                )
         prefix = f"  [{self.workflow_id}] "
         if self.mode == Mode.DRY_RUN:
             print(f"{prefix}WOULD: {description}")
@@ -128,10 +131,12 @@ class ExecutionContext:
         from agentz.core.consequence_gate import ConsequenceGate, write_receipt
 
         if self.mode != Mode.DRY_RUN:
-            raise PermissionError(
-                "SI broker HOLD: direct ExecutionContext.gated_step actions are disabled "
-                "until the authoritative SI broker runtime is configured"
-            )
+            from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
+            if self._si_broker_token is not _BROKER_EXECUTION_TOKEN:
+                raise PermissionError(
+                    "SI broker HOLD: direct ExecutionContext.gated_step actions are disabled "
+                    "outside an authorized broker dispatch"
+                )
         prefix = f"  [{self.workflow_id}] "
         gate = ConsequenceGate(executor, policy=policy, approver=approver, bot=self.workflow_id)
         decision, handle = gate.evaluate(action)
