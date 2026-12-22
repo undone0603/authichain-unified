@@ -164,8 +164,9 @@ def test_gsc_setup_dry_run_does_not_create_directories(tmp_path, monkeypatch):
 def test_gsc_setup_direct_confirm_side_effect_is_held(tmp_path, monkeypatch):
     workspace, ctx, target = _gsc_context(tmp_path, Mode.CONFIRM)
     monkeypatch.setattr("agentz.workflows.handlers.gsc_setup.os.getcwd", lambda: str(workspace))
-    with pytest.raises(PermissionError, match="SI broker HOLD"):
-        run_gsc_setup(ctx)
+    with patch("builtins.input", return_value="y"):
+        with pytest.raises(PermissionError, match="SI broker HOLD"):
+            run_gsc_setup(ctx)
     assert not target.parent.exists()
 
 
