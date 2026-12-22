@@ -131,3 +131,17 @@ These are narrow GET observations through the available public web retrieval cli
 - **Cisco AI Catalog manifest:** the retrieval client could not access the URL during this check. This is not a finding that the endpoint is offline or absent.
 
 The machine-readable observations are appended to `public-discovery-sources.json`. Each is timestamped and records what was *not* tested. Do not promote a manifest reference to `REACHABLE`, `SCHEMA_VALID`, `IDENTITY_BOUND`, or `HANDSHAKE_ONLY` without the corresponding evidence.
+
+
+## Follow-up liveness and capability sweep attempt (2026-12-22)
+
+A bounded GET sweep was attempted against the ten explicit public URLs listed in the machine-readable observation `obs-runtime-egress-check-2026-12-22`. The execution container could not resolve the target hostnames (`curl` exit 6; HTTP status `000`) and the public web retrieval client could not retrieve the raw JSON/card URLs. This is an **environment-level network limitation**, not an endpoint-down finding. No target has been marked offline.
+
+Consequently:
+- No raw A2A Agent Card or MCP Server Card body was obtained in this sweep.
+- No schema validation, MCP `initialize`, or `tools/list` handshake was possible.
+- No A2A task was submitted.
+- No independent DNS/TLS/domain-control or signed trust-manifest verification was completed.
+- The earlier Ora and Nevermined manifest observations remain public-web fetch observations only; their referenced cards are not yet independently verified.
+
+The next sweep requires an approved network-enabled runner with outbound HTTPS/DNS, pinned rate limits, redirect and DNS/IP revalidation, and response capture. It must not use metered services or paid credits without explicit cost approval.
