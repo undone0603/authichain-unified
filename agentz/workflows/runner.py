@@ -208,6 +208,8 @@ def main(argv: list[str] | None = None) -> int:
             "ok", "skipped", "failed", "blocked",
         }:
             result_status = str(result["status"])
+            if result_status in {"failed", "blocked"}:
+                exit_code = 1
         print(f"[runner] Handler '{args.handler}' completed.")
         if result:
             print(f"[runner] Result: {result}")
