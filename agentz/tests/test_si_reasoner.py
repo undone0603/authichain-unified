@@ -249,3 +249,54 @@ def test_execution_adapter_requires_completed_dependencies(tmp_path):
             task,
             lambda: pytest.fail("dependency gate must stop dispatch"),
         )
+
+
+def test_dependency_executes_only_after_authoritative_receipt_verification(tmp_path):
+    payload = plan_payload()
+    payload["steps"].append({
+        "step_id": "step.analyze.002",
+        "description": "Analyze fetched dataset",
+        "operation": "analyze_public_data",
+        "target": "dataset:counties",
+        "mode": "analyze",
+        "depends_on": ["step.fetch.001"],
+        "evidence_requirements": [{
+            "claim": "Analysis derives from fetched data",
+            "evidence_type": "execution_receipt",
+            "minimum_sources": 1,
+            "independent_source_required": False,
+        }],
+        "evidence_refs": ["census-snapshot"],
+        "risk_level": "low",
+    })
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    broker, identity, task = make_broker(tmp_path)
+    task["permitted_actions"] = [{
+        "operation": "analyze_public_data",
+        "target": "dataset:counties",
+        "mode": "analyze",
+    }]
+    adapter = SIExecutionAdapter(
+        broker,
+        identity,
+        dependency_verifier=lambda dependency, receipts: (
+            dependency == "step.fetch.001"
+            and any(item.get("verified_by") == "authichain" for item in receipts)
+        ),
+    )
+    result, decision, receipt = adapter.execute_step(
+        plan,
+        "step.analyze.002",
+        task,
+        lambda: {"analysis": "complete"},
+        completed_step_receipts=[{
+            "step_id": "step.fetch.001",
+            "verified_by": "authichain",
+            "receipt_ref": "receipt:example",
+        }],
+    )
+    assert result == {"analysis": "complete"}
+    assert decision.allowed and receipt.status == "executed"
