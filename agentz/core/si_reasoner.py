@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from agentz.core.si_kernel import ExecutionBroker
+from agentz.core.si_kernel import ExecutionBroker, sha256_digest
 
 PLAN_SCHEMA_PATH = (
     Path(__file__).resolve().parents[1] / "schemas" / "si-reasoning-plan.v1.schema.json"
@@ -276,8 +276,9 @@ class SIExecutionAdapter:
         plan: ReasoningPlan,
         step_id: str,
         envelope: dict[str, Any],
-        action: Callable[[], Any],
+        action: Callable[..., Any],
         *,
+        request_payload: Any = None,
         approval_reference: str | None = None,
         evidence: list[dict[str, Any]] | None = None,
         estimated_cost_usd: float = 0.0,
@@ -340,6 +341,29 @@ class SIExecutionAdapter:
             raise ReasoningPlanError(
                 "owner-issued task envelope does not authorize this exact proposed step"
             )
+        payment_action = any(
+            token in step["operation"].lower()
+            for token in ("payment", "charge", "transfer", "purchase", "refund")
+        )
+        requires_request_digest = (
+            step["mode"] in {"write", "execute"} or payment_action
+        )
+        dispatch_action = action
+        if requires_request_digest:
+            if request_payload is None:
+                raise ReasoningPlanError(
+                    "consequential step requires a canonical request payload"
+                )
+            try:
+                canonical_payload = json.loads(_canonical(request_payload))
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise ReasoningPlanError("request payload is not canonical JSON data") from exc
+            computed_request_digest = sha256_digest(canonical_payload)
+            if request_digest is not None and request_digest != computed_request_digest:
+                raise ReasoningPlanError("provided request digest does not match canonical request payload")
+            request_digest = computed_request_digest
+            dispatch_action = lambda: action(canonical_payload)
+
         receipt_evidence = list(evidence or [])
         receipt_evidence.append(
             {
@@ -355,7 +379,7 @@ class SIExecutionAdapter:
             target=step["target"],
             mode=step["mode"],
             actor=self.actor,
-            action=action,
+            action=dispatch_action,
             estimated_cost_usd=estimated_cost_usd,
             approval_reference=approval_reference,
             request_digest=request_digest,
