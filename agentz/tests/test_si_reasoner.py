@@ -217,3 +217,35 @@ def test_hold_plan_cannot_execute(tmp_path):
         SIExecutionAdapter(broker, identity).execute_step(
             plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
         )
+
+
+def test_execution_adapter_requires_completed_dependencies(tmp_path):
+    payload = plan_payload()
+    payload["steps"].append({
+        "step_id": "step.analyze.002",
+        "description": "Analyze fetched dataset",
+        "operation": "analyze_public_data",
+        "target": "dataset:counties",
+        "mode": "analyze",
+        "depends_on": ["step.fetch.001"],
+        "evidence_requirements": [{
+            "claim": "Analysis is derived from the retrieved dataset",
+            "evidence_type": "execution_receipt",
+            "minimum_sources": 1,
+            "independent_source_required": False,
+        }],
+        "evidence_refs": ["census-snapshot"],
+        "risk_level": "low",
+    })
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    broker, identity, task = make_broker(tmp_path)
+    with pytest.raises(ReasoningPlanError, match="dependencies are not evidenced"):
+        SIExecutionAdapter(broker, identity).execute_step(
+            plan,
+            "step.analyze.002",
+            task,
+            lambda: pytest.fail("dependency gate must stop dispatch"),
+        )
