@@ -247,9 +247,16 @@ class SIReasoner:
 class SIExecutionAdapter:
     """The only execution bridge: exact proposed step + owner envelope + shared broker."""
 
-    def __init__(self, broker: ExecutionBroker, actor: dict[str, Any]):
+    def __init__(
+        self,
+        broker: ExecutionBroker,
+        actor: dict[str, Any],
+        *,
+        dependency_verifier: Callable[[str, list[dict[str, Any]]], bool] | None = None,
+    ):
         self.broker = broker
         self.actor = dict(actor)
+        self.dependency_verifier = dependency_verifier
 
     def execute_step(
         self,
@@ -261,7 +268,7 @@ class SIExecutionAdapter:
         approval_reference: str | None = None,
         evidence: list[dict[str, Any]] | None = None,
         estimated_cost_usd: float = 0.0,
-        completed_step_ids: set[str] | None = None,
+        completed_step_receipts: list[dict[str, Any]] | None = None,
     ):
         if plan.gate_status == "HOLD":
             raise ReasoningPlanError("HOLD plan cannot be executed")
@@ -269,11 +276,21 @@ class SIExecutionAdapter:
         if len(steps) != 1:
             raise ReasoningPlanError("step is missing or ambiguous")
         step = steps[0]
-        completed = completed_step_ids or set()
-        missing_dependencies = set(step["depends_on"]) - completed
+        receipts = completed_step_receipts or []
+        missing_dependencies = []
+        for dependency in step["depends_on"]:
+            if self.dependency_verifier is None:
+                missing_dependencies.append(dependency)
+                continue
+            try:
+                verified = self.dependency_verifier(dependency, receipts) is True
+            except Exception:
+                verified = False
+            if not verified:
+                missing_dependencies.append(dependency)
         if missing_dependencies:
             raise ReasoningPlanError(
-                "step dependencies are not evidenced as complete: "
+                "step dependencies lack independently verified completion receipts: "
                 + ", ".join(sorted(missing_dependencies))
             )
         permitted = [
