@@ -211,6 +211,48 @@ class ArchitectAgent:
             self._llm = LimitProofLLM(temperature=0.0)
         return self._llm
 
+    def generate_si_plan(
+        self,
+        objective: str,
+        *,
+        context: dict[str, Any] | None = None,
+        evidence: list[dict[str, Any]] | None = None,
+    ):
+        """Generate a non-authorizing SI plan using local models only.
+
+        This path never dispatches workflows. Model unavailability or invalid
+        output returns HOLD through SIReasoner; it does not fall back to an
+        execution-capable deterministic workflow plan.
+        """
+        from langchain_core.messages import HumanMessage, SystemMessage
+        from agentz.core.llm import LimitProofLLM, invoke_within, plan_budget_seconds
+        from agentz.core.si_reasoner import SIReasoner
+
+        local_llm = LimitProofLLM(temperature=0.0, local_only=True)
+
+        def propose(prompt: str) -> str:
+            response = invoke_within(
+                local_llm,
+                [
+                    SystemMessage(
+                        content=(
+                            "You are a planning-only model. You have no tools, "
+                            "credentials, approval authority, or execution authority."
+                        )
+                    ),
+                    HumanMessage(content=prompt),
+                ],
+                plan_budget_seconds(),
+            )
+            content = getattr(response, "content", response)
+            return content if isinstance(content, str) else str(content)
+
+        return SIReasoner(propose).plan(
+            objective,
+            context=context,
+            evidence=evidence,
+        )
+
     # ── Phase 1: Fleet Assessment ─────────────────────────────────────────────
 
     def assess_fleet(self) -> FleetState:
