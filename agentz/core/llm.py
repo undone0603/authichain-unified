@@ -255,9 +255,15 @@ class LimitProofLLM:
         return min(max(value, 5.0), 120.0)
 
     def _require_loopback_origin(self, url: str) -> None:
-        host = (urlparse(url).hostname or "").lower()
-        if host not in {"localhost", "127.0.0.1", "::1"}:
-            raise RuntimeError("local_only model mode requires a loopback-only model endpoint")
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme not in {"http", "https"}
+            or parsed.username
+            or parsed.password
+            or host not in {"localhost", "127.0.0.1", "::1"}
+        ):
+            raise RuntimeError("local_only model mode requires a credential-free loopback-only HTTP(S) endpoint")
 
     def _get_lmstudio(self):
         if self.local_only:
