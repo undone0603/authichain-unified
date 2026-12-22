@@ -129,7 +129,7 @@ def execute(
     # durable replay, appraisal, and receipt sink) is wired at this boundary.
     # This guard runs before credentials, context fetchers, imports, or handlers.
     if mode != Mode.DRY_RUN:
-        return RunResult(
+        result = RunResult(
             workflow_id=wf.id,
             status="blocked",
             started_at=started_iso,
@@ -141,6 +141,8 @@ def execute(
                 "context fetcher was invoked"
             ),
         )
+        write_audit_log([result], audit_log_path)
+        return result
 
     def containment_block() -> RunResult | None:
         reason = live_dispatch_denial(wf, mode.value, parameters)
