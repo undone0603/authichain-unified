@@ -70,3 +70,21 @@ def test_unclassified_workflow_cannot_execute_even_with_an_envelope(tmp_path):
     )
     assert result.status == "blocked"
     assert "no reviewed si_action_class" in result.notes
+
+
+def test_internal_live_runner_and_governor_cores_require_broker_capability(tmp_path):
+    workflow = Workflow(
+        id="internal-core-test", title="internal core", priority="high",
+        blocks_revenue=False, handler="does_not_exist", type="task",
+        estimated_minutes=1,
+    )
+    result = __import__("agentz.core.runner", fromlist=["_execute_core"])._execute_core(
+        workflow, Mode.AUTO, verbose=False, audit_log_path=tmp_path / "audit.jsonl",
+    )
+    assert result.status == "blocked"
+    assert "cannot be called directly" in result.notes
+
+    from agentz.core.governor import LaunchGovernor
+    governor = LaunchGovernor(mode=Mode.AUTO, audit_log_path=tmp_path / "gov.jsonl")
+    with pytest.raises(PermissionError, match="cannot be called directly"):
+        governor._run_cycle_core(verbose=False)
