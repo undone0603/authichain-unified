@@ -46,9 +46,10 @@ def test_no_flags_runs_dry_run_not_auto(probe):
     assert probe.calls == [Mode.DRY_RUN]
 
 
-def test_explicit_auto_is_honoured_for_low_risk(probe):
-    assert wf_runner.main(["--handler", "policy_probe", "--mode", "auto"]) == 0
-    assert probe.calls == [Mode.AUTO]
+def test_explicit_auto_is_held_until_si_broker_is_configured(probe, capsys):
+    assert wf_runner.main(["--handler", "policy_probe", "--mode", "auto"]) == wf_runner.POLICY_REFUSED
+    assert probe.calls == []
+    assert "SI broker HOLD" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("mode", ["auto", "confirm"])
@@ -58,10 +59,10 @@ def test_unregistered_handler_refused_outside_dry_run(probe, mode):
     assert probe.calls == []
 
 
-def test_unregistered_handler_may_dry_run(probe):
+def test_unregistered_handler_is_refused_even_in_dry_run(probe):
     probe.registry.clear()
-    assert wf_runner.main(["--handler", "policy_probe", "--mode", "dry-run"]) == 0
-    assert probe.calls == [Mode.DRY_RUN]
+    assert wf_runner.main(["--handler", "policy_probe", "--mode", "dry-run"]) == wf_runner.POLICY_REFUSED
+    assert probe.calls == []
 
 
 def test_invalid_handler_name_rejected(probe):
@@ -131,7 +132,7 @@ def test_core_execute_blocks_on_exhausted_budget(
     _spend(log, "policy_probe", 5.0)
     result = core_runner.execute(_wf(financial_limit_usd=5.0), Mode.AUTO, audit_log_path=log)
     assert result.status == "blocked"
-    assert expected_reason in result.notes
+    assert "SI broker HOLD" in result.notes
     assert probe.calls == []
 
 
@@ -160,21 +161,20 @@ def test_gsc_setup_dry_run_does_not_create_directories(tmp_path, monkeypatch):
     assert not target.parent.exists()
 
 
-def test_gsc_setup_confirm_decline_does_not_create_directories(tmp_path, monkeypatch):
+def test_gsc_setup_direct_confirm_side_effect_is_held(tmp_path, monkeypatch):
     workspace, ctx, target = _gsc_context(tmp_path, Mode.CONFIRM)
     monkeypatch.setattr("agentz.workflows.handlers.gsc_setup.os.getcwd", lambda: str(workspace))
-    with patch("builtins.input", return_value="n"):
-        result = run_gsc_setup(ctx)
-    assert "not completed" in result
+    with pytest.raises(PermissionError, match="SI broker HOLD"):
+        run_gsc_setup(ctx)
     assert not target.parent.exists()
 
 
-def test_gsc_setup_auto_creates_file_only_inside_target(tmp_path, monkeypatch):
+def test_gsc_setup_direct_auto_side_effect_is_held(tmp_path, monkeypatch):
     workspace, ctx, target = _gsc_context(tmp_path, Mode.AUTO)
     monkeypatch.setattr("agentz.workflows.handlers.gsc_setup.os.getcwd", lambda: str(workspace))
-    result = run_gsc_setup(ctx)
-    assert "complete" in result
-    assert target.read_text(encoding="utf-8") == "google-site-verification: google7c95eee4dd86e0e9.html"
+    with pytest.raises(PermissionError, match="SI broker HOLD"):
+        run_gsc_setup(ctx)
+    assert not target.parent.exists()
 
 
 def test_unclassified_risk_escalates_to_confirm(probe):
@@ -218,5 +218,5 @@ def test_core_execute_unknown_risk_blocks_before_context_fetcher(
     wf = _wf(risk_class="unknown", context_fetcher="echo must-not-run")
     result = core_runner.execute(wf, Mode.AUTO, audit_log_path=tmp_path / "core.jsonl")
     assert result.status == "blocked"
-    assert expected_reason in result.notes
+    assert "SI broker HOLD" in result.notes
     assert calls == []
