@@ -51,6 +51,8 @@ class Workflow:
     reputational_impact: str = "low"                 # low | medium | high
     requires_human_approval: bool = False            # forces CONFIRM even in AUTO
     rollback_strategy: str = ""                      # documented rollback plan
+    # Explicit SI action class. Unclassified handlers cannot execute live.
+    si_action_class: str = "unclassified"             # read_only | mutation | external | payment
 
 
 @dataclass
@@ -373,6 +375,26 @@ def execute(
     if not isinstance(task_envelope, dict):
         return held("owner-signed task envelope is required; no legacy dispatch occurred")
 
+    action_class = getattr(wf, "si_action_class", "unclassified")
+    action_contracts = {
+        "read_only": ("agentz.workflow.read", "read", False),
+        "mutation": ("agentz.workflow.write", "write", False),
+        "external": ("agentz.workflow.execute", "execute", False),
+        "payment": ("agentz.workflow.payment", "write", True),
+    }
+    if action_class not in action_contracts:
+        return held("workflow has no reviewed si_action_class; live dispatch remains disabled")
+    operation, broker_mode, payment_action = action_contracts[action_class]
+    estimated_cost = 0.0
+    if payment_action:
+        raw_cost = handler_parameters.get("estimated_cost_usd")
+        if isinstance(raw_cost, bool) or not isinstance(raw_cost, (int, float)) or raw_cost <= 0:
+            return held("payment-class workflow requires an explicit positive estimated_cost_usd")
+        estimated_cost = float(raw_cost)
+        configured_limit = float(getattr(wf, "financial_limit_usd", 0.0) or 0.0)
+        if configured_limit > 0 and estimated_cost > configured_limit:
+            return held("estimated payment exceeds the workflow financial limit")
+
     from agentz.core.si_kernel import (
         _BROKER_EXECUTION_TOKEN,
         AuthorizationDenied,
@@ -388,6 +410,7 @@ def execute(
             "workflow_id": wf.id,
             "handler": wf.handler,
             "mode": mode.value,
+            "si_action_class": action_class,
             "parameters": handler_parameters,
         }
         request_digest = sha256_digest(request_payload)
@@ -403,11 +426,12 @@ def execute(
 
         result_data, decision, receipt = runtime.execute(
             task_envelope,
-            operation="agentz.workflow.execute",
+            operation=operation,
             target=wf.id,
-            mode="execute",
+            mode=broker_mode,
             action=dispatch,
-            estimated_cost_usd=float(getattr(wf, "financial_limit_usd", 0.0) or 0.0),
+            estimated_cost_usd=estimated_cost,
+            payment=payment_action,
             approval_reference=approval.get("approval_reference"),
             request_digest=request_digest,
             evidence=[{
