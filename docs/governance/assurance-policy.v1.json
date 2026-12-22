@@ -193,6 +193,7 @@
     "challenges": "externally signed did:key messages; public intake disabled by default",
     "appeals": "assigned appeal authority signs outcome; response recorded without automatic certificate/status mutation",
     "external_checkpointing": "not implemented",
-    "production_deployment": "not performed"
+    "production_deployment": "not performed",
+    "public_intake_enabled_by_default": false
   }
 }
