@@ -24,6 +24,12 @@ def fixture_task():
         "permitted_actions": [{"operation": "read_parcels", "target": "dataset:parcels:v1", "mode": "read"}],
         "spend_limit_usd": 0, "payment_authorized": False,
         "human_approval": {"required": False, "approval_scope": []},
+        "delegation": {"redelegation_allowed": False, "chain": [{
+            "delegator": principal, "delegate": agent,
+            "scope": ["read_parcels:dataset:parcels:v1:read"],
+            "expires_at": (now + timedelta(minutes=5)).isoformat(),
+            "jti": "delegation-test-0001",
+        }]},
         "replay_guard": {"jti": "jti-test-0001", "nonce": "n" * 24, "single_use": True},
         "evidence_requirements": [{"claim": "parcel source record", "evidence_type": "geospatial_dataset", "minimum_sources": 1}],
         "output_contract": {"format": "json", "required_fields": ["features"]},
