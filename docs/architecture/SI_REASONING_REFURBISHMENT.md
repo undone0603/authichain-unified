@@ -25,6 +25,14 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 - `LimitProofLLM(local_only=True)`: permits only LM Studio/Ollama loopback endpoints. It excludes Groq, Gemini, Cerebras, OpenRouter, DeepSeek, OpenAI, and Anthropic. A missing local model or timeout returns HOLD; it does not fall back to a paid provider or a deterministic execution plan.
 - Tests cover invented evidence IDs, malformed provenance, missing claims, evidence counts/freshness/independence, dependency cycles, model failure, plan mutation/digest mismatch, exact-envelope mismatch, dependency receipt verification, consequential-action appraisal, request-digest mismatch, canonical payload binding, redelegation denial, and local-only provider selection/host restrictions.
 
+## Legacy execution containment
+
+- `agentz/core/runner.py::execute` returns `blocked` for every non-dry-run invocation before credential checks, context fetchers, handler imports, or handler execution. This is the common choke point for the direct workflow API, Architect plan dispatch, and Governor child-workflow dispatch.
+- `LaunchGovernor.run_cycle` independently returns a `GovernorCycle` with an explicit SI broker HOLD for non-dry-run direct calls. This closes the direct API/CLI/registered-handler route that does not enter `runner.execute` first.
+- `ArchitectAgent.execute_plan` and `ArchitectAgent.run_cycle` inherit these protections through the runner and Governor respectively.
+- These barriers intentionally disable legacy live execution rather than pretend a risk firewall or interactive prompt is equivalent to SI authorization. Re-enable only after a trusted runtime injects authoritative identity/delegation/approval/appraisal verifiers, durable replay storage, owner-issued envelopes, and an audit receipt sink, then route the actual handler callback through `ExecutionBroker`.
+- `agentz/tests/test_si_legacy_dispatch.py` asserts the runner blocks before context fetcher/handler invocation and that direct Governor execution returns HOLD without observing or mutating the cycle.
+
 ## Gate semantics
 
 - `HOLD`: invalid plan/schema, invalid provenance structure, invented evidence reference, or missing authority needed for a requested dispatch.
@@ -38,7 +46,7 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 1. The shared SI kernel in PR #2942 remains draft. Its in-memory replay store is test/local only; production requires a durable atomic replay store.
 2. Production principal trust, delegation/revocation, and human-approval callbacks must be connected to authoritative AuthiChain/AVA verifiers. Test lambdas are not production authority.
 3. AuthiChain's independent appraisal service and authoritative evidence store are not connected by this PR. The evidence inventory validator checks field shape, evidence class/type, timestamp format, and digest syntax; it does not fetch artifacts, recompute their hashes, validate signatures, or prove truth.
-4. The legacy `ArchitectAgent.run_cycle` / `LaunchGovernor` and generic AgentZ workflow runners still have execution paths outside this SI broker. They are not to be described as SI-gated or production-authorized. Migration is a separate task; no claim is made that every AgentZ action is already broker-enforced.
+4. Legacy live dispatch is now fail-closed at both `agentz.core.runner.execute()` and direct `LaunchGovernor.run_cycle()` entry points. This prevents context fetchers, workflow handlers, and Governor cycles from executing through the old path while no authoritative SI broker runtime is configured. It is a containment barrier, not a completed broker migration: the legacy paths do not yet submit owner-issued envelopes to `ExecutionBroker`. Dry-run/observation remains available. Every additional direct side-effect entry point must still be inventoried and covered by tests before claiming system-wide conformance.
 5. No local model availability or successful model inference is claimed. The reasoning-model backlog remains blocked until a local model is installed and its health/dry-run are independently observed.
 6. No tests or CI are claimed as passing until they execute on the exact PR head.
 
