@@ -106,12 +106,13 @@ describe("mcp discovery", () => {
       expect(tools.get(name)?.annotations?.destructiveHint, name).toBe(false);
     }
     expect(tools.get("verify")?.annotations?.readOnlyHint).toBe(false);
-    expect(tools.get("verify")?.annotations?.destructiveHint).toBe(true);
+    expect(tools.get("verify")?.annotations?.destructiveHint).toBe(false);
+    expect(tools.get("verify")?.annotations?.idempotentHint).toBe(true);
     expect(tools.get("verify")?.description).toMatch(/paid|x402/i);
     expect(tools.get("verify_record")?.description).toContain("published JWS");
     expect(tools.get("verify_attestation")?.description).toContain("published");
     expect(tools.get("get_pricing")?.description).toMatch(
-      /never starts a checkout|without charging/
+      /does not start a checkout|without charging/
     );
   });
 
@@ -422,7 +423,7 @@ describe("mcp discovery", () => {
       expect(
         body.tools.find(t => t.name === "verify")?.description,
         path
-      ).toMatch(/\$0\.05 USDC on Base/);
+      ).toMatch(/\$0\.05 USDC per call/);
     }
 
     const list = await tryHandleMcp(

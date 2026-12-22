@@ -29,11 +29,12 @@ const FIELDS = ["service", "mode", "currency", "max_budget_usd"] as const;
 
 export const NEGOTIATE_TOOL = {
   name: "negotiate",
+  title: "Negotiate Service Terms",
   description:
     "Free, read-only, non-binding agent-to-agent capability/price-class quote. " +
     "Returns available service, free vs separately authorized paid rail, and " +
-    "next step; never accepts terms, creates a commitment, transfers money, " +
-    "or calls an external service. This is NOT MCP initialize version negotiation.",
+    "next step; does not accept terms, commit funds, transfer value, " +
+    "or call an external service. This is NOT MCP initialize version negotiation.",
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -51,20 +52,24 @@ export const NEGOTIATE_TOOL = {
       currency: {
         type: "string",
         enum: ["USD"],
-        description: "Display denomination only; no FX transaction. Defaults to USD.",
+        description:
+          "Display denomination only; no FX transaction. Defaults to USD.",
       },
       max_budget_usd: {
         type: "number",
         minimum: 0,
         maximum: 1000000,
-        description: "Optional caller budget ceiling; never authorizes a charge.",
+        description:
+          "Optional caller budget ceiling; never authorizes a charge.",
       },
     },
     required: ["service"],
   },
   annotations: {
+    title: "Negotiate Service Terms",
     readOnlyHint: true,
     destructiveHint: false,
+    idempotentHint: true,
     openWorldHint: false,
   },
 } as const;

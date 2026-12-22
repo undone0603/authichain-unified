@@ -8,9 +8,17 @@ import { verifyRecord, sha256Hex, signingBytes } from "../../../protocol/verifie
 const TX_HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 
 export const PUBLIC_RPC = {
-  "polygon:137": "https://polygon.drpc.org",
-  "eip155:137": "https://polygon.drpc.org",
-  "eip155:1": "https://cloudflare-eth.com",
+  "polygon:137": [
+    "https://polygon-bor-rpc.publicnode.com",
+    "https://1rpc.io/matic",
+    "https://polygon.drpc.org",
+  ],
+  "eip155:137": [
+    "https://polygon-bor-rpc.publicnode.com",
+    "https://1rpc.io/matic",
+    "https://polygon.drpc.org",
+  ],
+  "eip155:1": ["https://cloudflare-eth.com"],
 };
 
 export function verifySubmitted(record, anchor = null) {
@@ -66,15 +74,23 @@ function classifyTransportError(error) {
 
 async function rpcCall(fetchImpl, rpc, method, params) {
   let res;
-  try {
-    res = await fetchImpl(rpc, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: AbortSignal.timeout(5000),
-    });
-  } catch (error) {
-    throw new RpcDiagnosticError(classifyTransportError(error));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      res = await fetchImpl(rpc, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(3500),
+      });
+    } catch (error) {
+      if (attempt === 0) continue;
+      throw new RpcDiagnosticError(classifyTransportError(error));
+    }
+    if ((res.status === 429 || res.status >= 500) && attempt === 0) {
+      await new Promise(resolve => setTimeout(resolve, 150));
+      continue;
+    }
+    break;
   }
   if (!res.ok) throw new RpcDiagnosticError("rpc_http_error");
   let body;
@@ -99,7 +115,8 @@ export async function readAnchorOnChain(record, anchor, opts = {}) {
   // rate-limited or expired configured endpoint cannot turn every anchor read
   // into rpc_http_error. A chain answer (tx_missing, reverted, ...) from the
   // first endpoint that responds is final and is not retried elsewhere.
-  const rpcs = [...new Set([opts.rpcUrl, PUBLIC_RPC[chain]].filter(Boolean))];
+  const defaults = Array.isArray(PUBLIC_RPC[chain]) ? PUBLIC_RPC[chain] : [PUBLIC_RPC[chain]];
+  const rpcs = [...new Set([opts.rpcUrl, ...defaults].filter(Boolean))];
   if (rpcs.length === 0 || !TX_HASH_RE.test(txHash) || !record) {
     return { queried: false, onChain: false, status: "not_queried" };
   }

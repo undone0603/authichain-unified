@@ -1,32 +1,34 @@
-// Defense in depth, not caller authentication.
-const TRUSTED = new Set(["https://authichain.com", "https://authichain.govchain.us"]);
+// Public stateless MCP endpoint: allow browser MCP clients from any origin
+// without weakening auth, x402 payment, or replay-protection gates.
+export const MCP_CORS_HEADERS: Readonly<Record<string, string>> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers":
+    "Content-Type, Accept, Authorization, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id, Last-Event-ID, X-PAYMENT, PAYMENT-SIGNATURE",
+  "Access-Control-Expose-Headers":
+    "Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate",
+};
 
 export async function withMcpOrigin(
-  request: Request,
+  _request: Request,
   dispatch: () => Promise<Response | null>
 ): Promise<Response | null> {
-  const origin = request.headers.get("Origin");
-  if (origin !== null && !TRUSTED.has(origin)) {
-    return new Response(JSON.stringify({ error: "invalid_origin" }), {
-      status: 403,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "private, no-store",
-        Vary: "Origin",
-      },
-    });
-  }
   const response = await dispatch();
   if (!response) return null;
   const headers = new Headers(response.headers);
-  headers.delete("Access-Control-Allow-Origin");
-  if (origin !== null) headers.set("Access-Control-Allow-Origin", origin);
+  for (const [key, value] of Object.entries(MCP_CORS_HEADERS)) {
+    headers.set(key, value);
+  }
   const vary = headers.get("Vary");
   if (!vary) headers.set("Vary", "Origin");
-  else if (!vary.split(",").some(v => ["origin", "*"].includes(v.trim().toLowerCase()))) {
+  else if (
+    !vary.split(",").some(v => ["origin", "*"].includes(v.trim().toLowerCase()))
+  ) {
     headers.set("Vary", vary + ", Origin");
   }
   return new Response(response.body, {
-    status: response.status, statusText: response.statusText, headers,
+    status: response.status,
+    statusText: response.statusText,
+    headers,
   });
 }
