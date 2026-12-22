@@ -157,6 +157,7 @@ BEGIN
     OR p_actual_cost_usd IS NULL
     OR p_actual_cost_usd < 0
     OR p_actual_cost_usd > 1000000
+    OR p_result_status IS NULL
     OR p_result_status NOT IN ('ok', 'skipped', 'failed', 'blocked', 'interrupted') THEN
     RAISE EXCEPTION 'agentz_budget_invalid_completion';
   END IF;
