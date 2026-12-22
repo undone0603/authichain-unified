@@ -61,7 +61,7 @@ def test_valid_task_executes_and_emits_receipt(tmp_path):
 @pytest.mark.parametrize("mutation,reason", [
     (lambda t: t.update(expires_at=(datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat()), "not currently valid"),
     (lambda t: t.update(spend_limit_usd=0.0), "spend limit"),
-    (lambda t: t["permitted_actions"][0].update(target="dataset:other"), "not explicitly permitted"),
+    (lambda t: t["permitted_actions"][0].update(target="dataset:other"), "exactly one permitted action"),
     (lambda t: t["executing_agent"].update(subject="impostor"), "actor mismatch"),
     (lambda t: t.update(replay_guard=None), "invalid envelope"),
 ])
