@@ -271,6 +271,7 @@ class ExecutionBroker:
     def execute(self, envelope: dict, *, operation: str, target: str, mode: str,
                 actor: dict, action: Callable[[], Any], estimated_cost_usd: float = 0.0,
                 payment: bool = False, approval_reference: str | None = None,
+                request_digest: str | None = None,
                 evidence: list[dict] | None = None) -> tuple[Any, AuthorizationDecision, EvidenceReceipt]:
         decision = self.evaluator.evaluate(
             envelope, operation=operation, target=target, mode=mode, actor=actor,
