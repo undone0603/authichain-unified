@@ -21,7 +21,6 @@ Exit codes: 0 handler completed, 1 handler or argument error, 2 refused by polic
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 import re
@@ -29,7 +28,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from agentz.core.modes import ExecutionContext, Mode, parse_mode
+from agentz.core.modes import Mode, parse_mode
 
 POLICY_REFUSED = 2
 _HANDLER_NAME = re.compile(r"^[a-z0-9_]+$")
@@ -114,80 +113,38 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: Invalid JSON in --params: {e}", file=sys.stderr)
             return 1
 
-    # --- Risk Firewall: real registry constraints, fail closed ---
-    from agentz.core.risk_firewall import assess_workflow
-
+    # The legacy CLI must not import or invoke handlers itself. Resolve the
+    # canonical registry entry, then hand the entire dispatch to core.runner,
+    # which enforces the shared SI execution boundary before any handler code.
     wf = resolve_registry_entry(args.handler)
     if wf is None:
-        if mode != Mode.DRY_RUN:
-            return _refuse(
-                f"handler '{args.handler}' has no entry in agentz/workflows/registry.yaml; "
-                f"only dry-run is allowed for unregistered handlers (requested {mode.value})"
-            )
-        workflow_id = args.handler
-        print(f"[firewall] handler '{args.handler}' is unregistered; dry-run only")
-    else:
-        workflow_id = wf.id
-        risk_assessment = assess_workflow(
-            wf_id=wf.id,
-            risk_class=str(wf.risk_class),
-            financial_limit_usd=float(wf.financial_limit_usd or 0),
-            requires_human_approval=bool(wf.requires_human_approval),
-            current_mode=mode.value,
-            audit_log_path=AUDIT_LOG_PATH,
-            protocol_veto_active=os.getenv("AGENTZ_PROTOCOL_VETO", "").lower() in ("1", "true"),
-        )
-        if not risk_assessment.approved:
-            return _refuse(risk_assessment.reason)
-        if mode == Mode.AUTO and (
-            risk_assessment.escalated_mode == "confirm" or wf.confirm_before_run
-        ):
-            print(
-                f"[firewall] escalating {wf.id} to CONFIRM "
-                f"(risk={wf.risk_class}, confirm_before_run={wf.confirm_before_run})"
-            )
-            mode = Mode.CONFIRM
-
-    if mode == Mode.CONFIRM and not sys.stdin.isatty():
         return _refuse(
-            f"'{workflow_id}' needs CONFIRM, and there is no terminal to confirm on. "
-            "Run it interactively, or use --mode dry-run."
+            f"handler '{args.handler}' has no canonical registry entry; "
+            "unregistered direct dispatch is disabled"
         )
 
-    ctx = ExecutionContext(mode=mode, workflow_id=workflow_id, verbose=args.verbose, parameters=params)
+    from agentz.core.runner import execute as execute_workflow
 
-    module_path = f"agentz.workflows.handlers.{args.handler}"
-    try:
-        handler_module = importlib.import_module(module_path)
-    except ModuleNotFoundError:
+    result = execute_workflow(
+        wf,
+        mode,
+        verbose=args.verbose,
+        audit_log_path=AUDIT_LOG_PATH,
+        parameters=params,
+    )
+    if result.status == "blocked":
+        return _refuse(result.notes)
+    if result.status == "failed":
         print(
-            f"[runner] ERROR: handler module '{module_path}' not found.\n"
-            f"  Available handlers live in agentz/workflows/handlers/*.py",
+            f"[runner] Handler '{args.handler}' failed: {result.error or result.notes}",
             file=sys.stderr,
         )
         return 1
 
-    handler_fn = getattr(handler_module, "run", None)
-    if handler_fn is None:
-        print(
-            f"[runner] ERROR: '{module_path}' must define a run(ctx) function.",
-            file=sys.stderr,
-        )
-        return 1
-
-    print(f"[runner] Starting handler '{args.handler}' in mode='{mode.value}'")
-    try:
-        result = handler_fn(ctx)
-        print(f"[runner] Handler '{args.handler}' completed.")
-        if result:
-            print(f"[runner] Result: {result}")
-        return 0
-    except Exception as exc:  # noqa: BLE001
-        print(f"[runner] Handler '{args.handler}' failed: {exc}", file=sys.stderr)
-        import traceback
-        traceback.print_exc()
-        return 1
-
+    print(f"[runner] Workflow '{wf.id}' finished with status='{result.status}'")
+    if result.notes:
+        print(f"[runner] Result: {result.notes}")
+    return 0
 
 if __name__ == "__main__":  # pragma: no cover
     sys.exit(main())
