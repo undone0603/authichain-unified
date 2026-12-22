@@ -254,7 +254,14 @@ class LimitProofLLM:
             return 40.0
         return min(max(value, 5.0), 120.0)
 
+    def _require_loopback_origin(self, url: str) -> None:
+        host = (urlparse(url).hostname or "").lower()
+        if host not in {"localhost", "127.0.0.1", "::1"}:
+            raise RuntimeError("local_only model mode requires a loopback-only model endpoint")
+
     def _get_lmstudio(self):
+        if self.local_only:
+            self._require_loopback_origin(self._local_base_url())
         llm = ChatOpenAI(
             model=os.environ.get("LOCAL_MODEL_ID", "google/gemma-4-e4b"),
             temperature=self.temperature,
@@ -304,6 +311,8 @@ class LimitProofLLM:
         model = os.environ.get("OLLAMA_MODEL", "llama3.2")
         api_key = get("ollama_api_key", required=False) or os.environ.get("OLLAMA_API_KEY")
         host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+        if self.local_only:
+            self._require_loopback_origin(host)
         if api_key and "localhost" not in host:
             # Remote Ollama with auth (OpenAI-compatible endpoint)
             llm = ChatOpenAI(model=model, temperature=self.temperature, api_key=api_key,
