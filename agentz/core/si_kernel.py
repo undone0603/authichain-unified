@@ -153,11 +153,15 @@ class AuditRecorder:
 class PolicyEvaluator:
     def __init__(self, audience: str, *, principal_trusted: Callable[[dict], bool],
                  delegation_active: Callable[[dict], bool], approval_valid: Callable[[str, dict], bool],
+                 task_authorized: Callable[[dict], bool] | None = None,
+                 appraisal_valid: Callable[[dict, str, str, str, str | None], bool] | None = None,
                  policy_version: str = "si-policy-v1"):
         self.audience = audience
         self.principal_trusted = principal_trusted
         self.delegation_active = delegation_active
         self.approval_valid = approval_valid
+        self.task_authorized = task_authorized
+        self.appraisal_valid = appraisal_valid
         self.policy_version = policy_version
 
     def evaluate(self, envelope: dict, *, operation: str, target: str, mode: str,
@@ -176,6 +180,13 @@ class PolicyEvaluator:
         except EnvelopeError as exc:
             task = envelope if isinstance(envelope, dict) else {}
             reasons.append(f"invalid envelope: {exc}")
+        if not reasons and self.task_authorized is not None:
+            try:
+                owner_authorized = self.task_authorized(task) is True
+            except Exception:
+                owner_authorized = False
+            if not owner_authorized:
+                reasons.append("owner-signed task envelope invalid or unavailable")
         if not reasons:
             issued, expires = _parse_time(task["issued_at"]), _parse_time(task["expires_at"])
             if evaluated < issued or evaluated >= expires:
@@ -224,6 +235,18 @@ class PolicyEvaluator:
                 reasons.append("delegation chain does not terminate at executing agent")
             payment_action = payment or any(token in operation.lower()
                 for token in ("payment", "charge", "transfer", "purchase", "refund"))
+            if mode in {"write", "execute"} or payment_action:
+                if self.appraisal_valid is None:
+                    reasons.append("independent AuthiChain appraisal verifier unavailable")
+                else:
+                    try:
+                        appraisal_ok = self.appraisal_valid(
+                            task, operation, target, mode, request_digest
+                        ) is True
+                    except Exception:
+                        appraisal_ok = False
+                    if not appraisal_ok:
+                        reasons.append("independent AuthiChain appraisal missing or invalid")
             if (isinstance(estimated_cost_usd, bool) or not isinstance(estimated_cost_usd, (int, float))
                     or not math.isfinite(estimated_cost_usd) or estimated_cost_usd < 0
                     or estimated_cost_usd > float(task["spend_limit_usd"])):
