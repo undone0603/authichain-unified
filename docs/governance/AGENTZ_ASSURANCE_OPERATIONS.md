@@ -30,7 +30,7 @@ The repository already has AGENTZ_KEY_DIR identity-possession checks. Do not cop
 
 ## API
 
-The routes are mounted under /assurance in the AgentZ FastAPI application.
+The routes are mounted under /assurance in the AgentZ FastAPI application. The API identifies the assurance mandate as urn:authichain:agentz:assurance and separately identifies the existing AgentZ Ed25519 did:key that signs evaluation and ledger records.
 
 | Method and route | Authentication | Effect |
 |---|---|---|
