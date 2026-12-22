@@ -31,3 +31,11 @@ def test_governor_direct_live_entry_returns_hold_without_cycle_mutation(tmp_path
     assert cycle.actions_blocked
     assert "SI broker HOLD" in cycle.actions_blocked[0]["reason"]
     assert not (tmp_path / "audit.jsonl").exists()
+
+
+def test_bulk_runner_no_longer_invokes_handler_modules_directly():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "run_all_workflows.py"
+    source = script.read_text(encoding="utf-8")
+    assert "from agentz.core.runner import execute, load_registry" in source
+    assert "module.run(ctx)" not in source
+    assert "spec_from_file_location" not in source
