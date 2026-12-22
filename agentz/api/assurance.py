@@ -62,7 +62,7 @@ class AssignmentRequest(StrictModel):
     role: str = Field(min_length=1, max_length=64)
     principal_did: str = Field(min_length=1, max_length=256)
     conflict_declaration: str = Field(min_length=1, max_length=4000)
-    competence_reference: str = Field(default="", max_length=1000)
+    competence_reference: str = Field(min_length=1, max_length=1000)
 
 
 class SignedMessageRequest(StrictModel):
