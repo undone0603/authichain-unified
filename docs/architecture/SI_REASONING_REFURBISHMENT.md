@@ -20,9 +20,10 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 - `agentz/core/si_reasoner.py`: strict schema parsing, unique step IDs, dependency graph cycle checks, evidence inventory structure checks, rejection of invented evidence references, explicit assumptions/unknowns, and a non-authorizing plan digest.
 - `agentz/schemas/si-reasoning-plan.v1.schema.json`: additional-properties-deny schema. There are no fields for model-granted authorization or model-declared verification.
 - `SIExecutionAdapter`: recomputes the plan digest before dispatch; only dispatches an exact plan step when the supplied SI task envelope permits the exact operation, target, and mode; delegates execution to the shared broker. Dependency steps require an injected authoritative receipt verifier. High/critical or write/execute steps additionally require an injected independent AuthiChain appraisal verifier. Missing verifier means HOLD.
+- Shared kernel hardening: multi-link delegation is denied unless redelegation is explicitly authorized; consequential write/execute/payment actions require one exact permitted action whose request digest matches both the owner-permitted action and the single-use replay guard.
 - `ArchitectAgent.generate_si_plan()`: exposes the SI plan path using the existing AgentZ model wrapper, but in strict local-only mode.
 - `LimitProofLLM(local_only=True)`: permits only LM Studio/Ollama loopback endpoints. It excludes Groq, Gemini, Cerebras, OpenRouter, DeepSeek, OpenAI, and Anthropic. A missing local model or timeout returns HOLD; it does not fall back to a paid provider or a deterministic execution plan.
-- Tests cover invented evidence IDs, malformed provenance, missing claims, dependency cycles, model failure, plan mutation/digest mismatch, exact-envelope mismatch, dependency receipt verification, consequential-action appraisal, and local-only provider selection/host restrictions.
+- Tests cover invented evidence IDs, malformed provenance, missing claims, dependency cycles, model failure, plan mutation/digest mismatch, exact-envelope mismatch, dependency receipt verification, consequential-action appraisal, request-digest mismatch, redelegation denial, and local-only provider selection/host restrictions.
 
 ## Gate semantics
 
@@ -57,7 +58,7 @@ For an authorized step, construct `SIExecutionAdapter` with the shared `Executio
 
 - Exact-head tests pass and CI evidence is recorded.
 - A local-only model health check and representative SI dry-run produce a schema-valid plan without remote provider calls.
-- Prompt-injection, malformed JSON, hallucinated evidence IDs, malformed hashes/timestamps, unsupported claims, plan mutation, expired/revoked delegation, wrong audience/actor, wrong target/mode, over-budget, replay, missing approval, dependency-receipt forgery, missing independent appraisal, and broker bypass tests all deny or HOLD.
+- Prompt-injection, malformed JSON, hallucinated evidence IDs, malformed hashes/timestamps, unsupported claims, plan mutation, expired/revoked delegation, unauthorized redelegation, wrong audience/actor, wrong target/mode, over-budget, replay, missing/mismatched request digest, missing approval, dependency-receipt forgery, missing independent appraisal, and broker bypass tests all deny or HOLD.
 - Evidence artifacts are fetched and hashed by trusted code; AuthiChain independently appraises them.
 - Production broker integrations use durable replay protection and authoritative identity/delegation/approval verifiers.
 - Legacy workflow paths are either migrated to the broker or remain explicitly non-SI / disabled for the relevant consequence classes.
