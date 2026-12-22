@@ -1,0 +1,274 @@
+"""Shared SI task validation, policy evaluation and execution boundary.
+
+This module is deliberately independent of any planner or domain. Domain
+adapters must submit an exact task/action to ExecutionBroker; planning output
+never constitutes authorization.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Protocol
+
+from jsonschema import Draft202012Validator, FormatChecker
+
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "docs" / "architecture" / "SI_TASK_ENVELOPE.schema.json"
+HIGH_CONSEQUENCE = {
+    "external_message", "public_post", "form_submission", "purchase", "payment",
+    "contract", "production_deployment", "data_mutation", "rights_affecting_decision",
+}
+
+
+class EnvelopeError(ValueError):
+    pass
+
+
+class AuthorizationDenied(PermissionError):
+    def __init__(self, decision: "AuthorizationDecision"):
+        self.decision = decision
+        super().__init__("; ".join(decision.reasons) or "authorization denied")
+
+
+class ReplayStore(Protocol):
+    def consume(self, key: str) -> bool: ...
+
+
+class InMemoryReplayStore:
+    """Test/local single-process store. Production must inject a durable atomic store."""
+    def __init__(self) -> None:
+        self._seen: set[str] = set()
+        self._lock = threading.Lock()
+
+    def consume(self, key: str) -> bool:
+        with self._lock:
+            if key in self._seen:
+                return False
+            self._seen.add(key)
+            return True
+
+
+def canonical_json(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                      allow_nan=False).encode("utf-8")
+
+
+def sha256_digest(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(canonical_json(value)).hexdigest()
+
+
+def validate_task_envelope(envelope: dict, schema_path: Path = SCHEMA_PATH) -> dict:
+    if not isinstance(envelope, dict):
+        raise EnvelopeError("task envelope must be an object")
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        errors = sorted(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(envelope),
+                        key=lambda e: list(e.absolute_path))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise EnvelopeError("task schema unavailable or invalid") from exc
+    if errors:
+        details = "; ".join(f"{'.'.join(map(str, e.absolute_path)) or '$'}: {e.message}"
+                            for e in errors[:12])
+        raise EnvelopeError(details)
+    issued = _parse_time(envelope["issued_at"])
+    expires = _parse_time(envelope["expires_at"])
+    if expires <= issued:
+        raise EnvelopeError("expires_at must be after issued_at")
+    if not envelope.get("replay_guard"):
+        raise EnvelopeError("replay_guard is required for execution")
+    guard = envelope["replay_guard"]
+    if guard.get("single_use") is not True or not (guard.get("nonce") or guard.get("idempotency_key")):
+        raise EnvelopeError("single-use replay guard with nonce or idempotency key required")
+    return json.loads(canonical_json(envelope))
+
+
+def _parse_time(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            raise ValueError("timezone required")
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError) as exc:
+        raise EnvelopeError("timestamps must be timezone-aware ISO-8601") from exc
+
+
+@dataclass(frozen=True)
+class AuthorizationDecision:
+    decision_id: str
+    task_id: str
+    allowed: bool
+    reasons: tuple[str, ...]
+    evaluated_at: str
+    policy_version: str
+    action_digest: str
+
+
+@dataclass
+class EvidenceReceipt:
+    receipt_id: str
+    task_id: str
+    decision_id: str
+    principal: str
+    agent: str
+    operation: str
+    target: str
+    action_digest: str
+    status: str
+    started_at: str
+    finished_at: str
+    result_digest: str | None = None
+    error_type: str | None = None
+    evidence: list[dict] = field(default_factory=list)
+    receipt_digest: str = ""
+
+
+class AuditRecorder:
+    """Append-only JSONL receipt writer with per-record content digests.
+
+    This is a local evidence sink, not a tamper-proof or distributed ledger.
+    """
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+
+    def append(self, receipt: EvidenceReceipt) -> EvidenceReceipt:
+        payload = asdict(receipt)
+        payload["receipt_digest"] = ""
+        receipt.receipt_digest = sha256_digest(payload)
+        row = {**asdict(receipt), "recorded_at": datetime.now(timezone.utc).isoformat()}
+        encoded = canonical_json(row) + b"\n"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                os.write(fd, encoded)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        return receipt
+
+
+class PolicyEvaluator:
+    def __init__(self, audience: str, *, principal_trusted: Callable[[dict], bool],
+                 delegation_active: Callable[[dict], bool], approval_valid: Callable[[str, dict], bool],
+                 policy_version: str = "si-policy-v1"):
+        self.audience = audience
+        self.principal_trusted = principal_trusted
+        self.delegation_active = delegation_active
+        self.approval_valid = approval_valid
+        self.policy_version = policy_version
+
+    def evaluate(self, envelope: dict, *, operation: str, target: str, mode: str,
+                 actor: dict, estimated_cost_usd: float = 0.0,
+                 payment: bool = False, approval_reference: str | None = None,
+                 now: datetime | None = None) -> AuthorizationDecision:
+        reasons: list[str] = []
+        evaluated = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        digest = sha256_digest({"operation": operation, "target": target, "mode": mode})
+        try:
+            task = validate_task_envelope(envelope)
+        except EnvelopeError as exc:
+            task = envelope if isinstance(envelope, dict) else {}
+            reasons.append(f"invalid envelope: {exc}")
+        if not reasons:
+            issued, expires = _parse_time(task["issued_at"]), _parse_time(task["expires_at"])
+            if evaluated < issued or evaluated >= expires:
+                reasons.append("task is not currently valid")
+            if task["requesting_principal"]["audience"] != self.audience:
+                reasons.append("requesting principal audience mismatch")
+            if task["executing_agent"]["audience"] != self.audience:
+                reasons.append("executing agent audience mismatch")
+            if actor != task["executing_agent"]:
+                reasons.append("executing actor mismatch")
+            if not self.principal_trusted(task["requesting_principal"]):
+                reasons.append("requesting principal is not trusted")
+            if not self.principal_trusted(task["executing_agent"]):
+                reasons.append("executing agent is not trusted")
+            chain = task.get("delegation", {}).get("chain", [])
+            if task["requesting_principal"] != task["executing_agent"] and not chain:
+                reasons.append("delegation chain required")
+            for link in chain:
+                if not self.delegation_active(link):
+                    reasons.append("delegation inactive, revoked, expired, or unknown")
+                    break
+            if estimated_cost_usd < 0 or estimated_cost_usd > float(task["spend_limit_usd"]):
+                reasons.append("spend limit exceeded")
+            if payment and (not task["payment_authorized"] or estimated_cost_usd <= 0):
+                reasons.append("payment not explicitly authorized")
+            matching = [a for a in task["permitted_actions"]
+                        if a["operation"] == operation and a["target"] == target and a["mode"] == mode]
+            if not matching:
+                reasons.append("operation, target, and mode are not explicitly permitted")
+            scope = set(task["human_approval"].get("approval_scope", []))
+            required = bool(task["human_approval"].get("required")) or mode in {"write", "execute"}
+            if required:
+                if not approval_reference or approval_reference != task["human_approval"].get("approval_reference"):
+                    reasons.append("scoped human approval reference missing")
+                elif not self.approval_valid(approval_reference, task):
+                    reasons.append("human approval is invalid or unverified")
+            if payment and "payment" not in scope:
+                reasons.append("payment approval scope absent")
+        return AuthorizationDecision(str(uuid.uuid4()), str(task.get("task_id", "invalid")),
+                                     not reasons, tuple(reasons), evaluated.isoformat(),
+                                     self.policy_version, digest)
+
+
+class ExecutionBroker:
+    """Re-evaluates policy at dispatch, consumes replay guard, invokes, then receipts."""
+    def __init__(self, evaluator: PolicyEvaluator, replay_store: ReplayStore, audit: AuditRecorder):
+        self.evaluator, self.replay_store, self.audit = evaluator, replay_store, audit
+
+    def execute(self, envelope: dict, *, operation: str, target: str, mode: str,
+                actor: dict, action: Callable[[], Any], estimated_cost_usd: float = 0.0,
+                payment: bool = False, approval_reference: str | None = None,
+                evidence: list[dict] | None = None) -> tuple[Any, AuthorizationDecision, EvidenceReceipt]:
+        decision = self.evaluator.evaluate(
+            envelope, operation=operation, target=target, mode=mode, actor=actor,
+            estimated_cost_usd=estimated_cost_usd, payment=payment,
+            approval_reference=approval_reference,
+        )
+        started = datetime.now(timezone.utc).isoformat()
+        task = envelope if isinstance(envelope, dict) else {}
+        guard = task.get("replay_guard", {})
+        replay_key = f"{task.get('task_id', '')}:{guard.get('jti', '')}:{guard.get('nonce') or guard.get('idempotency_key', '')}"
+        if decision.allowed and not self.replay_store.consume(replay_key):
+            decision = AuthorizationDecision(decision.decision_id, decision.task_id, False,
+                ("replayed task/action rejected",), decision.evaluated_at,
+                decision.policy_version, decision.action_digest)
+        result = None
+        error_type = None
+        status = "denied"
+        if decision.allowed:
+            try:
+                result = action()
+                status = "executed"
+            except Exception as exc:
+                error_type, status = type(exc).__name__, "failed"
+                raise
+            finally:
+                finished = datetime.now(timezone.utc).isoformat()
+                receipt = EvidenceReceipt(
+                    str(uuid.uuid4()), decision.task_id, decision.decision_id,
+                    str(envelope["requesting_principal"]["subject"]),
+                    str(envelope["executing_agent"]["subject"]), operation, target,
+                    decision.action_digest, status, started, finished,
+                    sha256_digest(result) if result is not None else None, error_type,
+                    evidence or [],
+                )
+                self.audit.append(receipt)
+        else:
+            receipt = EvidenceReceipt(
+                str(uuid.uuid4()), decision.task_id, decision.decision_id,
+                str(task.get("requesting_principal", {}).get("subject", "unknown")),
+                str(task.get("executing_agent", {}).get("subject", "unknown")),
+                operation, target, decision.action_digest, "denied", started,
+                datetime.now(timezone.utc).isoformat(), evidence=evidence or [],
+            )
+            self.audit.append(receipt)
+            raise AuthorizationDenied(decision)
+        return result, decision, receipt
