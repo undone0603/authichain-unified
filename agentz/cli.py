@@ -51,6 +51,36 @@ def cmd_health(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_si_plan(args: argparse.Namespace) -> int:
+    """Generate a local-only, non-authorizing SI plan; never executes tools."""
+    from agentz.core.architect import ArchitectAgent
+
+    try:
+        context = json.loads(args.context_file.read_text(encoding="utf-8")) if args.context_file else {}
+        evidence = json.loads(args.evidence_file.read_text(encoding="utf-8")) if args.evidence_file else []
+    except (OSError, json.JSONDecodeError) as exc:
+        print(json.dumps({"gate_status": "HOLD", "error": str(exc)}, indent=2))
+        return 2
+    if not isinstance(context, dict) or not isinstance(evidence, list):
+        print(json.dumps({
+            "gate_status": "HOLD",
+            "error": "context file must contain a JSON object and evidence file a JSON array",
+        }, indent=2))
+        return 2
+
+    plan = ArchitectAgent().generate_si_plan(
+        args.objective,
+        context=context,
+        evidence=evidence,
+    )
+    print(json.dumps(asdict(plan), indent=2))
+    return {
+        "READY_FOR_AUTHICHAIN_APPRAISAL": 0,
+        "INDETERMINATE": 3,
+        "HOLD": 2,
+    }.get(plan.gate_status, 2)
+
+
 def cmd_list_agents(_args: argparse.Namespace) -> int:
     from agentz.agents.pipeline import ALL_AGENTS
 
@@ -356,6 +386,14 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("health", help="Check LM Studio connectivity")
     sub.add_parser("list-agents", help="List all registered LM Studio agents")
 
+    si_plan = sub.add_parser(
+        "si-plan",
+        help="Generate a local-only, non-authorizing SI reasoning plan",
+    )
+    si_plan.add_argument("objective", help="Objective to plan; no tools are invoked")
+    si_plan.add_argument("--context-file", type=Path, default=None, help="JSON object of untrusted context data")
+    si_plan.add_argument("--evidence-file", type=Path, default=None, help="JSON array of provenance-bearing evidence records")
+
     list_p = sub.add_parser("list", help="List registry workflows")
     list_p.add_argument(
         "--revenue-only",
@@ -583,6 +621,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "health":
         return cmd_health(args)
+    if args.command == "si-plan":
+        return cmd_si_plan(args)
     if args.command == "list-agents":
         return cmd_list_agents(args)
     if args.command == "list":
