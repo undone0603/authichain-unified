@@ -114,35 +114,16 @@ def resolve_order(
     return ordered
 
 
-def execute(
+def _execute_core(
     wf: Workflow,
     mode: Mode,
     verbose: bool = True,
     audit_log_path: Path = DEFAULT_AUDIT_LOG,
     parameters: dict[str, Any] | None = None,
+    _si_broker_token: object | None = None,
 ) -> RunResult:
     started = time.time()
     started_iso = datetime.now(timezone.utc).isoformat()
-
-    # Transitional SI boundary: no legacy runner may dispatch live work until
-    # an authoritative SI broker runtime (identity, delegation, approval,
-    # durable replay, appraisal, and receipt sink) is wired at this boundary.
-    # This guard runs before credentials, context fetchers, imports, or handlers.
-    if mode != Mode.DRY_RUN:
-        result = RunResult(
-            workflow_id=wf.id,
-            status="blocked",
-            started_at=started_iso,
-            finished_at=datetime.now(timezone.utc).isoformat(),
-            duration_s=time.time() - started,
-            notes=(
-                "SI broker HOLD: legacy workflow dispatch is disabled until "
-                "an authoritative broker runtime is configured; no handler or "
-                "context fetcher was invoked"
-            ),
-        )
-        write_audit_log([result], audit_log_path)
-        return result
 
     def containment_block() -> RunResult | None:
         reason = live_dispatch_denial(wf, mode.value, parameters)
@@ -347,6 +328,99 @@ def execute(
             )
             _trigger_notifications(wf, "Failed", f"Workflow {wf.id} failed.\nError: {e}")
             return res
+
+
+def execute(
+    wf: Workflow,
+    mode: Mode,
+    verbose: bool = True,
+    audit_log_path: Path = DEFAULT_AUDIT_LOG,
+    parameters: dict[str, Any] | None = None,
+    task_envelope: dict[str, Any] | None = None,
+) -> RunResult:
+    """Dispatch dry-runs locally; every live workflow is wrapped by SI broker."""
+    if mode == Mode.DRY_RUN:
+        return _execute_core(
+            wf, mode, verbose=verbose, audit_log_path=audit_log_path,
+            parameters=parameters,
+        )
+
+    started = time.time()
+    started_iso = datetime.now(timezone.utc).isoformat()
+    handler_parameters = dict(parameters or {})
+    for reserved in ("si_task_envelope", "mode", "live", "goal"):
+        handler_parameters.pop(reserved, None)
+
+    def held(reason: str) -> RunResult:
+        result = RunResult(
+            workflow_id=wf.id,
+            status="blocked",
+            started_at=started_iso,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            duration_s=time.time() - started,
+            notes=f"SI broker HOLD: {reason}",
+        )
+        write_audit_log([result], audit_log_path)
+        return result
+
+    if not isinstance(task_envelope, dict):
+        return held("owner-signed task envelope is required; no legacy dispatch occurred")
+
+    try:
+        from agentz.core.si_kernel import (
+            _BROKER_EXECUTION_TOKEN,
+            AuthorizationDenied,
+            sha256_digest,
+        )
+        from agentz.core.si_runtime import (
+            SIProductionRuntimeUnavailable,
+            build_production_runtime,
+        )
+
+        runtime = build_production_runtime()
+        request_payload = {
+            "workflow_id": wf.id,
+            "handler": wf.handler,
+            "mode": mode.value,
+            "parameters": handler_parameters,
+        }
+        request_digest = sha256_digest(request_payload)
+        approval = task_envelope.get("human_approval", {})
+        result, decision, receipt = runtime.execute(
+            task_envelope,
+            operation="agentz.workflow.execute",
+            target=wf.id,
+            mode="execute",
+            action=lambda: _execute_core(
+                wf, mode, verbose=verbose, audit_log_path=audit_log_path,
+                parameters=handler_parameters,
+                _si_broker_token=_BROKER_EXECUTION_TOKEN,
+            ),
+            estimated_cost_usd=float(getattr(wf, "financial_limit_usd", 0.0) or 0.0),
+            approval_reference=approval.get("approval_reference"),
+            request_digest=request_digest,
+            evidence=[{
+                "kind": "workflow_registry_entry",
+                "workflow_id": wf.id,
+                "handler": wf.handler,
+                "risk_class": getattr(wf, "risk_class", "unknown"),
+            }],
+        )
+        return result
+    except AuthorizationDenied as exc:
+        return held("; ".join(exc.decision.reasons))
+    except SIProductionRuntimeUnavailable as exc:
+        return held(str(exc))
+    except Exception as exc:
+        return RunResult(
+            workflow_id=wf.id,
+            status="failed",
+            started_at=started_iso,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            duration_s=time.time() - started,
+            error=f"{type(exc).__name__}: {exc}",
+            notes="SI broker dispatched the handler but reported an execution or receipt failure",
+        )
 
 
 def _trigger_notifications(wf: Workflow, status: str, message: str):
