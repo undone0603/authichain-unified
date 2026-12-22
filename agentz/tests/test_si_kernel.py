@@ -111,11 +111,14 @@ def test_write_requires_scoped_human_approval(tmp_path):
     task["human_approval"] = {"required": True, "approval_scope": ["data_mutation"],
                               "approval_reference": "approved-1"}
     task["delegation"]["chain"][0]["scope"] = ["write_plan|plan:main|write"]
+    request_digest = "sha256:" + "b" * 64
+    task["permitted_actions"][0]["request_digest"] = request_digest
+    task["replay_guard"]["request_digest"] = request_digest
     b = broker(tmp_path)
     result, decision, receipt = b.execute(
         task, operation="write_plan", target="plan:main", mode="write",
         actor=task["executing_agent"], action=lambda: {"saved": True},
-        approval_reference="approved-1",
+        approval_reference="approved-1", request_digest=request_digest,
     )
     assert result == {"saved": True} and decision.allowed and receipt.status == "executed"
 
@@ -124,6 +127,9 @@ def test_write_without_approval_scope_is_denied(tmp_path):
     task = fixture_task()
     task["permitted_actions"] = [{"operation": "write_plan", "target": "plan:main", "mode": "write"}]
     task["delegation"]["chain"][0]["scope"] = ["write_plan|plan:main|write"]
+    request_digest = "sha256:" + "c" * 64
+    task["permitted_actions"][0]["request_digest"] = request_digest
+    task["replay_guard"]["request_digest"] = request_digest
     with pytest.raises(AuthorizationDenied, match="approval scope data_mutation absent"):
         broker(tmp_path).execute(task, operation="write_plan", target="plan:main",
             mode="write", actor=task["executing_agent"],
@@ -135,4 +141,72 @@ def test_wrong_audience_is_denied(tmp_path):
     task["executing_agent"]["audience"] = "other-service"
     task["delegation"]["chain"][0]["delegate"] = task["executing_agent"]
     with pytest.raises(AuthorizationDenied, match="audience mismatch"):
+        call(broker(tmp_path), task)
+
+
+def test_consequential_action_requires_matching_request_digest(tmp_path):
+    task = fixture_task()
+    task["permitted_actions"] = [{
+        "operation": "write_plan", "target": "plan:main", "mode": "write",
+    }]
+    task["delegation"]["chain"][0]["scope"] = ["write_plan|plan:main|write"]
+    with pytest.raises(AuthorizationDenied, match="requires a canonical request SHA-256 digest"):
+        broker(tmp_path).execute(
+            task,
+            operation="write_plan",
+            target="plan:main",
+            mode="write",
+            actor=task["executing_agent"],
+            action=lambda: pytest.fail("missing digest must stop dispatch"),
+        )
+
+
+def test_consequential_action_digest_must_match_envelope_and_replay_guard(tmp_path):
+    task = fixture_task()
+    request_digest = "sha256:" + "d" * 64
+    task["permitted_actions"] = [{
+        "operation": "write_plan",
+        "target": "plan:main",
+        "mode": "write",
+        "request_digest": request_digest,
+    }]
+    task["replay_guard"]["request_digest"] = "sha256:" + "e" * 64
+    task["delegation"]["chain"][0]["scope"] = ["write_plan|plan:main|write"]
+    with pytest.raises(AuthorizationDenied, match="request digest does not match the single-use replay guard"):
+        broker(tmp_path).execute(
+            task,
+            operation="write_plan",
+            target="plan:main",
+            mode="write",
+            actor=task["executing_agent"],
+            action=lambda: pytest.fail("mismatched digest must stop dispatch"),
+            request_digest=request_digest,
+        )
+
+
+def test_redelegation_requires_explicit_permission(tmp_path):
+    task = fixture_task()
+    intermediary = {
+        "issuer": "https://authichain.com",
+        "subject": "intermediary",
+        "audience": "agentz",
+    }
+    task["delegation"]["chain"] = [
+        {
+            "delegator": task["requesting_principal"],
+            "delegate": intermediary,
+            "scope": ["read_parcels|dataset:parcels:v1|read"],
+            "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+            "jti": "delegation-link-001",
+        },
+        {
+            "delegator": intermediary,
+            "delegate": task["executing_agent"],
+            "scope": ["read_parcels|dataset:parcels:v1|read"],
+            "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+            "jti": "delegation-link-002",
+        },
+    ]
+    task["delegation"]["redelegation_allowed"] = False
+    with pytest.raises(AuthorizationDenied, match="redelegation is not authorized"):
         call(broker(tmp_path), task)
