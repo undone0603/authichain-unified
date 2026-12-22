@@ -13,6 +13,7 @@ import base64
 import hashlib
 import os
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any, Callable
 
 from agentz.core.identity import AGENT_ID, DID_KEY, identity_status
@@ -109,7 +110,7 @@ class SupabaseReplayStore(ReplayStore):
                 "replay_key": replay_key,
                 "task_id": task_id[:128],
                 "delegation_jti": delegation_jti[:128],
-                "request_digest": sha256_digest({"replay_key": replay_key}),
+                "replay_digest": sha256_digest({"replay_key": replay_key}),
             }).execute()
             return True
         except Exception as exc:
@@ -392,3 +393,9 @@ def build_production_runtime() -> SIProductionRuntime:
         "key_id": DID_KEY,
     }
     return SIProductionRuntime(broker=broker, actor=actor)
+
+
+@lru_cache(maxsize=1)
+def get_production_runtime() -> SIProductionRuntime:
+    """One verified runtime per process; rotate keys/config only with restart."""
+    return build_production_runtime()
