@@ -2,104 +2,98 @@
 
 **Snapshot:** 2026-12-22  
 **Charter:** 1.0.0 proposed  
-**Branch:** governance/sovereign-assurance-charter-20261222
+**Branch:** governance/sovereign-assurance-charter-20261222  
+**Implementation PR:** #2935
 
-This file separates repository evidence from live production assertions. Repository code is not proof that a migration is applied, a Worker is deployed, a secret is configured, a public record exists, or a third party has accepted a result.
+This document distinguishes repository implementation from live production state. A committed file, a passing local/static test, or an API route in source does not prove that a secret is bound, a database is mounted, a process is deployed, a public record exists, or an external party has accepted a result.
 
-## Existing foundations found in the repository
+## Current implementation matrix
 
-| Area | Repository evidence | Charter status |
+| Area | What exists in the repository | Status and remaining proof |
 |---|---|---|
-| AuthiChain issuer identity | docs/launch/PRODUCTION_ISSUER.md records the production issuer contract, EdDSA/Ed25519, JWKS URLs, and a key rotation history | Implementation evidence exists; current live key and endpoint must be rechecked before relying on it |
-| Product registration | public.auth_seals is the canonical registration index described by docs/operations/AUTHICHAIN_UNIFIED_RECOVERY.md | Registration only; not a signature, product certificate, or physical-authenticity proof |
-| Signed product attestations | supabase/migrations/20261031195157_authichain_signed_product_records.sql defines authichain_attestation_records and published-only public reads | Schema exists in repository; applied production state is not established by this change |
-| Issuer trust | supabase/migrations/20260930152032_attestation_trust_registry_and_status.sql defines attestation_issuers | Schema and trust logic exist in repository; live rows and current issuer state need runtime evidence |
-| Lifecycle events | The same migration defines append-only attestation_status_events and attestation_current_status; docs/attestation/durable-status.md describes fail-closed verification | Attestation lifecycle foundation exists; not a complete certification lifecycle or appeal ledger |
-| Canonical contract | docs/attestation/v0.1.md defines issuer, subject, evidence, decision, status, JWS, verification, revocation, and supersession | Existing contract is narrower than the charter's target certificate model |
-| AgentZ operations | agentz/README.md and docs/execution/AGENT_OPERATIONS.md describe workflow orchestration, authorization modes, evidence, and budget controls | Operational agent exists; a separately published AgentZ Assurance identity and decision authority are not established here |
-| Independent assessment | No separate reviewer authority, independent decision register, or conflict/recusal ledger was verified in the inspected repository paths | Not implemented as an enforceable process |
-| Challenge and appeal | No public challenge intake, independently assigned appeal authority, or appeal-status registry was verified | Not implemented |
-| External recognition | No external recognition contract or accepted-credential federation was verified | Not implemented |
-| Accreditation | No AgentZ accreditation certificate or public scope evidence was verified | Not established; no accreditation claim permitted |
+| AuthiChain root identity | Production issuer contract and Ed25519 JWKS documented in docs/launch/PRODUCTION_ISSUER.md | Separate AuthiChain issuer key exists in published roster; current live key and endpoint still require runtime verification |
+| AgentZ identity | Existing AgentZ self-issued Ed25519 did:key, self-statement, and key-possession check in scripts/agent-identity and agentz/core/identity.py | Distinct published key identity exists. AgentZ remains operated by AuthiChain; independent custody/control is not established |
+| AgentZ signer | agentz/assurance/crypto.py reuses AGENTZ_KEY_DIR/agentz.ed25519.pem, checks the published DID, expiry, file permissions, repository separation, and mismatch with AuthiChain issuer key | Implemented in branch. No key generated, rotated, copied, or bound by this change. Runtime key possession not observed |
+| Evaluation record | agentz/assurance/service.py hashes evidence files from a configured private root and binds scope, method, criteria, source SHA, runtime, dependencies, test results, limitations, issuer, and Ed25519 signature | Implemented in branch. This is a signed technical evaluation, not a conformity certificate |
+| Case and event ledger | agentz/assurance/store.py stores immutable case metadata, evaluation records, and AgentZ-signed hash-chained events in private SQLite | Implemented in branch. Requires a real durable private volume. Hash chain detects modifications but does not prove completeness if an administrator truncates/replaces the whole DB |
+| Role separation | Assignment controls reject AgentZ/AuthiChain issuer keys and prevent one principal from holding reviewer, conformity decision, and appeal roles in one case | Implemented in branch. A did:key establishes key control only; competence, mandate, civil identity, and independence remain unverified |
+| Challenge intake | Externally signed AgentZAssuranceChallenge messages are verified and appended to case history | Implemented in branch. HTTP intake is disabled by default pending rate limits and abuse handling |
+| Appeal response | Only the assigned appeal-authority DID can submit a signed AgentZAssuranceAppealDecision; the event is appended without mutating original records | Implemented in branch. A reviewer response is recorded, not automatically treated as an independent resolution or certification decision |
+| AgentZ API | Scoped READ/RUN routes mounted in agentz/api/assurance.py and included in agentz/api/main.py | Source implementation only. No production deployment or environment binding performed |
+| Product registration | public.auth_seals remains the canonical registration index | Registration is not attestation, certificate, or physical-authenticity proof |
+| Signed product attestations | AuthiChain v0.1 record table and issuer signing/lifecycle migrations exist in repository | Existing schema does not automatically become an AgentZ certificate register; production migration status is not established here |
+| Certificate lifecycle | AuthiChain v0.1 has active, revoked, expired, and superseded statuses | Broader draft/review/suspend/withdraw/contested/appeal lifecycle is not fully implemented for certificates |
+| External event checkpointing | Not implemented | Required before claiming durable independent custody or completeness of the ledger |
+| External recognition federation | Not implemented | Relying parties must explicitly recognize a defined issuer, credential, scheme version, and scope |
+| Accreditation | No current AgentZ accreditation certificate or scope evidence verified | Not established; no accreditation claim permitted |
 
-## Important existing distinctions
+## Cryptographic and operational separation
 
-- A registration in auth_seals is not an issuer-signed attestation.
-- A valid JWS establishes signature integrity and issuer key control, not truth of the claim.
-- Product-class identifiers, serials, lots, and provider-scoped object IDs are different identifier classes and must not be collapsed.
-- A signed product record is not proof that the scanned physical object is the object described.
-- The legacy authichain_certificates seed dataset is not an authoritative certificate source and must not be used to claim named customers or certifications.
-- The v0.1 attestation lifecycle supports active, revoked, expired, and superseded states. The charter's broader review, suspension, withdrawal, contest, and appeal states require additional explicit implementation.
-- The current issuer registry and lifecycle schema cover AuthiChain attestations; they do not yet provide a separate AgentZ assessor registry or conformity-certificate register.
+The repository already contains a distinct AgentZ Ed25519 identity key. The new AgentZ Assurance signer is bound to that existing DID and refuses to sign when:
+- AGENTZ_KEY_DIR is unset, relative, inside the repository, or points to a symlink;
+- the directory or private key file permissions are too broad;
+- the private key does not derive the published AgentZ DID;
+- the AgentZ key is not distinct from the AuthiChain issuer key;
+- the published AgentZ identity is expired.
 
-## Required implementation sequence
+This is **key-identity separation**, not proof of independent control. The current identity roster states that AgentZ is operated by AuthiChain. The key may therefore still be under common organizational control. Do not label the relationship independent until a distinct custodian, access domain, and governance arrangement are evidenced.
 
-### Gate A — establish the two authority identities
+## Procedural separation
 
-- Publish distinct AuthiChain and AgentZ authority identifiers.
-- Generate or provision separate signing keys using independently controlled secret stores.
-- Publish public keys and key status only; never commit private key material.
-- Sign the same charter adoption digest with each authority key.
-- Publish the control relationship and any shared principal or material influence.
+- AgentZ can sign its own technical evaluation record and append it to the case ledger.
+- AuthiChain product issuance cannot rewrite AgentZ's signed finding.
+- A different did:key principal must be assigned to reviewer, conformity decision, or appeal roles; those roles cannot be combined within one case.
+- The assignment records conflict declarations and competence references, but marks them unverified.
+- External challenges and appeal responses must carry signatures from the challenger's or assigned reviewer's own did:key.
+- An appeal response is preserved as a separate fact; it does not change the original evaluation or a product's registry status.
+- AgentZ does not issue product conformity certificates or claim accreditation through these routes.
 
-**HOLD:** do not claim distinct cryptographic authority until both public identities and signed adoption proofs are independently verified.
+## Runtime configuration still required
 
-### Gate B — make AgentZ evaluations portable and reproducible
+The protected AgentZ host needs:
+- AGENTZ_KEY_DIR pointing to the existing private AgentZ key outside the repository;
+- AGENTZ_ASSURANCE_DB pointing to a persistent private SQLite path outside the repository;
+- AGENTZ_ASSURANCE_EVIDENCE_ROOT pointing to the controlled evidence directory.
 
-- Define a versioned AgentZ Evaluation Record schema.
-- Bind each record to scope, method, source revision, runtime, dependencies, fixture versions, evidence hashes, result, limitations, and signing identity.
-- Keep original evidence immutable and store corrections as linked records.
-- Publish deterministic positive, negative, tamper, expiry, revocation, and replay test vectors.
-- Permit external reproduction without requiring the external reviewer to trust AgentZ's own conclusion.
+The public challenge/appeal HTTP endpoints additionally require abuse controls and rate limiting before AGENTZ_ASSURANCE_PUBLIC_INTAKE_ENABLED may be enabled. It is disabled by default.
 
-**HOLD:** no independent-reproduction label until a distinct reviewer produces a signed result from the same method and evidence.
+Do not enable public intake on the basis of signed messages alone: an attacker can still submit large volumes of cryptographically valid messages from self-generated keys.
 
-### Gate C — separate assessment from certification decisions
+## Validation in the branch
 
-- Add an assessor registry and scoped delegation records.
-- Add a conflict-of-interest and recusal record for each case.
-- Add an independently staffed decision role.
-- Block independent certification where the evaluator, developer, issuer, seller, or decision-maker has an unresolved conflict.
-- Add an independent appeal assignment and linked decision history.
+- scripts/governance/validate-assurance-policy.mjs checks the machine-readable policy and separation gates.
+- agentz/tests/test_assurance_authority.py covers signer binding, signature tampering, evidence path constraints, case/event integrity, role conflicts, external challenges, and assigned reviewer appeal responses.
+- The new tests are included under agentz/tests and are in the existing AgentZ Python test path.
+- A branch/CI result must be checked against the exact final PR head. No passing CI claim is made in this document.
 
-**HOLD:** AgentZ may publish evaluation reports; it may not self-certify AuthiChain or claim accreditation.
+## Remaining activation gates
 
-### Gate D — complete public product-identity and certificate lifecycle
+### Gate 1 — real key and storage custody
+Bind the existing AgentZ key only through the protected host; confirm its identity without exposing private material. Configure a persistent, private database volume and the evidence root. Independently verify permissions, backup, restore, and access logs.
 
-- Distinguish seal registration, issuer attestation, evaluation report, conformity certificate, accreditation record, and external recognition endorsement.
-- Publish a versioned certificate schema and status endpoint.
-- Add append-only issue, suspend, reinstate where policy permits, revoke, withdraw, expire, supersede, contest, and appeal events.
-- Ensure the public registry only returns explicitly published and currently resolvable records.
-- Link every certificate to evidence, method, scope, decision authority, status, and limitations.
+### Gate 2 — externally auditable event history
+Implement signed event-head checkpoints held by a party or system outside the assurance database. Test truncation, replacement, restore, key rotation, and checkpoint continuity. Current hash chaining alone cannot prove that a database administrator did not remove its tail.
 
-**HOLD:** do not expose a legacy seed row as a real certificate or product assurance claim.
+### Gate 3 — actual independent reviewers
+Recruit reviewers with documented identity, competence, scope, conflict declarations, and an independent method of accepting assignments. Verify that the reviewer has no prohibited relationship with the subject, evaluator, issuer, or decision-maker. A self-declared conflict statement is not sufficient proof.
 
-### Gate E — external recognition
+### Gate 4 — certification program
+Publish a scheme with versioned requirements, assessment procedures, sampling rules, decision criteria, surveillance, complaint handling, appeals, suspension, withdrawal, and certificate lifecycle. Implement a decision authority distinct from the evaluator. Keep accreditation claims separate from first-party AgentZ assessments.
 
-- Publish an interoperable trust profile and verifier test suite.
-- Invite independent reviewers and relying parties to reproduce a defined test.
-- Record each external acceptance as a separately signed, scope-specific recognition statement.
-- Claim accreditation only after current documentary and public-directory evidence confirms the exact assessment scope.
+### Gate 5 — safe public intake
+Add rate limits, replay windows, payload and evidence bounds, spam/abuse monitoring, notifications, retention, and an operational response process. Only then consider enabling public challenge/appeal intake.
 
-**HOLD:** no implied universal recognition or accreditation.
+### Gate 6 — external recognition
+Allow independent parties to reproduce the methods and record explicit, signed, scope-specific acceptance. Accreditation, where commercially useful, remains an optional external recognition path—not the source of AuthiChain's sovereign root policy.
 
-## Validation available in this branch
+## Explicit HOLDs
 
-Run:
+- No evidence yet that a distinct human/legal custodian controls AgentZ's key separately from AuthiChain.
+- No external signed ledger checkpoint or independent custody proof.
+- No verified external reviewer competence or independence.
+- No live public challenge intake.
+- No conformity certificate issuance or accreditation.
+- No external recognition or third-party acceptance.
+- No production deployment, database creation, key binding, or external outreach was performed by this change.
 
-    node scripts/governance/validate-assurance-policy.mjs
-
-The validator checks the machine-readable policy's required roles, non-combinable decision assignments, claim vocabulary, conflict blocks, lifecycle distinctions, and the fact that runtime enforcement is not yet asserted.
-
-It is a local/static validation utility in this change. It is not yet wired into mandatory CI and does not enforce runtime authorization or certificate issuance.
-
-## Out of scope for this change
-
-- No production database migration was created or applied.
-- No keys were generated, rotated, or bound.
-- No Worker, AgentZ process, or public endpoint was deployed or changed.
-- No product seal or certificate was issued.
-- No external accreditation application or recognition request was submitted.
-- No service, subscription, API credit, or other spend was incurred.
-
-The charter is ready for owner review as a repository policy proposal. Runtime activation remains gated by the evidence above.
+All work in this branch is repository implementation for review. Runtime activation and claims remain gated by the evidence above.
