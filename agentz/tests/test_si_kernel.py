@@ -84,7 +84,7 @@ def test_revoked_or_unknown_delegation_fails_closed(tmp_path):
     task["requesting_principal"]["subject"] = "different-owner"
     task["delegation"] = {"redelegation_allowed": False, "chain": [{
         "delegator": task["requesting_principal"], "delegate": task["executing_agent"],
-        "scope": ["read_parcels:dataset:parcels:v1:read"],
+        "scope": ["read_parcels|dataset:parcels:v1|read"],
         "expires_at": (datetime.now(timezone.utc)+timedelta(minutes=5)).isoformat(),
         "jti": "delegation-001",
     }]}
