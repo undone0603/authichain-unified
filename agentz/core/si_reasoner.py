@@ -351,6 +351,8 @@ class SIExecutionAdapter:
             step["mode"] in {"write", "execute"}
             or step["risk_level"] in {"high", "critical"}
             or payment_action
+            or bool(step["depends_on"])
+            or any(req.get("independent_source_required") for req in step["evidence_requirements"])
         )
         remote_broker = callable(getattr(self.broker, "execute_signed", None))
         if requires_appraisal and remote_broker:
@@ -372,22 +374,28 @@ class SIExecutionAdapter:
                     "consequential step lacks a valid independent AuthiChain appraisal"
                 )
         receipts = completed_step_receipts or []
-        missing_dependencies = []
-        for dependency in step["depends_on"]:
-            if self.dependency_verifier is None:
-                missing_dependencies.append(dependency)
-                continue
-            try:
-                verified = self.dependency_verifier(dependency, receipts) is True
-            except Exception:
-                verified = False
-            if not verified:
-                missing_dependencies.append(dependency)
-        if missing_dependencies:
-            raise ReasoningPlanError(
-                "step dependencies lack independently verified completion receipts: "
-                + ", ".join(sorted(missing_dependencies))
-            )
+        if remote_broker:
+            # Dependency completion is checked by the signed AuthiChain appraisal
+            # at the broker, never by an AgentZ-local boolean callback.
+            if step["depends_on"] and not appraisal_jws:
+                raise ReasoningPlanError("dependent step requires signed AuthiChain appraisal")
+        else:
+            missing_dependencies = []
+            for dependency in step["depends_on"]:
+                if self.dependency_verifier is None:
+                    missing_dependencies.append(dependency)
+                    continue
+                try:
+                    verified = self.dependency_verifier(dependency, receipts) is True
+                except Exception:
+                    verified = False
+                if not verified:
+                    missing_dependencies.append(dependency)
+            if missing_dependencies:
+                raise ReasoningPlanError(
+                    "step dependencies lack independently verified completion receipts: "
+                    + ", ".join(sorted(missing_dependencies))
+                )
         permitted = [
             item
             for item in envelope.get("permitted_actions", [])
@@ -444,6 +452,7 @@ class SIExecutionAdapter:
                 request_payload=canonical_payload if requires_request_digest else request_payload,
                 plan_digest=plan.plan_digest,
                 risk_level=step["risk_level"],
+                dependency_step_ids=list(step["depends_on"]),
                 approval_jws=approval_jws,
                 appraisal_jws=appraisal_jws,
                 evidence=receipt_evidence,
