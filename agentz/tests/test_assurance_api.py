@@ -117,11 +117,12 @@ def test_assurance_status_reports_key_separation_not_control_independence(assura
     assert body["accredited"] is False
 
 
-def test_public_challenge_intake_is_disabled_by_default(assurance_client):
+def test_public_challenge_and_role_acceptance_intake_is_disabled_by_default(assurance_client):
     client, _ = assurance_client
-    response = client.post(
-        "/assurance/challenges",
-        json={"statement": {}, "signature": {}},
-    )
-    assert response.status_code == 503
-    assert "disabled" in response.json()["detail"]
+    for route in ("/assurance/challenges", "/assurance/assignments/acceptances"):
+        response = client.post(
+            route,
+            json={"statement": {}, "signature": {}},
+        )
+        assert response.status_code == 503
+        assert "disabled" in response.json()["detail"]
