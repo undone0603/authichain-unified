@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -244,6 +244,17 @@ class SIReasoner:
             )
 
 
+def _plan_payload(plan: ReasoningPlan) -> dict[str, Any]:
+    return {
+        "schema_version": "1.0.0",
+        "objective": plan.objective,
+        "assumptions": list(plan.assumptions),
+        "unknowns": list(plan.unknowns),
+        "steps": [dict(step) for step in plan.steps],
+        "claims": [dict(claim) for claim in plan.claims],
+    }
+
+
 class SIExecutionAdapter:
     """The only execution bridge: exact proposed step + owner envelope + shared broker."""
 
@@ -253,10 +264,12 @@ class SIExecutionAdapter:
         actor: dict[str, Any],
         *,
         dependency_verifier: Callable[[str, list[dict[str, Any]]], bool] | None = None,
+        appraisal_verifier: Callable[[ReasoningPlan, dict[str, Any], list[dict[str, Any]]], bool] | None = None,
     ):
         self.broker = broker
         self.actor = dict(actor)
         self.dependency_verifier = dependency_verifier
+        self.appraisal_verifier = appraisal_verifier
 
     def execute_step(
         self,
@@ -269,13 +282,35 @@ class SIExecutionAdapter:
         evidence: list[dict[str, Any]] | None = None,
         estimated_cost_usd: float = 0.0,
         completed_step_receipts: list[dict[str, Any]] | None = None,
+        appraisal_evidence: list[dict[str, Any]] | None = None,
     ):
         if plan.gate_status == "HOLD":
             raise ReasoningPlanError("HOLD plan cannot be executed")
+        expected_digest = "sha256:" + hashlib.sha256(_canonical(_plan_payload(plan))).hexdigest()
+        if plan.plan_digest != expected_digest:
+            raise ReasoningPlanError("reasoning plan digest mismatch; plan was modified")
         steps = [step for step in plan.steps if step["step_id"] == step_id]
         if len(steps) != 1:
             raise ReasoningPlanError("step is missing or ambiguous")
         step = steps[0]
+        appraisal_records = list(appraisal_evidence or [])
+        requires_appraisal = (
+            step["mode"] in {"write", "execute"}
+            or step["risk_level"] in {"high", "critical"}
+        )
+        if requires_appraisal:
+            if self.appraisal_verifier is None:
+                raise ReasoningPlanError(
+                    "consequential step lacks an authoritative AuthiChain appraisal verifier"
+                )
+            try:
+                appraised = self.appraisal_verifier(plan, step, appraisal_records) is True
+            except Exception:
+                appraised = False
+            if not appraised:
+                raise ReasoningPlanError(
+                    "consequential step lacks a valid independent AuthiChain appraisal"
+                )
         receipts = completed_step_receipts or []
         missing_dependencies = []
         for dependency in step["depends_on"]:
