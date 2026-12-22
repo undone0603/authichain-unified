@@ -12,6 +12,7 @@ stored here.
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+import uuid
 from typing import Any
 
 
@@ -76,8 +77,10 @@ def reserve_workflow_run(
     limit = _money(daily_limit_usd, "daily_limit_usd")
     if Decimal(limit) <= 0:
         raise BudgetLedgerError("a positive daily limit is required for reservation")
-    if not isinstance(run_id, str) or len(run_id) != 36:
-        raise BudgetLedgerError("run_id must be a UUID")
+    try:
+        uuid.UUID(run_id)
+    except (TypeError, ValueError, AttributeError):
+        raise BudgetLedgerError("run_id must be a UUID") from None
     if not isinstance(workflow_id, str) or not workflow_id.strip() or len(workflow_id) > 128:
         raise BudgetLedgerError("workflow_id must be 1-128 characters")
 
