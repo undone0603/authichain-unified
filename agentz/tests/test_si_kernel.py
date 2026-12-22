@@ -26,7 +26,7 @@ def fixture_task():
         "human_approval": {"required": False, "approval_scope": []},
         "delegation": {"redelegation_allowed": False, "chain": [{
             "delegator": principal, "delegate": agent,
-            "scope": ["read_parcels:dataset:parcels:v1:read"],
+            "scope": ["read_parcels|dataset:parcels:v1|read"],
             "expires_at": (now + timedelta(minutes=5)).isoformat(),
             "jti": "delegation-test-0001",
         }]},
