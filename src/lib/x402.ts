@@ -1244,7 +1244,7 @@ export type X402ManifestService = {
 };
 
 function formatX402UsdcPrice(usd: number): string {
-  return usd.toFixed(6).replace(/\\.?0+$/, "");
+  return usd.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
 }
 
 export type X402CatalogBody = {
