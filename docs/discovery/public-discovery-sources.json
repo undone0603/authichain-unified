@@ -297,6 +297,37 @@
         "manifest content",
         "registry endpoints"
       ]
+    },
+    {
+      "id": "obs-runtime-egress-check-2026-12-22",
+      "checked_at": "2026-12-22",
+      "method": "container curl GET attempts; 8-second timeout per URL",
+      "urls": [
+        "https://a2acards.com/registry/index.json",
+        "https://ora.ai/.well-known/agent-card.json",
+        "https://ora.ai/api/mcp/server-card",
+        "https://ora.ai/api/docs/mcp/server-card",
+        "https://api.live.nevermined.app/.well-known/ard.json",
+        "https://ai-catalog.outshift.io/.well-known/ai-catalog.json",
+        "https://ai-catalog.outshift.io/v1/agents",
+        "https://registry.desvela.dev/.well-known/ard.json",
+        "https://huggingface-hf-discover.hf.space/.well-known/ard.json",
+        "https://agentfinder.github.com/.well-known/ard.json"
+      ],
+      "result": "blocked_by_execution_environment_dns",
+      "details": "The execution environment could not resolve any tested hostname (curl exit 6, HTTP status 000). This is a local runtime egress/DNS limitation, not evidence that any target endpoint is offline or absent. Public web retrieval also returned inaccessible/tool errors for the raw JSON/card URLs.",
+      "not_checked": [
+        "HTTP response status from origin",
+        "redirect chain",
+        "response body or hash",
+        "A2A Agent Card schema",
+        "MCP Server Card schema",
+        "MCP initialize/tools/list",
+        "DNS ownership records",
+        "TLS certificate details",
+        "cryptographic trust manifests",
+        "A2A task execution"
+      ]
     }
   ]
 }
