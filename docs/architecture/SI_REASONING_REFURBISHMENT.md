@@ -47,10 +47,10 @@ This is an additive first slice. It does not claim that all legacy AgentZ workfl
 From the repository root:
 
 ```bash
-python -m pytest -q agentz/tests/test_si_reasoner.py agentz/tests/test_si_kernel.py agentz/tests/test_llm_local_url.py
+python -m pytest -q agentz/tests/test_si_reasoner.py agentz/tests/test_si_kernel.py agentz/tests/test_llm_local_url.py agentz/tests/test_si_cli.py
 ```
 
-Use the new planner path through `ArchitectAgent.generate_si_plan(objective, context=..., evidence=...)`. It makes no tool calls and does not execute the resulting plan.
+Use the new planner path through `python -m agentz.cli si-plan "objective" --context-file context.json --evidence-file evidence.json`, or call `ArchitectAgent.generate_si_plan(objective, context=..., evidence=...)` directly. It makes no tool calls and does not execute the resulting plan. Exit codes are 0 for READY_FOR_AUTHICHAIN_APPRAISAL, 3 for INDETERMINATE, and 2 for HOLD.
 
 For an authorized step, construct `SIExecutionAdapter` with the shared `ExecutionBroker` and actor identity, then call `execute_step` with the owner-issued task envelope. Production deployment must inject authoritative verifiers and durable stores first.
 
