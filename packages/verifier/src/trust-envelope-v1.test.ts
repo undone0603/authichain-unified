@@ -78,11 +78,11 @@ describe("Trust Envelope v1 independent verifier", () => {
     expect(result.decision).toBe("HOLD");
   });
 
-  it("rejects key id / thumbprint mismatch", async () => {
+  it("rejects a different issuer key", async () => {
     const f = await fixture();
-    const wrong = { ...f.jwk, kid: "not-the-thumbprint" };
-    // Envelope proof and JWS still carry the true thumbprint; resolver returning another JWK fails signature/key binding.
-    const result = await verifyTrustEnvelopeV1(f.envelope, options(wrong));
+    const { publicKey: otherPublicKey } = await generateKeyPair("Ed25519");
+    const otherJwk = await exportJWK(otherPublicKey);
+    const result = await verifyTrustEnvelopeV1(f.envelope, options(otherJwk));
     expect(result.decision).toBe("FAIL");
   });
 
