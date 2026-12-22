@@ -1,12 +1,9 @@
-import os
 import sys
 from pathlib import Path
 from agentz.core.modes import Mode
 from agentz.core.runner import execute, load_registry
 
 def run_all_workflows():
-    # Adjusted to root directory relative path
-    handlers_dir = Path("agentz/workflows/handlers")
     log_file = Path("workflow_execution_summary.log")
     registry = load_registry()
     
@@ -14,11 +11,7 @@ def run_all_workflows():
         f.write("Workflow Execution Summary\n")
         f.write("==========================\n")
         
-        for handler_file in sorted(handlers_dir.glob("*.py")):
-            if handler_file.name in ["__init__.py", "composite.py"]:
-                continue
-            
-            workflow_id = handler_file.stem
+        for workflow_id, workflow in sorted(registry.items()):
             f.write(f"Launching workflow: {workflow_id}... ")
             f.flush()
             
