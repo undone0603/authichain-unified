@@ -155,8 +155,18 @@ class AgentZSigner:
         if not configured:
             raise AssuranceUnavailable("AGENTZ_KEY_DIR is not configured")
         directory = Path(configured).expanduser()
-        if not directory.is_absolute():
-            raise AssuranceUnavailable("AGENTZ_KEY_DIR must be an absolute path")
+        if not directory.is_absolute() or directory.is_symlink() or not directory.is_dir():
+            raise AssuranceUnavailable("AGENTZ_KEY_DIR must be a real absolute directory")
+        directory = directory.resolve(strict=True)
+        repo_root = Path(__file__).resolve().parents[2]
+        try:
+            directory.relative_to(repo_root)
+        except ValueError:
+            pass
+        else:
+            raise AssuranceUnavailable("AgentZ key directory must be outside the repository")
+        if os.name != "nt" and stat.S_IMODE(directory.stat().st_mode) & 0o077:
+            raise AssuranceUnavailable("AgentZ key directory permissions must be 0700")
         path = directory / _KEY_FILE
         if path.is_symlink() or not path.is_file():
             raise AssuranceUnavailable("AgentZ assurance private key is missing or unsafe")
