@@ -55,3 +55,18 @@ def test_execution_context_actions_require_broker_capability():
         _si_broker_token=_BROKER_EXECUTION_TOKEN,
     )
     assert brokered.step("write file", action=lambda: "written") == "written"
+
+
+def test_unclassified_workflow_cannot_execute_even_with_an_envelope(tmp_path):
+    workflow = Workflow(
+        id="unclassified-test", title="unclassified", priority="high",
+        blocks_revenue=False, handler="does_not_exist", type="task",
+        estimated_minutes=1, si_action_class="unclassified",
+    )
+    result = execute(
+        workflow, Mode.AUTO, verbose=False,
+        audit_log_path=tmp_path / "audit.jsonl",
+        task_envelope={"task_id": "owner-signed-envelope-placeholder"},
+    )
+    assert result.status == "blocked"
+    assert "no reviewed si_action_class" in result.notes
