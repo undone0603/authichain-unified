@@ -261,6 +261,7 @@ class SIExecutionAdapter:
         approval_reference: str | None = None,
         evidence: list[dict[str, Any]] | None = None,
         estimated_cost_usd: float = 0.0,
+        completed_step_ids: set[str] | None = None,
     ):
         if plan.gate_status == "HOLD":
             raise ReasoningPlanError("HOLD plan cannot be executed")
@@ -268,6 +269,13 @@ class SIExecutionAdapter:
         if len(steps) != 1:
             raise ReasoningPlanError("step is missing or ambiguous")
         step = steps[0]
+        completed = completed_step_ids or set()
+        missing_dependencies = set(step["depends_on"]) - completed
+        if missing_dependencies:
+            raise ReasoningPlanError(
+                "step dependencies are not evidenced as complete: "
+                + ", ".join(sorted(missing_dependencies))
+            )
         permitted = [
             item
             for item in envelope.get("permitted_actions", [])
