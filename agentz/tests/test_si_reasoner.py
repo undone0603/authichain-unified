@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from agentz.core.si_kernel import (
+    AuditRecorder,
+    ExecutionBroker,
+    InMemoryReplayStore,
+    PolicyEvaluator,
+)
+from agentz.core.si_reasoner import (
+    ReasoningPlanError,
+    SIExecutionAdapter,
+    SIReasoner,
+)
+
+
+def evidence_record(evidence_id="census-snapshot"):
+    return {
+        "evidence_id": evidence_id,
+        "source": "https://data.example.gov/counties",
+        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "sha256": "sha256:" + "a" * 64,
+        "evidence_class": "deployed_runtime_observation",
+    }
+
+
+def plan_payload(evidence_id="census-snapshot"):
+    return {
+        "schema_version": "1.0.0",
+        "objective": "Review a public county dataset",
+        "assumptions": ["The source is intended for public use."],
+        "unknowns": ["Current vintage must be confirmed."],
+        "steps": [{
+            "step_id": "step.fetch.001",
+            "description": "Fetch the approved county dataset",
+            "operation": "read_public_data",
+            "target": "dataset:counties",
+            "mode": "read",
+            "depends_on": [],
+            "evidence_requirements": [{
+                "claim": "County attributes came from the Census service",
+                "evidence_type": "geospatial_dataset",
+                "minimum_sources": 1,
+                "independent_source_required": False,
+            }],
+            "evidence_refs": [evidence_id],
+            "risk_level": "low",
+        }],
+        "claims": [{
+            "claim_id": "claim.county.source",
+            "statement": "A county data snapshot is available.",
+            "evidence_refs": [evidence_id],
+        }],
+    }
+
+
+def make_broker(tmp_path):
+    identity = {
+        "issuer": "https://authichain.com",
+        "subject": "agentz",
+        "audience": "agentz",
+    }
+    evaluator = PolicyEvaluator(
+        "agentz",
+        principal_trusted=lambda value: True,
+        delegation_active=lambda value: True,
+        approval_valid=lambda reference, task: False,
+    )
+    broker = ExecutionBroker(
+        evaluator,
+        InMemoryReplayStore(),
+        AuditRecorder(tmp_path / "audit.jsonl"),
+    )
+    task = {
+        "schema_version": "1.0.0",
+        "task_id": "si-reasoner-test-001",
+        "objective": "Read approved public dataset",
+        "domain": "public_data",
+        "requesting_principal": identity,
+        "executing_agent": identity,
+        "issued_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+        "permitted_actions": [{
+            "operation": "read_public_data",
+            "target": "dataset:counties",
+            "mode": "read",
+        }],
+        "spend_limit_usd": 0,
+        "payment_authorized": False,
+        "human_approval": {"required": False, "approval_scope": []},
+        "delegation": {"redelegation_allowed": False, "chain": []},
+        "replay_guard": {
+            "jti": "reasoner-jti-001",
+            "nonce": "n" * 24,
+            "single_use": True,
+        },
+        "evidence_requirements": [{
+            "claim": "Dataset response",
+            "evidence_type": "geospatial_dataset",
+            "minimum_sources": 1,
+        }],
+        "output_contract": {"format": "json", "required_fields": ["features"]},
+    }
+    return broker, identity, task
+
+
+def test_valid_plan_is_ready_for_independent_appraisal():
+    payload = plan_payload()
+    reasoner = SIReasoner(lambda prompt: json.dumps(payload))
+    result = reasoner.plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    assert result.gate_status == "READY_FOR_AUTHICHAIN_APPRAISAL"
+    assert result.authority == "none"
+    assert result.plan_digest.startswith("sha256:")
+
+
+def test_planner_cannot_invent_evidence_ids():
+    payload = plan_payload("made-up-evidence")
+    reasoner = SIReasoner(lambda prompt: json.dumps(payload))
+    result = reasoner.plan("Review a public county dataset", evidence=[evidence_record()])
+    assert result.gate_status == "HOLD"
+    assert "invented or referenced unavailable evidence IDs" in result.gate_reasons[0]
+    assert result.steps == ()
+
+
+def test_unsubstantiated_claim_is_indeterminate_not_verified():
+    payload = plan_payload()
+    payload["claims"][0]["evidence_refs"] = []
+    result = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    assert result.gate_status == "INDETERMINATE"
+    assert "no source evidence" in result.gate_reasons[0]
+
+
+def test_planner_failure_returns_hold_without_deterministic_execution():
+    def fail(_prompt):
+        raise RuntimeError("model unavailable")
+
+    result = SIReasoner(fail).plan("Do something")
+    assert result.gate_status == "HOLD"
+    assert result.steps == ()
+    assert result.authority == "none"
+
+
+def test_plan_dependency_cycle_is_held():
+    payload = plan_payload()
+    payload["steps"][0]["depends_on"] = ["step.fetch.001"]
+    result = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    assert result.gate_status == "HOLD"
+    assert "depend on itself" in result.gate_reasons[0]
+
+
+def test_malformed_evidence_provenance_is_held():
+    record = evidence_record()
+    record["sha256"] = "not-a-digest"
+    result = SIReasoner(lambda prompt: json.dumps(plan_payload())).plan(
+        "Review a public county dataset",
+        evidence=[record],
+    )
+    assert result.gate_status == "HOLD"
+    assert "invalid SHA-256" in result.gate_reasons[0]
+
+
+def test_execution_adapter_requires_exact_owner_envelope(tmp_path):
+    payload = plan_payload()
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    broker, identity, task = make_broker(tmp_path)
+    adapter = SIExecutionAdapter(broker, identity)
+    task["permitted_actions"][0]["target"] = "dataset:other"
+    called = []
+    with pytest.raises(ReasoningPlanError, match="does not authorize"):
+        adapter.execute_step(plan, "step.fetch.001", task, lambda: called.append(True))
+    assert called == []
+
+
+def test_execution_adapter_dispatches_only_through_shared_broker(tmp_path):
+    payload = plan_payload()
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    broker, identity, task = make_broker(tmp_path)
+    adapter = SIExecutionAdapter(broker, identity)
+
+    result, decision, receipt = adapter.execute_step(
+        plan,
+        "step.fetch.001",
+        task,
+        lambda: {"features": [{"GEOID": "26001"}]},
+    )
+
+    assert result["features"][0]["GEOID"] == "26001"
+    assert decision.allowed is True
+    assert receipt.status == "executed"
+    assert receipt.evidence[-1]["plan_digest"] == plan.plan_digest
+    assert receipt.evidence[-1]["authority"] == "none"
+
+
+def test_hold_plan_cannot_execute(tmp_path):
+    plan = SIReasoner(lambda prompt: "not json").plan("Review data")
+    broker, identity, task = make_broker(tmp_path)
+    with pytest.raises(ReasoningPlanError, match="HOLD plan"):
+        SIExecutionAdapter(broker, identity).execute_step(
+            plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
+        )
