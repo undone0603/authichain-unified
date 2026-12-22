@@ -19,6 +19,24 @@ _ALLOWED_OUTCOMES = {"pass", "fail", "skipped", "inconclusive", "not_tested"}
 _MAX_EVIDENCE_FILES = 64
 _MAX_EVIDENCE_FILE_BYTES = 32 * 1024 * 1024
 _MAX_TOTAL_EVIDENCE_BYTES = 128 * 1024 * 1024
+_SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]{8,}"),
+    re.compile(r"(?i)\\b(?:api[_-]?key|secret|password|token|authorization|cookie)\\s*[:=]\\s*['\\"]?[^,\\s'\\"]{8,}"),
+    re.compile(r"://[^/@:]+:[^/@]+@"),
+)
+_RUNTIME_FIELDS = {
+    "os", "architecture", "python", "node", "container_image", "runner",
+    "platform", "runtime_version", "kernel", "host_image", "package_manager",
+}
+
+
+def _safe_text(value: str, field: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be text")
+    if any(pattern.search(value) for pattern in _SECRET_PATTERNS):
+        raise ValueError(f"{field} appears to contain secret material; redact it before recording")
+    return value
 
 
 def _utc_now() -> str:
@@ -124,18 +142,35 @@ def build_evaluation_record(
         raise ValueError("case metadata is malformed")
     if not scope or len(scope) > 32 or not all(isinstance(x, str) and x.strip() for x in scope):
         raise ValueError("scope must contain 1 to 32 non-empty entries")
+    for value in scope:
+        _safe_text(value, "scope")
+    _safe_text(method_id, "method_id")
+    _safe_text(method_version, "method_version")
     if not method_id.strip() or not method_version.strip():
         raise ValueError("method_id and method_version are required")
     if not criteria or len(criteria) > 64 or not all(isinstance(x, str) and x.strip() for x in criteria):
         raise ValueError("criteria must contain 1 to 64 non-empty entries")
+    for value in criteria:
+        _safe_text(value, "criteria")
     if not test_cases or len(test_cases) > 200:
         raise ValueError("provide 1 to 200 test cases")
     if not _SHA.fullmatch(source_revision):
         raise ValueError("source_revision must be a full 40- or 64-character Git SHA")
     if not isinstance(runtime, Mapping) or not runtime:
         raise ValueError("runtime metadata is required")
+    for key, value in runtime.items():
+        if key not in _RUNTIME_FIELDS:
+            raise ValueError(f"runtime field is not allowlisted: {key}")
+        if isinstance(value, str):
+            _safe_text(value, "runtime")
+            if len(value) > 256:
+                raise ValueError("runtime values must not exceed 256 characters")
+        elif not isinstance(value, (int, float, bool)):
+            raise ValueError("runtime values must be short scalar values")
     if len(dependencies) > 128 or not all(isinstance(x, str) and x.strip() for x in dependencies):
         raise ValueError("dependencies must contain at most 128 non-empty strings")
+    for value in dependencies:
+        _safe_text(value, "dependency")
 
     manifest = hash_evidence_files(evidence_paths, root=evidence_root)
     evidence_by_path = {item["path"]: item for item in manifest}
@@ -154,6 +189,8 @@ def build_evaluation_record(
             raise ValueError(f"unsupported test outcome for {test_id}")
         if not isinstance(expected, str) or not isinstance(observed, str):
             raise ValueError(f"test case {test_id} requires expected and observed strings")
+        _safe_text(expected, f"{test_id}.expected")
+        _safe_text(observed, f"{test_id}.observed")
         if not isinstance(refs, list) or any(ref not in evidence_by_path for ref in refs):
             raise ValueError(f"test case {test_id} references unknown evidence")
         normalized_tests.append({
@@ -172,6 +209,8 @@ def build_evaluation_record(
     else:
         test_result = "hold"
 
+    for value in limitations:
+        _safe_text(value, "limitation")
     issued_at = _utc_now()
     fallback_limits = [
         "This is an AgentZ technical evaluation record, not a conformity certificate.",
