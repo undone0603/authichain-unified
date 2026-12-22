@@ -93,6 +93,7 @@ def assurance_status():
         return {
             "available": bool(chain["valid"]),
             "authority": "AgentZ Assurance",
+            "authority_id": "urn:authichain:agentz:assurance",
             "issuer_did_key": store.signer.did_key,
             "issuer_did_web": store.signer.did_web,
             "key_possession": "proven_by_matching_private_key",
@@ -108,6 +109,7 @@ def assurance_status():
         return {
             "available": False,
             "authority": "AgentZ Assurance",
+            "authority_id": "urn:authichain:agentz:assurance",
             "reason": str(exc) if isinstance(exc, AssuranceUnavailable) else "assurance prerequisites unavailable",
             "key_possession": "unproven",
             "certification_authority": False,
