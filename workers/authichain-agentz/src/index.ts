@@ -24,6 +24,7 @@ export interface Env {
   SI_APPRAISAL_PUBLIC_KEY?: string;
   SI_APPRAISAL_KEY_ID?: string;
   SI_APPRAISER_SUBJECT?: string;
+  AGENTZ_KEY_DIR?: string;
 }
 
 export class AgentZContainer extends Container<Env> {
