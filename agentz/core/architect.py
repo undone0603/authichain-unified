@@ -583,7 +583,7 @@ class ArchitectAgent:
         Execute one architect cycle.
 
         The Governor is now the single execution authority. This method:
-          1. Runs the Governor cycle (which absorbs fleet assessment + LLM plan)
+          1. Runs the Governor cycle (which uses SIReasoner as its only action planner)
           2. Maps the GovernorCycle results into a CycleReport for backward
              compatibility with existing callers and audit log format.
         """
@@ -606,8 +606,8 @@ class ArchitectAgent:
             print(f"  Mode: {mode.value}")
             print(f"{'='*60}")
 
-        # Run the Governor cycle — it handles observe, fleet assessment,
-        # LLM plan, specialist measurement, risk firewall, and execution.
+        # Run the Governor cycle — it handles observation, specialist context,
+        # SI evidence reasoning, registry validation, brokered execution, and verification.
         gov_cycle = governor.run_cycle(verbose=verbose)
 
         # Map GovernorCycle → CycleReport for backward compatibility
