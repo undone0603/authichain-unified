@@ -25,7 +25,7 @@ test("broker rejects missing service authentication before reading task data", a
   assert.equal((await response.json()).code, "SERVICE_AUTH_REQUIRED");
 });
 
-test("broker holds when owner and appraiser trust roots are not configured", async () => {
+test("broker holds when the pinned owner trust root is not configured", async () => {
   const response = await broker.fetch(
     new Request("https://broker.test/v1/authorize", {
       method: "POST",
@@ -38,7 +38,7 @@ test("broker holds when owner and appraiser trust roots are not configured", asy
     { SI_DB: db, SI_SERVICE_TOKEN: "configured" },
   );
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).code, "TRUST_ROOTS_NOT_CONFIGURED");
+  assert.equal((await response.json()).code, "OWNER_TRUST_ROOT_NOT_CONFIGURED");
 });
 
 test("broker exposes no read or mutation endpoint through GET", async () => {
