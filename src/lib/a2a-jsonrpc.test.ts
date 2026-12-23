@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  a2aMethodList,
   handleA2aJsonRpc,
   memoryA2aStore,
 } from "./a2a-jsonrpc";
@@ -36,8 +37,9 @@ describe("A2A JSON-RPC", () => {
     expect(body.result.task.status.state).toBe("TASK_STATE_COMPLETED");
     const text = body.result.task.artifacts[0].parts[0].text;
     expect(text).toContain("A valid signature is not real-world truth");
-    expect(text).toContain("https://authichain.com/api/x402");
-    expect(text).toContain("does not settle");
+    expect(text).toContain("does not verify records");
+    expect(text).toContain("does not initiate or settle");
+    expect(text).not.toContain("machine-readable verification result");
     const again = handleA2aJsonRpc(
       call("SendMessage", {
         message: {
@@ -245,5 +247,10 @@ describe("A2A JSON-RPC", () => {
       { store, now: NOW, a2aVersion: "0.2" }
     );
     expect((unsupported.body as { error: { code: number } }).error.code).toBe(-32009);
+  });
+  it("advertises only the stateless SendMessage operation", () => {
+    expect(a2aMethodList().methods).toEqual(["SendMessage"]);
+    expect(a2aMethodList().streaming).toBe(false);
+    expect(a2aMethodList().pushNotifications).toBe(false);
   });
 });
