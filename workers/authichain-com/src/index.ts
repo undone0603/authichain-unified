@@ -223,8 +223,8 @@ const SEO = {
       a: 'QRON Living QR generation on qron.space/generate, GovChain intake on govchain.us/onboard, StrainChain intake on strainchain.io/onboard, and x402 agent micropayments on /x402.',
     },
     {
-      q: 'What is the authentic agentic economy?',
-      a: 'Agents can already pay and call tools. They still need a machine-verifiable check that a physical product is real.',
+      q: 'What is AuthiChain?',
+      a: 'AuthiChain is the trust and economic coordination layer for autonomous software. It connects agents and organizations through verifiable identity, explicit authorization, evidence, interoperability, execution accountability, and accountable machine-to-machine commerce.',
     },
   ],
 };
