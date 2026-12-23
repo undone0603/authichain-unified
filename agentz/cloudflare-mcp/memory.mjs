@@ -33,7 +33,7 @@ const digest = async (value) => {
 const b64url = (bytes) => {
   let binary = "";
   for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 };
 const b64 = (value) => Uint8Array.from(atob(value), c => c.charCodeAt(0));
 async function signAgentRequest(env, payload) {
