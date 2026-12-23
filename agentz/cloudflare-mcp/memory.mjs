@@ -74,7 +74,7 @@ async function brokerAuthorize(env, row, httpFetch = fetch) {
     plan_digest: PLAN_DIGEST, dependency_step_ids: [], iat: now, exp: now + 300,
     jti: requestJti,
   });
-  const response = await httpFetch(env.SI_BROKER_URL.replace(/\\/$/, "") + "/v1/authorize", {
+  const response = await httpFetch(env.SI_BROKER_URL.replace(/\/$/, "") + "/v1/authorize", {
     method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
       "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ owner_envelope_jws: row.owner_envelope_jws,
@@ -100,7 +100,7 @@ async function brokerAuthorize(env, row, httpFetch = fetch) {
   return { grantJws: result.grant_jws, grant, requestDigest, actionDigest, payload };
 }
 async function brokerComplete(env, authorization, status, resultDigest, httpFetch = fetch) {
-  const response = await httpFetch(env.SI_BROKER_URL.replace(/\\/$/, "") + "/v1/complete", {
+  const response = await httpFetch(env.SI_BROKER_URL.replace(/\/$/, "") + "/v1/complete", {
     method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
       "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ grant_jws: authorization.grantJws, status,
