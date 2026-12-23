@@ -222,6 +222,8 @@ test("standing delegation must exactly bind the task principal, audience, scope,
     "github.read_public_probe", "github:undone0603/authichain-unified", "read"), false);
   assert.equal(matchesStandingDelegation({ ...delegation, spend_limit_usd: 0.01 }, envelope,
     "github.read_public_probe", "github:undone0603/authichain-unified", "read"), true);
+  assert.equal(matchesStandingDelegation(delegation, { ...envelope, spend_limit_usd: 0.01 },
+    "github.read_public_probe", "github:undone0603/authichain-unified", "read"), false);
   assert.equal(matchesStandingDelegation({ ...delegation, exp: Math.floor(Date.now() / 1000) - 1 }, envelope,
     "github.read_public_probe", "github:undone0603/authichain-unified", "read"), false);
 });
