@@ -194,7 +194,7 @@ class TestLaunchScore:
         assert score.bottleneck in score.dimensions
 
     def test_revenue_dimension_scales_with_pilots(self):
-        ctx = {"paying_customers": 3}
+        ctx = {"paying_customers": 3, "business_metrics_status": "observed"}
         score = calculate_launch_score(ctx, "FIRST_REVENUE")
         revenue_dim = score.dimensions["revenue"]
         # 3 paying customers = 100% for paying_customers sub-metric
