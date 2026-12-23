@@ -1411,7 +1411,7 @@ export async function x402AgentCard(
   const accepts = paid.find(e => e.accepts && e.accepts.length > 0)?.accepts;
   return {
     name: "AuthiChain",
-    description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
+    description: "Stateless A2A service-information and offer-discovery endpoint. It does not perform evidence verification or payment operations. Separate MCP and HTTP x402 interfaces are listed below.",
     url: "https://authichain.com/api/a2a",
     version: "1.3.3",
     documentationUrl: "https://authichain.com/x402",
@@ -1442,35 +1442,23 @@ export async function x402AgentCard(
     ],
     skills: [
       {
-        id: "dpp-readiness-check",
-        name: "EU DPP readiness check (free)",
+        id: "service-information",
+        name: "AuthiChain service information",
         description:
-          "Free, informational EU Digital Product Passport readiness score by product category: 0-100, concrete gaps, and the dated obligation (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice and not a certification.",
-        tags: ["dpp", "espr", "battery-passport", "compliance", "free"],
+          "Stateless A2A information response. SendMessage returns service guidance; it does not verify records, execute MCP tools, create checkout sessions, authorize actions, or settle payments.",
+        tags: ["service-information", "stateless", "read-only"],
         examples: [
-          'POST https://authichain.com/mcp tools/call dpp_readiness_check {"category":"battery_passport","sells_in_eu":true}',
-          "https://authichain.com/dpp-check",
+          'POST https://authichain.com/api/a2a SendMessage with text "What can AuthiChain do?"',
         ],
       },
       {
         id: "dpp-workspace-first-engagement",
-        name: "EU DPP Workspace — first engagement ($2.99)",
+        name: "EU DPP Workspace — first engagement offer discovery",
         description:
-          "One-time $2.99 first-engagement Stripe checkout for one EU DPP readiness workspace. This hosted payment link is limited to one completed checkout in total. A human buyer must review and complete Stripe Checkout; A2A discovery does not authorize a charge. A verified Stripe webhook is required before workspace fulfillment. Not an audit, certification, issued passport, or legal advice.",
-        tags: ["dpp", "workspace", "stripe", "first-engagement", "one-time"],
+          "Returns information about a one-time $2.99 first-engagement Stripe checkout for one EU DPP readiness workspace when explicitly requested. This endpoint only returns the offer URL; it does not create a checkout session, authorize a charge, or fulfill a workspace. A human buyer must review and complete Stripe Checkout; a verified Stripe webhook is required before fulfillment. Not an audit, certification, issued passport, or legal advice.",
+        tags: ["dpp", "workspace", "offer-discovery", "human-checkout"],
         examples: [
-          "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l",
           'POST https://authichain.com/api/a2a method SendMessage with text "dpp.workspace.checkout"',
-        ],
-      },
-      {
-        id: "paid-evidence-check",
-        name: "Paid evidence check",
-        description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
-        tags: [...X402_RESOURCE_TAGS],
-        examples: [
-          "POST https://authichain.com/api/v1/agent-verify with an X-PAYMENT header",
-          "Run the independent verifier on the signed record; leftover unknowns stay unknown",
         ],
       },
     ],
