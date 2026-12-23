@@ -264,7 +264,7 @@ def test_execution_adapter_requires_completed_dependencies(tmp_path):
         "depends_on": ["step.fetch.001"],
         "evidence_requirements": [{
             "claim": "Analysis is derived from the retrieved dataset",
-            "evidence_type": "execution_receipt",
+            "evidence_type": "geospatial_dataset",
             "minimum_sources": 1,
             "independent_source_required": False,
         }],
