@@ -48,7 +48,7 @@ export function canonicalJson(value: unknown): string {
 }
 export async function sha256(value: string): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
-  return "sha256:" + toBase64(d).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
+  return "sha256:" + Array.from(d).map(x=>x.toString(16).padStart(2,"0")).join("");
 }
 export function fromBase64(value: string): Uint8Array {
   const b = atob(value); return Uint8Array.from(b, c => c.charCodeAt(0));
