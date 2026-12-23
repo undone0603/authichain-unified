@@ -16,6 +16,7 @@ from agentz.core.si_runtime import (
     sign_task_envelope,
     _load_ed25519_public_key,
     _public_key_did,
+    _owner_key_matches_pin,
     appraisal_signable_payload,
 )
 
@@ -131,3 +132,25 @@ def test_independent_appraisal_payload_is_domain_separated_and_signed():
     altered = dict(appraisal)
     altered["target"] = "workflow:other"
     assert not _verify_ed25519(public, appraisal_signable_payload(altered), signature)
+
+
+def test_owner_key_fingerprint_pin_rejects_substitute_key():
+    private = Ed25519PrivateKey.generate()
+    assert _owner_key_matches_pin(private.public_key()) is False
+
+
+def test_production_runtime_rejects_owner_key_outside_pinned_fingerprint(monkeypatch):
+    private = Ed25519PrivateKey.generate()
+    public_raw = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    public = _load_ed25519_public_key(base64.b64encode(public_raw).decode("ascii"))
+    from agentz.core.si_runtime import build_production_runtime
+    monkeypatch.setenv("SI_OWNER_SUBJECT", "owner")
+    monkeypatch.setenv("SI_OWNER_ISSUER", "https://authichain.com")
+    monkeypatch.setenv("SI_OWNER_KEY_ID", _public_key_did(public))
+    monkeypatch.setenv("SI_OWNER_PUBLIC_KEY", base64.b64encode(public_raw).decode("ascii"))
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "not-a-real-key")
+    with pytest.raises(SIProductionRuntimeUnavailable, match="SI authority key or Supabase client invalid"):
+        build_production_runtime()
