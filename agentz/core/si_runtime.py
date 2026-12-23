@@ -60,6 +60,31 @@ def _public_key_did(public_key) -> str:
     )
     return "did:key:z" + _b58(b"\xed\x01" + raw)
 
+OWNER_KEY_FINGERPRINT_PIN = "SHA256:EtU+0KFzTQ9hL1Sty5tsVcNAFm3I58x5yPquQrlPjHg"
+
+
+def _owner_key_matches_pin(public_key) -> bool:
+    """Match the previously verified owner key across common Ed25519 encodings."""
+    from cryptography.hazmat.primitives import serialization
+    import struct
+
+    raw = public_key.public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    spki = public_key.public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    algorithm = b"ssh-ed25519"
+    ssh_blob = (
+        struct.pack(">I", len(algorithm)) + algorithm
+        + struct.pack(">I", len(raw)) + raw
+    )
+    fingerprints = {
+        "SHA256:" + base64.b64encode(hashlib.sha256(candidate).digest()).decode("ascii").rstrip("=")
+        for candidate in (raw, spki, ssh_blob)
+    }
+    return OWNER_KEY_FINGERPRINT_PIN in fingerprints
+
 
 def _verify_ed25519(public_key, payload: dict[str, Any], signature: str) -> bool:
     try:
@@ -420,6 +445,8 @@ def build_production_runtime() -> SIProductionRuntime:
         )
     try:
         owner_public_key = _load_ed25519_public_key(owner_key_raw)
+        if not _owner_key_matches_pin(owner_public_key):
+            raise ValueError("SI_OWNER_PUBLIC_KEY does not match the pinned owner fingerprint")
         if _public_key_did(owner_public_key) != owner_key_id:
             raise ValueError("SI_OWNER_KEY_ID must be the canonical did:key of SI_OWNER_PUBLIC_KEY")
         client = create_client(supabase_url, service_key)
