@@ -17,6 +17,7 @@ from agentz.core.si_reasoner import (
     SIExecutionAdapter,
     SIReasoner,
     validate_plan_document,
+    validate_evidence_inventory,
 )
 
 
@@ -546,3 +547,17 @@ def test_plan_digest_binds_referenced_evidence_metadata():
             },
             evidence=[changed_evidence],
         )
+
+
+def test_evidence_classes_cannot_be_promoted_across_acceptance_or_settlement_gates():
+    synthetic_settlement = evidence_record("synthetic-payment")
+    synthetic_settlement["evidence_type"] = "payment_settlement"
+    synthetic_settlement["evidence_class"] = "design_or_synthetic_fixture"
+    with pytest.raises(ReasoningPlanError, match="cannot satisfy evidence type payment_settlement"):
+        validate_evidence_inventory([synthetic_settlement])
+
+    historical_acceptance = evidence_record("historical-acceptance")
+    historical_acceptance["evidence_type"] = "external_acceptance"
+    historical_acceptance["evidence_class"] = "historical_execution"
+    with pytest.raises(ReasoningPlanError, match="cannot satisfy evidence type external_acceptance"):
+        validate_evidence_inventory([historical_acceptance])
