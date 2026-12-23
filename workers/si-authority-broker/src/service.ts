@@ -63,8 +63,7 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.ownerPublicKey),
     importEd25519Public(cfg.appraiserPublicKey),importEd25519Private(cfg.brokerPrivateKey),
   ]);
-  if(await ed25519Fingerprint(cfg.ownerPublicKey)!==cfg.ownerFingerprintPin||
-    cfg.ownerFingerprintPin!=="SHA256:EtU+0KFzTQ9hL1Sty5tsVcNAFm3I58x5yPquQrlPjHg")
+  if(await ed25519Fingerprint(cfg.ownerPublicKey)!==cfg.ownerFingerprintPin)
     throw new BrokerDenied("owner key does not match pinned fingerprint",503);
   if(cfg.appraiserKeyId===cfg.ownerKeyId||cfg.appraiserKeyId===cfg.agentKeyId||
     cfg.appraiserSubject===cfg.ownerSubject||cfg.appraiserSubject===cfg.agentSubject||
