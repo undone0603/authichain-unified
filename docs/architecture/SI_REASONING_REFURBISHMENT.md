@@ -4,7 +4,7 @@
 
 Refurbish the AgentZ reasoning path as a planning capability under the shared AuthiChain SI kernel. The language model is an untrusted proposal generator. It is not an authority, evidence issuer, evidence appraiser, or execution broker.
 
-This is an additive SI reasoning and broker-integration slice. Legacy runner and Governor entry points now route through the broker in source, but remain fail-closed until authority keys, database migration, appraisal authority, and per-workflow classifications are provisioned.
+This is an additive SI reasoning and broker-integration slice. Legacy runner and Governor entry points route through the broker in source. The authority tables have been applied to the existing QRON-v2 Supabase project, and three low-risk read-only workflows are explicitly classified. Production dispatch remains fail-closed until trust roots, service credentials, AgentZ key possession, appraisal authority, and owner-issued action envelopes are configured.
 
 ## Architecture and separation of duties
 
@@ -33,7 +33,8 @@ This is an additive SI reasoning and broker-integration slice. Legacy runner and
 - `agentz/scripts/run_all_workflows.py` no longer imports handler files and calls `module.run(ctx)` directly; it enumerates the canonical workflow registry and calls `runner.execute()`.
 - `agentz.workflows.runner` no longer imports or invokes handlers directly; registered dry-runs and live requests are routed through `agentz.core.runner.execute()`, and unregistered handlers are refused in every mode.
 - `ExecutionContext.step(action=...)` and `ExecutionContext.gated_step(...)` reject live side effects unless the internal broker capability is present. Internal runner and Governor cores also refuse direct live calls without that capability.
-- Every workflow defaults to `si_action_class="unclassified"`. The local planner receives only reviewed action contracts; live execution requires a matching classification (`read_only`, `mutation`, `external`, or `payment`). The existing deny-only root-owned containment policy remains an additional veto.
+- Every workflow defaults to `si_action_class="unclassified"`. Only `launch_observe`, `launch_bottleneck`, and `launch_score_prospects` are currently classified `read_only` after handler inspection. All other 85 workflows remain unclassified and cannot execute live. The existing deny-only root-owned containment policy remains an additional veto.
+- Brokered handler dispatch is single-attempt: hidden handler retries are disabled because a single-use authorization cannot silently authorize a second side effect. Brokered handlers do not emit unbrokered completion/failure notifications. A returned `blocked` or `failed` result is recorded as a failed broker receipt, not a successful execution.
 - Regression tests assert runner pre-dispatch HOLD without authority, direct Governor HOLD without a signed plan/envelope, internal core token enforcement, unclassified workflow HOLD, bulk-runner routing, direct context-action denial, and Governor action derivation only from evidence-ready SI plan steps.
 
 ## Gate semantics
@@ -46,12 +47,13 @@ This is an additive SI reasoning and broker-integration slice. Legacy runner and
 
 ## Known gaps / production HOLDs
 
-1. The shared SI kernel in PR #2942 remains draft. A Supabase unique-key replay adapter and migration are now present in source, but the migration has not been applied or independently verified.
+1. The shared SI kernel in PR #2942 remains draft. The additive authority migration has been applied to the existing Supabase project `QRON-v2` and recorded as migration version `20261223002258`. `public.si_task_nonces` and `public.si_delegation_revocations` are present with RLS enabled. Service-role-only grants and append-only triggers still require independent ACL/behavior verification.
 2. The production runtime now verifies a pinned owner signature, published AgentZ key possession, owner-signed delegation scope, append-only revocation state, scoped owner approval, and an independently pinned appraisal signature. Its required keys and service-role DB binding are not configured in the current AgentZ Worker, so no live authorization is possible.
 3. AuthiChain's independent appraisal service and authoritative evidence store are not connected by this PR. The evidence inventory validator checks field shape, evidence class/type, timestamp format, and digest syntax; it does not fetch artifacts, recompute their hashes, validate signatures, or prove truth.
-4. Legacy live dispatch now submits owner-issued envelopes to `ExecutionBroker` in source. It remains HOLD until the runtime configuration, migration, appraiser authority, root-owned containment policy, and workflow action classifications are available. Dry-run remains available. Additional direct handler entry points still require inventory and independent review before system-wide conformance.
+4. Legacy live dispatch submits owner-issued envelopes to `ExecutionBroker` in source. It remains HOLD until runtime configuration, appraiser authority, root-owned containment policy, and reviewed workflow classifications are available. Dry-run remains available. Additional direct handler entry points still require inventory and independent review before system-wide conformance.
+5. The current Governor protocol still requires a precomputed evidence-ready plan plus owner-signed cycle and child-step envelopes. It does not yet support a reusable, owner-signed standing mandate that lets AgentZ autonomously mint narrowly scoped, short-lived child tasks under durable per-day action limits. Therefore recurring unattended operation is not yet enabled; the current design is per-action/per-cycle authorization, not full delegated autonomy.
 5. No local model availability or successful model inference is claimed. The planner is an orchestration layer over an existing local LLM, not a newly trained foundation model. The model backlog remains blocked until a local model is installed and its health/dry-run are independently observed.
-6. No tests or CI are claimed as passing until they execute on the exact PR head.
+7. No tests or CI are claimed as passing until they execute on the exact PR head.
 
 ## Reproduction
 
@@ -94,9 +96,9 @@ The source branch now includes a production runtime composition in `agentz/core/
 
 ### Required configuration and remaining deployment gates
 
-The runtime is wired in source but is not active in production. The current Cloudflare Worker settings read for `authichain-agentz` exposed `AGENT_SECRET`, `AGENTZ`, and `SUPABASE_URL`; they did not expose the Supabase service-role key, owner trust-root bindings, appraisal trust-root bindings, or `AGENTZ_KEY_DIR`. The AgentZ container image contains the public identity roster but does not include the private AgentZ key. Therefore the production runtime factory must currently fail closed.
+The runtime is wired in source but is not active in production. The current Cloudflare Worker settings read for `authichain-agentz` expose only `AGENT_SECRET`, `AGENTZ`, and `SUPABASE_URL`; they do not expose the Supabase service-role key, owner trust-root bindings, appraisal trust-root bindings, or `AGENTZ_KEY_DIR`. The AgentZ container image contains the public identity roster but does not include the private AgentZ key. Therefore the production runtime factory must currently fail closed.
 
-The new migration `supabase/migrations/20261222143000_si_authority_runtime.sql` creates the append-only delegation-revocation and replay tables. It has **not** been applied. The existing hash-chained `agent_action_receipts` table is reused; no production database write was made in this work.
+The new migration `supabase/migrations/20261222143000_si_authority_runtime.sql` creates the append-only delegation-revocation and replay tables. It has been applied to `QRON-v2`; table presence and RLS were verified. The existing hash-chained `agent_action_receipts` table is reused. No owner keys, service-role secrets, or appraiser credentials were added.
 
 The runtime will not authorize consequential actions until all of the following are true:
 1. The migration is applied to the correct AuthiChain Supabase project and the service-role-only ACLs are independently verified.
@@ -106,7 +108,7 @@ The runtime will not authorize consequential actions until all of the following 
 5. Each workflow that may run live is reviewed and assigned an explicit `si_action_class`; the existing deny-only root-owned containment policy must also admit it.
 6. Exact-head tests pass and an independent reviewer verifies the database replay and receipt behavior.
 
-No key values were added to the repository, no secrets were configured, no migration was applied, and no deployment or live workflow was run. The dedicated Cloudflare `authichain-si` D1 database was inspected read-only and is not currently the authority store used by this runtime; the runtime uses the existing Supabase receipt chain plus the new Supabase authority tables.
+No key values were added to the repository, no secrets were configured, and no deployment or live workflow was run. The dedicated Cloudflare `authichain-si` D1 database was inspected read-only and is not currently the authority store used by this runtime; the runtime uses the existing Supabase receipt chain plus the new Supabase authority tables.
 
 
 ## Novelty and prior art
