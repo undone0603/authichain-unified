@@ -147,7 +147,7 @@ export async function verifySignedRequestChain(
       !envelope.delegation_jti || attestation.iss !== "authichain-owner" ||
       attestation.sub !== envelope.executing_agent?.subject ||
       attestation.aud !== envelope.executing_agent?.audience ||
-      agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId ||
+      agentRequest.sub !== attestation.sub || agentRequest.aud !== envelope.executing_agent?.audience || agentRequest.task_id !== taskId ||
       agentRequest.grant_jti !== taskJti || agentRequest.grant_nonce !== taskNonce ||
       agentRequest.delegation_jti !== envelope.delegation_jti) {
     throw new Error("signed principal or task-grant binding mismatch");
