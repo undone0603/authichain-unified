@@ -206,9 +206,12 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
     throw new BrokerDenied("broker signing key does not match pinned public key",503);
   const decision=req.decision as unknown as BrokerDecision;
   if(decision.protocol_version!==PROTOCOL_VERSION||decision.decision!=="ALLOW"||
-    typeof decision.dispatch_id!=="string"||!decision.dispatch_id||
+    typeof decision.dispatch_id!=="string"||!/^[0-9a-f-]{36}$/i.test(decision.dispatch_id)||
     parseTime(decision.expires_at)<=now||typeof decision.receipt_id!=="string"||!decision.receipt_id||
-    !digest(decision.action_digest)||!digest(decision.nonce_digest))
+    typeof decision.request_id!=="string"||typeof decision.task_id!=="string"||
+    typeof decision.delegation_jti!=="string"||typeof decision.operation!=="string"||
+    typeof decision.target!=="string"||typeof decision.mode!=="string"||
+    !digest(decision.action_digest)||!digest(decision.nonce_digest)||!digest(decision.receipt_digest))
     throw new BrokerDenied("dispatch decision is invalid or expired");
   if(!await verifyEd25519(brokerPublic,{domain_separator:"authichain-si-broker-decision/1",decision},
     String(req.decision_signature??"")))
