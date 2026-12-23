@@ -22,7 +22,7 @@ export type BrokerConfig = {
   ownerPublicKey: string; ownerFingerprintPin: string; agentSubject: string;
   agentIssuer: string; agentKeyId: string; agentPublicKey: string;
   appraiserSubject: string; appraiserKeyId: string; appraiserPublicKey: string;
-  brokerKeyId: string; brokerPrivateKey: string;
+  brokerKeyId: string; brokerPublicKey: string; brokerPrivateKey: string;
 };
 export class BrokerDenied extends Error {
   constructor(public readonly reason: string, public readonly status = 403) {
