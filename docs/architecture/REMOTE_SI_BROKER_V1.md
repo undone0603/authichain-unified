@@ -91,8 +91,8 @@ The Worker is not yet a production authority: no AgentZ remote client or common 
 
 ## Rollout gates
 
-1. Source Worker, broker protocol, database adapter, and isolated test cases are present; execute them and independently review the result.
-2. Implement AgentZ remote client and signed dispatch adapter; preserve direct-route HOLDs.
+1. Source Worker, broker protocol, database adapter, AgentZ remote client, canonical workflow-runner integration, and isolated test cases are present; execute them and independently review the result.
+2. Preserve direct-route HOLDs; migrate each direct route only as a separately reviewed slice with its own signed dispatch test.
 3. Least-privilege migration is present in source; review it and provision a dedicated login only after a no-cost path is verified. Do not apply it to production in this workstream.
 4. Verify effective grants and negative privilege tests against an isolated test database.
 5. Enumerate every execution entry point and prove no bypass remains.
@@ -104,7 +104,7 @@ The Worker is not yet a production authority: no AgentZ remote client or common 
 
 The AgentZ Worker env allowlist excludes Supabase service-role keys, owner/appraiser trust roots, database passwords, and broker private keys; its existing regression test covers the exclusions. The Python in-process reference runtime remains test-only and is not a production fallback.
 
-The remote broker source package and isolated test cases have been added on branch `feat/si-remote-authority-broker-v1`. The package is not deployed. Its Wrangler configuration intentionally has no Hyperdrive binding; broker secrets and the dedicated login are not provisioned. The new least-privilege migration is not applied. The AgentZ remote client and shared dispatch adapter are not implemented, so no live execution path is yet mediated by this Worker.
+The remote broker Worker, isolated Node tests, AgentZ remote client, canonical workflow-runner integration, and Python client tests are present on branch `feat/si-remote-authority-broker-v1`. The client verifies the broker-signed decision, redeems a one-use dispatch ID, verifies the short-lived acknowledgement, and invokes the workflow callback only afterward. The Worker is not deployed; its Wrangler configuration intentionally has no Hyperdrive binding, and broker secrets/dedicated login are not provisioned. The new least-privilege migration is not applied. Dependency-bearing plans remain HOLD until a remote independently verifiable receipt lookup exists.
 
 The earlier base SI migrations `20261223002258_si_authority_runtime` and `20261223002659_si_authority_acl_hardening` were observed in the connected Supabase migration history, but their service-role access model is not the new broker-only model. The new migration must be separately reviewed and authorized before application.
 
