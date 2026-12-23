@@ -74,7 +74,7 @@ The LaunchGovernor's `orchestrate` mode is narrowly reserved for zero-spend inte
 
 ## Current implementation status
 
-The code path now includes:
+The code path now includes (as a reference/in-process integration, not yet a production trust boundary):
 - Local-only SI plan generation and evidence inventory validation.
 - Production runtime composition using Supabase replay/revocation tables and the existing hash-chained `agent_action_receipts` sink.
 - Owner-key fingerprint pinning in source.
@@ -84,7 +84,7 @@ The code path now includes:
 - A zero-spend LaunchGovernor orchestration mode, with children separately brokered.
 - A narrow reviewed read-only workflow set; all other workflows remain unclassified/HOLD unless explicitly reviewed.
 
-**Production is not active yet.** Direct FastAPI side-effect routes outside the workflow runner are also a remaining broker-bypass surface and must be migrated or disabled before overall AgentZ compliance. The Supabase authority migration has not been applied; the current AgentZ Worker does not have the service-role key, owner public-key binding, appraisal trust root, AgentZ key directory, or signed standing envelopes configured. No production broker-backed action has been completed or independently accepted.
+**Production is not active yet.** The current Python broker is in-process and is not an independent authority. AgentZ must not hold the Supabase service-role key; authoritative replay, revocation, appraisal, and receipt writes must move to a separate AuthiChain-controlled broker service. Direct FastAPI side-effect routes outside the workflow runner are also a remaining broker-bypass surface and must be migrated or disabled before overall AgentZ compliance. The Supabase authority migration has not been applied; the current AgentZ Worker does not have the service-role key, owner public-key binding, appraisal trust root, AgentZ key directory, or signed standing envelopes configured. No production broker-backed action has been completed or independently accepted.
 
 ## Comparative position
 
