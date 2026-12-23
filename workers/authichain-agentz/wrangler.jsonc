@@ -17,19 +17,17 @@
       "zone_name": "authichain.com"
     }
   ],
-  // Worker secrets (forwarded into the container — names match
-  // agentz.core.credentials.get / CRED_KEY_TO_ENV):
-  //   AGENT_SECRET                 — get("agent_secret")
-  //   SUPABASE_URL                 — get("supabase_url")
-  //   SUPABASE_SERVICE_KEY         — alias accepted by this Worker
-  //   SUPABASE_SERVICE_ROLE_KEY    — get("supabase_service_key")
-  //   AGENTZ_KEY_DIR               — mounted read-only directory containing the published AgentZ key
-  //   SI_OWNER_SUBJECT / SI_OWNER_ISSUER / SI_OWNER_KEY_ID / SI_OWNER_PUBLIC_KEY
-  //   SI_APPRAISAL_PUBLIC_KEY / SI_APPRAISAL_KEY_ID / SI_APPRAISER_SUBJECT
-  //   SI_CYCLE_ENVELOPE_JSON / SI_TASK_ENVELOPES_JSON (owner-signed standing scopes)
-  //   SI_EVIDENCE_INVENTORY_JSON / SI_REASONING_PLAN_JSON / SI_OBJECTIVE (optional plan inputs)
-  //   SI_AUDIENCE (defaults to agentz)
+  // AgentZ container bindings (forwarded only when explicitly configured):
+  //   AGENT_SECRET                 — AgentZ API authentication
+  //   SUPABASE_URL                 — public project URL only; no service-role key
+  //   AGENTZ_KEY_DIR               — read-only directory containing the published AgentZ key
+  //   SI_CYCLE_ENVELOPE_JSON / SI_TASK_ENVELOPES_JSON — owner-signed bounded scopes
+  //   SI_EVIDENCE_INVENTORY_JSON / SI_REASONING_PLAN_JSON / SI_OBJECTIVE
+  //   SI_BROKER_URL / SI_BROKER_PUBLIC_KEY — remote authoritative broker endpoint and verifier
   //
+  // NEVER configure SUPABASE_SERVICE_ROLE_KEY, SI_OWNER_PUBLIC_KEY, or
+  // SI_APPRAISAL_PUBLIC_KEY in the AgentZ Worker. Those trust roots and the
+  // service-role credential belong only in the separate AuthiChain broker.
   // Keep Cloudflare Access on agentz.authichain.com (do not bypass).
   // Do not invent OPENCLAW_GATEWAY_URL here; that stays owner-set on claw.
   "containers": [
