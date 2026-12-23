@@ -27,8 +27,13 @@ export type BrokerConfig = {
   brokerKeyId: string; brokerPublicKey: string; brokerPrivateKey: string;
 };
 export class BrokerDenied extends Error {
-  constructor(public readonly reason: string, public readonly status = 403) {
-    super(reason); this.name = "BrokerDenied";
+  readonly reason: string;
+  readonly status: number;
+  constructor(reason: string, status = 403) {
+    super(reason);
+    this.name = "BrokerDenied";
+    this.reason = reason;
+    this.status = status;
   }
 }
 const numericLexemes = new WeakMap<object, Map<string,string>>();
