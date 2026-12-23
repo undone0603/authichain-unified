@@ -44,10 +44,11 @@ class Response:
 
 
 class BrokerFixture:
-    def __init__(self, agent_key, broker_key, *, tamper_decision=False, deny=False):
+    def __init__(self, agent_key, broker_key, *, tamper_decision=False, tamper_ack=False, deny=False):
         self.agent_key = agent_key
         self.broker_key = broker_key
         self.tamper_decision = tamper_decision
+        self.tamper_ack = tamper_ack
         self.deny = deny
         self.calls = []
 
@@ -117,6 +118,8 @@ class BrokerFixture:
                 "domain_separator": "authichain-si-broker-dispatch-ack/1",
                 "ack": ack,
             }))
+            if self.tamper_ack:
+                signature = b"0" * 64
             return Response({
                 "ack": ack, "signature": b64(signature),
                 "keyId": remote._did_key(self.broker_key.public_key().public_bytes(
@@ -139,7 +142,7 @@ class BrokerFixture:
         return True
 
 
-def setup(monkeypatch, tmp_path, *, tamper_decision=False, deny=False):
+def setup(monkeypatch, tmp_path, *, tamper_decision=False, tamper_ack=False, deny=False):
     agent_key = Ed25519PrivateKey.generate()
     broker_key = Ed25519PrivateKey.generate()
     agent_public = agent_key.public_key().public_bytes(
@@ -153,7 +156,7 @@ def setup(monkeypatch, tmp_path, *, tamper_decision=False, deny=False):
         "issuer": remote.DID_WEB, "subject": remote.AGENT_ID,
         "audience": "agentz", "key_id": agent_did,
     }
-    opener = BrokerFixture(agent_key, broker_key, tamper_decision=tamper_decision, deny=deny)
+    opener = BrokerFixture(agent_key, broker_key, tamper_decision=tamper_decision, tamper_ack=tamper_ack, deny=deny)
     broker = remote.RemoteSIExecutionBroker(
         endpoint="https://broker.example",
         broker_public_key=public_b64(broker_key),
@@ -215,7 +218,7 @@ def test_broker_denial_never_invokes_action(monkeypatch, tmp_path):
     assert invoked == []
 
 
-def test_remote_broker_requires_https_and_matching_agent_key(monkeypatch, tmp_path):
+def test_remote_broker_requires_https(monkeypatch, tmp_path):
     broker, actor, _, _ = setup(monkeypatch, tmp_path)
     with pytest.raises(SIProductionRuntimeUnavailable):
         remote.RemoteSIExecutionBroker(
@@ -224,3 +227,26 @@ def test_remote_broker_requires_https_and_matching_agent_key(monkeypatch, tmp_pa
             actor=actor, private_key=broker.private_key,
             audit=AuditRecorder(tmp_path / "unused.jsonl"),
         )
+
+
+def test_remote_broker_rejects_a_different_agent_signing_key(monkeypatch, tmp_path):
+    broker, actor, _, _ = setup(monkeypatch, tmp_path)
+    other = Ed25519PrivateKey.generate()
+    with pytest.raises(SIProductionRuntimeUnavailable):
+        remote.RemoteSIExecutionBroker(
+            endpoint="https://broker.example",
+            broker_public_key=public_b64(broker.private_key),
+            actor=actor, private_key=other,
+            audit=AuditRecorder(tmp_path / "unused.jsonl"),
+        )
+
+
+def test_invalid_dispatch_ack_never_invokes_action(monkeypatch, tmp_path):
+    broker, actor, envelope, _ = setup(monkeypatch, tmp_path, tamper_ack=True)
+    invoked = []
+    with pytest.raises(SIProductionRuntimeUnavailable):
+        broker.execute(
+            envelope, operation="agentz.workflow.read", target="workflow.fixture",
+            mode="read", actor=actor, action=lambda: invoked.append(True),
+        )
+    assert invoked == []
