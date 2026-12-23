@@ -309,6 +309,19 @@ def build_production_runtime() -> SIProductionRuntime:
     except Exception as exc:
         raise SIProductionRuntimeUnavailable("SI authority key or Supabase client invalid") from exc
 
+    try:
+        # Fail before dispatch if replay, revocation, or receipt authority is
+        # absent or inaccessible. Empty tables are valid; schema/access errors are not.
+        client.table("si_task_nonces").select("replay_key").limit(1).execute()
+        client.table("si_delegation_revocations").select("delegation_jti").limit(1).execute()
+        client.table("agent_action_receipts").select(
+            "id,prev_sha256,receipt_sha256"
+        ).limit(1).execute()
+    except Exception as exc:
+        raise SIProductionRuntimeUnavailable(
+            "SI authority tables unavailable; apply and verify the SI authority migration first"
+        ) from exc
+
     def owner_signature_valid(task: dict[str, Any]) -> bool:
         proof = task.get("owner_signature")
         principal = task.get("requesting_principal", {})
