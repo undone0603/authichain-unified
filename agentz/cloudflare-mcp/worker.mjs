@@ -4,7 +4,7 @@ import {enqueue,recent,runQueue} from "./memory.mjs";
  * Configure AGENTZ_MCP_TOKEN as a Worker secret before deployment.
  */
 const TOOLS = [
-  {name:"agentz_enqueue_probe",description:"Queue a bounded public GitHub repository inspection",inputSchema:{type:"object",properties:{target:{type:"string"},priority:{type:"integer"},idempotency_key:{type:"string",minLength:8,maxLength:128},owner_envelope_jws:{type:"string",minLength:20,maxLength:20000},delegation_jws:{type:"string",minLength:20,maxLength:20000},agent_attestation_jws:{type:"string",minLength:20,maxLength:20000}},required:["target","owner_envelope_jws","delegation_jws","agent_attestation_jws"],additionalProperties:false}},
+  {name:"agentz_enqueue_probe",description:"Queue a bounded public GitHub inspection using an owner-signed one-use task grant, standing delegation, and AgentZ attestation",inputSchema:{type:"object",properties:{target:{type:"string"},priority:{type:"integer"},idempotency_key:{type:"string",minLength:8,maxLength:128},owner_envelope_jws:{type:"string",minLength:20,maxLength:20000},delegation_jws:{type:"string",minLength:20,maxLength:20000},agent_attestation_jws:{type:"string",minLength:20,maxLength:20000}},required:["target","owner_envelope_jws","delegation_jws","agent_attestation_jws"],additionalProperties:false}},
   {name:"agentz_memory_recent",description:"Read recent task outcomes and learned observations",inputSchema:{type:"object",properties:{limit:{type:"integer"}},additionalProperties:false}},
   {name:"agentz_readiness",description:"Check the read-only AgentZ Cloudflare gateway",inputSchema:{type:"object",properties:{},additionalProperties:false}},
 ];
@@ -32,7 +32,7 @@ export default {
    const brokerReady=!!(env.SI_BROKER_URL&&env.SI_BROKER_SERVICE_TOKEN&&env.SI_BROKER_PUBLIC_KEY_ED25519_B64);
    const agentKeyReady=!!(env.AGENTZ_AGENT_PRIVATE_KEY_ED25519_PKCS8_B64&&env.AGENTZ_AGENT_SUBJECT&&env.AGENTZ_AGENT_AUDIENCE);
    const ready=!!env.AGENTZ_DB&&brokerReady&&agentKeyReady;
-   return json({service:"agentz-mcp-edge",status:ready?"up":"degraded",authenticated_tools:true,durable_memory:!!env.AGENTZ_DB,broker_authorization_configured:brokerReady,agentz_signing_key_configured:agentKeyReady},ready?200:503);
+   return json({service:"agentz-mcp-edge",status:ready?"configured":"degraded",authenticated_tools:true,durable_memory:!!env.AGENTZ_DB,broker_authorization_configured:brokerReady,agentz_signing_key_configured:agentKeyReady},ready?200:503);
   }
   if(!env.AGENTZ_MCP_TOKEN)return json({error:"not configured"},503);
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer /i,"");
