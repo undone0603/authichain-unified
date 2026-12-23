@@ -68,6 +68,7 @@ class RunResult:
     cost_usd: float = 0.0
     si_receipt_id: str | None = None
     si_receipt_digest: str | None = None
+    si_action_digest: str | None = None
     si_plan_digest: str | None = None
     si_step_id: str | None = None
 
@@ -499,6 +500,7 @@ def execute(
         result_data.update({
             "si_receipt_id": receipt_ref.get("receipt_id"),
             "si_receipt_digest": receipt.receipt_digest,
+            "si_action_digest": receipt.action_digest,
             "si_plan_digest": si_reasoning_plan.plan_digest,
             "si_step_id": si_step_id,
         })
