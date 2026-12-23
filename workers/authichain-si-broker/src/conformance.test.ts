@@ -39,6 +39,9 @@ test("Worker and AgentZ consume the same action-digest vector", () => {
 test("Worker vector binds owner grant JTI and nonce", () => {
   assert.equal(vector.agent_request.grant_jti, vector.owner_envelope.replay_guard.jti);
   assert.equal(vector.agent_request.grant_nonce, vector.owner_envelope.replay_guard.nonce);
+  assert.equal(vector.agent_request.delegation_jti, vector.owner_envelope.delegation_jti);
+  assert.notEqual(vector.agent_request.jti, vector.owner_envelope.replay_guard.jti);
+  assert.equal(vector.standing_delegation.jti, vector.owner_envelope.delegation_jti);
   assert.equal(vector.owner_envelope.replay_guard.single_use, true);
 });
 
