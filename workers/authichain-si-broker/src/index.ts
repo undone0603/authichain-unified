@@ -130,22 +130,60 @@ function hasScope(chain: any[], operation: string, target: string, mode: string)
   const scope = operation + "|" + target + "|" + mode;
   return chain.length === 1 && Array.isArray(chain[0]?.scope) && chain[0].scope.includes(scope);
 }
+export async function verifySignedRequestChain(
+  ownerEnvelopeJws: string,
+  agentAttestationJws: string,
+  agentRequestJws: string,
+  ownerPublicKeyB64: string,
+): Promise<{ envelope: Record<string, any>; attestation: Record<string, any>; agentRequest: Record<string, any> }> {
+  const envelope = await verifyJws(ownerEnvelopeJws, ownerPublicKeyB64, "JWT");
+  const attestation = await verifyJws(agentAttestationJws, ownerPublicKeyB64, "JWT");
+  const agentRequest = await verifyJws(agentRequestJws, String(attestation.public_key_ed25519_b64 || ""), "JWT");
+  if (attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject ||
+      attestation.aud !== envelope.executing_agent?.audience || agentRequest.sub !== attestation.sub) {
+    throw new Error("signed principal chain mismatch");
+  }
+  return { envelope, attestation, agentRequest };
+}
+
+export async function verifyStandingDelegation(
+  delegationJws: string,
+  ownerPublicKeyB64: string,
+  now = Date.now(),
+): Promise<Record<string, any>> {
+  const delegation = await verifyJws(delegationJws, ownerPublicKeyB64, "JWT");
+  if (delegation.schema_version !== "authichain-si-standing-delegation/1" ||
+      delegation.iss !== "authichain-owner" || delegation.aud !== "authichain-si-broker" ||
+      typeof delegation.jti !== "string" || !delegation.jti ||
+      typeof delegation.delegator?.subject !== "string" || typeof delegation.delegate?.subject !== "string" ||
+      !Array.isArray(delegation.scope) || delegation.scope.length < 1 ||
+      !Number.isFinite(delegation.spend_limit_usd) || delegation.spend_limit_usd < 0 ||
+      !validNotBeforeEpoch(delegation.nbf, now) || typeof delegation.exp !== "number" || delegation.exp * 1000 <= now) {
+    throw new Error("standing delegation schema or time invalid");
+  }
+  return delegation;
+}
+
 async function authorize(request: Request, env: Env): Promise<Response> {
   if (!env.SI_OWNER_PUBLIC_KEY_ED25519_B64) return fail("OWNER_TRUST_ROOT_NOT_CONFIGURED", 503);
   if (!await ownerKeyMatchesPin(env.SI_OWNER_PUBLIC_KEY_ED25519_B64)) return fail("OWNER_KEY_PIN_MISMATCH", 503);
   const body = await request.json() as Record<string, any>;
-  const { owner_envelope_jws, agent_attestation_jws, agent_request_jws, approval_jws, appraisal_jws,
+  const { owner_envelope_jws, delegation_jws, agent_attestation_jws, agent_request_jws, approval_jws, appraisal_jws,
     operation, target, mode, request_payload, estimated_cost_usd = 0, evidence = [] } = body;
   if ([owner_envelope_jws, agent_attestation_jws, agent_request_jws, operation, target, mode].some(x => typeof x !== "string") ||
       !Array.isArray(evidence)) return fail("MALFORMED_REQUEST", 400);
   let envelope: Record<string, any>, attestation: Record<string, any>, agentRequest: Record<string, any>;
+  let delegation: Record<string, any> | null = null;
   try {
-    envelope = await verifyJws(owner_envelope_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64, "JWT");
-    attestation = await verifyJws(agent_attestation_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64, "JWT");
-    agentRequest = await verifyJws(agent_request_jws, String(attestation.public_key_ed25519_b64 || ""), "JWT");
+    ({ envelope, attestation, agentRequest } = await verifySignedRequestChain(
+      owner_envelope_jws, agent_attestation_jws, agent_request_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64
+    ));
+    if (typeof delegation_jws === "string") {
+      delegation = await verifyStandingDelegation(delegation_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64);
+    }
   } catch { return fail("SIGNATURE_OR_ATTESTATION_INVALID"); }
   const now = Date.now();
-  if (envelope.schema_version !== "1.0.0" || typeof envelope.objective !== "string" ||
+  if (envelope.schema_version !== "2.0.0" || typeof envelope.objective !== "string" ||
       typeof envelope.domain !== "string" || !Array.isArray(envelope.permitted_actions) ||
       envelope.permitted_actions.length < 1 || envelope.permitted_actions.length > 100 ||
       !envelope.requesting_principal?.subject || !envelope.executing_agent?.subject ||
@@ -163,6 +201,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
       !validNotBeforeEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
   if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.grant_jti !== taskJti ||
       agentRequest.grant_nonce !== String(envelope.replay_guard?.nonce || envelope.replay_guard?.idempotency_key || "") ||
+      agentRequest.delegation_jti !== String(envelope.delegation_jti || "") ||
       agentRequest.aud !== envelope.executing_agent?.audience ||
       !validIssuedEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now || agentRequest.exp * 1000 > now + 300_000) return fail("AGENT_REQUEST_BINDING_INVALID");
   if (await isRevoked(env.SI_DB, taskJti) || await isRevoked(env.SI_DB, String(attestation.jti || "")) || await isRevoked(env.SI_DB, requestJti)) return fail("AUTHORITY_REVOKED");
@@ -183,12 +222,15 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   }
   if (envelope.requesting_principal?.audience !== envelope.executing_agent?.audience) return fail("AUDIENCE_MISMATCH");
   if (envelope.requesting_principal?.subject !== envelope.executing_agent?.subject) {
-    const chain = envelope.delegation?.chain;
-    if (!Array.isArray(chain) || chain.length !== 1 || !hasScope(chain, operation, target, mode) ||
-        chain[0]?.delegator?.subject !== envelope.requesting_principal.subject ||
-        chain[0]?.delegate?.subject !== envelope.executing_agent.subject ||
-        !validFutureTime(chain[0]?.expires_at, now) ||
-        await isRevoked(env.SI_DB, String(chain[0]?.jti || ""))) return fail("DELEGATION_INVALID");
+    if (!delegation || delegation.jti !== envelope.delegation_jti ||
+        delegation.delegator?.subject !== envelope.requesting_principal.subject ||
+        delegation.delegate?.subject !== envelope.executing_agent.subject ||
+        delegation.aud !== envelope.executing_agent.audience ||
+        !delegation.scope.includes(actionScope) ||
+        Number(envelope.spend_limit_usd) > Number(delegation.spend_limit_usd) ||
+        await isRevoked(env.SI_DB, String(delegation.jti))) return fail("DELEGATION_INVALID");
+  } else if (delegation_jws !== undefined && delegation_jws !== null) {
+    return fail("UNNECESSARY_DELEGATION");
   }
   const paymentAction = /payment|charge|transfer|purchase|refund/i.test(operation);
   if (!Number.isFinite(estimated_cost_usd) || estimated_cost_usd < 0 || estimated_cost_usd > Number(envelope.spend_limit_usd)) return fail("SPEND_LIMIT_EXCEEDED");
