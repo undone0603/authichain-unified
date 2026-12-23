@@ -38,8 +38,8 @@ describe("public agent discovery routes", () => {
     expect(body.entries[1]["@context"]).toBe("https://agenticresourcediscovery.org/context/v1");
     expect(body.entries[0].url).toBe(ORIGIN + "/.well-known/agent-card.json");
     expect(body.entries[1].url).toBe(ORIGIN + "/mcp/server-card");
-    expect(body.entries[0].capabilities).toContain("dpp-workspace-first-engagement");
-    expect(body.entries[1].capabilities).toContain("get_dpp_workspace_checkout");
+    expect(body.entries[0].capabilities).toContain("agent-and-service-discovery");
+    expect(body.entries[1].capabilities).toContain("discover_services");
   });
 
   it("publishes a conformant ARD manifest with 2–5 representative queries per entry", async () => {
@@ -76,7 +76,8 @@ describe("public agent discovery routes", () => {
     expect(body.remotes[0].type).toBe("streamable-http");
     expect(body.remotes[0].url).toBe(ORIGIN + "/mcp");
     expect(body.remotes[0].supportedProtocolVersions).toContain("2026-07-28");
-    expect(body.description).toContain("$2.99");
+    expect(body.description).toContain("trust and economic coordination");
+    expect(body.description).toContain("does not authorize purchases");
     expect(body.tools).toBeUndefined();
   });
 
