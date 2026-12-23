@@ -29,12 +29,13 @@ describe("A2A JSON-RPC", () => {
       result: {
         task: {
           status: { state: string };
-          artifacts: Array<{ parts: Array<{ text: string }> }>;
+          artifacts: Array<{ name: string; parts: Array<{ text: string }> }>;
           id: string;
         };
       };
     };
     expect(body.result.task.status.state).toBe("TASK_STATE_COMPLETED");
+    expect(body.result.task.artifacts[0].name).toBe("service-information");
     const text = body.result.task.artifacts[0].parts[0].text;
     expect(text).toContain("A valid signature is not real-world truth");
     expect(text).toContain("does not verify records");
