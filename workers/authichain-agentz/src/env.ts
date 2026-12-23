@@ -4,7 +4,8 @@
  * roots and Supabase service credentials must never enter the AgentZ process.
  */
 export type AgentZSecretBindings = {
-  AGENT_SECRET?: string;
+  AGENT_SECRET_READ?: string;
+  AGENT_SECRET_RUN?: string;
   SUPABASE_URL?: string;
   AGENTZ_KEY_DIR?: string;
   SI_CYCLE_ENVELOPE_JSON?: string;
@@ -21,7 +22,8 @@ export function containerEnvFromBindings(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of [
-    "AGENT_SECRET",
+    "AGENT_SECRET_READ",
+    "AGENT_SECRET_RUN",
     "SUPABASE_URL",
     "AGENTZ_KEY_DIR",
     "SI_CYCLE_ENVELOPE_JSON",
