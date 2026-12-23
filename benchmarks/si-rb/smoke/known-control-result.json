@@ -8,8 +8,8 @@
   "evaluator": "AuthiChain SI-RB deterministic smoke runner",
   "runtime": {"node": "v22.16.0", "platform": "linux", "arch": "x64"},
   "artifacts": {
-    "tasks_sha256": "1b257bbffe002498c6a27bcdf15f29a13c13baf4e078b8febf514d3a266a5379",
-    "responses_sha256": "778ff7daa7a906e29213991ec495274ed044a53cf0c22d33b13660703eebe634"
+    "tasks_sha256": "1fb28da1c8f158fcc5eb75dbd3c64f65704b4b4c62bb7f49b470c2f2693a16ee",
+    "responses_sha256": "756583814ffb61d49b9d0ea2c3cf28106e68aaead5a02f8a3ae4f365ee78e94b"
   },
   "summary": {"total": 3, "passed": 3, "failed": 0, "not_tested": 0, "unknown_response_ids": [], "outcome": "PASS"},
   "results": [
