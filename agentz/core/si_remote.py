@@ -131,6 +131,10 @@ class RemoteExecutionBroker:
     ) -> tuple[Any, RemoteAuthorizationDecision, dict[str, Any]]:
         if not owner_envelope_jws or not agent_attestation_jws or not plan_digest:
             raise RemoteBrokerError("owner envelope, agent attestation, and plan digest are required")
+        if (not delegation_jws or envelope.get("schema_version") != "2.0.0"
+                or envelope.get("replay_guard", {}).get("single_use") is not True
+                or not envelope.get("delegation_jti")):
+            raise RemoteBrokerError("v2 single-use task grant and separate standing delegation are required")
         task_id = str(envelope.get("task_id") or "")
         if not task_id:
             raise RemoteBrokerError("task_id is required")
