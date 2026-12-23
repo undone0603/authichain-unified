@@ -346,9 +346,9 @@ def _plan_payload(plan: ReasoningPlan) -> dict[str, Any]:
         "model_plan": {
             "schema_version": "1.0.0",
             "objective": plan.objective,
-        "assumptions": list(plan.assumptions),
-        "unknowns": list(plan.unknowns),
-        "steps": [dict(step) for step in plan.steps],
+            "assumptions": list(plan.assumptions),
+            "unknowns": list(plan.unknowns),
+            "steps": [dict(step) for step in plan.steps],
             "claims": [dict(claim) for claim in plan.claims],
         },
         "evidence_inventory_digest": plan.evidence_inventory_digest,
@@ -388,7 +388,7 @@ class SIExecutionAdapter:
     ):
         if plan.gate_status != "READY_FOR_AUTHICHAIN_APPRAISAL":
             raise ReasoningPlanError("only an evidence-ready SI plan may reach appraisal/authorization")
-        expected_digest = "sha256:" + hashlib.sha256(_canonical(_plan_payload(plan))).hexdigest()
+        expected_digest = sha256_digest(_plan_payload(plan))
         if plan.plan_digest != expected_digest:
             raise ReasoningPlanError("reasoning plan digest mismatch; plan was modified")
         if envelope.get("reasoning_plan_digest") != plan.plan_digest:
