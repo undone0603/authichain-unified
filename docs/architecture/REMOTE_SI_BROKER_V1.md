@@ -108,6 +108,6 @@ The remote broker source package and isolated test cases have been added on bran
 
 The earlier base SI migrations `20261223002258_si_authority_runtime` and `20261223002659_si_authority_acl_hardening` were observed in the connected Supabase migration history, but their service-role access model is not the new broker-only model. The new migration must be separately reviewed and authorized before application.
 
-All 19 direct FastAPI side-effect routes enumerated by PR #2951 remain behind `require_remote_si_broker()` and return HTTP 503/HOLD before their handlers. The existing route-guard test remains in place. Do not remove a route HOLD until that exact route has a remote client call, signed dispatch redemption, a shared mediated action adapter, and a test proving the handler is not reachable without a valid one-use broker acknowledgement.
+All 19 direct FastAPI side-effect routes enumerated by PR #2951 remain behind `require_remote_si_broker()` and return HTTP 503/HOLD before their handlers. The remote client is wired only into the canonical workflow runner; this does not mediate the direct API routes. The existing route-guard test remains in place. Do not remove a route HOLD until that exact route has a remote client call, signed dispatch redemption, a shared mediated action adapter, and a test proving the handler is not reachable without a valid one-use broker acknowledgement.
 
 No production configuration, credentials, database state, deployment, external service, or paid resource has been changed by this source implementation.
