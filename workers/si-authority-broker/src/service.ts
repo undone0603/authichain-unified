@@ -243,7 +243,7 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   const decision=req.decision as unknown as BrokerDecision;
   if(decision.protocol_version!==PROTOCOL_VERSION||decision.decision!=="ALLOW"||
     typeof decision.dispatch_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(decision.dispatch_id)||
-    parseTime(decision.expires_at)<=now||parseTime(decision.expires_at)>expires||
+    expires>parseTime(decision.expires_at)||parseTime(decision.expires_at)<=now||
     parseTime(decision.evaluated_at)<now-60000||parseTime(decision.evaluated_at)>now+30000||
     parseTime(decision.expires_at)-parseTime(decision.evaluated_at)>30000||typeof decision.receipt_id!=="string"||!decision.receipt_id||
     typeof decision.request_id!=="string"||typeof decision.task_id!=="string"||
