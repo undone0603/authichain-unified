@@ -13,7 +13,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import terminalHtml from '../signal/src/terminal.html';
 import { SqlStore } from './runtime/sql-store.mjs';
-import { SIGNAL_ENV_DEFAULTS, applyEnvDefaults, bootSignalApp } from './runtime/signal-app.mjs';
+import { SIGNAL_ENV_DEFAULTS, applyEnvDefaults, bindSignalStore, bootSignalAppOnce, signalAppBooted } from './runtime/signal-app.mjs';
 import { adminRoute, isAdminPath, migratingResponse } from './admin.mjs';
 
 const OBJECT_NAME = 'signal';
@@ -30,8 +30,11 @@ export class SignalShop extends DurableObject {
     super(ctx, env);
     this.env = env;
     this.store = new SqlStore(ctx.storage.sql);
+    // The server boots once per isolate (signal-app.mjs keeps it at module
+    // scope). A new instance in the same isolate, after a reset or eviction,
+    // reuses it and only points it at this instance's storage.
+    bindSignalStore(this.store);
     this.app = null;
-    this.booting = null;
     this.bootError = null;
   }
 
@@ -41,25 +44,24 @@ export class SignalShop extends DurableObject {
   }
 
   async boot() {
-    if (this.app) return this.app;
-    if (!this.booting) {
-      this.booting = (async () => {
-        applyEnvDefaults(process.env, this.env);
-        const app = await bootSignalApp({
-          store: this.store,
-          terminalHtml,
-          importServer: () => import('../signal/src/server.mjs'),
-        });
-        this.app = app;
-        return app;
-      })().catch((error) => {
-        // A failed boot (for example the paid ledger refusing to start short)
-        // must fail closed and stay visible, never fall back to a fresh book.
-        this.bootError = String(error?.message || error).slice(0, 300);
-        throw error;
+    try {
+      if (!signalAppBooted()) applyEnvDefaults(process.env, this.env);
+      const app = await bootSignalAppOnce({
+        store: this.store,
+        terminalHtml,
+        importServer: () => import('../signal/src/server.mjs'),
       });
+      this.app = app;
+      this.bootError = null;
+      return app;
+    } catch (error) {
+      // A failed boot (for example the paid ledger refusing to start short)
+      // fails closed and stays visible on /__signal-admin/status; it never
+      // falls back to a fresh book. The isolate's boot cache is cleared on
+      // rejection, so the next request or alarm tries again.
+      this.bootError = String(error?.message || error).slice(0, 300);
+      throw error;
     }
-    return this.booting;
   }
 
   async ensureAlarm() {
@@ -73,16 +75,13 @@ export class SignalShop extends DurableObject {
       return adminRoute(request, {
         env: this.env,
         store: this.store,
-        booted: () => Boolean(this.app),
+        booted: () => signalAppBooted(),
         bootError: () => this.bootError,
         boot: async () => { await this.boot(); await this.ensureAlarm(); },
         vfs: () => this.app?.vfs || null,
       });
     }
     if (!this.isReady()) return migratingResponse(request);
-    if (this.bootError) {
-      return Response.json({ error: 'signal boot failed', reason: this.bootError }, { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '300' } });
-    }
     let app;
     try {
       app = await this.boot();

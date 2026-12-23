@@ -68,7 +68,7 @@ Do it while the PC and its internet still work (before Dec 25). Everything is $0
    node workers\authichain-signal\scripts\signal-state.mjs push --dir <agentz-dex-terminal folder where night-book.json lives>
    ```
    It uploads the four state files plus the four claim files in 512 KB parts, commits, and prints the PC chain count next to the Worker's `/api/verify` count (Worker = PC + 1 BOOT receipt). Exit code 1 means the chain did not verify: roll back.
-6. **Smoke:** `curl -i https://signal.authichain.com/api/x402/signal` (402, `x-payment-amount: 10000`, payTo above), `/api/x402/discovery`, `/api/x402/pass`, `/api/x402/token-verdict?token=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, `/openapi.json`, `/.well-known/x402`, `/.well-known/agent.json`, `/llms.txt`, `/offer`, `/.well-known/402index-verify.txt`, `/api/verify`. Right after the import the tape may be stale for up to a minute (503 `stale_tape`, charged:false) until the first alarm scan.
+6. **Smoke:** `curl -i https://signal.authichain.com/api/x402/signal` (402, `x-payment-amount: 10000`, payTo above), `/api/x402/discovery`, `/api/x402/pass`, `/api/x402/token-verdict?token=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, `/openapi.json`, `/.well-known/x402`, `/.well-known/agent.json`, `/llms.txt`, `/offer`, `/.well-known/402index-verify.txt`, `/api/verify`. Right after the import the paid routes may answer 503 `stale_tape` (charged:false) until a scan clears a signal; see *Stale tape after a fresh start* below for how long that can take.
 7. Watch `npx wrangler tail authichain-signal` for a few alarms (look for `exceededCpu`, see below).
 
 **DNS:** nothing changes. The Worker route is more specific than the proxied `signal` CNAME to the tunnel, so the route wins. The tunnel and its CNAME stay as the fallback.
@@ -101,6 +101,28 @@ Cloudflare's docs disagree about which CPU limit applies to a SQLite Durable Obj
 - Honest workarounds, cheapest first: raise `SIGNAL_TICK_SECONDS` (for example 300) so overruns are infrequent; or Workers Paid ($5/month, 30 s CPU), which needs your OK under "no payments until revenue". There is no free host that keeps both the scan and the PC off.
 
 Other free limits, with this design: ~1,440 alarms/day + traffic against 100k Durable Object requests/day (the 100k Workers requests/day is shared by every Worker on the account); ~19k store writes/day (~40k SQLite rows with indexes) against 100k; duration well under 13k GB-s/day because the object can hibernate between alarms; storage grows ~1 MB/day of receipts at a 60 s scan against 5 GB.
+
+## Boot: once per isolate
+
+`server.mjs` is an ES module, so an isolate can evaluate it, and boot the server, only once. A Durable Object *instance* can be constructed more than once in one isolate (workerd resets the object after an uncaught exception, or re-creates it after eviction). `bootSignalAppOnce` in `src/runtime/signal-app.mjs` keeps the boot promise at module scope: every instance and request in the isolate gets the same app, each new instance only rebinds the app to its own `ctx.storage`, and only a rejected boot clears the cache so the next request or alarm can retry. Before this, the second instance threw `Signal server already booted in this isolate` and served 503 until the isolate died (deploy of 2026-12-23, version 7b99ba27). Tests: `test/boot-once.test.mjs`, `test/worker-do-boot.test.mjs`.
+
+## Stale tape after a fresh start
+
+The paid routes (`/api/x402/signal`, `/token-verdict`, `/discovery`, `/pass`) refuse to charge while the tape is stale (`tapeStatus()` in `signal/src/server.mjs`, `tapeFreshness()` in `signal/src/x402.mjs`). The tape is fresh only when **both** hold:
+
+1. the scanner has finished a poll in this isolate (`state.scannerPolledAt`, in memory only; until then the cause is `scanner_booting`), and
+2. there is a signal younger than `STALE_TAPE_HOURS` (24): a live WATCH (`latestAlphaSignal`) or the last Base-RPC-cleared candidate (`lastClear`). Both are saved in `night-book.json`.
+
+A commit with `?fresh=start-with-empty-history` starts with neither, so the paid routes answer `503 stale_tape`, cause `no_signal`, `Retry-After: 900`, nothing charged. That is the guard working, not a bug: it is what the 2026-12-23 smoke saw at 22:34 UTC. An import of the PC's `night-book.json` carries `lastClear` over, so it does not hit this unless the PC's last clear is older than 24 h.
+
+How long until it clears, with `SIGNAL_TICK_SECONDS=300`:
+
+- **Scan 1 runs at boot** (the commit): the server's listen callback calls `tick()` once directly. It ends `scanner_booting` within seconds. It clears `no_signal` only if that poll finds a candidate that passes the scanner screens (among them: not a major, liquidity and volume-spike limits in `CONFIG`, and a safe Base RPC bytecode check; 1 to 4 RPC checks per scan).
+- **After that, one scan per alarm**: the commit arms the alarm for commit + 300 s, and every alarm runs the captured 9 s scanner loop once and re-arms for another 300 s. So the second chance is about 5 min after the commit, then every 5 min (12 scans an hour, against about 400 an hour on the PC at 9 s, or 60 an hour at the 60 s default).
+- **There is no fixed upper bound.** The earliest is the boot scan (seconds); otherwise it is the first 5-minute scan whose candidates clear, which depends on the market and on Base RPC answering (an RPC `retry` clears nothing). Buyers who read the 503 are told to come back in 900 s, i.e. after about three scans.
+- Once one signal has cleared, the tape stays fresh for 24 h after it, across restarts (the book keeps it). A new isolate shows `scanner_booting` only for the seconds its own boot scan takes.
+
+To check without paying: a plain `GET /api/x402/signal` returns the free `stale_tape` body while sales are paused, and a 402 once the tape is fresh. Do not bypass this with `STALE_TAPE_HOURS=0`: that turns the guard off and sells a tape with no signal.
 
 ## What does not move
 

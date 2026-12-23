@@ -131,6 +131,76 @@ export async function bootSignalApp({ store, terminalHtml, importServer, now = (
   };
 }
 
+// ---------------------------------------------------------------------------
+// Once per isolate.
+//
+// server.mjs is an ES module: the isolate evaluates it once, and a second
+// import() of the same specifier returns the cached module without calling
+// http.createServer again. So the server can only ever be booted once per
+// isolate, but a Durable Object *instance* can be constructed more than once
+// in that isolate (workerd resets an object after an uncaught exception, or
+// re-creates it after eviction, and the new instance lands in the same
+// isolate). Before this cache each new instance called bootSignalApp again
+// and got "Signal server already booted in this isolate", then served 503
+// until the isolate died (deploy of 2026-12-23, version 7b99ba27).
+//
+// bootSignalAppOnce keeps the boot promise at module scope: every caller in
+// the isolate gets the same app. Only a rejected boot clears the cache, so a
+// later request can try again. (A rejection thrown while server.mjs itself
+// was evaluating stays cached by the module loader, so in that case the retry
+// fails again, closed, until a new isolate; it never falls back to a fresh
+// book.)
+//
+// The app's VirtualFs reads and writes through `boundStore`, which always
+// points at the store of the newest Durable Object instance (see
+// bindSignalStore). A reset object's old ctx.storage is not used again.
+// ---------------------------------------------------------------------------
+let bootPromise = null;
+let bootedApp = null;
+let boundStore = null;
+
+const storeProxy = new Proxy({}, {
+  get(_, key) {
+    if (!boundStore) throw new Error('no Signal store bound in this isolate');
+    const value = boundStore[key];
+    return typeof value === 'function' ? value.bind(boundStore) : value;
+  },
+});
+
+/** Point the isolate's Signal app at this store (call from each new Durable Object instance). */
+export function bindSignalStore(store) {
+  boundStore = store;
+}
+
+/** True once the server has booted in this isolate. */
+export function signalAppBooted() {
+  return bootedApp !== null;
+}
+
+/**
+ * Idempotent per isolate: boots on the first call, returns the same app on
+ * every later call (concurrent first calls share one boot). `store` becomes
+ * the bound store when none is bound yet.
+ */
+export function bootSignalAppOnce({ store, ...options }) {
+  if (store && !boundStore) bindSignalStore(store);
+  if (bootedApp) return Promise.resolve(bootedApp);
+  if (!bootPromise) {
+    bootPromise = bootSignalApp({ ...options, store: storeProxy }).then(
+      (app) => { bootedApp = app; return app; },
+      (error) => { bootPromise = null; throw error; },
+    );
+  }
+  return bootPromise;
+}
+
+/** Tests only: forget the isolate's boot (the server module itself stays cached). */
+export function resetSignalBootForTests() {
+  bootPromise = null;
+  bootedApp = null;
+  boundStore = null;
+}
+
 function nextDueIn(loops, t) {
   if (!loops.length) return null;
   return Math.max(0, Math.min(...loops.map((loop) => loop.lastRun + loop.ms - t)));
