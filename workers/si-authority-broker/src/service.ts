@@ -49,10 +49,11 @@ function readOnlyOperation(op:string):boolean {
     /^find_[a-z0-9_]+$/.test(name);
 }
 function sideEffectOperation(op:string):boolean {
+  const parts=op.toLowerCase().split(/[._-]+/);
   return ["create","update","delete","write","execute","send","message","email","post","publish","dispatch","purchase",
-    "payment","transfer","redeem","settle","submit","issue","revoke","credential","notary","approve",
-    "authorize","launch","mutate","browser.click","browser.submit","form","contract","sign","anchor",
-    "mint","burn","reward","social","github.dispatch","pr.create","run"].some(token=>op.toLowerCase().includes(token));
+    "payment","transfer","redeem","settle","settlement","submit","issue","revoke","credential","notary","notarize","approve",
+    "authorize","launch","mutate","click","form","contract","sign","anchor","mint","burn","reward","social","run","book"]
+    .some(token=>parts.includes(token));
 }
 export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:AuthorityStore,now=Date.now()):
   Promise<{decision:BrokerDecision;signature:string;keyId:string}> {
