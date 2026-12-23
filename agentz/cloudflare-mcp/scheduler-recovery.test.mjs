@@ -127,7 +127,7 @@ test('scheduled probe reaches GitHub only after signed broker authorization and 
  const [row]=db.rows('SELECT status,last_error FROM agentz_tasks');
  assert.equal(row.status,'succeeded');assert.equal(row.last_error,null);
  const [event]=db.rows('SELECT outcome,detail FROM agentz_task_events');
- assert.equal(event.outcome,'success');assert.match(event.detail,/signed completion receipt verified/);
+ assert.equal(event.outcome,'success');assert.match(event.detail,/signed receipt verified/);
 });
 test('missing broker configuration fails closed without contacting GitHub',async()=>{
  const {env,db}=await setup();await enqueue(env,signedArgs());
