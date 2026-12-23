@@ -135,3 +135,18 @@ def test_internal_live_runner_and_governor_cores_require_broker_capability(tmp_p
     governor = LaunchGovernor(mode=Mode.AUTO, audit_log_path=tmp_path / "gov.jsonl")
     with pytest.raises(PermissionError, match="cannot be called directly"):
         governor._run_cycle_core(verbose=False)
+
+
+def test_live_governor_requires_precomputed_evidence_ready_plan_before_observation(tmp_path):
+    from agentz.core.governor import LaunchGovernor
+
+    governor = LaunchGovernor(
+        mode=Mode.AUTO,
+        audit_log_path=tmp_path / "audit.jsonl",
+        si_cycle_envelope={"placeholder": "not a valid authorization"},
+    )
+    with patch.object(governor, "_observe", side_effect=AssertionError("must not observe")):
+        cycle = governor.run_cycle(verbose=False)
+    assert cycle.veto_exercised is True
+    assert "precomputed SI reasoning plan is required" in cycle.actions_blocked[0]["reason"]
+    assert not (tmp_path / "audit.jsonl").exists()
