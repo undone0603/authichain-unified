@@ -1,6 +1,6 @@
 import {
-  actionDigest, appraisalSignablePayload, BrokerAction, BrokerConfig, BrokerDecision, BrokerDenied,
-  BrokerRequest, canonicalJson, dispatchConsumeSignablePayload, DispatchAck, ed25519DidKey, RevocationAck, ed25519Fingerprints, importEd25519Private, importEd25519Public,
+  actionDigest, appraisalSignablePayload, type BrokerAction, type BrokerConfig, type BrokerDecision, BrokerDenied,
+  type BrokerRequest, canonicalJson, dispatchConsumeSignablePayload, type DispatchAck, ed25519DidKey, type RevocationAck, ed25519Fingerprints, importEd25519Private, importEd25519Public,
   isObject, ownerSignableEnvelope, parseTime, POLICY_VERSION, PROTOCOL_VERSION,
   requestSignablePayload, sha256, signEd25519, verifyEd25519,
 } from "./protocol.ts";
