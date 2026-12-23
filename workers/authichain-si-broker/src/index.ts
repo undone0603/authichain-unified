@@ -173,6 +173,20 @@ export async function verifyStandingDelegation(
   return delegation;
 }
 
+export async function consumeTaskAndRequestNonces(
+  db: D1Database, taskJti: string, requestJti: string, taskId: string,
+  actionDigest: string, consumedAt: string, expiresAt: string,
+): Promise<boolean> {
+  if (!taskJti || !requestJti || taskJti === requestJti) return false;
+  const result = await db.prepare(
+    "INSERT INTO si_execution_nonces (jti, task_id, action_digest, consumed_at, expires_at) " +
+    "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM si_execution_nonces WHERE jti IN (?, ?)) " +
+    "UNION ALL SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM si_execution_nonces WHERE jti IN (?, ?))"
+  ).bind(taskJti, taskId, actionDigest, consumedAt, expiresAt, taskJti, requestJti,
+    requestJti, taskId, actionDigest, consumedAt, expiresAt, taskJti, requestJti).run();
+  return result.meta?.changes === 2;
+}
+
 async function authorize(request: Request, env: Env): Promise<Response> {
   if (!env.SI_OWNER_PUBLIC_KEY_ED25519_B64) return fail("OWNER_TRUST_ROOT_NOT_CONFIGURED", 503);
   if (!await ownerKeyMatchesPin(env.SI_OWNER_PUBLIC_KEY_ED25519_B64)) return fail("OWNER_KEY_PIN_MISMATCH", 503);
@@ -292,17 +306,10 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   }
   const consumedAt = new Date(now).toISOString();
   const expiresAt = new Date(Math.min(Date.parse(String(envelope.expires_at)), now + 86_400_000)).toISOString();
-  if (taskJti === requestJti) return fail("TASK_AND_REQUEST_JTI_MUST_DIFFER");
-  // Consume both the owner-issued one-use task grant and the AgentZ dispatch JTI
-  // in one guarded SQL statement. A repeated task grant cannot be replayed with
-  // a fresh AgentZ request token.
-  const nonce = await env.SI_DB.prepare(
-    "INSERT INTO si_execution_nonces (jti, task_id, action_digest, consumed_at, expires_at) " +
-    "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM si_execution_nonces WHERE jti IN (?, ?)) " +
-    "UNION ALL SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM si_execution_nonces WHERE jti IN (?, ?))"
-  ).bind(taskJti, taskId, actionDigest, consumedAt, expiresAt, taskJti, requestJti,
-    requestJti, taskId, actionDigest, consumedAt, expiresAt, taskJti, requestJti).run();
-  if (nonce.meta?.changes !== 2) return fail("REPLAYED_OR_NONCE_STORE_UNAVAILABLE", 409);
+  // Both the owner task grant and AgentZ dispatch JTI are consumed together.
+  if (!await consumeTaskAndRequestNonces(
+    env.SI_DB, taskJti, requestJti, taskId, actionDigest, consumedAt, expiresAt
+  )) return fail("REPLAYED_OR_NONCE_STORE_UNAVAILABLE", 409);
   const receiptId = crypto.randomUUID();
   const receipt = {
     receipt_id: receiptId, task_id: taskId, authorization_jti: requestJti, action_digest: actionDigest,
