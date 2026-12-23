@@ -132,12 +132,19 @@ class LaunchGovernor:
         daily_budget: float = DEFAULT_DAILY_BUDGET_USD,
         si_task_envelopes: dict[str, dict[str, Any]] | None = None,
         si_cycle_envelope: dict[str, Any] | None = None,
+        si_reasoning_plan: dict[str, Any] | None = None,
+        si_evidence_inventory: list[dict[str, Any]] | None = None,
+        si_objective: str | None = None,
     ):
         self.mode = mode
         self.audit_log_path = audit_log_path
         self.daily_budget = daily_budget
         self.si_task_envelopes = dict(si_task_envelopes) if isinstance(si_task_envelopes, dict) else {}
         self.si_cycle_envelope = si_cycle_envelope
+        self.si_reasoning_plan_document = si_reasoning_plan
+        self.si_evidence_inventory = list(si_evidence_inventory or [])
+        self.si_objective = si_objective
+        self._validated_si_plan = None
         self.supervisor = Supervisor(log_path=audit_log_path)
         self.state_machine = LaunchStateMachine()
         self.protocol_guardian = ProtocolGuardian()
@@ -167,8 +174,23 @@ class LaunchGovernor:
 
         try:
             from agentz.core.si_kernel import AuthorizationDenied, _BROKER_EXECUTION_TOKEN, sha256_digest
+            from agentz.core.si_reasoner import validate_plan_document
             from agentz.core.si_runtime import SIProductionRuntimeUnavailable, get_production_runtime
 
+            if not isinstance(self.si_reasoning_plan_document, dict):
+                return held("precomputed SI reasoning plan is required before live Governor dispatch")
+            plan = validate_plan_document(
+                self.si_reasoning_plan_document,
+                evidence=self.si_evidence_inventory,
+            )
+            if plan.gate_status != "READY_FOR_AUTHICHAIN_APPRAISAL":
+                return held("SI reasoning plan gate is " + plan.gate_status + ": " + "; ".join(plan.gate_reasons))
+            if self.si_cycle_envelope.get("reasoning_plan_digest") != plan.plan_digest:
+                return held("cycle envelope is not signed for the exact SI reasoning plan")
+            for workflow_id, child_envelope in self.si_task_envelopes.items():
+                if isinstance(child_envelope, dict) and child_envelope.get("reasoning_plan_digest") != plan.plan_digest:
+                    return held("child workflow envelope is not signed for the exact SI reasoning plan: " + workflow_id)
+            self._validated_si_plan = plan
             runtime = get_production_runtime()
             child_task_digests = {
                 workflow_id: sha256_digest(task)
@@ -179,6 +201,7 @@ class LaunchGovernor:
                 "cycle": "launch_governor",
                 "mode": self.mode.value,
                 "daily_budget_usd": self.daily_budget,
+                "reasoning_plan_digest": plan.plan_digest,
                 "child_task_digests": child_task_digests,
             }
             request_digest = sha256_digest(request_payload)
@@ -188,7 +211,11 @@ class LaunchGovernor:
                 operation="agentz.launch_governor.cycle",
                 target="launch_governor",
                 mode="execute",
-                action=lambda: asdict(self._run_cycle_core(verbose=verbose, _si_broker_token=_BROKER_EXECUTION_TOKEN)),
+                action=lambda: asdict(self._run_cycle_core(
+                    verbose=verbose,
+                    _si_broker_token=_BROKER_EXECUTION_TOKEN,
+                    _si_reasoning_plan=plan,
+                )),
                 estimated_cost_usd=0.0,
                 approval_reference=approval.get("approval_reference"),
                 request_digest=request_digest,
@@ -206,7 +233,8 @@ class LaunchGovernor:
             return held(f"brokered Governor cycle failed: {type(exc).__name__}")
 
     def _run_cycle_core(
-        self, verbose: bool = True, _si_broker_token: object | None = None
+        self, verbose: bool = True, _si_broker_token: object | None = None,
+        _si_reasoning_plan=None,
     ) -> GovernorCycle:
         """
         Execute one full autonomous loop inside the outer SI broker dispatch:
