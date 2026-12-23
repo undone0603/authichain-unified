@@ -10,6 +10,7 @@ export class PostgresAuthorityStore implements AuthorityStore {
     try {
       await client.query("BEGIN");
       if(revocationJtis.length) {
+        await client.query("LOCK TABLE public.si_delegation_revocations IN SHARE MODE");
         const revoked=await client.query(
           "SELECT delegation_jti FROM public.si_delegation_revocations WHERE delegation_jti = ANY($1::text[]) LIMIT 1",
           [revocationJtis]);
@@ -39,15 +40,31 @@ export class PostgresAuthorityStore implements AuthorityStore {
     } finally { await client.end(); }
   }
 
+
+  async appendRevocation(event:{delegationJti:string;ownerSubject:string;ownerKeyId:string;ownerSignature:string;revokedAt:string;reason:string;revocationDigest:string}):Promise<"recorded"|"exists"> {
+    const client=new Client({connectionString:this.hyperdrive.connectionString});
+    await client.connect();
+    try {
+      await client.query(
+        "INSERT INTO public.si_delegation_revocations (delegation_jti,owner_subject,owner_key_id,owner_signature,revoked_at,reason,revocation_digest) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        [event.delegationJti,event.ownerSubject,event.ownerKeyId,event.ownerSignature,event.revokedAt,event.reason,event.revocationDigest]);
+      return "recorded";
+    } catch(error) {
+      if((error as {code?:string}).code==="23505") return "exists";
+      throw error;
+    } finally { await client.end(); }
+  }
+
   async consumeDispatch(decision:BrokerDecision,agentSubject:string,nowIso:string):Promise<"consumed"|"replay"|"mismatch"> {
     const client=new Client({connectionString:this.hyperdrive.connectionString});
     await client.connect();
     try {
       await client.query("BEGIN");
+      await client.query("LOCK TABLE public.si_delegation_revocations IN SHARE MODE");
       const receipt=await client.query(
-        "SELECT id FROM public.si_broker_receipts WHERE id=$1 AND request_id=$2 AND task_id=$3 AND dispatch_id=$4 AND nonce_digest=$5 AND action_digest=$6 AND operation=$7 AND target=$8 AND mode=$9 AND decision='ALLOW' AND agent_subject=$10 AND expires_at > $11::timestamptz LIMIT 1",
+        "SELECT id FROM public.si_broker_receipts WHERE id=$1 AND request_id=$2 AND task_id=$3 AND dispatch_id=$4 AND nonce_digest=$5 AND action_digest=$6 AND operation=$7 AND target=$8 AND mode=$9 AND decision='ALLOW' AND agent_subject=$10 AND expires_at > $11::timestamptz AND NOT EXISTS (SELECT 1 FROM public.si_delegation_revocations r WHERE r.delegation_jti=$12) LIMIT 1",
         [decision.receipt_id,decision.request_id,decision.task_id,decision.dispatch_id,decision.nonce_digest,
-         decision.action_digest,decision.operation,decision.target,decision.mode,agentSubject,nowIso]);
+         decision.action_digest,decision.operation,decision.target,decision.mode,agentSubject,nowIso,decision.delegation_jti]);
       if(!receipt.rowCount) { await client.query("ROLLBACK"); return "mismatch"; }
       try {
         await client.query(
