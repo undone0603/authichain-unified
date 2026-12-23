@@ -1873,7 +1873,8 @@ export async function tryHandleX402Receipt(
       ? opts.replayStore
       : scopedReplayStore(env.X402_REPLAY_KV, "authichain-com");
   const keys = replayKeys(proofHeader, proof);
-  const claim = await claimReplay(store, keys);
+  const claimToken = crypto.randomUUID();
+  const claim = await claimReplay(store, keys, claimToken);
   if (claim) return json(claim.status, claim.body);
 
   const fetchImpl = opts.fetchImpl ?? fetch;
@@ -1910,7 +1911,7 @@ export async function tryHandleX402Receipt(
     }
   }
   if (!facts) {
-    await releaseReplay(store, keys);
+    await releaseReplay(store, keys, claimToken);
     return json(503, { error: "chain_read_unavailable", settled: false });
   }
   const verdict = receiptVerdict(facts);
@@ -1938,7 +1939,7 @@ export async function tryHandleX402Receipt(
     !settlement.settled ||
     (!settlement.trustless && !nonTrustlessAllowed())
   ) {
-    await releaseReplay(store, keys);
+    await releaseReplay(store, keys, claimToken);
     return json(
       402,
       {
@@ -1950,7 +1951,7 @@ export async function tryHandleX402Receipt(
       quote.headers
     );
   }
-  await rememberSettledProof(store, keys, {
+  await rememberSettledProof(store, keys, claimToken, {
     txHash: settlement.txHash ?? null,
   });
 

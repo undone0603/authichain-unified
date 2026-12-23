@@ -1,0 +1,25 @@
+{
+  "lane": "DEX",
+  "status": "NOT_MEASURED_SOURCE_NOT_LOCATED",
+  "source_commit": "5be44fc8d44183d6e5c936f7f8696ab45a937b6d",
+  "source_path": null,
+  "entry_point": null,
+  "deployed_artifact_digest": null,
+  "attempted": null,
+  "successful_unique": null,
+  "errors": null,
+  "latency_ms": {
+    "p50": null,
+    "p95": null,
+    "p99": null
+  },
+  "throughput_calls_per_minute": null,
+  "blocker": "No DEX-specific service implementation or DEX Worker entry point found in recursive repository tree.",
+  "next_evidence": [
+    "source repository/path",
+    "immutable source commit",
+    "service entry point",
+    "dependencies/configuration",
+    "deployed artifact digest and source linkage"
+  ]
+}

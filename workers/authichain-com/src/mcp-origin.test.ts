@@ -56,15 +56,54 @@ function paidVerifyRequest(
 }
 
 function replayStoreSpy() {
-  const values = new Map<string, string>();
+  const values = new Map<string, { value: string; token: string }>();
   const reads: string[] = [];
   const writes: string[] = [];
   return {
     reads,
     writes,
-    get: async (key: string) => { reads.push(key); return values.get(key) ?? null; },
-    put: async (key: string, value: string) => { writes.push(key); values.set(key, value); },
-    delete: async (key: string) => { values.delete(key); },
+    get: async (key: string) => {
+      reads.push(key);
+      return values.get(key)?.value ?? null;
+    },
+    put: async (key: string, value: string) => {
+      writes.push(key);
+      values.set(key, { value, token: "legacy" });
+    },
+    delete: async (key: string) => {
+      values.delete(key);
+    },
+    claim: async (keys: string[], value: string, token: string) => {
+      if (keys.some(key => values.has(key))) return false;
+      for (const key of keys) {
+        writes.push(key);
+        values.set(key, { value, token });
+      }
+      return true;
+    },
+    release: async (keys: string[], token: string) => {
+      if (keys.some(key => values.get(key)?.token !== token)) return false;
+      for (const key of keys) values.delete(key);
+      return true;
+    },
+    settle: async (
+      keys: string[],
+      token: string,
+      value: string,
+      txKey: string | null
+    ) => {
+      if (keys.some(key => values.get(key)?.token !== token)) return false;
+      if (txKey && !keys.includes(txKey) && values.has(txKey)) return false;
+      for (const key of keys) {
+        writes.push(key);
+        values.set(key, { value, token });
+      }
+      if (txKey && !keys.includes(txKey)) {
+        writes.push(txKey);
+        values.set(txKey, { value, token });
+      }
+      return true;
+    },
   };
 }
 
