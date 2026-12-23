@@ -48,6 +48,12 @@ function readOnlyOperation(op:string):boolean {
     /(?:^|[._-])(read|list|get|search|fetch|inspect|observe|snapshot|status|health|query|verify|analyze|lookup|check|poll|discover|enumerate|count|compare|describe|show|find)_[a-z0-9_]+$/.test(name)||
     /^find_[a-z0-9_]+$/.test(name);
 }
+function validateAction(action:unknown):asserts action is BrokerAction {
+  if(!isObject(action)||Object.keys(action).some(k=>!["operation","target","mode","request_digest"].includes(k)))
+    throw new BrokerDenied("action must contain only operation, target, mode, and optional request_digest");
+  str(action.operation,"action.operation",256);str(action.target,"action.target",2048);str(action.mode,"action.mode",32);
+  if(action.request_digest!==undefined&&!digest(action.request_digest)) throw new BrokerDenied("action request_digest must be SHA-256");
+}
 function sideEffectOperation(op:string):boolean {
   const parts=op.toLowerCase().split(/[._-]+/);
   return ["create","update","delete","write","execute","send","message","email","post","publish","dispatch","purchase",
@@ -104,10 +110,11 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     !await verifyEd25519(ownerKey,ownerSignableEnvelope(task),String(ownerProof.signature??"")))
     throw new BrokerDenied("owner task signature invalid");
   const a=req.action;
-  if(!isObject(a)) throw new BrokerDenied("action missing");
-  const operation=str(a.operation,"action.operation",256),target=str(a.target,"action.target",2048),mode=str(a.mode,"action.mode",32);
+  validateAction(a);
+  const operation=a.operation,target=a.target,mode=a.mode;
   if(!["read","analyze","write","execute","orchestrate"].includes(mode)) throw new BrokerDenied("unsupported action mode");
   const aDigest=await actionDigest({operation,target,mode,request_digest:typeof a.request_digest==="string"?a.request_digest:undefined});
+  for(const permittedAction of task.permitted_actions) validateAction(permittedAction);
   const permitted=(task.permitted_actions as unknown[]).filter(x=>isObject(x)&&x.operation===operation&&x.target===target&&x.mode===mode);
   if(permitted.length!==1) throw new BrokerDenied("action must match exactly one owner-permitted action");
   if(isObject(permitted[0])&&(permitted[0].request_digest!==undefined||a.request_digest!==undefined)&&
@@ -212,12 +219,15 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   const req=raw as Record<string,unknown>;
   if(req.protocol_version!==PROTOCOL_VERSION||req.audience!=="authichain-si-broker")
     throw new BrokerDenied("dispatch consume protocol or audience mismatch");
+  const redemptionRequestId=str(req.request_id,"request_id",128);
+  if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/.test(redemptionRequestId)) throw new BrokerDenied("dispatch redemption request_id format invalid");
   const issued=parseTime(req.issued_at),expires=parseTime(req.expires_at);
   if(issued>now+30000||expires<=now||expires<=issued||expires-issued>60000)
     throw new BrokerDenied("dispatch consume request expired or outside time window");
   const agentPin={subject:cfg.agentSubject,issuer:cfg.agentIssuer,audience:cfg.audience,key_id:cfg.agentKeyId};
-  if(!identity(req.agent_identity,agentPin)||!isObject(req.decision)||!isObject(req.action))
+  if(!identity(req.agent_identity,agentPin)||!isObject(req.decision))
     throw new BrokerDenied("dispatch consume AgentZ identity, action, or decision missing");
+  validateAction(req.action);
   const [agentKey,brokerPublic,brokerPrivate,agentPrints,ownerPrints,brokerPrints]=await Promise.all([
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.brokerPublicKey),
     importEd25519Private(cfg.brokerPrivateKey),ed25519Fingerprints(cfg.agentPublicKey),
@@ -255,6 +265,7 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   if(status==="mismatch") throw new BrokerDenied("dispatch decision does not match durable broker receipt");
   const ack:DispatchAck={
     protocol_version:PROTOCOL_VERSION,dispatch_id:decision.dispatch_id,request_id:decision.request_id,
+    redemption_request_id:redemptionRequestId,agent_subject:cfg.agentSubject,
     receipt_id:decision.receipt_id,action_digest:decision.action_digest,consumed_at:consumedAt,
     expires_at:new Date(Math.min(parseTime(decision.expires_at),now+10000)).toISOString(),
   };
