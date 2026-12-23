@@ -378,7 +378,8 @@
           "enum": [
             "read",
             "write",
-            "execute"
+            "execute",
+            "orchestrate"
           ]
         },
         "request_digest": {
