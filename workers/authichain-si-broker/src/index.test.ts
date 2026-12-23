@@ -197,3 +197,31 @@ test("signed JWS chain rejects a task-grant nonce or audience mismatch", async (
   ]);
   await assert.rejects(() => verifySignedRequestChain(e, a, r, ownerPublic));
 });
+
+
+test("standing delegation must exactly bind the task principal, audience, scope, expiry, and spend", async () => {
+  const { matchesStandingDelegation } = await import("./index.ts");
+  const delegation = {
+    jti: "standing-jti", aud: "authichain-si-broker",
+    delegator: { subject: "did:key:owner" }, delegate: { subject: "did:key:agentz" },
+    scope: ["github.read_public_probe|github:undone0603/authichain-unified|read"],
+    spend_limit_usd: 0, exp: Math.floor(Date.now() / 1000) + 3600,
+  };
+  const envelope = {
+    delegation_jti: "standing-jti",
+    requesting_principal: { subject: "did:key:owner" },
+    executing_agent: { subject: "did:key:agentz", audience: "authichain-si-broker" },
+    expires_at: new Date((delegation.exp - 60) * 1000).toISOString(),
+    spend_limit_usd: 0,
+  };
+  assert.equal(matchesStandingDelegation(delegation, envelope,
+    "github.read_public_probe", "github:undone0603/authichain-unified", "read"), true);
+  assert.equal(matchesStandingDelegation({ ...delegation, scope: ["github.write|*|write"] }, envelope,
+    "github.read_public_probe", "github:undone0603/authichain-unified", "read"), false);
+  assert.equal(matchesStandingDelegation({ ...delegation, delegate: { subject: "did:key:other" } }, envelope,
+    "github.read_public_probe", "github:undone0603/authichain-unified", "read"), false);
+  assert.equal(matchesStandingDelegation({ ...delegation, spend_limit_usd: 0.01 }, envelope,
+    "github.read_public_probe", "github:undone0603/authichain-unified", "read"), true);
+  assert.equal(matchesStandingDelegation({ ...delegation, exp: Math.floor(Date.now() / 1000) - 1 }, envelope,
+    "github.read_public_probe", "github:undone0603/authichain-unified", "read"), false);
+});
