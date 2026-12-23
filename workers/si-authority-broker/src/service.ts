@@ -1,6 +1,6 @@
 import {
   actionDigest, appraisalSignablePayload, BrokerConfig, BrokerDecision, BrokerDenied,
-  BrokerRequest, canonicalJson, ed25519Fingerprint, importEd25519Private, importEd25519Public,
+  BrokerRequest, canonicalJson, ed25519Fingerprints, importEd25519Private, importEd25519Public,
   isObject, ownerSignableEnvelope, parseTime, POLICY_VERSION, PROTOCOL_VERSION,
   requestSignablePayload, sha256, signEd25519, verifyEd25519,
 } from "./protocol";
@@ -63,7 +63,7 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.ownerPublicKey),
     importEd25519Public(cfg.appraiserPublicKey),importEd25519Private(cfg.brokerPrivateKey),
   ]);
-  if(await ed25519Fingerprint(cfg.ownerPublicKey)!==cfg.ownerFingerprintPin)
+  if(!(await ed25519Fingerprints(cfg.ownerPublicKey)).includes(cfg.ownerFingerprintPin))
     throw new BrokerDenied("owner key does not match pinned fingerprint",503);
   if(cfg.appraiserKeyId===cfg.ownerKeyId||cfg.appraiserKeyId===cfg.agentKeyId||
     cfg.appraiserSubject===cfg.ownerSubject||cfg.appraiserSubject===cfg.agentSubject||
