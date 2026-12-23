@@ -123,6 +123,7 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     (!digest(permitted[0].request_digest)||permitted[0].request_digest!==a.request_digest))
     throw new BrokerDenied("action request digest differs from owner-permitted action");
   const high=mode==="write"||mode==="execute",payment=paymentAction(operation,req.payment===true);
+  const appraisalRequired=high||payment||isObject(task.si_appraisal);
   if(typeof req.payment!=="boolean"||typeof req.estimated_cost_usd!=="number"||
     !Number.isFinite(req.estimated_cost_usd)||req.estimated_cost_usd<0||
     req.estimated_cost_usd>Number(task.spend_limit_usd))
@@ -143,7 +144,7 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     !((typeof replay.nonce==="string"&&replay.nonce.length>=16)||
       (typeof replay.idempotency_key==="string"&&replay.idempotency_key.length>=8)))
     throw new BrokerDenied("single-use replay guard with nonce required");
-  if(high||payment) {
+  if(appraisalRequired) {
     if(!digest(a.request_digest)||!digest(replay.request_digest)||a.request_digest!==replay.request_digest||
       !isObject(permitted[0])||permitted[0].request_digest!==a.request_digest)
       throw new BrokerDenied("consequential action request digest mismatch");
