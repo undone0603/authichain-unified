@@ -12,17 +12,18 @@ All endpoints are fail-closed on missing config, database failure, invalid signa
 
 ## Local checks
 
-From this directory, after dependencies are available:
+From the repository root, after dependencies are available:
 
 ```sh
-npm install --ignore-scripts
-npm test
-npm run typecheck
+pnpm install --frozen-lockfile
+pnpm --filter authichain-si-authority-broker build
+pnpm --filter authichain-si-authority-broker test
+python -m pytest -q agentz/tests/test_si_remote_broker.py
 ```
 
 The Node test suite uses generated ephemeral Ed25519 keys and an in-memory authority-store fake. The AgentZ Python client tests use an isolated fake broker transport and ephemeral signing keys. It is isolated protocol logic only; it does not prove database grants, Cloudflare runtime behavior, production operation, independent appraisal, or external acceptance. The Postgres adapter still requires isolated database integration tests.
 
-Cloudflare Hyperdrive requires node-postgres pg@8.16.3 or later; this package pins 8.16.3. See the Cloudflare Hyperdrive node-postgres guide: https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/node-postgres/.
+Cloudflare Hyperdrive requires node-postgres pg@8.16.3 or later; this workspace uses the existing locked pg@8.23.1. See the Cloudflare Hyperdrive node-postgres guide: https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/node-postgres/.
 
 ## Owner-controlled provisioning — NOT PERFORMED
 
