@@ -12,10 +12,14 @@ from typing import Dict, Any
 
 logger = logging.getLogger("agentz.health")
 
-async def check_llm_status() -> Dict[str, Any]:
-    """Verifies that at least one LLM provider is reachable."""
-    from agentz.core.llm import get_llm
-    llm = get_llm()
+async def check_llm_status(*, local_only: bool = False) -> Dict[str, Any]:
+    """Verifies a model provider; SI callers must set local_only=True."""
+    if local_only:
+        from agentz.core.llm import LimitProofLLM
+        llm = LimitProofLLM(local_only=True)
+    else:
+        from agentz.core.llm import get_llm
+        llm = get_llm()
     try:
         # Simple non-streaming invoke
         await llm.ainvoke("respond with 'pong'")
@@ -40,10 +44,10 @@ async def check_supabase_connectivity() -> Dict[str, Any]:
     except Exception as e:
         return {"status": "error", "message": str(e)}
 
-async def run_diagnostics() -> Dict[str, Any]:
-    """Runs a full suite of system diagnostics."""
+async def run_diagnostics(*, local_only: bool = False) -> Dict[str, Any]:
+    """Runs diagnostics; SI execution must explicitly use local-only model checks."""
     results = await asyncio.gather(
-        check_llm_status(),
+        check_llm_status(local_only=local_only),
         check_supabase_connectivity(),
     )
     return {
