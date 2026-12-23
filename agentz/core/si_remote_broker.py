@@ -179,7 +179,7 @@ class RemoteSIExecutionBroker:
             str(uuid.uuid4()), task_id, decision.decision_id,
             str(envelope.get("requesting_principal", {}).get("subject", "unknown")),
             str(actor.get("subject", "unknown")), operation, target, action_digest,
-            "denied", started, started, evidence=list(evidence or []),
+            "denied", started, started, evidence=evidence if evidence is not None else [],
         )
         action_started = False
         try:
@@ -233,12 +233,15 @@ class RemoteSIExecutionBroker:
                 raise SIProductionRuntimeUnavailable("remote SI broker decision binding mismatch")
             expires = datetime.fromisoformat(str(remote_decision["expires_at"]).replace("Z", "+00:00"))
             evaluated_at = datetime.fromisoformat(str(remote_decision["evaluated_at"]).replace("Z", "+00:00"))
-            if expires <= datetime.now(timezone.utc) or expires > evaluated_at + timedelta(seconds=30):
+            if (expires <= datetime.now(timezone.utc) or expires > evaluated_at + timedelta(seconds=30)
+                    or evaluated_at < datetime.now(timezone.utc) - timedelta(seconds=60)
+                    or evaluated_at > datetime.now(timezone.utc) + timedelta(seconds=30)):
+
                 raise SIProductionRuntimeUnavailable("remote SI broker decision expired or exceeded its 30-second validity window")
             receipt_id = str(remote_decision.get("receipt_id", ""))
             receipt_digest = str(remote_decision.get("receipt_digest", ""))
             dispatch_id = str(remote_decision.get("dispatch_id", ""))
-            if (not receipt_id or not dispatch_id or len(receipt_digest) != 71
+            if (not receipt_id or not dispatch_id or len(dispatch_id) != 36 or len(receipt_digest) != 71
                     or not receipt_digest.startswith("sha256:")
                     or any(ch not in "0123456789abcdef" for ch in receipt_digest[7:])):
                 raise SIProductionRuntimeUnavailable("remote SI broker decision receipt binding is incomplete")
@@ -276,7 +279,10 @@ class RemoteSIExecutionBroker:
                 raise SIProductionRuntimeUnavailable("remote SI broker dispatch acknowledgement binding mismatch")
             ack_expiry = datetime.fromisoformat(str(ack["expires_at"]).replace("Z", "+00:00"))
             ack_consumed = datetime.fromisoformat(str(ack["consumed_at"]).replace("Z", "+00:00"))
-            if ack_expiry <= datetime.now(timezone.utc) or ack_expiry > ack_consumed + timedelta(seconds=10):
+            if (ack_expiry <= datetime.now(timezone.utc) or ack_expiry > ack_consumed + timedelta(seconds=10)
+                    or ack_consumed < datetime.now(timezone.utc) - timedelta(seconds=30)
+                    or ack_consumed > datetime.now(timezone.utc) + timedelta(seconds=30)):
+
                 raise SIProductionRuntimeUnavailable("remote SI broker dispatch acknowledgement expired or exceeded its 10-second validity window")
 
             decision = AuthorizationDecision(
