@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any, Callable
 
-from agentz.core.identity import AGENT_ID, DID_KEY, identity_status
+from agentz.core.identity import AGENT_ID, DID_KEY, _b58, identity_status
 from agentz.core.si_kernel import (
     AuditRecorder,
     EvidenceReceipt,
@@ -50,6 +50,15 @@ def _load_ed25519_public_key(value: str):
     if len(decoded) != 32:
         raise ValueError("base64 SI Ed25519 public key must decode to 32 bytes")
     return Ed25519PublicKey.from_public_bytes(decoded)
+
+
+def _public_key_did(public_key) -> str:
+    from cryptography.hazmat.primitives import serialization
+
+    raw = public_key.public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    return "did:key:z" + _b58(b"\\xed\\x01" + raw)
 
 
 def _verify_ed25519(public_key, payload: dict[str, Any], signature: str) -> bool:
@@ -294,6 +303,8 @@ def build_production_runtime() -> SIProductionRuntime:
         )
     try:
         owner_public_key = _load_ed25519_public_key(owner_key_raw)
+        if _public_key_did(owner_public_key) != owner_key_id:
+            raise ValueError("SI_OWNER_KEY_ID must be the canonical did:key of SI_OWNER_PUBLIC_KEY")
         client = create_client(supabase_url, service_key)
     except Exception as exc:
         raise SIProductionRuntimeUnavailable("SI authority key or Supabase client invalid") from exc
@@ -384,18 +395,11 @@ def build_production_runtime() -> SIProductionRuntime:
         mode: str,
         request_digest: str | None,
     ) -> bool:
-        if appraisal_public_key is None or appraisal_key_id == owner_key_id:
+        if appraisal_public_key is None or appraisal_key_id in {owner_key_id, DID_KEY}:
             return False
         if appraiser_subject in {owner_subject, AGENT_ID}:
             return False
-        from cryptography.hazmat.primitives import serialization
-        owner_raw = owner_public_key.public_bytes(
-            serialization.Encoding.Raw, serialization.PublicFormat.Raw
-        )
-        appraiser_raw = appraisal_public_key.public_bytes(
-            serialization.Encoding.Raw, serialization.PublicFormat.Raw
-        )
-        if owner_raw == appraiser_raw:
+        if _public_key_did(appraisal_public_key) != appraisal_key_id:
             return False
         appraisal = task.get("si_appraisal")
         if not isinstance(appraisal, dict):
