@@ -2,7 +2,9 @@
 
 ## Authority and storage
 
-The production runtime in `agentz/core/si_runtime.py` uses the existing AuthiChain Supabase project and the hash-chained `public.agent_action_receipts` table. It requires the migration `supabase/migrations/20261222143000_si_authority_runtime.sql`, which creates `public.si_task_nonces` and `public.si_delegation_revocations`.
+The current runtime in `agentz/core/si_runtime.py` is an **in-process reference broker** inside the AgentZ container. It uses the existing AuthiChain Supabase project and the hash-chained `public.agent_action_receipts` table. It is not an independent trust boundary: code in the same AgentZ process can bypass it, and placing the Supabase service-role key in AgentZ would let the agent write directly to the database. **Do not provision the service-role key in AgentZ for production.** A separate AuthiChain-controlled broker service must own that key and perform replay, revocation, appraisal, and receipt writes. The AgentZ runtime must become a remote broker client.
+
+The reference runtime also expects migration `supabase/migrations/20261222143000_si_authority_runtime.sql`, which creates `public.si_task_nonces` and `public.si_delegation_revocations`. The migration is necessary for the broker service but does not make the in-process broker authoritative.
 
 The migration is present in source but **has not been applied**. Do not enable live dispatch until it is applied to the correct project and its ACLs, unique constraints, and append-only behavior are independently checked.
 
@@ -13,7 +15,7 @@ The following values are required by the production runtime:
 | Binding | Purpose | Secret/public |
 |---|---|---|
 | `SUPABASE_URL` | Existing AuthiChain project URL | Public endpoint |
-| `SUPABASE_SERVICE_ROLE_KEY` | Service-role DB access for atomic replay, revocation, and receipt operations | Secret |
+| `SUPABASE_SERVICE_ROLE_KEY` | Required only by the separate broker service; never place in the AgentZ container | Secret — broker-only |
 | `SI_OWNER_SUBJECT` | Exact owner principal subject | Public identity metadata |
 | `SI_OWNER_ISSUER` | Exact owner issuer | Public identity metadata |
 | `SI_OWNER_KEY_ID` | Owner DID/key identifier derived from the public key | Public identity metadata |
@@ -27,7 +29,7 @@ The following values are required by the production runtime:
 | `SI_EVIDENCE_INVENTORY_JSON` | Optional explicit evidence inventory; omitted to use hashed repository source evidence | Evidence metadata |
 | `SI_OBJECTIVE` | Optional bounded objective for local SI planning | Non-secret |
 
-The Worker code forwards only explicitly configured bindings. Read-only inspection of the currently deployed `authichain-agentz` Worker showed `AGENT_SECRET` and `SUPABASE_URL`; the service-role key, SI trust roots, AgentZ key directory, and signed envelope bundle were not configured. Therefore the production runtime factory must fail closed.
+The Worker code forwards only explicitly configured bindings. Read-only inspection of the currently deployed `authichain-agentz` Worker showed `AGENT_SECRET` and `SUPABASE_URL`; the service-role key, SI trust roots, AgentZ key directory, and signed envelope bundle were not configured. Preserve the absence of the service-role key in AgentZ. The in-process runtime factory must fail closed until replaced by the remote broker client.
 
 ## Owner key pin
 
@@ -51,7 +53,7 @@ The reusable profile is intentionally narrow:
 - The Governor generates a fresh SI plan locally. Standing scope is accepted only when every plan step is `mode=read` and `risk_level=low`, and every step still matches a reviewed workflow contract and owner-permitted action.
 - High/critical read-only gates require independent appraisal. Mutations, external communication, payment, deployment, credential changes, and irreversible operations are not included in the standing profile.
 
-The owner-signed envelopes are not currently configured. Their signatures must be produced locally with the existing owner signing process. The AgentZ model cannot create or modify owner authority.
+The owner-signed envelopes are not currently configured. Their signatures must be produced locally with the existing owner signing process. The AgentZ model cannot create or modify owner authority. The current in-process runtime remains a reference implementation only; owner signatures and a Supabase receipt table do not make an in-process policy check an independent broker.
 
 ## Independent appraisal
 
@@ -59,17 +61,19 @@ The appraiser public key must be cryptographically distinct from the owner and A
 
 ## Activation checklist
 
-1. Review and explicitly authorize the Supabase migration.
-2. Apply it to the correct Supabase project; verify RLS, service-role-only access, unique replay consumption, revocation, and receipt-chain behavior.
-3. Provision the owner public key and metadata; confirm the fingerprint pin and derived DID.
-4. Mount the published AgentZ key read-only; verify the key possession check against the existing DID.
-5. Provision the independent appraiser key and service; verify it cannot self-grant or share AgentZ/owner identity.
-6. Create and sign the narrow standing cycle envelope and read-only child envelopes locally.
-7. Configure the Worker bindings, then restart the AgentZ container.
-8. Run local model health, SI dry-run, negative authorization tests, and one controlled read-only broker execution.
-9. Independently verify the broker decision, durable replay row, hash-chained receipt, and exact action result before enabling more workflows.
+1. Implement and review a separate AuthiChain-controlled broker service; keep the Supabase service-role key there, never in AgentZ.
+2. Replace the in-process `get_production_runtime()` path with a remote broker client; ensure AgentZ cannot write replay/revocation/receipt tables directly.
+3. Review and explicitly authorize the Supabase migration.
+4. Apply it to the correct Supabase project from the broker service; verify RLS, service-role-only access, unique replay consumption, revocation, and receipt-chain behavior.
+5. Provision the owner public key and metadata in the broker; confirm the fingerprint pin and derived DID.
+6. Provision the published AgentZ key read-only and verify key possession against the existing DID.
+7. Provision the independent appraiser key and service; verify it cannot self-grant or share AgentZ/owner identity.
+8. Create and sign the narrow standing cycle envelope and read-only child envelopes locally.
+9. Configure only the broker URL and broker verification public key in AgentZ; keep service-role and appraiser private keys outside AgentZ.
+10. Run local model health, SI dry-run, negative authorization tests, and one controlled read-only broker execution.
+11. Independently verify the broker decision, durable replay row, hash-chained receipt, and exact action result before enabling more workflows.
 
-No migration, secret provisioning, Worker deployment, merge, or live execution is performed by this document.
+No migration, secret provisioning, Worker deployment, merge, or live execution is performed by this document. The current in-process runtime is not yet the authoritative broker required for overall compliance.
 
 ## Direct API routes still outside this broker path
 
