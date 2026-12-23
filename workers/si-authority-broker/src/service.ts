@@ -216,8 +216,9 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
     throw new BrokerDenied("broker signing key does not match pinned public key",503);
   const decision=req.decision as unknown as BrokerDecision;
   if(decision.protocol_version!==PROTOCOL_VERSION||decision.decision!=="ALLOW"||
-    typeof decision.dispatch_id!=="string"||!/^[0-9a-f-]{36}$/i.test(decision.dispatch_id)||
-    parseTime(decision.expires_at)<=now||typeof decision.receipt_id!=="string"||!decision.receipt_id||
+    typeof decision.dispatch_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(decision.dispatch_id)||
+    parseTime(decision.expires_at)<=now||parseTime(decision.expires_at)>expires||
+    parseTime(decision.evaluated_at)>now+30000||typeof decision.receipt_id!=="string"||!decision.receipt_id||
     typeof decision.request_id!=="string"||typeof decision.task_id!=="string"||
     typeof decision.delegation_jti!=="string"||typeof decision.operation!=="string"||
     typeof decision.target!=="string"||typeof decision.mode!=="string"||
