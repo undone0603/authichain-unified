@@ -3,7 +3,7 @@ import {
   BrokerRequest, canonicalJson, ed25519Fingerprints, importEd25519Private, importEd25519Public,
   isObject, ownerSignableEnvelope, parseTime, POLICY_VERSION, PROTOCOL_VERSION,
   requestSignablePayload, sha256, signEd25519, verifyEd25519,
-} from "./protocol";
+} from "./protocol.ts";
 
 export type ReceiptInput = {
   requestId:string; taskId:string; delegationJti:string; nonceDigest:string;
