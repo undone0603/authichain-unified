@@ -8,7 +8,7 @@ This package is a separate Cloudflare Worker source implementation. It is **not 
 - POST /v1/dispatch/consume — verifies the broker decision and AgentZ redemption signature, rechecks revocation and the durable receipt binding, then consumes the dispatch ID exactly once. The caller must not execute a side effect without the signed acknowledgement.
 - POST /v1/delegations/revoke — accepts only an owner-signed revocation event and appends it through the broker database role.
 
-All endpoints are fail-closed on missing config, database failure, invalid signatures, replay, expiry, or receipt failure. The broker currently enforces a hard global **$0 spend / no payment** policy. Multi-hop delegation is held because the current task-envelope schema does not provide independently signed per-link grants.
+All endpoints are fail-closed on missing config, database failure, invalid signatures, replay, expiry, or receipt failure. The broker currently enforces a hard global **$0 spend / no payment** policy. An appraisal-free standing read is permitted only when the owner-signed envelope explicitly sets metadata.standing_plan_scope=true and metadata.risk_level=low. Other read/analyze requests require an independent appraisal bound to the exact action and plan digest; write/execute also require scoped human approval. Multi-hop delegation is held because the current task-envelope schema does not provide independently signed per-link grants.
 
 ## Local checks
 
