@@ -13,7 +13,7 @@ import { dppFirstEngagementOffer } from "./plans";
 export const A2A_RPC_PATH = "/api/a2a";
 export const A2A_PROTOCOL_VERSION = "1.0";
 
-const EVIDENCE_TEXT =
+const SERVICE_INFORMATION_TEXT =
   "AuthiChain public A2A endpoint provides stateless service information and offer discovery only. This SendMessage response does not verify records, execute MCP tools, create checkout sessions, authorize actions, or settle payments. For actual read-only signed-record verification, use the separately documented free MCP tool and inspect its returned result. Paid HTTP verification is a separate endpoint with its own live payment challenge; this A2A method does not initiate or settle it.";
 
 // The public endpoint is an unauthenticated, request-isolated demo.
@@ -223,7 +223,7 @@ function sendMessage(
         null,
         2
       )
-    : EVIDENCE_TEXT;
+    : SERVICE_INFORMATION_TEXT;
   const agentMessage: A2aMessage = {
     messageId: crypto.randomUUID(),
     role: "ROLE_AGENT",
@@ -244,7 +244,7 @@ function sendMessage(
         artifactId: crypto.randomUUID(),
         name: dppCheckoutRequested
           ? "dpp-workspace-first-engagement-offer"
-          : "evidence-check",
+          : "service-information",
         parts: [{ text: responseText }],
       },
     ],
