@@ -375,7 +375,8 @@ def build_remote_production_runtime() -> RemoteSIProductionRuntime:
     if not endpoint or not public_key or not key_dir:
         raise SIProductionRuntimeUnavailable("SI_BROKER_URL, SI_BROKER_PUBLIC_KEY, and AGENTZ_KEY_DIR are required")
     status = identity_status()
-    if status.get("can_sign_as_self") is not True or status.get("did_key") != DID_KEY:
+    if (status.get("can_sign_as_self") is not True or status.get("trusts_own_signatures") is not True
+            or status.get("did_key") != DID_KEY):
         raise SIProductionRuntimeUnavailable("AgentZ signing-key possession is not proven against its published DID")
     key_path = Path(key_dir) / KEY_FILE
     try:
@@ -384,7 +385,9 @@ def build_remote_production_runtime() -> RemoteSIProductionRuntime:
         raise SIProductionRuntimeUnavailable("AgentZ signing key could not be loaded") from exc
     if not isinstance(private_key, Ed25519PrivateKey):
         raise SIProductionRuntimeUnavailable("AgentZ signing key must be Ed25519")
-    actor = {"issuer": DID_WEB, "subject": AGENT_ID, "audience": os.environ.get("SI_AUDIENCE", "agentz").strip(), "key_id": DID_KEY}
+    if os.environ.get("SI_AUDIENCE", "agentz").strip() != "agentz":
+        raise SIProductionRuntimeUnavailable("SI_AUDIENCE must remain the pinned AgentZ audience")
+    actor = {"issuer": DID_WEB, "subject": AGENT_ID, "audience": "agentz", "key_id": DID_KEY}
     audit_path = Path(os.environ.get("SI_REMOTE_AUDIT_PATH", "agentz/logs/si-remote-receipts.jsonl"))
     audit = AuditRecorder(audit_path)
     broker = RemoteSIExecutionBroker(
