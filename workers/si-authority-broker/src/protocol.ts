@@ -17,6 +17,7 @@ export type BrokerDecision = {
   evaluated_at: string; expires_at: string; dispatch_id: string | null;
   receipt_id: string; receipt_digest: string;
 };
+export type RevocationAck = { delegation_jti:string; owner_subject:string; owner_key_id:string; revoked_at:string; revocation_digest:string; recorded_at:string };
 export type DispatchAck = { protocol_version:string; dispatch_id:string; request_id:string; receipt_id:string; action_digest:string; consumed_at:string; expires_at:string };
 export type BrokerConfig = {
   audience: string; ownerSubject: string; ownerIssuer: string; ownerKeyId: string;
