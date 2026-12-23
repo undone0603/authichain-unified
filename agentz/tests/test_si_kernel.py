@@ -5,7 +5,7 @@ import pytest
 
 from agentz.core.si_kernel import (
     AuditRecorder, AuthorizationDenied, ExecutionBroker, InMemoryReplayStore,
-    PolicyEvaluator, validate_task_envelope,
+    PolicyEvaluator, validate_task_envelope, sha256_digest,
 )
 
 
@@ -71,6 +71,16 @@ def test_negative_policy_cases_are_denied(tmp_path, mutation, reason):
     mutation(task)
     with pytest.raises(AuthorizationDenied, match=reason):
         call(broker(tmp_path), task, estimated_cost_usd=0.01)
+
+
+def test_standing_read_envelope_allows_distinct_requests_but_rejects_duplicate(tmp_path):
+    b, task = broker(tmp_path), fixture_task()
+    first = sha256_digest({"query": "county parcel source A"})
+    second = sha256_digest({"query": "county parcel source B"})
+    call(b, task, request_digest=first)
+    call(b, task, request_digest=second)
+    with pytest.raises(AuthorizationDenied, match="replayed"):
+        call(b, task, request_digest=first)
 
 
 def test_replay_is_denied_before_second_dispatch(tmp_path):
