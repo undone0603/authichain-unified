@@ -21,7 +21,7 @@ The Worker requires all of the following:
 3. `SI_BROKER_SIGNING_PRIVATE_KEY_ED25519_B64`: broker-only Ed25519 PKCS#8 private key stored as a Cloudflare Worker secret. Its public key is pinned by AgentZ as `AUTHICHAIN_SI_BROKER_PUBLIC_KEY_ED25519_B64`.
 4. `SI_SERVICE_TOKEN`: random service-to-service bearer token stored only as a Cloudflare Worker secret and AgentZ runtime secret.
 
-The broker also requires an owner-signed AgentZ attestation whose public key matches AgentZ's published `did:key`, and whose scope lists exact `operation|target|mode` triples. The existing `agentz/core/si_signing.py` signs only as AgentZ and refuses a key that does not match the published identity. It does not and cannot sign owner envelopes.
+The owner-signed task envelope is a revocable standing grant, not a one-shot authorization: its `replay_guard.jti` identifies the grant and its nonce binds each AgentZ-signed request to that grant. Every individual dispatch has a fresh AgentZ-signed `jti`, which the broker atomically consumes in D1. This permits autonomous repeated actions only within the exact owner-signed scope and expiry; revoking the grant jti stops future dispatches. The broker also requires an owner-signed AgentZ attestation whose public key matches AgentZ's published `did:key`, and whose scope lists exact `operation|target|mode` triples. The existing `agentz/core/si_signing.py` signs only as AgentZ and refuses a key that does not match the published identity. It does not and cannot sign owner envelopes.
 
 ## Database activation
 
@@ -29,7 +29,7 @@ The Worker uses the existing Cloudflare D1 database `authichain-si` (database ID
 
 Review and then apply `migrations/20261222_si_authoritative_broker.sql`. The migration adds:
 
-- unique single-use authorization nonces;
+- unique per-dispatch AgentZ request nonces;
 - a revocation registry for tasks, attestations, delegations, approvals, and appraisals;
 - action receipts with authorization and completion states.
 
