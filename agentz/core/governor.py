@@ -240,6 +240,8 @@ class LaunchGovernor:
                 veto_reason=reason,
             )
 
+        if self.si_envelope_load_error:
+            return held(self.si_envelope_load_error)
         if not isinstance(self.si_cycle_envelope, dict):
             return held("owner-signed cycle envelope required; no Governor observation or execution occurred")
 
@@ -249,7 +251,26 @@ class LaunchGovernor:
             from agentz.core.si_runtime import SIProductionRuntimeUnavailable, get_production_runtime
 
             if not isinstance(self.si_reasoning_plan_document, dict):
-                return held("precomputed SI reasoning plan is required before live Governor dispatch")
+                self.si_evidence_inventory = self.si_evidence_inventory or self._build_repository_evidence_inventory()
+                from agentz.core.architect import ArchitectAgent
+                generated = ArchitectAgent(audit_log_path=self.audit_log_path).generate_si_plan(
+                    self.si_objective,
+                    context={
+                        "autonomy_profile": "zero_spend_low_risk_read_only",
+                        "allowed_workflow_ids": [
+                            workflow.id for workflow in load_registry().values()
+                            if workflow.si_action_class == "read_only" and workflow.risk_class == "low"
+                        ],
+                        "external_contact": False,
+                        "payment": False,
+                        "deployment": False,
+                        "business_data_mutation": False,
+                    },
+                    evidence=self.si_evidence_inventory,
+                )
+                if generated.gate_status != "READY_FOR_AUTHICHAIN_APPRAISAL":
+                    return held("locally generated SI plan gate is " + generated.gate_status + ": " + "; ".join(generated.gate_reasons))
+                self.si_reasoning_plan_document = asdict(generated)
             plan = validate_plan_document(
                 self.si_reasoning_plan_document,
                 evidence=self.si_evidence_inventory,
