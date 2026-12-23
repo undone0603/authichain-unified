@@ -134,9 +134,8 @@ export async function evaluateTaskPolicy(envelope, request, services = {}) {
   );
   if (!permitted) return decision(DECISIONS.DENY, ["action_not_in_envelope"]);
 
-  if (request.spend_usd !== undefined &&
-      (typeof request.spend_usd !== "number" || !Number.isFinite(request.spend_usd) ||
-       request.spend_usd < 0 || request.spend_usd > envelope.spend_limit_usd)) {
+  if (typeof request.spend_usd !== "number" || !Number.isFinite(request.spend_usd) ||
+      request.spend_usd < 0 || request.spend_usd > envelope.spend_limit_usd) {
     return decision(DECISIONS.DENY, ["spend_limit_exceeded"]);
   }
   if (request.spend_usd > 0 && envelope.payment_authorized !== true) {
@@ -241,9 +240,19 @@ export class ExecutionBroker {
       return { status: held.decision, receipt: null, decision: held };
     }
 
+    // Re-check identity, delegation, revocation, expiry and approvals after
+    // replay consumption and immediately before crossing the handler boundary.
+    const finalDecision = await evaluateTaskPolicy(envelope, request, this.services);
+    if (!finalDecision.allowed) {
+      await this.#audit("execution_denied_at_boundary", {
+        correlationId, decision: finalDecision,
+      });
+      return { status: finalDecision.decision, receipt: null, decision: finalDecision };
+    }
+
     const startedAt = new Date(this.services.now ?? Date.now()).toISOString();
     try {
-      const result = await handler(input, Object.freeze({ envelope, request, decision: evaluated }));
+      const result = await handler(input, Object.freeze({ envelope, request, decision: finalDecision }));
       const receipt = Object.freeze({
         schema_version: "1.0.0",
         task_id: envelope.task_id,
