@@ -67,7 +67,7 @@ async function fixture() {
     estimated_cost_usd:0,payment:false,
   };
   request.agent_signature=await signEd25519(agent.privateCrypto,requestSignablePayload(request));
-  return {cfg,request,store:new MemoryStore(),brokerPublic:broker.publicCrypto,ownerPrivate:owner.privateCrypto,agentPrivate:agent.privateCrypto};
+  return {cfg,request,store:new MemoryStore(),brokerPublic:broker.publicCrypto,ownerPrivate:owner.privateCrypto,agentPrivate:agent.privateCrypto,agentPrivateB64:agent.privateKey};
 }
 test("authorizes a signed, delegated, zero-spend read and signs a bound decision",async()=>{
   const f=await fixture(),result=await authorizeRequest(f.request,f.cfg,f.store);
@@ -218,6 +218,6 @@ test("rejects owner and AgentZ sharing the same cryptographic root",async()=>{
 test("rejects broker signing key reused as an execution key",async()=>{
   const f=await fixture();
   f.cfg.brokerKeyId=f.cfg.agentKeyId;f.cfg.brokerPublicKey=f.cfg.agentPublicKey;
-  f.cfg.brokerPrivateKey=f.request.agent_signature;
+  f.cfg.brokerPrivateKey=f.agentPrivateB64;
   await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store));
 });
