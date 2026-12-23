@@ -231,6 +231,16 @@ export class ExecutionBroker {
       return { status: blocked.decision, receipt: null, decision: blocked };
     }
 
+    // Persist the intent before the handler can run. If this append cannot
+    // be confirmed, the broker must not cross the execution boundary.
+    const intentRecorded = await this.#audit("execution_intent_committed", {
+      correlationId, task_id: envelope.task_id, request, decision: evaluated,
+    });
+    if (!intentRecorded) {
+      const held = decision(DECISIONS.HOLD, ["intent_receipt_not_committed"]);
+      return { status: held.decision, receipt: null, decision: held };
+    }
+
     const startedAt = new Date(this.services.now ?? Date.now()).toISOString();
     try {
       const result = await handler(input, Object.freeze({ envelope, request, decision: evaluated }));
@@ -248,8 +258,11 @@ export class ExecutionBroker {
           ? await this.services.digestResult(result) : null,
         appraisal: "NOT_APPRAISED",
       });
-      await this.#audit("execution_completed", { correlationId, receipt });
-      return { status: "EXECUTED", result, receipt, decision: evaluated };
+      const recorded = await this.#audit("execution_completed", { correlationId, receipt });
+      return {
+        status: recorded ? "EXECUTED" : "EXECUTED_AUDIT_INCOMPLETE",
+        result, receipt, decision: evaluated,
+      };
     } catch {
       const receipt = Object.freeze({
         schema_version: "1.0.0", task_id: envelope.task_id,
