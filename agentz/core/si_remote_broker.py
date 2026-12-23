@@ -10,7 +10,6 @@ import base64
 import hashlib
 import json
 import os
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -112,13 +111,19 @@ class RemoteSIExecutionBroker:
         )
         try:
             response = self.opener.open(request, timeout=self.timeout_seconds)
-            status = getattr(response, "status", 200)
-            content_type = response.headers.get("Content-Type", "")
-            if status != 200 or not content_type.lower().startswith("application/json"):
-                raise SIProductionRuntimeUnavailable("remote SI broker returned an unexpected HTTP response")
-            raw = response.read(65537)
+            try:
+                status = getattr(response, "status", 200)
+                content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                if status != 200 or content_type != "application/json":
+                    raise SIProductionRuntimeUnavailable("remote SI broker returned an unexpected HTTP response")
+                raw = response.read(65537)
+            finally:
+                response.close()
         except HTTPError as exc:
-            raw = exc.read(65537)
+            try:
+                raw = exc.read(65537)
+            finally:
+                exc.close()
             try:
                 detail = json.loads(raw.decode("utf-8"))
             except Exception:
