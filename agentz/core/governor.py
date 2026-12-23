@@ -190,6 +190,17 @@ class LaunchGovernor:
                 return held("SI reasoning plan gate is " + plan.gate_status + ": " + "; ".join(plan.gate_reasons))
             if self.si_cycle_envelope.get("reasoning_plan_digest") != plan.plan_digest:
                 return held("cycle envelope is not signed for the exact SI reasoning plan")
+            plan_evidence_refs = sorted({
+                ref
+                for step in plan.steps
+                for ref in step["evidence_refs"]
+            } | {
+                ref
+                for claim in plan.claims
+                for ref in claim["evidence_refs"]
+            })
+            if set(self.si_cycle_envelope.get("reasoning_evidence_refs", [])) != set(plan_evidence_refs):
+                return held("cycle envelope evidence references do not match the exact plan")
             for workflow_id, child_envelope in self.si_task_envelopes.items():
                 if isinstance(child_envelope, dict) and child_envelope.get("reasoning_plan_digest") != plan.plan_digest:
                     return held("child workflow envelope is not signed for the exact SI reasoning plan: " + workflow_id)
