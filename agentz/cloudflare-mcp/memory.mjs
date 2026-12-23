@@ -7,6 +7,109 @@ const LEASE_MS = 30000;
 const RETRY_MS = 5 * 60000;
 const MAX_EXPIRY_MINUTES = 7 * 24 * 60;
 
+const BROKER_OPERATION = "github.read_public_probe";
+const BROKER_TARGET = "github:undone0603/authichain-unified";
+const BROKER_MODE = "read";
+const PLAN_DIGEST = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const b64urlDecode = (value) => {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(normalized + "=".repeat((4 - normalized.length % 4) % 4)), c => c.charCodeAt(0));
+};
+const decodeJwsPayload = (token) => {
+  if (typeof token !== "string" || token.length > 20000) throw Error("signed authorization required");
+  const parts = token.split(".");
+  if (parts.length !== 3) throw Error("compact JWS required");
+  return JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
+};
+const canonical = (value) => {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  return "{" + Object.keys(value).sort().map(k => JSON.stringify(k) + ":" + canonical(value[k])).join(",") + "}";
+};
+const digest = async (value) => {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(value)));
+  return "sha256:" + [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+};
+const b64url = (bytes) => {
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+};
+const b64 = (value) => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+async function signAgentRequest(env, payload) {
+  if (!env.AGENTZ_AGENT_PRIVATE_KEY_ED25519_PKCS8_B64) throw Error("AgentZ signing key not configured");
+  const header = b64url(new TextEncoder().encode(canonical({ alg: "EdDSA", typ: "JWT" })));
+  const body = b64url(new TextEncoder().encode(canonical(payload)));
+  const input = header + "." + body;
+  const key = await crypto.subtle.importKey("pkcs8", b64(env.AGENTZ_AGENT_PRIVATE_KEY_ED25519_PKCS8_B64),
+    { name: "Ed25519" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign({ name: "Ed25519" }, key, new TextEncoder().encode(input));
+  return input + "." + b64url(new Uint8Array(signature));
+}
+async function verifyBrokerJws(token, publicKeyB64) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 3 || !publicKeyB64) throw Error("broker JWS unavailable");
+  const header = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[0])));
+  if (header.alg !== "EdDSA" || header.typ !== "JWT") throw Error("unexpected broker JWS header");
+  const key = await crypto.subtle.importKey("raw", b64(publicKeyB64), { name: "Ed25519" }, false, ["verify"]);
+  const valid = await crypto.subtle.verify({ name: "Ed25519" }, key, b64urlDecode(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+  if (!valid) throw Error("broker JWS signature invalid");
+  return JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
+}
+async function brokerAuthorize(env, row) {
+  if (!env.SI_BROKER_URL || !env.SI_BROKER_SERVICE_TOKEN ||
+      !env.SI_BROKER_PUBLIC_KEY_ED25519_B64 || !env.AGENTZ_AGENT_SUBJECT ||
+      !env.AGENTZ_AGENT_AUDIENCE) throw Error("authenticated broker execution not configured");
+  const payload = { url: row.target };
+  const requestDigest = await digest(payload);
+  const actionDigest = await digest({ task_id: row.id, operation: BROKER_OPERATION,
+    target: BROKER_TARGET, mode: BROKER_MODE, request_digest: requestDigest });
+  const now = Math.floor(Date.now() / 1000);
+  const requestJws = await signAgentRequest(env, {
+    sub: env.AGENTZ_AGENT_SUBJECT, aud: env.AGENTZ_AGENT_AUDIENCE, task_id: row.id,
+    grant_jti: row.task_grant_jti, grant_nonce: row.task_grant_nonce,
+    delegation_jti: row.delegation_jti, operation: BROKER_OPERATION, target: BROKER_TARGET,
+    mode: BROKER_MODE, request_digest: requestDigest, action_digest: actionDigest,
+    plan_digest: PLAN_DIGEST, dependency_step_ids: [], iat: now, exp: now + 300,
+    jti: crypto.randomUUID(),
+  });
+  const response = await fetch(env.SI_BROKER_URL.replace(/\\/$/, "") + "/v1/authorize", {
+    method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
+      "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ owner_envelope_jws: row.owner_envelope_jws,
+      delegation_jws: row.delegation_jws, agent_attestation_jws: row.agent_attestation_jws,
+      agent_request_jws: requestJws, operation: BROKER_OPERATION, target: BROKER_TARGET,
+      mode: BROKER_MODE, request_payload: payload, estimated_cost_usd: 0,
+      risk_level: "low", evidence: [] }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const result = await response.json();
+  if (!response.ok || result.allowed !== true || result.gate_status !== "AUTHORIZED_FOR_SINGLE_DISPATCH") {
+    throw Error("broker denied or unavailable: " + String(result.code || response.status));
+  }
+  const grant = await verifyBrokerJws(result.grant_jws, env.SI_BROKER_PUBLIC_KEY_ED25519_B64);
+  if (grant.typ !== "si-execution-grant" || grant.task_id !== row.id ||
+      grant.action_digest !== actionDigest || grant.request_digest !== requestDigest ||
+      grant.operation !== BROKER_OPERATION || grant.target !== BROKER_TARGET ||
+      grant.mode !== BROKER_MODE) throw Error("broker grant does not bind exact probe");
+  return { grantJws: result.grant_jws, grant, requestDigest, actionDigest, payload };
+}
+async function brokerComplete(env, authorization, status, resultDigest) {
+  const response = await fetch(env.SI_BROKER_URL.replace(/\\/$/, "") + "/v1/complete", {
+    method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
+      "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ grant_jws: authorization.grantJws, status,
+      result_digest: resultDigest, evidence: [] }), signal: AbortSignal.timeout(10000),
+  });
+  const body = await response.json();
+  if (!response.ok || body.completed !== true) throw Error("broker completion receipt unavailable");
+  const receipt = await verifyBrokerJws(body.receipt_jws, env.SI_BROKER_PUBLIC_KEY_ED25519_B64);
+  if (receipt.typ !== "si-execution-receipt" || receipt.task_id !== authorization.grant.task_id ||
+      receipt.action_digest !== authorization.actionDigest || receipt.result_digest !== resultDigest ||
+      receipt.status !== status) throw Error("broker completion receipt mismatch");
+  return body.receipt_jws;
+}
+
 const validTarget = (s) => {
   if (typeof s !== 'string' || s.length > 1024) throw Error('invalid target');
   const u = new URL(s);
@@ -18,37 +121,57 @@ const validTarget = (s) => {
 };
 
 export async function enqueue(env, args) {
-  if (!env.AGENTZ_DB) throw Error('D1 not configured');
+  if (!env.AGENTZ_DB) throw Error("D1 not configured");
   const target = validTarget(args?.target);
-  const priority = Number.isInteger(args?.priority) ? args.priority : 50;
-  if (priority < 0 || priority > 100) throw Error('priority out of range');
-  const key = args?.idempotency_key;
-  if (key !== undefined && (typeof key !== 'string' || !/^[A-Za-z0-9:_-]{8,128}$/.test(key))) {
-    throw Error('invalid idempotency key');
+  const ownerJws = args?.owner_envelope_jws;
+  const delegationJws = args?.delegation_jws;
+  const attestationJws = args?.agent_attestation_jws;
+  if (![ownerJws, delegationJws, attestationJws].every(x => typeof x === "string" && x.length > 20)) {
+    throw Error("owner task grant, standing delegation, and AgentZ attestation JWS are required");
   }
+  const envelope = decodeJwsPayload(ownerJws);
+  const delegation = decodeJwsPayload(delegationJws);
+  const taskId = envelope.task_id;
+  const taskGuard = envelope.replay_guard || {};
+  if (envelope.schema_version !== "2.0.0" || typeof taskId !== "string" ||
+      !/^[A-Za-z0-9:_-]{8,128}$/.test(taskId) || taskGuard.single_use !== true ||
+      typeof taskGuard.jti !== "string" || typeof (taskGuard.nonce || taskGuard.idempotency_key) !== "string" ||
+      typeof envelope.delegation_jti !== "string" || envelope.delegation_jti !== delegation.jti ||
+      envelope.executing_agent?.subject !== env.AGENTZ_AGENT_SUBJECT ||
+      envelope.executing_agent?.audience !== env.AGENTZ_AGENT_AUDIENCE ||
+      !Array.isArray(envelope.permitted_actions) ||
+      !envelope.permitted_actions.some(a => a?.operation === BROKER_OPERATION && a?.target === BROKER_TARGET && a?.mode === BROKER_MODE) ||
+      !Array.isArray(delegation.scope) ||
+      !delegation.scope.includes(BROKER_OPERATION + "|" + BROKER_TARGET + "|" + BROKER_MODE) ||
+      delegation.delegate?.subject !== envelope.executing_agent.subject) {
+    throw Error("signed task grant does not describe the bounded public probe");
+  }
+  const requestPayload = { url: target };
+  const expectedUrl = "https://github.com/undone0603/authichain-unified";
+  if (!target.startsWith(expectedUrl)) throw Error("target outside bounded repository");
+  const priority = Number.isInteger(args?.priority) ? args.priority : 50;
+  if (priority < 0 || priority > 100) throw Error("priority out of range");
+  const key = args?.idempotency_key ?? taskId;
+  if (typeof key !== "string" || !/^[A-Za-z0-9:_-]{8,128}$/.test(key)) throw Error("invalid idempotency key");
   const maxAttempts = args?.max_attempts === undefined ? RETRY_LIMIT : args.max_attempts;
-  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10) throw Error('max_attempts out of range');
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10) throw Error("max_attempts out of range");
   const expiresIn = args?.expires_in_minutes;
   if (expiresIn !== undefined && (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > MAX_EXPIRY_MINUTES)) {
-    throw Error('expires_in_minutes out of range');
+    throw Error("expires_in_minutes out of range");
   }
   const expiresAt = expiresIn === undefined ? null : utcSql((args?.now ?? Date.now()) + expiresIn * 60000);
-  const id = crypto.randomUUID();
-  const cols = "INSERT INTO agentz_tasks(id,kind,target,priority,idempotency_key,max_attempts,expires_at) VALUES (?,'public_probe',?,?,?,?,?)";
-  const sql = key === undefined
-    ? cols
-    : cols + " ON CONFLICT(kind,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING";
-  await env.AGENTZ_DB.prepare(sql).bind(id, target, priority, key ?? null, maxAttempts, expiresAt).run();
-  if (key !== undefined) {
-    const existing = await env.AGENTZ_DB.prepare(
-      "SELECT id,target,priority,status FROM agentz_tasks WHERE kind='public_probe' AND idempotency_key=?"
-    ).bind(key).first();
-    if (!existing || existing.target !== target || existing.priority !== priority) {
-      throw Error('idempotency key reused for different operation');
-    }
-    return { id: existing.id, target, priority, status: existing.status, deduplicated: existing.id !== id };
-  }
-  return { id, target, priority, status: 'pending', deduplicated: false };
+  await env.AGENTZ_DB.prepare(
+    "INSERT OR IGNORE INTO agentz_tasks(id,kind,target,priority,idempotency_key,max_attempts,expires_at,owner_envelope_jws,delegation_jws,agent_attestation_jws,task_grant_jti,task_grant_nonce,delegation_jti,request_payload_json) VALUES (?,'public_probe',?,?,?,?,?,?,?,?,?,?,?,?)"
+  ).bind(taskId, target, priority, key, maxAttempts, expiresAt, ownerJws, delegationJws,
+    attestationJws, taskGuard.jti, taskGuard.nonce || taskGuard.idempotency_key,
+    delegation.jti, JSON.stringify(requestPayload)).run();
+  const existing = await env.AGENTZ_DB.prepare(
+    "SELECT id,target,priority,status,task_grant_jti,delegation_jti FROM agentz_tasks WHERE id=?"
+  ).bind(taskId).first();
+  if (!existing || existing.target !== target || existing.task_grant_jti !== taskGuard.jti ||
+      existing.delegation_jti !== delegation.jti) throw Error("task ID reused for different authorization");
+  return { id: existing.id, target, priority, status: existing.status, authenticated: true,
+    deduplicated: existing.status !== "pending" };
 }
 
 export async function recent(env, args) {
