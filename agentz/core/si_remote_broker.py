@@ -232,6 +232,7 @@ class RemoteSIExecutionBroker:
             expected = {
                 "protocol_version": "1", "request_id": request_id, "task_id": task_id,
                 "operation": operation, "target": target, "mode": mode,
+                "agent_subject": actor["subject"], "policy_version": "si-remote-policy-v1",
                 "action_digest": action_digest, "decision": "ALLOW",
             }
             if any(remote_decision.get(k) != v for k, v in expected.items()):
