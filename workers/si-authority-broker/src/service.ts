@@ -63,7 +63,9 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
   const task=req.task_envelope;
   if(!isObject(task)) throw new BrokerDenied("task envelope missing");
   schema(task);
-  if(parseTime(task.issued_at)>now||parseTime(task.expires_at)<=now) throw new BrokerDenied("task envelope not currently valid");
+  if(parseTime(task.issued_at)>now||parseTime(task.expires_at)<=now||
+    parseTime(task.expires_at)-parseTime(task.issued_at)>24*60*60*1000)
+    throw new BrokerDenied("task envelope is expired, future-dated, or exceeds the 24-hour authority window");
   const agentPin={subject:cfg.agentSubject,issuer:cfg.agentIssuer,audience:cfg.audience,key_id:cfg.agentKeyId};
   if(!identity(req.agent_identity,agentPin)||!identity(task.executing_agent,agentPin))
     throw new BrokerDenied("AgentZ identity is not the pinned execution principal");
@@ -160,7 +162,7 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
   for(const item of chain) {
     if(!isObject(item)||!identity(item.delegator,expected as {subject:string;issuer:string;audience:string;key_id:string})||
       !isObject(item.delegate)||!Array.isArray(item.scope)||!item.scope.includes(scope)||
-      parseTime(item.expires_at)<=now||typeof item.jti!=="string"||item.jti.length<8||item.jti.length>128)
+      parseTime(item.expires_at)<=now||parseTime(item.expires_at)>parseTime(task.expires_at)||typeof item.jti!=="string"||item.jti.length<8||item.jti.length>128)
       throw new BrokerDenied("delegation expired, discontinuous, or outside exact scope");
     revoked.push(item.jti); expected=item.delegate;
   }
@@ -199,7 +201,7 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   if(req.protocol_version!==PROTOCOL_VERSION||req.audience!=="authichain-si-broker")
     throw new BrokerDenied("dispatch consume protocol or audience mismatch");
   const issued=parseTime(req.issued_at),expires=parseTime(req.expires_at);
-  if(issued>now+30000||expires<=now||expires-issued>60000)
+  if(issued>now+30000||expires<=now||expires<=issued||expires-issued>60000)
     throw new BrokerDenied("dispatch consume request expired or outside time window");
   const agentPin={subject:cfg.agentSubject,issuer:cfg.agentIssuer,audience:cfg.audience,key_id:cfg.agentKeyId};
   if(!identity(req.agent_identity,agentPin)||!isObject(req.decision))
@@ -218,7 +220,8 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   if(decision.protocol_version!==PROTOCOL_VERSION||decision.decision!=="ALLOW"||
     typeof decision.dispatch_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(decision.dispatch_id)||
     parseTime(decision.expires_at)<=now||parseTime(decision.expires_at)>expires||
-    parseTime(decision.evaluated_at)>now+30000||typeof decision.receipt_id!=="string"||!decision.receipt_id||
+    parseTime(decision.evaluated_at)<now-60000||parseTime(decision.evaluated_at)>now+30000||
+    parseTime(decision.expires_at)-parseTime(decision.evaluated_at)>30000||typeof decision.receipt_id!=="string"||!decision.receipt_id||
     typeof decision.request_id!=="string"||typeof decision.task_id!=="string"||
     typeof decision.delegation_jti!=="string"||typeof decision.operation!=="string"||
     typeof decision.target!=="string"||typeof decision.mode!=="string"||
