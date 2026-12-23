@@ -91,7 +91,7 @@ def make_broker(tmp_path):
         "agentz",
         principal_trusted=lambda value: True,
         delegation_active=lambda value: True,
-        approval_valid=lambda reference, task: False,
+        approval_valid=lambda reference, task: reference == task.get("human_approval", {}).get("approval_reference"),
         appraisal_valid=lambda task, operation, target, mode, digest: True,
     )
     broker = ExecutionBroker(
