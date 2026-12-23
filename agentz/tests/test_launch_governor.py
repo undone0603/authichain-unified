@@ -387,6 +387,37 @@ class TestSpecialists:
 
 
 class TestGovernor:
+    def test_signed_autonomy_envelopes_load_from_environment(self, monkeypatch):
+        cycle = {"task_id": "cycle-standing"}
+        tasks = {"launch_observe": {"task_id": "observe-standing"}}
+        evidence = [{"evidence_id": "source-1"}]
+        monkeypatch.setenv("SI_CYCLE_ENVELOPE_JSON", json.dumps(cycle))
+        monkeypatch.setenv("SI_TASK_ENVELOPES_JSON", json.dumps(tasks))
+        monkeypatch.setenv("SI_EVIDENCE_INVENTORY_JSON", json.dumps(evidence))
+        monkeypatch.setenv("SI_OBJECTIVE", "read-only observation")
+        governor = LaunchGovernor(mode=Mode.AUTO)
+        assert governor.si_cycle_envelope == cycle
+        assert governor.si_task_envelopes == tasks
+        assert governor.si_evidence_inventory == evidence
+        assert governor.si_objective == "read-only observation"
+        assert governor.si_envelope_load_error is None
+
+    def test_invalid_autonomy_envelope_json_fails_closed(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("SI_TASK_ENVELOPES_JSON", "{not-json")
+        governor = LaunchGovernor(mode=Mode.AUTO, audit_log_path=tmp_path / "audit.jsonl")
+        cycle = governor.run_cycle(verbose=False)
+        assert cycle.veto_exercised is True
+        assert "invalid SI autonomy configuration" in cycle.veto_reason
+        assert cycle.actions_executed == []
+
+    def test_repository_evidence_inventory_contains_hashed_source_state(self):
+        governor = LaunchGovernor(mode=Mode.DRY_RUN)
+        records = governor._build_repository_evidence_inventory()
+        assert records
+        assert all(r["evidence_class"] == "repository_source_state" for r in records)
+        assert all(r["evidence_type"] == "source_record" for r in records)
+        assert all(r["sha256"].startswith("sha256:") and len(r["sha256"]) == 71 for r in records)
+
     def test_dry_run_cycle_completes(self):
         """A dry-run cycle should complete without errors and not execute anything."""
         with tempfile.TemporaryDirectory() as tmp:
