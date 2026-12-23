@@ -215,3 +215,16 @@ Do not use “Donald Trump,” “Trump,” presidential seals, White House mark
 
 ---
 **Document status:** Draft proposal. No SI system has been tested or independently reproduced by publication of this document alone.
+
+
+## 17. Initial protocol evidence implementation
+
+The repository implementation candidate is in `benchmarks/si-rb/`:
+- `protocol-capture.mjs`: raw-body MCP 2026-07-28 discovery/tools-list and A2A 1.0 Agent Card/SendMessage capture, with HTTP status, normalized/redacted headers, timing, request IDs, and SHA-256 digests.
+- Per-tool complete-definition and input-schema SHA-256 fingerprints using the explicitly versioned `authichain-json-canonical-v1` canonicalization profile (not claimed to be RFC 8785).
+- `verify-evidence.mjs`: checks manifest and artifact hashes/lengths and rejects unsafe paths.
+- `protocol-capture.test.mjs`: local HTTP fixtures for MCP schema hashing, A2A task execution, raw-body preservation, and manifest verification.
+- `PROTOCOL_EVIDENCE_AND_INDEPENDENT_REPRODUCTION.md`: operator instructions and review gates.
+- `.github/ISSUE_TEMPLATE/si-rb-independent-reproduction.yml`: voluntary external evidence intake.
+
+**Status:** implementation in source. Regression tests are authored but not yet reported as executed; no live production protocol capture or external independent reproduction is claimed. A2A execution is one anonymous, request-local SendMessage demonstration, not authenticated identity or durable task lifecycle. The local smoke-control PASS is not a SuperIntelligence result.
