@@ -1,0 +1,19 @@
+name: AHA-1 offline conformance
+on:
+  pull_request:
+    paths:
+      - "protocol/aha-1/**"
+      - ".github/workflows/aha-1-conformance.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  node-conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run AHA-1 offline conformance tests
+        run: node --test protocol/aha-1/index.test.mjs
