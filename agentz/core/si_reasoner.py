@@ -328,9 +328,13 @@ class SIExecutionAdapter:
         request_digest: str | None = None,
         completed_step_receipts: list[dict[str, Any]] | None = None,
         appraisal_evidence: list[dict[str, Any]] | None = None,
+        owner_envelope_jws: str | None = None,
+        agent_attestation_jws: str | None = None,
+        approval_jws: str | None = None,
+        appraisal_jws: str | None = None,
     ):
-        if plan.gate_status == "HOLD":
-            raise ReasoningPlanError("HOLD plan cannot be executed")
+        if plan.gate_status != "READY_FOR_AUTHICHAIN_APPRAISAL":
+            raise ReasoningPlanError("only structurally ready SI plans may be dispatched; HOLD/INDETERMINATE plans cannot execute")
         expected_digest = "sha256:" + hashlib.sha256(_canonical(_plan_payload(plan))).hexdigest()
         if plan.plan_digest != expected_digest:
             raise ReasoningPlanError("reasoning plan digest mismatch; plan was modified")
@@ -347,8 +351,16 @@ class SIExecutionAdapter:
             step["mode"] in {"write", "execute"}
             or step["risk_level"] in {"high", "critical"}
             or payment_action
+            or bool(step["depends_on"])
+            or any(req.get("independent_source_required") for req in step["evidence_requirements"])
         )
-        if requires_appraisal:
+        remote_broker = callable(getattr(self.broker, "execute_signed", None))
+        if requires_appraisal and remote_broker:
+            if not appraisal_jws:
+                raise ReasoningPlanError(
+                    "consequential step requires a signed AuthiChain appraisal JWT"
+                )
+        elif requires_appraisal:
             if self.appraisal_verifier is None:
                 raise ReasoningPlanError(
                     "consequential step lacks an authoritative AuthiChain appraisal verifier"
@@ -362,22 +374,28 @@ class SIExecutionAdapter:
                     "consequential step lacks a valid independent AuthiChain appraisal"
                 )
         receipts = completed_step_receipts or []
-        missing_dependencies = []
-        for dependency in step["depends_on"]:
-            if self.dependency_verifier is None:
-                missing_dependencies.append(dependency)
-                continue
-            try:
-                verified = self.dependency_verifier(dependency, receipts) is True
-            except Exception:
-                verified = False
-            if not verified:
-                missing_dependencies.append(dependency)
-        if missing_dependencies:
-            raise ReasoningPlanError(
-                "step dependencies lack independently verified completion receipts: "
-                + ", ".join(sorted(missing_dependencies))
-            )
+        if remote_broker:
+            # Dependency completion is checked by the signed AuthiChain appraisal
+            # at the broker, never by an AgentZ-local boolean callback.
+            if step["depends_on"] and not appraisal_jws:
+                raise ReasoningPlanError("dependent step requires signed AuthiChain appraisal")
+        else:
+            missing_dependencies = []
+            for dependency in step["depends_on"]:
+                if self.dependency_verifier is None:
+                    missing_dependencies.append(dependency)
+                    continue
+                try:
+                    verified = self.dependency_verifier(dependency, receipts) is True
+                except Exception:
+                    verified = False
+                if not verified:
+                    missing_dependencies.append(dependency)
+            if missing_dependencies:
+                raise ReasoningPlanError(
+                    "step dependencies lack independently verified completion receipts: "
+                    + ", ".join(sorted(missing_dependencies))
+                )
         permitted = [
             item
             for item in envelope.get("permitted_actions", [])
@@ -417,6 +435,29 @@ class SIExecutionAdapter:
                 "authority": "none",
             }
         )
+        if remote_broker:
+            if not owner_envelope_jws or not agent_attestation_jws:
+                raise ReasoningPlanError(
+                    "remote SI broker requires owner-signed task envelope and agent attestation"
+                )
+            return self.broker.execute_signed(
+                envelope,
+                owner_envelope_jws=owner_envelope_jws,
+                agent_attestation_jws=agent_attestation_jws,
+                operation=step["operation"],
+                target=step["target"],
+                mode=step["mode"],
+                actor=self.actor,
+                action=dispatch_action,
+                request_payload=canonical_payload if requires_request_digest else request_payload,
+                plan_digest=plan.plan_digest,
+                risk_level=step["risk_level"],
+                dependency_step_ids=list(step["depends_on"]),
+                approval_jws=approval_jws,
+                appraisal_jws=appraisal_jws,
+                evidence=receipt_evidence,
+                estimated_cost_usd=estimated_cost_usd,
+            )
         return self.broker.execute(
             envelope,
             operation=step["operation"],
