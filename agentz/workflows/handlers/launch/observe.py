@@ -48,7 +48,7 @@ def run(ctx: ExecutionContext) -> str:
         try:
             from agentz.core.health import run_diagnostics
             import asyncio
-            diagnostics = asyncio.run(run_diagnostics())
+            diagnostics = asyncio.run(run_diagnostics(local_only=True))
             llm_status = diagnostics.get("llm", {}).get("status", "unknown")
             sb_status = diagnostics.get("supabase", {}).get("status", "unknown")
             findings.append(f"LLM: {llm_status}, Supabase: {sb_status}")
