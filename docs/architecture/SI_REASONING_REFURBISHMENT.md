@@ -61,25 +61,26 @@ The Governor's `orchestrate` mode is reserved for zero-spend internal coordinati
 
 ## Production activation status
 
-**The runtime is wired in source but not active in production.**
+**The runtime is wired in source but not active in production—and the current Python broker is in-process, not an independent authority.** The AgentZ container must not receive a Supabase service-role key: that would let AgentZ write directly to replay, revocation, and receipt tables and bypass the in-process policy layer. The production design must move the service-role key and authoritative policy/replay/receipt writes into a separate AuthiChain-controlled broker service, with AgentZ using a remote broker client.
 
 Read-only inspection of the connected AuthiChain Supabase project found the existing `agent_action_receipts` table, but not the required `si_task_nonces` and `si_delegation_revocations` tables. Migration `supabase/migrations/20261222143000_si_authority_runtime.sql` exists in source and has not been applied.
 
 Read-only inspection of the deployed `authichain-agentz` Worker settings exposed `AGENT_SECRET` and `SUPABASE_URL`; it did not expose the Supabase service-role key, SI owner trust-root bindings, appraisal trust-root bindings, `AGENTZ_KEY_DIR`, or the signed standing envelope bundle. The runtime factory therefore cannot initialize in the deployed container and must fail closed.
 
-The code pins the previously verified owner Ed25519 fingerprint:
+The current reference runtime expects a service-role key in-process; this is a development/reference composition only and must not be provisioned as production authority. The code pins the previously verified owner Ed25519 fingerprint:
 `SHA256:EtU+0KFzTQ9hL1Sty5tsVcNAFm3I58x5yPquQrlPjHg`.
 The runtime accepts an owner public key only if a raw, SPKI, or OpenSSH Ed25519 encoding matches this pin and the configured owner DID/key ID. The owner private key remains local and DPAPI-protected.
 
 Still required:
-1. Apply the SI authority migration to the correct Supabase project and independently verify service-role-only ACLs, unique replay behavior, and append-only revocation behavior.
-2. Provision the owner public key, issuer, subject, and key ID in protected configuration; never upload the owner private key.
-3. Provision the published AgentZ private key read-only at `AGENTZ_KEY_DIR` and verify possession against the published DID.
-4. Provision a separate, independently controlled AuthiChain appraisal key/service. AVA is not currently established as a deployed independent appraiser.
-5. Supply owner-signed cycle and child standing envelopes with the narrow zero-spend read-only scope. These are not currently configured.
-6. Review and classify additional workflows one at a time. External, payment, and mutation workflows remain outside standing autonomy.
-7. Migrate or disable direct API side-effect routes that are not part of the workflow runner; they remain a separate system-wide conformance gap.
-8. Run exact-head tests, local model health checks, broker integration tests, and independent read-only execution acceptance.
+1. Implement a separate AuthiChain-controlled broker service and replace the in-process broker with a remote broker client. Keep the Supabase service-role key outside AgentZ.
+2. Review and apply the SI authority migration from the broker service; independently verify service-role-only ACLs, unique replay behavior, and append-only revocation behavior.
+3. Provision the owner public key, issuer, subject, and key ID in protected broker configuration; never upload the owner private key.
+4. Provision the published AgentZ private key read-only at `AGENTZ_KEY_DIR` and verify possession against the published DID.
+5. Provision a separate, independently controlled AuthiChain appraisal key/service. AVA is not currently established as a deployed independent appraiser.
+6. Supply owner-signed cycle and child standing envelopes with the narrow zero-spend read-only scope. These are not currently configured.
+7. Review and classify additional workflows one at a time. External, payment, and mutation workflows remain outside standing autonomy.
+8. Migrate or disable direct API side-effect routes that are not part of the workflow runner; they remain a separate system-wide conformance gap.
+9. Run exact-head tests, local model health checks, broker integration tests, and independent read-only execution acceptance.
 
 ## Evidence limitations
 
