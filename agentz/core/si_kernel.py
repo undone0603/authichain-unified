@@ -320,6 +320,18 @@ class ExecutionBroker:
         error_type = None
         status = "denied"
         if decision.allowed:
+            intent_receipt = None
+            # The production Supabase sink opts into write-ahead evidence. If
+            # the intent cannot be durably sealed, the action is never invoked.
+            if getattr(self.audit, "supports_write_ahead", False):
+                intent_receipt = EvidenceReceipt(
+                    str(uuid.uuid4()), decision.task_id, decision.decision_id,
+                    str(envelope["requesting_principal"]["subject"]),
+                    str(envelope["executing_agent"]["subject"]), operation, target,
+                    decision.action_digest, "dispatching", started, started,
+                    evidence=list(evidence or []),
+                )
+                self.audit.append(intent_receipt)
             try:
                 result = action()
                 # A handler returning an explicit failed/blocked outcome did
@@ -334,13 +346,20 @@ class ExecutionBroker:
                 raise
             finally:
                 finished = datetime.now(timezone.utc).isoformat()
+                receipt_evidence = list(evidence or [])
+                if intent_receipt is not None:
+                    receipt_evidence.append({
+                        "kind": "si_dispatch_intent_receipt",
+                        "receipt_id": intent_receipt.receipt_id,
+                        "receipt_digest": intent_receipt.receipt_digest,
+                    })
                 receipt = EvidenceReceipt(
                     str(uuid.uuid4()), decision.task_id, decision.decision_id,
                     str(envelope["requesting_principal"]["subject"]),
                     str(envelope["executing_agent"]["subject"]), operation, target,
                     decision.action_digest, status, started, finished,
                     sha256_digest(result) if result is not None else None, error_type,
-                    evidence or [],
+                    receipt_evidence,
                 )
                 self.audit.append(receipt)
         else:
