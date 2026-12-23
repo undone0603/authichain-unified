@@ -10,7 +10,7 @@ The migration is present in source but **has not been applied**. Do not enable l
 
 ## Required bindings for the eventual split runtime
 
-The current in-process reference runtime expects these values, but the production split must keep broker-only trust roots and service credentials outside AgentZ. The AgentZ container should receive only its published identity key, signed standing envelopes, bounded objective/evidence inputs, and a remote broker URL/public verification key once that client exists. The following table defines the intended placement:
+The current in-process reference runtime expects these values, but its factory refuses production initialization by default; only tests may opt in. The production split must keep broker-only trust roots and service credentials outside AgentZ. The AgentZ container should receive only its published identity key, signed standing envelopes, bounded objective/evidence inputs, and a remote broker URL/public verification key once that client exists. The following table defines the intended placement:
 
 | Binding | Where it belongs | Purpose | Secret/public |
 |---|---|---|
