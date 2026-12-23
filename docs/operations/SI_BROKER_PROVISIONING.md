@@ -81,7 +81,7 @@ The appraiser public key must be cryptographically distinct from the owner and A
 10. Run local model health, SI dry-run, negative authorization tests, and one controlled read-only broker execution.
 11. Independently verify the broker decision, durable replay row, hash-chained receipt, one-use dispatch redemption, and exact action result before enabling more workflows.
 
-No migration, secret provisioning, Worker deployment, merge, or live execution is performed by this document. The remote broker Worker and AgentZ client source exist but are not deployed or provisioned. The canonical workflow runner is integrated in source; all 19 direct side-effect routes remain HTTP 503/HOLD.
+No migration, secret provisioning, Worker deployment, merge, or live execution is performed by this document. The remote broker Worker and AgentZ client source exist but are not deployed or provisioned. The canonical workflow runner is integrated in source; all 19 original direct side-effect routes plus TinyFish-backed /agentz/research remain HTTP 503/HOLD (20 routes total).
 
 ## Direct API routes still outside this broker path
 
