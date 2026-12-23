@@ -29,6 +29,8 @@ export interface Env {
   SI_TASK_ENVELOPES_JSON?: string;
   SI_EVIDENCE_INVENTORY_JSON?: string;
   SI_OBJECTIVE?: string;
+  SI_AUDIENCE?: string;
+  SI_REASONING_PLAN_JSON?: string;
 }
 
 export class AgentZContainer extends Container<Env> {
