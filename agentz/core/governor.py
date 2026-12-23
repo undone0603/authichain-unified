@@ -736,12 +736,12 @@ class LaunchGovernor:
 
     def generate_llm_plan(self, fleet_state: FleetState, goal: str) -> ArchitectPlan:
         """
-        Ask the LLM to produce a prioritized action plan given the fleet
-        state and goal. Falls back to specialist recommendations if the
-        LLM is unavailable.
+        Legacy advisory planner retained for compatibility only.
 
-        Absorbed from the Architect's generate_plan method so the Governor
-        can use LLM intelligence for action planning.
+        This method is not called by the Governor cycle and its output is
+        never an executable action source. All action candidates must now
+        come from SIReasoner and pass the evidence, registry, envelope,
+        appraisal, and broker gates.
         """
         system_prompt = (
             "You are the Launch Governor, the top-level meta-agent for the "
