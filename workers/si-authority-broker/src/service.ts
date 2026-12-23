@@ -200,7 +200,7 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   const [agentKey,brokerPublic,brokerPrivate]=await Promise.all([
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.brokerPublicKey),
     importEd25519Private(cfg.brokerPrivateKey)]);
-  if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
+  if(ed25519DidKey(cfg.agentPublicKey)!==cfg.agentKeyId||ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
     !await verifyEd25519(brokerPublic,{domain_separator:"authichain-si-broker-key-pair-check/1"},
       await signEd25519(brokerPrivate,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
     throw new BrokerDenied("broker signing key does not match pinned public key",503);
