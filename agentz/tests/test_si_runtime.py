@@ -11,6 +11,7 @@ from agentz.core.si_kernel import canonical_json
 from agentz.core.si_runtime import (
     SIProductionRuntimeUnavailable,
     SupabaseReplayStore,
+    SupabaseAuditRecorder,
     _verify_ed25519,
     owner_signable_envelope,
     sign_task_envelope,
@@ -132,3 +133,35 @@ def test_independent_appraisal_payload_is_domain_separated_and_signed():
     altered = dict(appraisal)
     altered["target"] = "workflow:other"
     assert not _verify_ed25519(public, appraisal_signable_payload(altered), signature)
+
+
+def test_supabase_audit_recorder_raises_on_invalid_existing_chain():
+    from agentz.core.si_kernel import EvidenceReceipt
+
+    class FakeResponse:
+        data = [{"error": "receipt hash mismatch"}]
+
+    class FakeRPC:
+        def execute(self):
+            return FakeResponse()
+
+    class FakeClient:
+        def rpc(self, name):
+            assert name == "verify_agent_action_receipts"
+            return FakeRPC()
+
+    receipt = EvidenceReceipt(
+        receipt_id="receipt-test-0001",
+        task_id="task-test-0001",
+        decision_id="decision-test-0001",
+        principal="owner",
+        agent="agentz",
+        operation="read",
+        target="dataset:test",
+        action_digest="sha256:" + "a" * 64,
+        status="executed",
+        started_at=datetime.now(timezone.utc).isoformat(),
+        finished_at=datetime.now(timezone.utc).isoformat(),
+    )
+    with pytest.raises(SIProductionRuntimeUnavailable, match="receipt sink unavailable"):
+        SupabaseAuditRecorder(FakeClient()).append(receipt)
