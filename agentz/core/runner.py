@@ -66,6 +66,10 @@ class RunResult:
     error: Optional[str] = None
     token_usage: dict[str, int] = field(default_factory=dict)
     cost_usd: float = 0.0
+    si_receipt_id: str | None = None
+    si_receipt_digest: str | None = None
+    si_plan_digest: str | None = None
+    si_step_id: str | None = None
 
 
 def load_registry(path: Path = REGISTRY_PATH) -> dict[str, Workflow]:
