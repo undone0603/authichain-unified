@@ -39,5 +39,9 @@
     "action_digest covers exactly action_digest_fields",
     "request_digest covers canonical request_payload",
     "one dispatch request JTI is consumed once"
-  ]
+  ],
+  "expected_digests": {
+    "request_digest": "sha256:56c84cf9745338f30881e167e4b48a48e9ef6ce3545a77accbf907d963ff638e",
+    "action_digest": "sha256:042b7fc0943d109f330f04c317f0a2415626f920c352926fae9f6270c10f2d19"
+  }
 }
