@@ -172,7 +172,7 @@ const HTML_SECURITY_HEADERS: Record<string, string> = {
 const BRANDS = {
   authichain: {
     name: 'AuthiChain',
-    tagline: 'The authentic agentic economy',
+    tagline: 'Trust infrastructure for the autonomous software economy',
     primary: '#4F46E5',
     primaryDim: '#4F46E5',
     secondary: '#7C3AED',
@@ -198,15 +198,15 @@ const FONTS_LINK = ESTATE_FONTS_LINK;
 // structured-data blocks (Organization, WebSite, FAQPage).
 const SEO = {
   description:
-    'AuthiChain: QRON Starter Pack $29 on Stripe, Living QR generation, and x402 pay-per-call for agents. EU DPP Readiness is $299 when you need the battery passport path.',
+    'AuthiChain is trust and economic coordination infrastructure for autonomous software: verifiable identity, authorization, evidence, interoperability, execution accountability, and machine-to-machine commerce.',
   keywords:
-    'authentic agentic economy, agentic economy, product authentication, digital product passport, EU DPP, x402, MCP, blockchain verification, Living QR, QRON, GovChain, StrainChain, Starter Pack',
-  ogTitle: 'AuthiChain — The authentic agentic economy',
+    'autonomous software trust, agent trust infrastructure, economic coordination, autonomous economy, MCP, A2A, verifiable identity, authorization, evidence verification, machine-to-machine commerce, x402, digital product passport',
+  ogTitle: 'AuthiChain — Trust infrastructure for the autonomous software economy',
   ogDescription:
-    'Start with QRON Starter at $29. Signed seals, MCP tools, x402 at $0.05 USDC. EU DPP Readiness is $299 on live Stripe checkout when you need it.',
-  twitterTitle: 'AuthiChain — The authentic agentic economy',
+    'Discover, authorize, execute, verify, and settle across autonomous software using independently verifiable interactions.',
+  twitterTitle: 'AuthiChain — Trust infrastructure for the autonomous software economy',
   twitterDescription:
-    'Starter Pack $29. Issue → Bind → Verify. x402 for agents. EU DPP Readiness $299 when you need the passport path.',
+    'Verifiable identity, authorization, evidence, interoperability, execution accountability, and machine-to-machine commerce.',
   ogImage: 'https://authichain.com/og-image.png',
   themeColor: '#4F46E5',
   faqs: [
@@ -2587,9 +2587,9 @@ const HTML = `<!DOCTYPE html>
   )}
   <main id="main">
   ${estateHero({
-    eyebrow: "The authentic agentic economy",
-    title: "Make product identity scannable. Make claims verifiable.",
-    lede: "Create 100 scannable QR experiences with the $29 one-time Starter Pack. Explore the open verifier for signed-record checks; use the $299 EU DPP Workspace when you need a readiness workflow.",
+    eyebrow: "Trust infrastructure for the autonomous software economy",
+    title: "Autonomous software needs verifiable trust.",
+    lede: "AuthiChain connects autonomous agents and organizations through verifiable identity, explicit authorization, evidence-backed execution, interoperability, and accountable economic interactions. Discover. Authorize. Execute. Verify. Settle.",
     lead: {
       href: planPaymentLink("starter") ?? "#hero",
       label: "Buy a QRON Starter Pack — $29",
