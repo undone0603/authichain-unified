@@ -200,6 +200,10 @@ class SupabaseReplayStore(ReplayStore):
 class SupabaseAuditRecorder(AuditRecorder):
     """Append to AuthiChain's DB-sealed, hash-chained agent_action_receipts."""
 
+    # ExecutionBroker writes a sealed dispatch-intent receipt before invoking
+    # any side effect, then appends a separate outcome receipt afterward.
+    supports_write_ahead = True
+
     def __init__(self, client: Any):
         self.client = client
 
