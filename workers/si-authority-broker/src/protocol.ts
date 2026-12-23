@@ -29,22 +29,81 @@ export class BrokerDenied extends Error {
     super(reason); this.name = "BrokerDenied";
   }
 }
-export function canonicalJson(value: unknown): string {
-  const visit = (v: unknown): unknown => {
-    if (v === null || typeof v === "string" || typeof v === "boolean") return v;
-    if (typeof v === "number") { if (!Number.isFinite(v)) throw new Error("non-finite number"); return v; }
-    if (Array.isArray(v)) return v.map(visit);
-    if (typeof v === "object") {
-      const obj = v as Record<string, unknown>, out: Record<string, unknown> = {};
-      for (const key of Object.keys(obj).sort()) {
-        if (obj[key] === undefined) throw new Error("undefined is not canonical JSON");
-        out[key] = visit(obj[key]);
+const numericLexemes = new WeakMap<object, Map<string,string>>();
+function copyNumericLexemes(from:object,to:object):void {
+  const fields=numericLexemes.get(from);
+  if(fields) numericLexemes.set(to,new Map(fields));
+}
+export function parseJsonPreservingNumbers(source:string):unknown {
+  let i=0;
+  const ws=()=>{while(i<source.length&&/\s/.test(source[i]))i++;};
+  const string=():string=>{
+    const begin=i++;
+    while(i<source.length) {
+      const ch=source[i++];
+      if(ch==='"') return JSON.parse(source.slice(begin,i));
+      if(ch==="\\") i++;
+    }
+    throw new Error("unterminated JSON string");
+  };
+  const value=(parent?:object,key?:string):unknown=>{
+    ws(); const ch=source[i];
+    if(ch==="{") {
+      i++; const obj:Record<string,unknown>={}; numericLexemes.set(obj,new Map()); ws();
+      if(source[i]==="}") {i++;return obj;}
+      while(i<source.length) {
+        ws(); if(source[i]!=='"') throw new Error("invalid JSON object key");
+        const k=string(); ws(); if(source[i++]!==":") throw new Error("missing JSON colon");
+        obj[k]=value(obj,k); ws();
+        if(source[i]==="}") {i++;return obj;}
+        if(source[i++]!==",") throw new Error("invalid JSON object separator");
       }
-      return out;
+      throw new Error("unterminated JSON object");
+    }
+    if(ch==="[") {
+      i++; const arr:unknown[]=[]; numericLexemes.set(arr,new Map()); ws();
+      if(source[i]==="]") {i++;return arr;}
+      while(i<source.length) {
+        const k=String(arr.length); arr.push(value(arr,k)); ws();
+        if(source[i]==="]") {i++;return arr;}
+        if(source[i++]!==",") throw new Error("invalid JSON array separator");
+      }
+      throw new Error("unterminated JSON array");
+    }
+    if(ch==='"') return string();
+    for(const [token,result] of [["true",true],["false",false],["null",null]] as const) {
+      if(source.slice(i,i+token.length)===token) {i+=token.length;return result;}
+    }
+    const match=source.slice(i).match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/);
+    if(match) {
+      i+=match[0].length;
+      const n=Number(match[0]); if(!Number.isFinite(n)) throw new Error("non-finite JSON number");
+      if(parent&&key!==undefined) numericLexemes.get(parent)?.set(key,match[0]);
+      return n;
+    }
+    throw new Error("invalid JSON value");
+  };
+  const result=value(); ws();
+  if(i!==source.length) throw new Error("trailing JSON data");
+  return result;
+}
+export function canonicalJson(value:unknown):string {
+  const emit=(v:unknown,parent?:object,key?:string):string=>{
+    if(v===null) return "null";
+    if(typeof v==="string"||typeof v==="boolean") return JSON.stringify(v);
+    if(typeof v==="number") {
+      if(!Number.isFinite(v)) throw new Error("non-finite number");
+      const raw=parent&&key!==undefined?numericLexemes.get(parent)?.get(key):undefined;
+      return raw??JSON.stringify(v);
+    }
+    if(Array.isArray(v)) return "["+v.map((x,i)=>emit(x,v,String(i))).join(",")+"]";
+    if(typeof v==="object") {
+      const obj=v as Record<string,unknown>;
+      return "{"+Object.keys(obj).sort().map(k=>JSON.stringify(k)+":"+emit(obj[k],obj,k)).join(",")+"}";
     }
     throw new Error("unsupported canonical JSON value");
   };
-  return JSON.stringify(visit(value));
+  return emit(value);
 }
 export async function sha256(value: string): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
@@ -92,15 +151,15 @@ export function parseTime(v: unknown): number {
   return Date.parse(v);
 }
 export function ownerSignableEnvelope(e: JsonObject): JsonObject {
-  const x={...e}; delete x.owner_signature;
+  const x={...e}; copyNumericLexemes(e,x); delete x.owner_signature;
   return {domain_separator:"authichain-si-task-envelope/1",envelope:x};
 }
 export function appraisalSignablePayload(a: JsonObject): JsonObject {
-  const x={...a}; delete x.signature;
+  const x={...a}; copyNumericLexemes(a,x); delete x.signature;
   return {...x,domain_separator:"authichain-si-appraisal/1"};
 }
 export function requestSignablePayload(r: JsonObject): JsonObject {
-  const x={...r}; delete x.agent_signature;
+  const x={...r}; copyNumericLexemes(r,x); delete x.agent_signature;
   return {domain_separator:"authichain-si-broker-request/1",request:x};
 }
 export async function actionDigest(a: BrokerAction): Promise<string> {
