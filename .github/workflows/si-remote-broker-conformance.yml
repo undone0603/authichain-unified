@@ -9,6 +9,7 @@ on:
       - "docs/operations/SI_BROKER_PROVISIONING.md"
       - "workers/authichain-si-broker/**"
       - "tests/contract/test_si_remote_broker_conformance.py"
+      - "tests/contract/test_si_remote_jws_e2e.py"
       - "tests/fixtures/si_remote_broker_conformance_v1.json"
       - ".github/workflows/si-remote-broker-conformance.yml"
   workflow_dispatch:
@@ -65,4 +66,4 @@ jobs:
       - name: Run shared conformance test
         env:
           PYTHONPATH: .
-        run: python -m pytest -q tests/contract/test_si_remote_broker_conformance.py
+        run: python -m pytest -q tests/contract/test_si_remote_broker_conformance.py tests/contract/test_si_remote_jws_e2e.py
