@@ -308,6 +308,29 @@ async function complete(request: Request, env: Env): Promise<Response> {
   }
   return json({ completed: true, receipt_jws: signedReceipt });
 }
+async function revoke(request: Request, env: Env): Promise<Response> {
+  if (!env.SI_OWNER_PUBLIC_KEY_ED25519_B64) return fail("OWNER_TRUST_ROOT_NOT_CONFIGURED", 503);
+  if (!await ownerKeyMatchesPin(env.SI_OWNER_PUBLIC_KEY_ED25519_B64)) return fail("OWNER_KEY_PIN_MISMATCH", 503);
+  const body = await request.json() as Record<string, any>;
+  if (typeof body.revocation_jws !== "string") return fail("REVOCATION_JWS_REQUIRED", 400);
+  let record: Record<string, any>;
+  try {
+    record = await verifyJws(body.revocation_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64, "JWT");
+  } catch { return fail("REVOCATION_SIGNATURE_INVALID"); }
+  const allowedKinds = ["task", "agent_attestation", "delegation", "approval", "appraisal"];
+  if (record.iss !== "authichain-owner" || record.sub !== "owner" ||
+      typeof record.target_jti !== "string" || !record.target_jti ||
+      !allowedKinds.includes(record.kind) || typeof record.reason !== "string" ||
+      !record.reason.trim() || !validRecentIssuedTime(record.issued_at, Date.now()) ||
+      typeof record.revocation_jti !== "string" || !record.revocation_jti) return fail("REVOCATION_RECORD_INVALID");
+  const inserted = await env.SI_DB.prepare(
+    "INSERT OR IGNORE INTO si_revocations (jti, subject, kind, revoked_at, reason, revoked_by, evidence_ref) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  ).bind(record.target_jti, String(record.target_subject || "unknown"), record.kind,
+    new Date().toISOString(), record.reason, "owner", typeof record.evidence_ref === "string" ? record.evidence_ref : null).run();
+  if (inserted.meta?.changes !== 1) return fail("REVOCATION_ALREADY_EXISTS", 409);
+  return json({ revoked: true, target_jti: record.target_jti, kind: record.kind });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (!env.SI_SERVICE_TOKEN || request.headers.get("authorization") !== "Bearer " + env.SI_SERVICE_TOKEN) return fail("SERVICE_AUTH_REQUIRED", 401);
@@ -316,6 +339,7 @@ export default {
     try {
       if (url.pathname === "/v1/authorize") return await authorize(request, env);
       if (url.pathname === "/v1/complete") return await complete(request, env);
+      if (url.pathname === "/v1/revoke") return await revoke(request, env);
       return fail("NOT_FOUND", 404);
     } catch {
       return fail("BROKER_INTERNAL_ERROR", 500);
