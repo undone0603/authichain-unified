@@ -39,7 +39,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
     const raw=await request.text();
     if(new TextEncoder().encode(raw).length>65536) return json({error:"request_too_large"},413);
     let body:unknown;try { body=parseJsonPreservingNumbers(raw); } catch { return json({error:"invalid_json"},400); }
-    const cfg=config(env,route==="/v1/authorize"),store=new PostgresAuthorityStore(env.HYPERDRIVE);
+    const cfg=config(env,false),store=new PostgresAuthorityStore(env.HYPERDRIVE);
     if(route==="/v1/dispatch/consume") return json(await consumeDispatchRequest(body,cfg,store));
     if(route==="/v1/delegations/revoke") return json(await recordDelegationRevocation(body,cfg,store));
     return json(await authorizeRequest(body,cfg,store));
