@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any, Callable
 
-from agentz.core.identity import AGENT_ID, DID_KEY, _b58, identity_status
+from agentz.core.identity import AGENT_ID, DID_KEY, DID_WEB, _b58, identity_status
 from agentz.core.si_kernel import (
     AuditRecorder,
     EvidenceReceipt,
@@ -380,7 +380,7 @@ def build_production_runtime() -> SIProductionRuntime:
         if (
             identity.get("subject") != AGENT_ID
             or identity.get("key_id") != DID_KEY
-            or identity.get("issuer") != "https://authichain.com"
+            or identity.get("issuer") != DID_WEB
             or identity.get("audience") != audience
         ):
             return False
@@ -491,7 +491,7 @@ def build_production_runtime() -> SIProductionRuntime:
             "AgentZ signing-key possession is not proven against the published DID"
         )
     actor = {
-        "issuer": "https://authichain.com",
+        "issuer": DID_WEB,
         "subject": AGENT_ID,
         "audience": audience,
         "key_id": DID_KEY,
