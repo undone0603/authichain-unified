@@ -1,5 +1,5 @@
 import {
-  actionDigest, appraisalSignablePayload, BrokerConfig, BrokerDecision, BrokerDenied,
+  actionDigest, appraisalSignablePayload, BrokerAction, BrokerConfig, BrokerDecision, BrokerDenied,
   BrokerRequest, canonicalJson, dispatchConsumeSignablePayload, DispatchAck, ed25519DidKey, RevocationAck, ed25519Fingerprints, importEd25519Private, importEd25519Public,
   isObject, ownerSignableEnvelope, parseTime, POLICY_VERSION, PROTOCOL_VERSION,
   requestSignablePayload, sha256, signEd25519, verifyEd25519,
