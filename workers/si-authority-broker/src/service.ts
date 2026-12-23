@@ -1,6 +1,6 @@
 import {
   actionDigest, appraisalSignablePayload, BrokerConfig, BrokerDecision, BrokerDenied,
-  BrokerRequest, canonicalJson, ed25519DidKey, ed25519Fingerprints, importEd25519Private, importEd25519Public,
+  BrokerRequest, canonicalJson, dispatchConsumeSignablePayload, DispatchAck, ed25519DidKey, ed25519Fingerprints, importEd25519Private, importEd25519Public,
   isObject, ownerSignableEnvelope, parseTime, POLICY_VERSION, PROTOCOL_VERSION,
   requestSignablePayload, sha256, signEd25519, verifyEd25519,
 } from "./protocol.ts";
@@ -15,6 +15,7 @@ export interface AuthorityStore {
   consumeAndRecord(input:ReceiptInput, revocationJtis:string[]):Promise<
     {status:"recorded"|"revoked"|"replay";receiptId:string;receiptDigest:string}
   >;
+  consumeDispatch(decision:BrokerDecision,agentSubject:string,nowIso:string):Promise<"consumed"|"replay"|"mismatch">;
 }
 function str(v:unknown,n:string,max=2048):string {
   if(typeof v!=="string"||v.length<1||v.length>max) throw new BrokerDenied(n+" missing or invalid");
@@ -179,4 +180,46 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     receipt_id:stored.receiptId,receipt_digest:stored.receiptDigest,
   };
   return {decision,signature:await signEd25519(brokerKey,{domain_separator:"authichain-si-broker-decision/1",decision}),keyId:cfg.brokerKeyId};
+}
+
+
+export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:AuthorityStore,now=Date.now()):
+  Promise<{ack:DispatchAck;signature:string;keyId:string}> {
+  if(!isObject(raw)||new TextEncoder().encode(canonicalJson(raw)).length>32768)
+    throw new BrokerDenied("dispatch consume request must be JSON under 32 KiB",400);
+  const req=raw as Record<string,unknown>;
+  if(req.protocol_version!==PROTOCOL_VERSION||req.audience!=="authichain-si-broker")
+    throw new BrokerDenied("dispatch consume protocol or audience mismatch");
+  const issued=parseTime(req.issued_at),expires=parseTime(req.expires_at);
+  if(issued>now+30000||expires<=now||expires-issued>60000)
+    throw new BrokerDenied("dispatch consume request expired or outside time window");
+  const agentPin={subject:cfg.agentSubject,issuer:cfg.agentIssuer,audience:cfg.audience,key_id:cfg.agentKeyId};
+  if(!identity(req.agent_identity,agentPin)||!isObject(req.decision))
+    throw new BrokerDenied("dispatch consume AgentZ identity or decision missing");
+  const [agentKey,brokerPublic,brokerPrivate]=await Promise.all([
+    importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.brokerPublicKey),
+    importEd25519Private(cfg.brokerPrivateKey)]);
+  if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId)
+    throw new BrokerDenied("broker public key identifier mismatch",503);
+  const decision=req.decision as unknown as BrokerDecision;
+  if(decision.protocol_version!==PROTOCOL_VERSION||decision.decision!=="ALLOW"||
+    typeof decision.dispatch_id!=="string"||!decision.dispatch_id||
+    parseTime(decision.expires_at)<=now||decision.receipt_id!==String(decision.receipt_id)||
+    !digest(decision.action_digest)||!digest(decision.nonce_digest))
+    throw new BrokerDenied("dispatch decision is invalid or expired");
+  if(!await verifyEd25519(brokerPublic,{domain_separator:"authichain-si-broker-decision/1",decision},
+    String(req.decision_signature??"")))
+    throw new BrokerDenied("broker decision signature invalid");
+  if(!await verifyEd25519(agentKey,dispatchConsumeSignablePayload(raw),String(req.agent_signature??"")))
+    throw new BrokerDenied("AgentZ dispatch consume signature invalid");
+  const consumedAt=new Date(now).toISOString();
+  const status=await store.consumeDispatch(decision,cfg.agentSubject,consumedAt);
+  if(status==="replay") throw new BrokerDenied("dispatch ID already consumed");
+  if(status==="mismatch") throw new BrokerDenied("dispatch decision does not match durable broker receipt");
+  const ack:DispatchAck={
+    protocol_version:PROTOCOL_VERSION,dispatch_id:decision.dispatch_id,request_id:decision.request_id,
+    receipt_id:decision.receipt_id,action_digest:decision.action_digest,consumed_at:consumedAt,
+    expires_at:new Date(Math.min(parseTime(decision.expires_at),now+10000)).toISOString(),
+  };
+  return {ack,signature:await signEd25519(brokerPrivate,{domain_separator:"authichain-si-broker-dispatch-ack/1",ack}),keyId:cfg.brokerKeyId};
 }
