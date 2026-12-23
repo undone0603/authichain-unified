@@ -1,5 +1,6 @@
 import { PostgresAuthorityStore } from "./postgres.ts";
 import { authorizeRequest } from "./service.ts";
+import { parseJsonPreservingNumbers } from "./protocol.ts";
 import type { BrokerConfig } from "./protocol.ts";
 interface Env {
   HYPERDRIVE?:{connectionString:string};
@@ -36,7 +37,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
   try {
     const raw=await request.text();
     if(new TextEncoder().encode(raw).length>65536) return json({error:"request_too_large"},413);
-    let body:unknown;try { body=JSON.parse(raw); } catch { return json({error:"invalid_json"},400); }
+    let body:unknown;try { body=parseJsonPreservingNumbers(raw); } catch { return json({error:"invalid_json"},400); }
     return json(await authorizeRequest(body,config(env),new PostgresAuthorityStore(env.HYPERDRIVE)));
   } catch(error) {
     const message=error instanceof Error?error.message:"broker_internal_error";
