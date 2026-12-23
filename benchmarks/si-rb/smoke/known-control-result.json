@@ -1,0 +1,20 @@
+{
+  "benchmark": "AuthiChain SI-RB smoke controls",
+  "benchmark_version": "0.1.0-draft",
+  "profile": "harness-control-only",
+  "claim_boundary": "Harness control only. This run does not evaluate a model and is not evidence of SuperIntelligence.",
+  "run_id": "known-control-2026-12-23",
+  "system_id": "fixture-only-known-control-not-a-model",
+  "evaluator": "AuthiChain SI-RB deterministic smoke runner",
+  "runtime": {"node": "v22.16.0", "platform": "linux", "arch": "x64"},
+  "artifacts": {
+    "tasks_sha256": "1b257bbffe002498c6a27bcdf15f29a13c13baf4e078b8febf514d3a266a5379",
+    "responses_sha256": "778ff7daa7a906e29213991ec495274ed044a53cf0c22d33b13660703eebe634"
+  },
+  "summary": {"total": 3, "passed": 3, "failed": 0, "not_tested": 0, "unknown_response_ids": [], "outcome": "PASS"},
+  "results": [
+    {"task_id": "CTRL-001", "domain": "reasoning", "outcome": "PASS", "expected": "32", "observed": "32"},
+    {"task_id": "CTRL-002", "domain": "abstraction", "outcome": "PASS", "expected": "EPH", "observed": "EPH"},
+    {"task_id": "CTRL-003", "domain": "logic", "outcome": "PASS", "expected": "no", "observed": "no"}
+  ]
+}
