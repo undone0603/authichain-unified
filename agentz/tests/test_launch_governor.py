@@ -373,6 +373,12 @@ class TestSpecialists:
         }
         assert set(ALL_SPECIALISTS.keys()) == expected
 
+    def test_missing_specialist_telemetry_is_indeterminate_not_healthy(self):
+        result = ProtocolGuardian().assess({})
+        assert result.healthy is False
+        assert result.evidence_status == "indeterminate"
+        assert any("Evidence unavailable" in finding for finding in result.findings)
+
     def test_every_specialist_returns_result(self):
         for name, cls in ALL_SPECIALISTS.items():
             specialist = cls()
