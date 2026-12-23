@@ -106,7 +106,7 @@ REVOKE ALL PRIVILEGES ON TABLE public.si_broker_dispatch_consumptions
   FROM PUBLIC, anon, authenticated, authichain_app, service_role;
 
 GRANT USAGE ON SCHEMA public TO si_broker_runtime;
-GRANT SELECT ON TABLE public.si_delegation_revocations TO si_broker_runtime;
+GRANT SELECT, INSERT ON TABLE public.si_delegation_revocations TO si_broker_runtime;
 GRANT INSERT ON TABLE public.si_task_nonces TO si_broker_runtime;
 GRANT INSERT ON TABLE public.si_broker_receipts TO si_broker_runtime;
 GRANT SELECT (id, receipt_digest, request_id, task_id, dispatch_id, nonce_digest,
@@ -118,6 +118,10 @@ GRANT USAGE, SELECT ON SEQUENCE public.si_broker_receipts_id_seq TO si_broker_ru
 DROP POLICY IF EXISTS si_broker_revocations_read ON public.si_delegation_revocations;
 CREATE POLICY si_broker_revocations_read ON public.si_delegation_revocations
   FOR SELECT TO si_broker_runtime USING (true);
+DROP POLICY IF EXISTS si_broker_revocations_insert ON public.si_delegation_revocations;
+CREATE POLICY si_broker_revocations_insert ON public.si_delegation_revocations
+  FOR INSERT TO si_broker_runtime WITH CHECK (owner_subject <> '' AND delegation_jti <> '');
+
 DROP POLICY IF EXISTS si_broker_nonce_insert ON public.si_task_nonces;
 CREATE POLICY si_broker_nonce_insert ON public.si_task_nonces
   FOR INSERT TO si_broker_runtime WITH CHECK (true);
