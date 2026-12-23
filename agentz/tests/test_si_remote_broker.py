@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -57,7 +58,7 @@ class BrokerFixture:
             raise AssertionError("AgentZ request signature was invalid")
         if request.full_url.endswith("/v1/authorize"):
             if self.deny:
-                raise HTTPError(request.full_url, 403, "denied", {}, None)
+                raise HTTPError(request.full_url, 403, "denied", {}, io.BytesIO(b'{"error":"policy denied"}'))
             now = datetime.now(timezone.utc)
             decision = {
                 "protocol_version": "1",
