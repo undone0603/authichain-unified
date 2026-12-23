@@ -8,7 +8,24 @@
       "nonce": "owner-task-nonce-001",
       "single_use": true
     },
-    "expires_at": "2099-01-01T00:00:00Z"
+    "expires_at": "2099-01-01T00:00:00Z",
+    "schema_version": "2.0.0",
+    "delegation_jti": "standing-delegation-jti-001",
+    "requesting_principal": {
+      "subject": "did:key:z6MkOwner",
+      "audience": "authichain-si-broker"
+    },
+    "executing_agent": {
+      "subject": "did:key:z6MkAgentZConformance",
+      "audience": "authichain-si-broker"
+    },
+    "permitted_actions": [
+      {
+        "operation": "github.read_public_probe",
+        "target": "github:undone0603/authichain-unified",
+        "mode": "read"
+      }
+    ]
   },
   "agent_request": {
     "sub": "did:key:z6MkAgentZConformance",
@@ -24,7 +41,8 @@
       "ref": "main"
     },
     "plan_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "dependency_step_ids": []
+    "dependency_step_ids": [],
+    "delegation_jti": "standing-delegation-jti-001"
   },
   "action_digest_fields": [
     "task_id",
@@ -38,10 +56,27 @@
     "grant_nonce equals owner_envelope.replay_guard.nonce",
     "action_digest covers exactly action_digest_fields",
     "request_digest covers canonical request_payload",
-    "one dispatch request JTI is consumed once"
+    "one dispatch request JTI is consumed once",
+    "task grant JTI and AgentZ request JTI are independently consumed once",
+    "standing delegation is separately signed and revocable; its JTI is not a replay nonce"
   ],
   "expected_digests": {
     "request_digest": "sha256:56c84cf9745338f30881e167e4b48a48e9ef6ce3545a77accbf907d963ff638e",
     "action_digest": "sha256:042b7fc0943d109f330f04c317f0a2415626f920c352926fae9f6270c10f2d19"
+  },
+  "standing_delegation": {
+    "schema_version": "authichain-si-standing-delegation/1",
+    "jti": "standing-delegation-jti-001",
+    "delegator": {
+      "subject": "did:key:z6MkOwner"
+    },
+    "delegate": {
+      "subject": "did:key:z6MkAgentZConformance"
+    },
+    "aud": "authichain-si-broker",
+    "scope": [
+      "github.read_public_probe|github:undone0603/authichain-unified|read"
+    ],
+    "spend_limit_usd": 0
   }
 }
