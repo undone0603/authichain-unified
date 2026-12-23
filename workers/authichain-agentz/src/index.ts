@@ -15,22 +15,14 @@ export interface Env {
   AGENTZ: DurableObjectNamespace<AgentZContainer>;
   AGENT_SECRET: string;
   SUPABASE_URL: string;
-  SUPABASE_SERVICE_KEY?: string;
-  SUPABASE_SERVICE_ROLE_KEY?: string;
-  SI_OWNER_SUBJECT?: string;
-  SI_OWNER_ISSUER?: string;
-  SI_OWNER_KEY_ID?: string;
-  SI_OWNER_PUBLIC_KEY?: string;
-  SI_APPRAISAL_PUBLIC_KEY?: string;
-  SI_APPRAISAL_KEY_ID?: string;
-  SI_APPRAISER_SUBJECT?: string;
   AGENTZ_KEY_DIR?: string;
   SI_CYCLE_ENVELOPE_JSON?: string;
   SI_TASK_ENVELOPES_JSON?: string;
   SI_EVIDENCE_INVENTORY_JSON?: string;
-  SI_OBJECTIVE?: string;
-  SI_AUDIENCE?: string;
   SI_REASONING_PLAN_JSON?: string;
+  SI_OBJECTIVE?: string;
+  SI_BROKER_URL?: string;
+  SI_BROKER_PUBLIC_KEY?: string;
 }
 
 export class AgentZContainer extends Container<Env> {
