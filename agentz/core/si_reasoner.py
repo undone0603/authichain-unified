@@ -333,8 +333,8 @@ class SIExecutionAdapter:
         approval_jws: str | None = None,
         appraisal_jws: str | None = None,
     ):
-        if plan.gate_status == "HOLD":
-            raise ReasoningPlanError("HOLD plan cannot be executed")
+        if plan.gate_status != "READY_FOR_AUTHICHAIN_APPRAISAL":
+            raise ReasoningPlanError("only structurally ready SI plans may be dispatched; HOLD/INDETERMINATE plans cannot execute")
         expected_digest = "sha256:" + hashlib.sha256(_canonical(_plan_payload(plan))).hexdigest()
         if plan.plan_digest != expected_digest:
             raise ReasoningPlanError("reasoning plan digest mismatch; plan was modified")
