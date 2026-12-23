@@ -492,12 +492,14 @@ def execute(
             }],
         )
         receipt_ref = next(
-            (item for item in receipt.evidence if item.get("kind") == "authichain_hash_chained_receipt"),
+            (item for item in receipt.evidence if item.get("kind") in {
+                "authichain_hash_chained_receipt", "authichain_si_broker_receipt",
+            }),
             {},
         )
         result_data.update({
             "si_receipt_id": receipt_ref.get("receipt_id"),
-            "si_receipt_digest": receipt.receipt_digest,
+            "si_receipt_digest": receipt_ref.get("receipt_digest") or receipt.receipt_digest,
             "si_plan_digest": si_reasoning_plan.plan_digest,
             "si_step_id": si_step_id,
         })

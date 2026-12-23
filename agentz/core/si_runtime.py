@@ -637,6 +637,7 @@ def build_production_runtime(*, allow_inprocess_for_tests: bool = False) -> SIPr
 
 
 @lru_cache(maxsize=1)
-def get_production_runtime() -> SIProductionRuntime:
-    """One verified runtime per process; rotate keys/config only with restart."""
-    return build_production_runtime()
+def get_production_runtime():
+    """Build the remote authority client; in-process service-role runtime is test-only."""
+    from agentz.core.si_remote_broker import build_remote_production_runtime
+    return build_remote_production_runtime()

@@ -1,10 +1,12 @@
 /**
- * AgentZ container receives only its own identity material, bounded signed
- * envelopes, and the remote broker verification endpoint. Broker-only trust
- * roots and Supabase service credentials must never enter the AgentZ process.
+ * AgentZ receives its own identity material, bounded signed envelopes, broker
+ * verification endpoint, and scoped READ/RUN API tokens. The full operator
+ * token, credentials token, broker-only trust roots, and DB credentials are
+ * never forwarded into the AgentZ process.
  */
 export type AgentZSecretBindings = {
-  AGENT_SECRET?: string;
+  AGENT_SECRET_READ?: string;
+  AGENT_SECRET_RUN?: string;
   SUPABASE_URL?: string;
   AGENTZ_KEY_DIR?: string;
   SI_CYCLE_ENVELOPE_JSON?: string;
@@ -21,7 +23,8 @@ export function containerEnvFromBindings(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of [
-    "AGENT_SECRET",
+    "AGENT_SECRET_READ",
+    "AGENT_SECRET_RUN",
     "SUPABASE_URL",
     "AGENTZ_KEY_DIR",
     "SI_CYCLE_ENVELOPE_JSON",

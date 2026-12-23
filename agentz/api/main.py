@@ -585,7 +585,7 @@ class ResearchInput(BaseModel):
     n: int = 3
 
 
-@app.post("/agentz/research", dependencies=[Depends(verify_token)], tags=["AgentZ Browser"])
+@app.post("/agentz/research", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Browser"])
 async def api_agentz_research(data: ResearchInput):
     """Read-only research: TinyFish search, then the top 1-5 results read through
     the network-isolated browser. Returns cited sources; page text is untrusted."""

@@ -855,6 +855,25 @@ importers:
         specifier: ^4.153.0
         version: 4.153.0(@cloudflare/workers-types@5.20261008.1)(@types/node@26.6.5)(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
+  workers/si-authority-broker:
+    dependencies:
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^5.20261008.1
+        version: 5.20261008.1
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.5
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   workers/authichain-telegram:
     devDependencies:
       '@cloudflare/workers-types':

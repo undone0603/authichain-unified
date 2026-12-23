@@ -13,7 +13,8 @@ import { containerEnvFromBindings } from "./env";
 
 export interface Env {
   AGENTZ: DurableObjectNamespace<AgentZContainer>;
-  AGENT_SECRET: string;
+  AGENT_SECRET_READ?: string;
+  AGENT_SECRET_RUN?: string;
   SUPABASE_URL: string;
   AGENTZ_KEY_DIR?: string;
   SI_CYCLE_ENVELOPE_JSON?: string;

@@ -350,11 +350,15 @@ class SIExecutionAdapter:
         *,
         dependency_verifier: Callable[[str, list[dict[str, Any]]], bool] | None = None,
         appraisal_verifier: Callable[[ReasoningPlan, dict[str, Any], dict[str, Any], list[dict[str, Any]], str], bool] | None = None,
+        defer_appraisal_to_broker: bool = False,
     ):
         self.broker = broker
         self.actor = dict(actor)
         self.dependency_verifier = dependency_verifier
         self.appraisal_verifier = appraisal_verifier
+        self.defer_appraisal_to_broker = defer_appraisal_to_broker and getattr(broker, "remote_authority", False) is True
+        if defer_appraisal_to_broker and not self.defer_appraisal_to_broker:
+            raise ReasoningPlanError("appraisal deferral is allowed only for the pinned remote authority broker")
 
     def execute_step(
         self,
@@ -378,6 +382,7 @@ class SIExecutionAdapter:
             raise ReasoningPlanError("reasoning plan digest mismatch; plan was modified")
         standing_read_scope = (
             envelope.get("metadata", {}).get("standing_plan_scope") is True
+            and envelope.get("metadata", {}).get("risk_level") == "low"
         )
         if envelope.get("reasoning_plan_digest") != plan.plan_digest and not (
             standing_read_scope
@@ -430,7 +435,9 @@ class SIExecutionAdapter:
             or payment_action
         )
         appraisal_records = list(appraisal_evidence or [])
-        if requires_appraisal:
+        if requires_appraisal and self.defer_appraisal_to_broker and not isinstance(envelope.get("si_appraisal"), dict):
+            raise ReasoningPlanError("remote SI broker requires the signed independent appraisal for this consequential step")
+        if requires_appraisal and not self.defer_appraisal_to_broker:
             if self.appraisal_verifier is None:
                 raise ReasoningPlanError(
                     "consequential step lacks an authoritative AuthiChain appraisal verifier"
