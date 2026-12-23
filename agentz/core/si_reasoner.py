@@ -415,8 +415,10 @@ class SIExecutionAdapter:
                 "owner-issued envelope does not authorize the exact step and canonical request digest"
             )
         guard = envelope.get("replay_guard", {})
-        if guard.get("request_digest") != request_digest:
-            raise ReasoningPlanError("owner replay guard is not bound to the canonical request digest")
+        if guard.get("request_digest") != request_digest and not (
+            standing_read_scope and step["mode"] == "read" and guard.get("request_digest") is None
+        ):
+            raise ReasoningPlanError("owner replay guard is not bound to the canonical request digest or standing read-only scope")
 
         payment_action = any(
             token in step["operation"].lower()
