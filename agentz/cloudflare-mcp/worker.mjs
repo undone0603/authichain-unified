@@ -28,7 +28,12 @@ export default {
    const execution=await runQueue(env,3);
    return json({service:"agentz-mcp-edge",...execution});
   }
-  if(request.method==="GET"&&new URL(request.url).pathname==="/health"){\n   const brokerReady=!!(env.SI_BROKER_URL&&env.SI_BROKER_SERVICE_TOKEN&&env.SI_BROKER_PUBLIC_KEY_ED25519_B64);\n   const agentKeyReady=!!(env.AGENTZ_AGENT_PRIVATE_KEY_ED25519_PKCS8_B64&&env.AGENTZ_AGENT_SUBJECT&&env.AGENTZ_AGENT_AUDIENCE);\n   const ready=!!env.AGENTZ_DB&&brokerReady&&agentKeyReady;\n   return json({service:"agentz-mcp-edge",status:ready?"up":"degraded",authenticated_tools:true,durable_memory:!!env.AGENTZ_DB,broker_authorization_configured:brokerReady,agentz_signing_key_configured:agentKeyReady},ready?200:503);\n  }
+  if(request.method==="GET"&&new URL(request.url).pathname==="/health"){
+   const brokerReady=!!(env.SI_BROKER_URL&&env.SI_BROKER_SERVICE_TOKEN&&env.SI_BROKER_PUBLIC_KEY_ED25519_B64);
+   const agentKeyReady=!!(env.AGENTZ_AGENT_PRIVATE_KEY_ED25519_PKCS8_B64&&env.AGENTZ_AGENT_SUBJECT&&env.AGENTZ_AGENT_AUDIENCE);
+   const ready=!!env.AGENTZ_DB&&brokerReady&&agentKeyReady;
+   return json({service:"agentz-mcp-edge",status:ready?"up":"degraded",authenticated_tools:true,durable_memory:!!env.AGENTZ_DB,broker_authorization_configured:brokerReady,agentz_signing_key_configured:agentKeyReady},ready?200:503);
+  }
   if(!env.AGENTZ_MCP_TOKEN)return json({error:"not configured"},503);
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer /i,"");
   if(!supplied||!(await equalSecret(supplied,env.AGENTZ_MCP_TOKEN)))return json({error:"unauthorized"},401);
