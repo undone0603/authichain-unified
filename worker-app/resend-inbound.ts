@@ -433,7 +433,7 @@ async function handleInbound(c: InboundContext) {
       });
     }
 
-    if (leadId && sentiment) {
+    if (leadId) {
       const { data: lead } = await admin
         .from("leads")
         .select("repliesReceived")
@@ -444,9 +444,9 @@ async function handleInbound(c: InboundContext) {
         .from("leads")
         .update({
           emailReplied: true,
-          sentiment: sentiment.sentiment,
+          ...(sentiment ? { sentiment: sentiment.sentiment } : {}),
           lastReplyAt: now,
-          objectionType: sentiment.objectionType ?? null,
+          ...(sentiment ? { objectionType: sentiment.objectionType ?? null } : {}),
           repliesReceived: (lead?.repliesReceived ?? 0) + 1,
           lastContactedAt: now,
           updatedAt: now,
