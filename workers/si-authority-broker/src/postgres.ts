@@ -64,7 +64,8 @@ export class PostgresAuthorityStore implements AuthorityStore {
       const receipt=await client.query(
         "SELECT id FROM public.si_broker_receipts WHERE id=$1 AND request_id=$2 AND task_id=$3 AND dispatch_id=$4 AND nonce_digest=$5 AND action_digest=$6 AND operation=$7 AND target=$8 AND mode=$9 AND decision='ALLOW' AND agent_subject=$10 AND expires_at=$11::timestamptz AND expires_at > $12::timestamptz AND receipt_digest=$13 AND delegation_jti=$14 AND policy_version=$15 AND NOT EXISTS (SELECT 1 FROM public.si_delegation_revocations r WHERE r.delegation_jti=$16) LIMIT 1",
         [decision.receipt_id,decision.request_id,decision.task_id,decision.dispatch_id,decision.nonce_digest,
-         decision.action_digest,decision.operation,decision.target,decision.mode,agentSubject,nowIso,decision.receipt_digest.replace(/^sha256:/,""),decision.delegation_jti]);
+         decision.action_digest,decision.operation,decision.target,decision.mode,agentSubject,decision.expires_at,nowIso,
+         decision.receipt_digest.replace(/^sha256:/,""),decision.delegation_jti,decision.policy_version,decision.delegation_jti]);
       if(!receipt.rowCount) { await client.query("ROLLBACK"); return "mismatch"; }
       try {
         await client.query(
