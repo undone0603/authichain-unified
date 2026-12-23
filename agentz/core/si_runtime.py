@@ -342,7 +342,12 @@ class SIProductionRuntime:
                 and item.get("status") == "ok"
                 for item in evidence
             )
-            return bool(plan_record and result_record and chosen.get("result_digest"))
+            return bool(
+                plan_record
+                and result_record
+                and chosen.get("result_digest")
+                and chosen.get("action_digest") == candidate.get("action_digest")
+            )
         except Exception as exc:
             raise SIProductionRuntimeUnavailable(
                 "dependency receipt store unavailable; dependent step refused"
