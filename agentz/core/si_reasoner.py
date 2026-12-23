@@ -54,8 +54,11 @@ EVIDENCE_CLASSES = {
     "deployed_runtime_observation",
     "independent_reproduction",
     "external_acceptance",
+    "payment_settlement",
     "commercial_settlement",
     "fulfillment",
+    "reference_verifier",
+    "historical_execution",
 }
 
 
