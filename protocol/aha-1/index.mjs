@@ -110,7 +110,7 @@ export function issueGrant(grant, issuer) {
     signature: b64u(cryptoSign(null, Buffer.from(DOMAIN + "GRANT:" + grantDigest), issuer.privateKey)) };
 }
 
-export function verifyGrant({ signedGrant, issuer, parentGrant, revoked = new Set(), now, actor, target, tool, callCount = 0 }) {
+export function verifyGrant({ signedGrant, issuer, parentGrantSigned = null, parentIssuer = null, revoked = new Set(), now, actor, target, tool, callCount = 0 }) {
   const { grant, grantDigest, signature } = signedGrant;
   assert(grantDigest === digest(grant), "grant digest mismatch");
   assert(cryptoVerify(null, Buffer.from(DOMAIN + "GRANT:" + grantDigest), publicKeyOf(issuer), fromB64u(signature)), "invalid grant signature");
@@ -119,11 +119,15 @@ export function verifyGrant({ signedGrant, issuer, parentGrant, revoked = new Se
   assert(grant.actor === actor && grant.target === target, "actor or target mismatch");
   assert(grant.tools.includes(tool), "tool not authorized");
   assert(callCount < grant.maxCalls, "grant call limit exceeded");
-  if (parentGrant) {
-    assert(parentGrant.grantId === grant.parentGrantId, "parent grant mismatch");
-    assert(grant.tools.every((t) => parentGrant.tools.includes(t)), "delegation expands tool scope");
-    assert(grant.expiresAt <= parentGrant.expiresAt, "delegation expands expiry");
-    assert(grant.maxCalls <= parentGrant.maxCalls, "delegation expands call limit");
+  if (parentGrantSigned) {
+    assert(parentIssuer, "parent grant issuer required");
+    const parent = parentGrantSigned.grant;
+    assert(parentGrantSigned.grantDigest === digest(parent), "parent grant digest mismatch");
+    assert(cryptoVerify(null, Buffer.from(DOMAIN + "GRANT:" + parentGrantSigned.grantDigest), publicKeyOf(parentIssuer), fromB64u(parentGrantSigned.signature)), "invalid parent grant signature");
+    assert(parent.grantId === grant.parentGrantId, "parent grant mismatch");
+    assert(grant.tools.every((t) => parent.tools.includes(t)), "delegation expands tool scope");
+    assert(grant.expiresAt <= parent.expiresAt, "delegation expands expiry");
+    assert(grant.maxCalls <= parent.maxCalls, "delegation expands call limit");
   } else {
     assert(!grant.parentGrantId, "delegated grant requires parent");
   }
