@@ -125,10 +125,10 @@ test("rejects mutation disguised as read-only operation",async()=>{
   const f=await fixture();
   f.request.action={operation:"agentz.credentials.update",target:"linkedin",mode:"read"};
   f.request.task_envelope.permitted_actions=[{operation:"agentz.credentials.update",target:"linkedin",mode:"read"}];
+  f.request.task_envelope.delegation.chain[0].scope=["agentz.credentials.update|linkedin|read"];
   f.request.task_envelope.owner_signature={algorithm:"Ed25519",key_id:f.cfg.ownerKeyId,
     signature:await signEd25519(f.ownerPrivate,ownerSignableEnvelope(f.request.task_envelope)),
     signed_at:f.request.task_envelope.issued_at};
-  f.request.task_envelope.delegation.chain[0].scope=["agentz.credentials.update|linkedin|read"];
   f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
   await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/side-effect operation/);
 });
