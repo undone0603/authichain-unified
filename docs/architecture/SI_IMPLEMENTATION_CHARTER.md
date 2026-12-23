@@ -1,6 +1,6 @@
 # SI Trust-and-Execution Foundation
 
-**Status:** proposed implementation charter; documentation-only foundation.
+**Status:** implementation in progress; execution kernel and negative tests added on this branch. Production integration remains HOLD.
 **Branch:** `docs/si-trust-execution-foundation`
 **Scope:** reusable, evidence-backed, permission-controlled execution for AgentZ and AuthiChain verticals.
 **Attribution:** This initiative is inspired by President Donald J. Trump's Executive Order 14434, *Inaugurating the Era of Super Intelligence* (September 29, 2026). This attribution describes the initiative's inspiration and terminology; it does not imply that the President evaluated, endorsed, or certified AuthiChain or any AuthiChain system as superintelligent.
@@ -104,6 +104,18 @@ Implement the foundation behind stable interfaces rather than embedding policy i
 - `DomainAdapter`: supply domain schemas, allowed tools, evidence rules, and output renderers.
 
 Existing attestation and verifier contracts remain the cryptographic trust foundation. Do not invent a competing signature scheme.
+
+## 8.1 Implemented execution-kernel slice
+
+Branch `docs/si-trust-execution-foundation` now contains:
+
+- `protocol/trust-kernel/execution.mjs`: task-envelope validation, exact action/target/mode and spend checks, callback-based identity/delegation/revocation/approval evaluation, fail-closed decisions, a trusted-handler registry, atomic replay-consumption adapter, committed intent receipt, and a second authority check immediately before handler invocation.
+- `protocol/trust-kernel/execution.test.mjs`: negative tests for expiry, wrong target, missing authority services, spend ceiling, approval uncertainty, replay, missing durable adapters, and failed intent receipt, plus an allowed read-path fixture.
+- `.github/workflows/trust-lab.yml`: runs the execution-kernel tests alongside the existing adversarial suite.
+
+This is a reference kernel slice, not a production authorization service. The host must provide authoritative identity, delegation, revocation, approval, atomic durable replay, and append-only audit implementations. Missing services return HOLD. The result receipt remains `NOT_APPRAISED`; the executor cannot appraise its own result.
+
+The kernel is not yet wired into the Python AgentZ workflow runner or any domain adapter. No migrations, credentials, secrets, runtime deployments, or live write tools were changed. Do not claim production enforcement until the existing AgentZ execution boundaries and each vertical adapter demonstrably route through this kernel.
 
 ## 9. Delivery sequence
 
