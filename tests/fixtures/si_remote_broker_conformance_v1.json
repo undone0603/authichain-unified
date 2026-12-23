@@ -1,0 +1,43 @@
+{
+  "schema_version": "authichain-si-remote-conformance/1",
+  "description": "Language-neutral digest and claim vector; signatures and timestamps are supplied by test harnesses.",
+  "owner_envelope": {
+    "task_id": "task-conformance-001",
+    "replay_guard": {
+      "jti": "owner-task-jti-001",
+      "nonce": "owner-task-nonce-001",
+      "single_use": true
+    },
+    "expires_at": "2099-01-01T00:00:00Z"
+  },
+  "agent_request": {
+    "sub": "did:key:z6MkAgentZConformance",
+    "aud": "authichain-si-broker",
+    "task_id": "task-conformance-001",
+    "grant_jti": "owner-task-jti-001",
+    "grant_nonce": "owner-task-nonce-001",
+    "operation": "github.read_public_probe",
+    "target": "github:undone0603/authichain-unified",
+    "mode": "read",
+    "request_payload": {
+      "path": "README.md",
+      "ref": "main"
+    },
+    "plan_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "dependency_step_ids": []
+  },
+  "action_digest_fields": [
+    "task_id",
+    "operation",
+    "target",
+    "mode",
+    "request_digest"
+  ],
+  "required_invariants": [
+    "grant_jti equals owner_envelope.replay_guard.jti",
+    "grant_nonce equals owner_envelope.replay_guard.nonce",
+    "action_digest covers exactly action_digest_fields",
+    "request_digest covers canonical request_payload",
+    "one dispatch request JTI is consumed once"
+  ]
+}
