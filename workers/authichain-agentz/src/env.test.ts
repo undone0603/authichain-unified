@@ -18,20 +18,23 @@ test("forwards AGENT_SECRET and SUPABASE_URL unchanged", () => {
   assert.equal(env.SUPABASE_URL, "https://example.supabase.co");
 });
 
-test("SUPABASE_SERVICE_KEY alias becomes SUPABASE_SERVICE_ROLE_KEY", () => {
+test("does not forward broker-only service credentials or trust roots into AgentZ", () => {
   const env = containerEnvFromBindings({
-    SUPABASE_SERVICE_KEY: "role-from-alias",
-  });
-  assert.equal(env.SUPABASE_SERVICE_ROLE_KEY, "role-from-alias");
-  assert.equal(env.SUPABASE_SERVICE_KEY, "role-from-alias");
-});
-
-test("SUPABASE_SERVICE_ROLE_KEY wins over the alias", () => {
-  const env = containerEnvFromBindings({
-    SUPABASE_SERVICE_ROLE_KEY: "canonical",
-    SUPABASE_SERVICE_KEY: "alias",
-  });
-  assert.equal(env.SUPABASE_SERVICE_ROLE_KEY, "canonical");
+    AGENT_SECRET: "agent-secret",
+    SUPABASE_URL: "https://example.supabase.co",
+    AGENTZ_KEY_DIR: "/run/agentz-key",
+    SI_BROKER_URL: "https://si-broker.authichain.com",
+    SI_BROKER_PUBLIC_KEY: "broker-public-key",
+    SUPABASE_SERVICE_ROLE_KEY: "must-not-forward",
+    SI_OWNER_PUBLIC_KEY: "must-not-forward",
+    SI_APPRAISAL_PUBLIC_KEY: "must-not-forward",
+  } as any);
+  assert.equal(env.AGENT_SECRET, "agent-secret");
+  assert.equal(env.SI_BROKER_URL, "https://si-broker.authichain.com");
+  assert.equal(env.SI_BROKER_PUBLIC_KEY, "broker-public-key");
+  assert.equal(env.SUPABASE_SERVICE_ROLE_KEY, undefined);
+  assert.equal(env.SI_OWNER_PUBLIC_KEY, undefined);
+  assert.equal(env.SI_APPRAISAL_PUBLIC_KEY, undefined);
 });
 
 test("forwards owner-signed SI autonomy envelopes without inventing defaults", () => {
@@ -40,14 +43,12 @@ test("forwards owner-signed SI autonomy envelopes without inventing defaults", (
     SI_TASK_ENVELOPES_JSON: '{"launch_observe":{"task_id":"observe"}}',
     SI_EVIDENCE_INVENTORY_JSON: '[{"evidence_id":"repo-source"}]',
     SI_OBJECTIVE: "read-only observation",
-    SI_AUDIENCE: "agentz",
     SI_REASONING_PLAN_JSON: '{"plan_digest":"sha256:abc"}',
   });
   assert.equal(env.SI_CYCLE_ENVELOPE_JSON, '{"task_id":"cycle"}');
   assert.equal(env.SI_TASK_ENVELOPES_JSON, '{"launch_observe":{"task_id":"observe"}}');
   assert.equal(env.SI_EVIDENCE_INVENTORY_JSON, '[{"evidence_id":"repo-source"}]');
   assert.equal(env.SI_OBJECTIVE, "read-only observation");
-  assert.equal(env.SI_AUDIENCE, "agentz");
   assert.equal(env.SI_REASONING_PLAN_JSON, '{"plan_digest":"sha256:abc"}');
 });
 
