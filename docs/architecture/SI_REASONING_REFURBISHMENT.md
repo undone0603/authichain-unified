@@ -62,7 +62,7 @@ The Governor's `orchestrate` mode is reserved for zero-spend internal coordinati
 
 ## Production activation status
 
-**The runtime is wired in source but not active in production—and the current Python broker is in-process, not an independent authority.** The AgentZ container must not receive a Supabase service-role key: that would let AgentZ write directly to replay, revocation, and receipt tables and bypass the in-process policy layer. The production design must move the service-role key and authoritative policy/replay/receipt writes into a separate AuthiChain-controlled broker service, with AgentZ using a remote broker client.
+**The runtime is wired in source but not active in production—and the current Python broker is in-process, not an independent authority.** The AgentZ container must not receive a Supabase service-role key: that would let AgentZ write directly to replay, revocation, and receipt tables and bypass the in-process policy layer. The production runtime factory now refuses to build this in-process broker unless an explicit test-only flag is passed. The production design must move the service-role key and authoritative policy/replay/receipt writes into a separate AuthiChain-controlled broker service, with AgentZ using a remote broker client.
 
 Read-only inspection of the connected AuthiChain Supabase project found the existing `agent_action_receipts` table, but not the required `si_task_nonces` and `si_delegation_revocations` tables. Migration `supabase/migrations/20261222143000_si_authority_runtime.sql` exists in source and has not been applied.
 
