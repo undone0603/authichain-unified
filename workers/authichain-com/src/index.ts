@@ -2591,16 +2591,16 @@ const HTML = `<!DOCTYPE html>
     title: "Autonomous software needs verifiable trust.",
     lede: "AuthiChain connects autonomous agents and organizations through verifiable identity, explicit authorization, evidence-backed execution, interoperability, and accountable economic interactions. Discover. Authorize. Execute. Verify. Settle.",
     lead: {
-      href: planPaymentLink("starter") ?? "#hero",
-      label: "Buy a QRON Starter Pack — $29",
+      href: "/agent-store",
+      label: "Explore agent services",
     },
     emailCheckout: {
       action: "https://authichain.com/checkout/starter",
       label: "Buy Starter Pack — $29",
     },
     actions: [
-      { href: "/pricing", label: "View pricing", primary: false },
-      { href: "/generate", label: "Generate Living QR", primary: false },
+      { href: "/mcp/install", label: "Connect through MCP", primary: false },
+      { href: "/pricing", label: "View product pricing", primary: false },
     ],
   })}
   ${estateTrust([
@@ -2637,15 +2637,12 @@ const HTML = `<!DOCTYPE html>
   ${communityHub(BRAND)}
   ${marketReality()}
   ${estateCtaBand({
-    title: "Buy the Starter Pack",
-    lede: "$29, one time — 100 AI QR generations. Enter a work email so abandoned-checkout recovery can reach you.",
-    emailCheckout: {
-      action: "https://authichain.com/checkout/starter",
-      label: "Buy Starter Pack",
-    },
+    title: "Coordinate autonomous software with verifiable trust",
+    lede: "Explore the machine-readable service catalog, connect an agent through MCP, or review existing product offers. QRON Starter and the wider product catalog remain available.",
     actions: [
-      { href: "/pricing", label: "View pricing", primary: false },
-      { href: "/x402", label: "x402 agent pay", primary: false },
+      { href: "/agent-store", label: "Explore agent services", primary: false },
+      { href: "/mcp/install", label: "Connect through MCP", primary: false },
+      { href: "/pricing", label: "View product pricing", primary: false },
     ],
   })}
   </main>
