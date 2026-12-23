@@ -898,20 +898,13 @@ describe("x402AgentCard", () => {
     };
     const card = await x402AgentCard(env);
     expect(card.name).toBe("AuthiChain");
-    expect(card.description.toLowerCase()).toContain("evidence");
-    expect(card.description).toContain(
-      "A valid signature is not real-world truth"
-    );
-    expect(card.description).toContain(
-      "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
-    );
+    expect(card.description).toContain("Stateless A2A");
+    expect(card.description).toContain("does not perform evidence verification");
     const cardText = JSON.stringify(card);
     expect(cardText).not.toContain("is law from");
-    expect(cardText).toContain("battery passport required from 18 February 2027");
-    const paid = card.skills.find(s => s.id === "paid-evidence-check");
-    expect(paid?.description).toContain(
-      "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
-    );
+    expect(cardText).not.toContain("paid-evidence-check");
+    expect(cardText).not.toContain("dpp-readiness-check");
+    expect(card.skills.map(s => s.id)).toEqual(["service-information", "dpp-workspace-first-engagement"]);
     expect(card.provider.url).toBe("https://authichain.com");
     expect(card.documentationUrl).toBe("https://authichain.com/x402");
     expect(card.url).toBe("https://authichain.com/api/a2a");
@@ -934,10 +927,6 @@ describe("x402AgentCard", () => {
     );
     expect(launchSkill).toBeUndefined();
     expect(JSON.stringify(card)).not.toContain("/checkout/qron_launch");
-    const skill = card.skills.find(s => s.id === "paid-evidence-check");
-    expect(skill?.tags).toEqual(
-      expect.arrayContaining(["verification", "authenticity", "evidence"])
-    );
     expect(card.x402.scheme).toBe("exact");
     expect(card.x402.network).toBe("eip155:8453");
     expect(card.x402.payTo).toBe(env.X402_PAY_TO);
