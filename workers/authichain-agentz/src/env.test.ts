@@ -1,6 +1,6 @@
 /**
- * Guard the credentials.get() env mapping so a rename cannot silently
- * starve the FastAPI process of AGENT_SECRET / SUPABASE_*.
+ * Guard the container env mapping: full operator, credential-management,
+ * and database service-role secrets must never enter the AgentZ process.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,18 +9,27 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { containerEnvFromBindings } from "./env.ts";
 
-test("forwards AGENT_SECRET and SUPABASE_URL unchanged", () => {
+test("forwards only scoped read/run API tokens and public Supabase URL", () => {
   const env = containerEnvFromBindings({
-    AGENT_SECRET: "s",
+    AGENT_SECRET: "full-operator-secret",
+    AGENT_SECRET_READ: "read-scope",
+    AGENT_SECRET_RUN: "run-scope",
+    AGENT_SECRET_CREDENTIALS: "credential-scope",
     SUPABASE_URL: "https://example.supabase.co",
-  });
-  assert.equal(env.AGENT_SECRET, "s");
+  } as any);
+  assert.equal(env.AGENT_SECRET, undefined);
+  assert.equal(env.AGENT_SECRET_READ, "read-scope");
+  assert.equal(env.AGENT_SECRET_RUN, "run-scope");
+  assert.equal(env.AGENT_SECRET_CREDENTIALS, undefined);
   assert.equal(env.SUPABASE_URL, "https://example.supabase.co");
 });
 
 test("does not forward broker-only service credentials or trust roots into AgentZ", () => {
   const env = containerEnvFromBindings({
-    AGENT_SECRET: "agent-secret",
+    AGENT_SECRET: "full-operator-secret",
+    AGENT_SECRET_CREDENTIALS: "credential-scope",
+    AGENT_SECRET_READ: "read-scope",
+    AGENT_SECRET_RUN: "run-scope",
     SUPABASE_URL: "https://example.supabase.co",
     AGENTZ_KEY_DIR: "/run/agentz-key",
     SI_BROKER_URL: "https://si-broker.authichain.com",
@@ -29,7 +38,10 @@ test("does not forward broker-only service credentials or trust roots into Agent
     SI_OWNER_PUBLIC_KEY: "must-not-forward",
     SI_APPRAISAL_PUBLIC_KEY: "must-not-forward",
   } as any);
-  assert.equal(env.AGENT_SECRET, "agent-secret");
+  assert.equal(env.AGENT_SECRET, undefined);
+  assert.equal(env.AGENT_SECRET_CREDENTIALS, undefined);
+  assert.equal(env.AGENT_SECRET_READ, "read-scope");
+  assert.equal(env.AGENT_SECRET_RUN, "run-scope");
   assert.equal(env.SI_BROKER_URL, "https://si-broker.authichain.com");
   assert.equal(env.SI_BROKER_PUBLIC_KEY, "broker-public-key");
   assert.equal(env.SUPABASE_SERVICE_ROLE_KEY, undefined);
