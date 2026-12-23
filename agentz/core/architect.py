@@ -259,7 +259,7 @@ class ArchitectAgent:
         for workflow_id, workflow in load_registry().items():
             action_class = getattr(workflow, "si_action_class", "unclassified")
             contract = operation_modes.get(action_class)
-            if contract is None:
+            if contract is None or action_class != "read_only" or getattr(workflow, "risk_class", "critical") != "low":
                 continue
             contracts[workflow_id] = {
                 "operation": contract[0],
