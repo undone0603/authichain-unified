@@ -28,21 +28,16 @@ const A2A_ENTRY = {
     "AuthiChain's A2A interface for trust and economic coordination across autonomous software. It exposes discovery and bounded evaluation capabilities for verifiable identity, authorization context, evidence, provenance, interoperability, and machine-to-machine commerce. Individual capabilities and limits are stated per interaction; discovery is not acceptance or payment authorization.",
   tags: ["a2a", "autonomous-software", "trust-infrastructure", "economic-coordination", "evidence", "authorization", "verification", "provenance", "interoperability"],
   capabilities: [
-    "agent-and-service-discovery",
-    "evidence-verification",
-    "provenance-evaluation",
     "dpp-readiness-check",
     "dpp-workspace-first-engagement",
     "paid-evidence-check",
-    "bounded-service-quoting",
-    "human-authorized-commercial-engagement",
   ],
   representativeQueries: [
-    "Discover AuthiChain trust and economic coordination capabilities for autonomous software.",
+    "Discover AuthiChain's A2A capabilities for signed evidence verification and EU DPP readiness.",
     "Evaluate whether a signed digital evidence record is valid and traceable.",
-    "Check an agent interaction's authorization and evidence boundaries.",
-    "Find bounded MCP/A2A interoperability review services and their human acceptance requirements.",
     "Check EU Digital Product Passport readiness for a product category.",
+    "Find the first-engagement DPP Workspace checkout; a human buyer completes Stripe Checkout.",
+    "Ask about evidence gaps in a verification result and the limits of the signed claim.",
   ],
 };
 
@@ -54,7 +49,7 @@ const MCP_ENTRY = {
   url: MCP_ENDPOINT + "/server-card",
   version: SERVER_VERSION,
   description:
-    "AuthiChain's read-only MCP interface to trust and economic coordination infrastructure for autonomous software. Discover available services, inspect provenance, verify signed evidence, evaluate readiness, and obtain non-binding commercial terms. Tool schemas and live endpoint responses define the actual capability; discovery never authorizes payment or consequential action.",
+    "AuthiChain's MCP interface to trust and economic coordination infrastructure for autonomous software. Discover services, inspect provenance, verify signed evidence, evaluate readiness, and obtain non-binding commercial terms. Most discovery tools are read-only; the separate paid verification tool requires buyer-authorized payment under a fresh live HTTP 402 challenge. Discovery never authorizes payment or consequential action.",
   tags: ["mcp", "autonomous-software", "trust-infrastructure", "economic-coordination", "provenance", "attestation", "verification", "authorization", "interoperability"],
   capabilities: [
     "discover_services",
@@ -94,7 +89,7 @@ const MCP_SERVER_CARD = {
   name: "com.authichain/authichain",
   title: "AuthiChain MCP Server",
   description:
-    "Trust and economic coordination tools for autonomous software: read-only service discovery, provenance lookup, signed-evidence verification, readiness evaluation, and non-binding commercial discovery. Actual tool behavior and limitations are authoritative. Discovery does not authorize purchases or execution.",
+    "Trust and economic coordination tools for autonomous software: read-only service discovery, provenance lookup, signed-evidence verification, readiness evaluation, and non-binding commercial discovery, plus a separately authorized paid verification tool. Actual tool behavior and limitations are authoritative. Discovery does not authorize purchases or execution.",
   version: SERVER_VERSION,
   websiteUrl: ORIGIN,
   repository: {
