@@ -49,12 +49,12 @@ Owner-signed SI envelope
   - budget / approval / expiry
           |
           v
-Supabase-backed SI ExecutionBroker
-  - identity and signature checks
-  - policy and appraisal checks
-  - atomic replay consumption
+Separate Cloudflare SI broker Worker
+  - owner/agent identity and signature checks
+  - policy and independent-appraisal checks
+  - atomic replay consumption via Hyperdrive
   - trusted handler dispatch
-  - hash-chained receipt
+  - dedicated append-only SI execution receipt
           |
           v
 AuthiChain appraisal / independent outcome evidence
