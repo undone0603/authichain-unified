@@ -117,6 +117,7 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     throw new BrokerDenied("side-effect operation cannot be labeled read/analyze");
   if(payment&&(task.payment_authorized!==true||req.estimated_cost_usd<=0)) throw new BrokerDenied("payment is not explicitly authorized");
   if(mode==="orchestrate"&&(!isObject(task.delegation)||task.delegation.orchestration_allowed!==true||
+    !isObject(task.metadata)||task.metadata.standing_plan_scope!==true||
     operation!=="agentz.launch_governor.orchestrate"||target!=="launch_governor"||
     req.estimated_cost_usd!==0||payment||task.payment_authorized===true||
     (task.human_approval as Record<string,unknown>).required===true))
