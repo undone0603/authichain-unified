@@ -26,7 +26,7 @@ test("rejects non-JSON requests before parsing or connecting",async()=>{
 
 test("rejects oversized declared body before touching the authority store",async()=>{
   const response=await broker.fetch(new Request("https://broker.example/v1/authorize",{
-    method:"POST",headers:{"content-type":"application/json","content-length":"65537"},body:"{}",
+    method:"POST",headers:{"content-type":"application/json"},body:"x".repeat(65537),
   }),{});
   assert.equal(response.status,413);
   assert.deepEqual(await response.json(),{error:"request_too_large"});
