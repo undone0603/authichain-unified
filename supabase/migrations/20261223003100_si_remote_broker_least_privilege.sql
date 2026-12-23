@@ -46,7 +46,7 @@ DECLARE previous_digest text; payload jsonb;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('authichain.si_broker_receipts'));
   SELECT receipt_digest INTO previous_digest
-    FROM public.si_broker_receipts ORDER BY id DESC LIMIT 1;
+    FROM public.si_broker_receipts ORDER BY created_at DESC, id DESC LIMIT 1;
   NEW.prev_receipt_digest := COALESCE(previous_digest, repeat('0', 64));
   NEW.created_at := clock_timestamp();
   payload := to_jsonb(NEW) - 'prev_receipt_digest' - 'receipt_digest';
