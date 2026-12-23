@@ -165,7 +165,7 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
       !Array.isArray(appraisal.evidence_refs)||!appraisal.evidence_refs.length)
       throw new BrokerDenied("independent appraisal does not bind exact action");
     const appraised=parseTime(appraisal.appraised_at);
-    if(appraised<parseTime(task.issued_at)||appraised>=parseTime(task.expires_at)||
+    if(appraised<parseTime(task.issued_at)||appraised>=parseTime(task.expires_at)||appraised>now+30000||
       !await verifyEd25519(appraiserKey,appraisalSignablePayload(appraisal),String(appraisal.signature??"")))
       throw new BrokerDenied("independent appraisal signature or validity window invalid");
     const approval=task.human_approval as Record<string,unknown>;
