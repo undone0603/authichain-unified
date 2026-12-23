@@ -193,7 +193,8 @@ class RemoteExecutionBroker:
                 or grant.get("action_digest") != action_digest
                 or grant.get("request_digest") != request_digest
                 or grant.get("operation") != operation or grant.get("target") != target
-                or grant.get("mode") != mode or grant.get("authorization_jti") != request_jti):
+                or grant.get("mode") != mode or grant.get("authorization_jti") != request_jti
+                or grant.get("plan_digest") != plan_digest or not grant.get("receipt_id")):
             raise RemoteBrokerError("broker grant does not bind the exact authorized action")
         try:
             grant_expiry = datetime.fromisoformat(str(grant.get("expires_at")).replace("Z", "+00:00"))
@@ -218,8 +219,15 @@ class RemoteExecutionBroker:
                     str(failed_response.get("receipt_jws") or ""), self.broker_public_key_b64
                 )
                 if (failed_receipt.get("receipt_id") != grant.get("receipt_id")
+                        or failed_receipt.get("authorization_jti") != request_jti
+                        or failed_receipt.get("task_id") != task_id
+                        or failed_receipt.get("action_digest") != action_digest
+                        or failed_receipt.get("request_digest") != request_digest
+                        or failed_receipt.get("operation") != operation
+                        or failed_receipt.get("target") != target or failed_receipt.get("mode") != mode
                         or failed_receipt.get("status") != "failed"
-                        or failed_receipt.get("result_digest") != result_digest):
+                        or failed_receipt.get("result_digest") != result_digest
+                        or failed_receipt.get("result_semantics") != "agent_reported_not_independently_verified"):
                     raise RemoteReceiptUnavailable("failed-action receipt does not match the broker grant")
             except Exception as receipt_exc:
                 raise RemoteReceiptUnavailable("action failed and broker could not verify its completion receipt") from receipt_exc
@@ -230,9 +238,12 @@ class RemoteExecutionBroker:
             receipt = verify_compact_jws(str(receipt_response.get("receipt_jws") or ""), self.broker_public_key_b64)
         except Exception as exc:
             raise RemoteReceiptUnavailable("action may have completed, but its signed broker receipt is unavailable") from exc
-        if (receipt.get("receipt_id") != grant.get("receipt_id") or receipt.get("task_id") != task_id
-                or receipt.get("action_digest") != action_digest or receipt.get("result_digest") != result_digest
-                or receipt.get("status") != status):
+        if (receipt.get("receipt_id") != grant.get("receipt_id") or receipt.get("authorization_jti") != request_jti
+                or receipt.get("task_id") != task_id or receipt.get("action_digest") != action_digest
+                or receipt.get("request_digest") != request_digest or receipt.get("operation") != operation
+                or receipt.get("target") != target or receipt.get("mode") != mode
+                or receipt.get("result_digest") != result_digest or receipt.get("status") != status
+                or receipt.get("result_semantics") != "agent_reported_not_independently_verified"):
             raise RemoteReceiptUnavailable("signed broker receipt does not match the completed action")
         if status != "executed":
             raise RemoteReceiptUnavailable("action completed without a canonical result digest; receipt is marked unknown")
