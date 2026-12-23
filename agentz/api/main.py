@@ -54,6 +54,13 @@ verify_token = require_scope(Scope.RUN)
 verify_read_token = require_scope(Scope.READ)
 verify_credentials_token = require_scope(Scope.CREDENTIALS)
 
+def require_remote_si_broker():
+    """Fail closed until this API operation is dispatched by the independent SI broker."""
+    raise HTTPException(
+        status_code=503,
+        detail="SI broker HOLD: this direct API side effect is not yet mediated by the remote AuthiChain broker; no action was executed",
+    )
+
 # --- Models ---
 class ProductCreate(BaseModel):
     name: str
@@ -88,7 +95,7 @@ async def api_scout(city: str, token: bool = Depends(verify_token)):
     results = await scout_businesses(city)
     return {"city": city, "candidates": results}
 
-@app.post("/products")
+@app.post("/products", dependencies=[Depends(require_remote_si_broker)])
 async def api_create_product(data: ProductCreate, supabase: Client = Depends(get_supabase), token: bool = Depends(verify_token)):
     from agentz.core.blockchain import ChainSigningRefused
     from agentz.core.builder import create_product_identity
@@ -97,7 +104,7 @@ async def api_create_product(data: ProductCreate, supabase: Client = Depends(get
     except ChainSigningRefused as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-@app.post("/scan", dependencies=[Depends(verify_token)])
+@app.post("/scan", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)])
 async def api_scan(data: ScanInput, supabase: Client = Depends(get_supabase)):
     """Operator-only. Writes the product's score and can issue $QRON.
 
@@ -142,7 +149,7 @@ async def api_marketplace(supabase: Client = Depends(get_supabase)):
     from agentz.core.aggregator import generate_marketplace_manifest
     return await generate_marketplace_manifest(supabase)
 
-@app.post("/redeem", dependencies=[Depends(verify_token)])
+@app.post("/redeem", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)])
 async def api_redeem(wallet: str, amount: float, business_id: str, supabase: Client = Depends(get_supabase)):
     """Operator-only. Records a redemption without checking a $QRON balance
     or burning anything on-chain; the response says `simulated: true`. Needs a
@@ -360,7 +367,7 @@ async def api_architect_cycle(
     }
 
 
-@app.post("/credentials/{key}", dependencies=[Depends(verify_credentials_token)])
+@app.post("/credentials/{key}", dependencies=[Depends(verify_credentials_token), Depends(require_remote_si_broker)])
 async def api_set_session_credential(key: str, request: Request):
     """Push an allowlisted session cookie into the live AgentZ process.
 
@@ -555,7 +562,7 @@ class NotaryInput(BaseModel):
     sha256: str
 
 
-@app.post("/agentz/notary", dependencies=[Depends(verify_token)], tags=["AgentZ Notary"])
+@app.post("/agentz/notary", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Notary"])
 async def api_agentz_notary(data: NotaryInput):
     """Operator stamp: sign a SHA-256 with AgentZ's key and anchor it via OpenTimestamps.
 
@@ -595,7 +602,7 @@ class ProtectedDispatchInput(BaseModel):
     expected_sha: str
 
 
-@app.post("/agentz/github/dispatch-protected", dependencies=[Depends(verify_token)], tags=["AgentZ Release"])
+@app.post("/agentz/github/dispatch-protected", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Release"])
 async def api_agentz_dispatch_protected(data: ProtectedDispatchInput):
     """Dispatch existing SHA-pinned workflow only after scoped authorization.
 
@@ -617,7 +624,7 @@ class Arm64EvidenceDispatchInput(BaseModel):
     expected_sha: str
 
 
-@app.post("/agentz/github/dispatch-arm64-evidence", dependencies=[Depends(verify_token)], tags=["AgentZ Evidence"])
+@app.post("/agentz/github/dispatch-arm64-evidence", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Evidence"])
 async def api_agentz_dispatch_arm64_evidence(
     data: Arm64EvidenceDispatchInput,
     x_agentz_evidence_operator_token: str = Header(None),
@@ -640,7 +647,7 @@ class CodeProposalInput(BaseModel):
     expected_blob_sha: Optional[str] = None
 
 
-@app.post("/agentz/github/code-proposal", dependencies=[Depends(verify_token)], tags=["AgentZ Development"])
+@app.post("/agentz/github/code-proposal", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Development"])
 async def api_agentz_code_proposal(data: CodeProposalInput):
     """Propose a change on a feat/agentz-* branch (created from main if missing); never touch main."""
     from agentz.core.code_proposals import propose_code_change
@@ -662,7 +669,7 @@ class DraftPrInput(BaseModel):
     body: str = ""
 
 
-@app.post("/agentz/github/draft-pr", dependencies=[Depends(verify_token)], tags=["AgentZ Development"])
+@app.post("/agentz/github/draft-pr", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Development"])
 async def api_agentz_draft_pr(data: DraftPrInput):
     """Open a draft PR from a feat/agentz-* branch into main; never merges."""
     from agentz.core.code_proposals import open_draft_pr
@@ -766,7 +773,7 @@ async def api_gift_snapshot(data: GiftSnapshotInput):
         raise HTTPException(status_code=503, detail=str(exc)[:300])
 
 
-@app.post("/gifts/intents", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/intents", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_create_gift_intent(data: GiftIntentCreateInput):
     """Store a private, hash-linked gift proposal; this endpoint never checks out."""
     from agentz.core.gift_concierge import GiftIntentStore, GiftError
@@ -825,7 +832,7 @@ async def api_gift_evidence(intent_id: str):
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@app.post("/gifts/intents/{intent_id}/returnability-review", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/intents/{intent_id}/returnability-review", dependencies=[Depends(verify_gift_owner_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_review_gift_returnability(intent_id: str, data: GiftReturnabilityReviewInput):
     """Owner reviews the exact captured return-policy hash before any spend authorization."""
     from agentz.core.gift_concierge import GiftIntentStore, GiftError, GiftPurchaseBlocked
@@ -839,7 +846,7 @@ async def api_review_gift_returnability(intent_id: str, data: GiftReturnabilityR
         raise HTTPException(status_code=403, detail=str(exc))
 
 
-@app.post("/gifts/intents/{intent_id}/approve", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/intents/{intent_id}/approve", dependencies=[Depends(verify_gift_owner_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_approve_one_gift(intent_id: str, data: GiftSingleApprovalInput):
     """Approve one named item and its exact delivered total."""
     from agentz.core.gift_concierge import GiftIntentStore, GiftError, GiftPurchaseBlocked
@@ -853,7 +860,7 @@ async def api_approve_one_gift(intent_id: str, data: GiftSingleApprovalInput):
         raise HTTPException(status_code=403, detail=str(exc))
 
 
-@app.post("/gifts/mandate", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/mandate", dependencies=[Depends(verify_gift_owner_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_set_gift_mandate(data: GiftMandateInput):
     """Create or revoke a short-lived independent-buying budget.
 
@@ -899,7 +906,7 @@ async def api_get_gift_mandate():
         }
 
 
-@app.post("/gifts/intents/{intent_id}/authorize-under-mandate", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/intents/{intent_id}/authorize-under-mandate", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_authorize_gift_under_mandate(intent_id: str):
     """AgentZ may reserve an item only inside the owner's active standing mandate."""
     from agentz.core.gift_concierge import GiftIntentStore, GiftError, GiftPurchaseBlocked
@@ -913,7 +920,7 @@ async def api_authorize_gift_under_mandate(intent_id: str):
         raise HTTPException(status_code=403, detail=str(exc))
 
 
-@app.post("/gifts/intents/{intent_id}/purchase", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/intents/{intent_id}/purchase", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_execute_gift_purchase(intent_id: str):
     """Fail closed until a reviewed tokenized-payment adapter is installed."""
     from agentz.core.gift_concierge import (
@@ -950,7 +957,7 @@ class GiftSettlementCreditInput(BaseModel):
     tx_hash: str
 
 
-@app.post("/gifts/budget-builder", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/budget-builder", dependencies=[Depends(verify_gift_owner_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_set_gift_budget_builder(data: GiftBudgetBuilderInput):
     """Owner defines how much verified external income AgentZ may allocate to gifts."""
     from agentz.core.gift_concierge import GiftIntentStore, GiftError
@@ -1011,7 +1018,7 @@ async def api_gift_budget_evidence():
         return store.get_private_budget_evidence()
 
 
-@app.post("/gifts/budget-builder/disable", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/budget-builder/disable", dependencies=[Depends(verify_gift_owner_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_disable_gift_budget_builder():
     from agentz.core.gift_concierge import GiftIntentStore
     with GiftIntentStore() as store:
@@ -1039,7 +1046,7 @@ async def api_agentz_gift_budget_summary():
         }
 
 
-@app.post("/gifts/budget/credit-settlement", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/budget/credit-settlement", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_credit_gift_budget_settlement(data: GiftSettlementCreditInput):
     """Verify a real Base receipt independently from a tx hash before crediting budget."""
     from agentz.core.gift_concierge import GiftIntentStore, GiftError
@@ -1056,7 +1063,7 @@ async def api_credit_gift_budget_settlement(data: GiftSettlementCreditInput):
         raise HTTPException(status_code=503, detail="Settlement verification unavailable; no budget credited.") from exc
 
 
-@app.post("/gifts/intents/{intent_id}/authorize-from-earned-budget", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+@app.post("/gifts/intents/{intent_id}/authorize-from-earned-budget", dependencies=[Depends(verify_token), Depends(require_remote_si_broker)], tags=["AgentZ Gifts"])
 async def api_authorize_gift_from_earned_budget(intent_id: str):
     """AgentZ reserves a gift within the remaining independently earned budget."""
     from agentz.core.gift_concierge import GiftIntentStore, GiftError, GiftPurchaseBlocked
