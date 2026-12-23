@@ -256,3 +256,28 @@ def test_consequential_action_requires_independent_appraisal_verifier(tmp_path):
             actor=task["executing_agent"], action=lambda: pytest.fail("unappraised write must not dispatch"),
             approval_reference="approved-1", request_digest="sha256:" + "f" * 64,
         )
+
+
+def test_handler_blocked_result_is_not_recorded_as_executed(tmp_path):
+    b = broker(tmp_path)
+    result, decision, receipt = call(
+        b,
+        fixture_task(),
+    )
+    assert receipt.status == "executed"
+
+    task = fixture_task()
+    task["task_id"] = "task-test-blocked-0001"
+    task["replay_guard"]["jti"] = "jti-test-blocked-0001"
+    result, decision, receipt = b.execute(
+        task,
+        operation="read_parcels",
+        target="dataset:parcels:v1",
+        mode="read",
+        actor=task["executing_agent"],
+        action=lambda: {"status": "blocked", "reason": "handler policy veto"},
+    )
+    assert decision.allowed is True
+    assert result["status"] == "blocked"
+    assert receipt.status == "failed"
+    assert receipt.error_type == "HandlerOutcome:blocked"
