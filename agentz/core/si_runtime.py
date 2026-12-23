@@ -352,7 +352,11 @@ def build_production_runtime() -> SIProductionRuntime:
         ):
             return False
         status = identity_status()
-        return status.get("can_sign_as_self") is True and status.get("did_key") == DID_KEY
+        return (
+            status.get("can_sign_as_self") is True
+            and status.get("trusts_own_signatures") is True
+            and status.get("did_key") == DID_KEY
+        )
 
     def delegation_active(link: dict[str, Any]) -> bool:
         try:
@@ -447,7 +451,10 @@ def build_production_runtime() -> SIProductionRuntime:
         SupabaseAuditRecorder(client),
     )
     agent_status = identity_status()
-    if agent_status.get("can_sign_as_self") is not True:
+    if (
+        agent_status.get("can_sign_as_self") is not True
+        or agent_status.get("trusts_own_signatures") is not True
+    ):
         raise SIProductionRuntimeUnavailable(
             "AgentZ signing-key possession is not proven against the published DID"
         )
