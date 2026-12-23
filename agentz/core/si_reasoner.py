@@ -33,8 +33,19 @@ EVIDENCE_TYPES = {
     "fulfillment",
     "geospatial_dataset",
     "professional_review",
+    "reference_verifier",
+    "historical_execution",
     "other",
 }
+EVIDENCE_CLASS_REQUIRED_BY_TYPE = {
+    "reference_verifier": {"reference_verifier"},
+    "historical_execution": {"historical_execution"},
+    "independent_reproduction": {"independent_reproduction"},
+    "external_acceptance": {"external_acceptance"},
+    "payment_settlement": {"payment_settlement"},
+    "fulfillment": {"fulfillment"},
+}
+
 EVIDENCE_CLASSES = {
     "design_or_synthetic_fixture",
     "local_test_result",
@@ -97,6 +108,12 @@ def validate_evidence_inventory(records: list[dict[str, Any]]) -> dict[str, dict
             raise ReasoningPlanError(f"unknown evidence class for {evidence_id}")
         if record["evidence_type"] not in EVIDENCE_TYPES:
             raise ReasoningPlanError(f"unknown evidence type for {evidence_id}")
+        required_classes = EVIDENCE_CLASS_REQUIRED_BY_TYPE.get(record["evidence_type"])
+        if required_classes and record["evidence_class"] not in required_classes:
+            raise ReasoningPlanError(
+                f"evidence class {record['evidence_class']} cannot satisfy "
+                f"evidence type {record['evidence_type']} for {evidence_id}"
+            )
         try:
             _parse_time(record["captured_at"])
         except (TypeError, ValueError) as exc:
