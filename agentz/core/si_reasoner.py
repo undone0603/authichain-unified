@@ -350,11 +350,15 @@ class SIExecutionAdapter:
         *,
         dependency_verifier: Callable[[str, list[dict[str, Any]]], bool] | None = None,
         appraisal_verifier: Callable[[ReasoningPlan, dict[str, Any], dict[str, Any], list[dict[str, Any]], str], bool] | None = None,
+        defer_appraisal_to_broker: bool = False,
     ):
         self.broker = broker
         self.actor = dict(actor)
         self.dependency_verifier = dependency_verifier
         self.appraisal_verifier = appraisal_verifier
+        self.defer_appraisal_to_broker = defer_appraisal_to_broker and getattr(broker, "remote_authority", False) is True
+        if defer_appraisal_to_broker and not self.defer_appraisal_to_broker:
+            raise ReasoningPlanError("appraisal deferral is allowed only for the pinned remote authority broker")
 
     def execute_step(
         self,
@@ -430,7 +434,7 @@ class SIExecutionAdapter:
             or payment_action
         )
         appraisal_records = list(appraisal_evidence or [])
-        if requires_appraisal:
+        if requires_appraisal and not self.defer_appraisal_to_broker:
             if self.appraisal_verifier is None:
                 raise ReasoningPlanError(
                     "consequential step lacks an authoritative AuthiChain appraisal verifier"
