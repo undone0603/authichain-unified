@@ -66,6 +66,7 @@ class BrokerFixture:
                 "request_id": body["request_id"],
                 "task_id": body["task_envelope"]["task_id"],
                 "delegation_jti": "delegation-fixture-0001",
+                "agent_subject": body["agent_identity"]["subject"],
                 "nonce_digest": "sha256:" + "1" * 64,
                 "operation": body["action"]["operation"],
                 "target": body["action"]["target"],
