@@ -109,7 +109,7 @@ async function brokerAuthorize(env, row, httpFetch = fetch) {
 }
 async function brokerComplete(env, authorization, status, resultDigest, httpFetch = fetch) {
   const response = await httpFetch(brokerEndpoint(env, "/v1/complete"), {
-    method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
+    method: "POST", redirect: "error", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
       "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ grant_jws: authorization.grantJws, status,
       result_digest: resultDigest, evidence: [] }), signal: AbortSignal.timeout(10000),
@@ -179,7 +179,7 @@ export async function enqueue(env, args) {
     throw Error("expires_in_minutes out of range");
   }
   const expiresAt = expiresIn === undefined ? null : utcSql((args?.now ?? Date.now()) + expiresIn * 60000);
-  await env.AGENTZ_DB.prepare(
+  const inserted = await env.AGENTZ_DB.prepare(
     "INSERT OR IGNORE INTO agentz_tasks(id,kind,target,priority,idempotency_key,max_attempts,expires_at,owner_envelope_jws,delegation_jws,agent_attestation_jws,task_grant_jti,task_grant_nonce,delegation_jti,request_payload_json) VALUES (?,'public_probe',?,?,?,?,?,?,?,?,?,?,?,?)"
   ).bind(taskId, target, priority, key, maxAttempts, expiresAt, ownerJws, delegationJws,
     attestationJws, taskGuard.jti, taskGuard.nonce || taskGuard.idempotency_key,
@@ -187,10 +187,12 @@ export async function enqueue(env, args) {
   const existing = await env.AGENTZ_DB.prepare(
     "SELECT id,target,priority,status,task_grant_jti,delegation_jti FROM agentz_tasks WHERE id=?"
   ).bind(taskId).first();
-  if (!existing || existing.target !== target || existing.task_grant_jti !== taskGuard.jti ||
-      existing.delegation_jti !== delegation.jti) throw Error("task ID reused for different authorization");
-  return { id: existing.id, target, priority, status: existing.status, authenticated: true,
-    deduplicated: existing.status !== "pending" };
+  if (!existing || existing.target !== target || existing.priority !== priority ||
+      existing.task_grant_jti !== taskGuard.jti || existing.delegation_jti !== delegation.jti) {
+    throw Error("task ID reused for different authorization or priority");
+  }
+  return { id: existing.id, target, priority: existing.priority, status: existing.status, authenticated: true,
+    deduplicated: inserted.meta?.changes !== 1 };
 }
 
 export async function recent(env, args) {
