@@ -55,6 +55,7 @@ class ReasoningPlanError(ValueError):
 @dataclass(frozen=True)
 class ReasoningPlan:
     plan_digest: str
+    evidence_inventory_digest: str
     objective: str
     assumptions: tuple[str, ...]
     unknowns: tuple[str, ...]
@@ -181,6 +182,7 @@ class SIReasoner:
             raise ReasoningPlanError("objective is required")
         context = context or {}
         evidence = evidence or []
+        evidence_inventory_digest = sha256_digest(evidence)
         try:
             inventory = validate_evidence_inventory(evidence)
             response = self.planner(self.prompt(objective, context, evidence))
@@ -258,9 +260,15 @@ class SIReasoner:
             if not data["claims"]:
                 reasons.append("no explicit claims supplied for independent appraisal")
             status = "INDETERMINATE" if reasons else "READY_FOR_AUTHICHAIN_APPRAISAL"
-            digest = "sha256:" + hashlib.sha256(_canonical(data)).hexdigest()
+            referenced_records = [inventory[ref] for ref in sorted(refs)]
+            evidence_inventory_digest = sha256_digest(referenced_records)
+            digest = sha256_digest({
+                "model_plan": data,
+                "evidence_inventory_digest": evidence_inventory_digest,
+            })
             return ReasoningPlan(
                 plan_digest=digest,
+                evidence_inventory_digest=evidence_inventory_digest,
                 objective=data["objective"],
                 assumptions=tuple(data["assumptions"]),
                 unknowns=tuple(data["unknowns"]),
@@ -274,11 +282,14 @@ class SIReasoner:
                 reason = str(exc)
             else:
                 reason = f"planner unavailable or response invalid: {type(exc).__name__}: {exc}"
-            digest = "sha256:" + hashlib.sha256(
-                _canonical({"objective": objective, "reason": reason})
-            ).hexdigest()
+            digest = sha256_digest({
+                "objective": objective,
+                "reason": reason,
+                "evidence_inventory_digest": evidence_inventory_digest,
+            })
             return ReasoningPlan(
                 plan_digest=digest,
+                evidence_inventory_digest=evidence_inventory_digest,
                 objective=objective,
                 assumptions=(),
                 unknowns=(reason,),
@@ -296,10 +307,10 @@ def validate_plan_document(
 ) -> ReasoningPlan:
     """Recompute a serialized plan's digest and evidence gate; never trust its status."""
     allowed = {
-        "plan_digest", "objective", "assumptions", "unknowns", "steps", "claims",
+        "plan_digest", "evidence_inventory_digest", "objective", "assumptions", "unknowns", "steps", "claims",
         "gate_status", "gate_reasons", "authority",
     }
-    required = {"plan_digest", "objective", "assumptions", "unknowns", "steps", "claims"}
+    required = {"plan_digest", "evidence_inventory_digest", "objective", "assumptions", "unknowns", "steps", "claims"}
     if not isinstance(document, dict) or not required.issubset(document) or set(document) - allowed:
         raise ReasoningPlanError("serialized SI plan fields are invalid")
     if document.get("authority", "none") != "none":
@@ -322,6 +333,8 @@ def validate_plan_document(
     )
     if plan.plan_digest != document["plan_digest"]:
         raise ReasoningPlanError("serialized SI plan digest mismatch")
+    if plan.evidence_inventory_digest != document["evidence_inventory_digest"]:
+        raise ReasoningPlanError("serialized SI evidence inventory digest mismatch")
     supplied_status = document.get("gate_status")
     if supplied_status is not None and supplied_status != plan.gate_status:
         raise ReasoningPlanError("serialized SI plan evidence gate is stale; regenerate/re-appraise")
@@ -330,12 +343,15 @@ def validate_plan_document(
 
 def _plan_payload(plan: ReasoningPlan) -> dict[str, Any]:
     return {
-        "schema_version": "1.0.0",
-        "objective": plan.objective,
+        "model_plan": {
+            "schema_version": "1.0.0",
+            "objective": plan.objective,
         "assumptions": list(plan.assumptions),
         "unknowns": list(plan.unknowns),
         "steps": [dict(step) for step in plan.steps],
-        "claims": [dict(claim) for claim in plan.claims],
+            "claims": [dict(claim) for claim in plan.claims],
+        },
+        "evidence_inventory_digest": plan.evidence_inventory_digest,
     }
 
 
