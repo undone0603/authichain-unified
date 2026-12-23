@@ -250,6 +250,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
         delegation.delegate?.subject !== envelope.executing_agent.subject ||
         delegation.aud !== envelope.executing_agent.audience ||
         !delegation.scope.includes(actionScope) ||
+        Date.parse(String(envelope.expires_at)) > Number(delegation.exp) * 1000 ||
         Number(envelope.spend_limit_usd) > Number(delegation.spend_limit_usd) ||
         await isRevoked(env.SI_DB, String(delegation.jti))) return fail("DELEGATION_INVALID");
   } else if (delegation_jws !== undefined && delegation_jws !== null) {
