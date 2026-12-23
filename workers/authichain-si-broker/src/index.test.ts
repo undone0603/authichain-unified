@@ -59,7 +59,7 @@ function b64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 function b64url(bytes: Uint8Array): string {
-  return b64(bytes).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return b64(bytes).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 function canonical(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
