@@ -2,9 +2,9 @@
 
 ## Authority and storage
 
-The current runtime in `agentz/core/si_runtime.py` is an **in-process reference broker** inside the AgentZ container. It uses the existing AuthiChain Supabase project and the hash-chained `public.agent_action_receipts` table. It is not an independent trust boundary: code in the same AgentZ process can bypass it, and placing the Supabase service-role key in AgentZ would let the agent write directly to the database. **Do not provision the service-role key in AgentZ for production.** A separate AuthiChain-controlled broker service must own that key and perform replay, revocation, appraisal, and receipt writes. The AgentZ runtime must become a remote broker client.
+The current runtime in `agentz/core/si_runtime.py` is an **in-process reference broker** inside the AgentZ container. It uses the existing AuthiChain Supabase project and the hash-chained `public.agent_action_receipts` table. It is not an independent trust boundary: code in the same AgentZ process can bypass it, and placing the Supabase service-role key in AgentZ would let the agent write directly to the database. **Do not provision the service-role key in AgentZ for production.** A separate AuthiChain-controlled broker service must use a dedicated least-privilege Postgres login, never the project-wide service-role key, to perform replay, revocation, appraisal, and receipt writes. The AgentZ runtime must become a remote broker client.
 
-The reference runtime also expects migration `supabase/migrations/20261222143000_si_authority_runtime.sql`, which creates `public.si_task_nonces` and `public.si_delegation_revocations`. The base migration supplies revocation and nonce tables; the new least-privilege migration adds the broker receipt and one-use dispatch ledgers and removes service-role table access.
+The reference runtime's source migration was reconciled to `supabase/migrations/20261223002258_si_authority_runtime.sql`, which creates `public.si_task_nonces` and `public.si_delegation_revocations`. The base migration supplies revocation and nonce tables; the new least-privilege migration adds the broker receipt and one-use dispatch ledgers and removes service-role table access.
 
 The base migrations `20261223002258_si_authority_runtime` and `20261223002659_si_authority_acl_hardening` are present in the connected live migration history. They do not provide the dedicated broker-only database boundary. The new migration `20261223003100_si_remote_broker_least_privilege.sql` is source-only and **has not been applied**. Do not enable live dispatch until that migration is separately approved, applied to the correct project, and its effective grants, RLS, unique constraints, and append-only behavior are independently checked.
 
@@ -14,7 +14,8 @@ The current in-process reference runtime expects these values, but its factory r
 
 | Binding | Where it belongs | Purpose | Secret/public |
 |---|---|---|
-| `SUPABASE_URL` | AgentZ + broker | Existing AuthiChain project URL | Public endpoint |
+| `SUPABASE_URL` | AgentZ legacy reference only | Existing AuthiChain project URL | Public endpoint |
+| `HYPERDRIVE` | Separate broker Worker only | Cloudflare Hyperdrive binding to the dedicated broker login | Secret connection binding |
 | `SI_BROKER_DB_LOGIN` | Separate broker Hyperdrive only | Least-privilege Postgres login mapped to `si_broker_runtime` | Secret — never in AgentZ |
 | `SI_BROKER_PRIVATE_KEY` | Separate broker only | Sign broker decisions, dispatch acknowledgements, and revocation receipts | Secret — never in AgentZ |
 | `SI_BROKER_PUBLIC_KEY` | Broker + AgentZ | Verify broker-signed decisions and acknowledgements | Public key |
@@ -22,9 +23,12 @@ The current in-process reference runtime expects these values, but its factory r
 | `SI_OWNER_ISSUER` | Separate broker only | Exact owner issuer | Public identity metadata |
 | `SI_OWNER_KEY_ID` | Separate broker only | Owner DID/key identifier derived from the public key | Public identity metadata |
 | `SI_OWNER_PUBLIC_KEY` | Separate broker only | Owner Ed25519 public key | Public key |
+| `SI_AGENT_SUBJECT`, `SI_AGENT_ISSUER`, `SI_AGENT_KEY_ID`, `SI_AGENT_PUBLIC_KEY` | Separate broker only | Pin the AgentZ execution identity | Public identity/key metadata |
+| `SI_BROKER_KEY_ID` | Separate broker only | Broker signing-key DID | Public identity metadata |
+| `SI_AUDIENCE` | Separate broker only | Agent identity audience (`agentz`) | Public identity metadata |
 | `AGENTZ_KEY_DIR` | AgentZ container | Read-only directory containing the published AgentZ private key file | Sensitive path; key remains protected |
-| `SI_APPRAISAL_PUBLIC_KEY` | Separate broker only | Separate AuthiChain appraiser Ed25519 public key | Public key |
-| `SI_APPRAISAL_KEY_ID` | Separate broker only | Appraiser key identifier | Public identity metadata |
+| `SI_APPRAISER_PUBLIC_KEY` | Separate broker only | Separate AuthiChain appraiser Ed25519 public key | Public key |
+| `SI_APPRAISER_KEY_ID` | Separate broker only | Appraiser key identifier | Public identity metadata |
 | `SI_APPRAISER_SUBJECT` | Separate broker only | Independent appraiser subject | Public identity metadata |
 | `SI_CYCLE_ENVELOPE_JSON` | AgentZ container | Owner-signed standing Governor cycle envelope | Signed authority artifact |
 | `SI_TASK_ENVELOPES_JSON` | AgentZ container | JSON object mapping workflow IDs to owner-signed standing task envelopes | Signed authority artifacts |
@@ -32,7 +36,6 @@ The current in-process reference runtime expects these values, but its factory r
 | `SI_OBJECTIVE` | AgentZ container | Optional bounded objective for local SI planning | Non-secret |
 | `SI_REASONING_PLAN_JSON` | AgentZ container | Optional precomputed plan; otherwise local-only planner generates one | Non-secret |
 | `SI_BROKER_URL` | AgentZ container | Remote authoritative broker endpoint | Public endpoint |
-| `SI_BROKER_PUBLIC_KEY` | AgentZ container | Verify broker-signed permits and receipts | Public key |
 
 The Worker code forwards only explicitly configured bindings. Read-only inspection of the currently deployed `authichain-agentz` Worker showed `AGENT_SECRET` and `SUPABASE_URL`; the service-role key, SI trust roots, AgentZ key directory, and signed envelope bundle were not configured. Preserve the absence of the service-role key in AgentZ. The in-process runtime factory must fail closed until replaced by the remote broker client.
 
@@ -56,7 +59,7 @@ The reusable profile is intentionally narrow:
 - Child envelopes permit only exact low-risk read-only actions such as `agentz.workflow.read | launch_observe | read` and `agentz.workflow.read | launch_score_prospects | read`.
 - The child envelope's `replay_guard` has a unique JTI and nonce; for standing read-only use, leave its request digest unset. The broker derives a replay key from the exact action digest, so distinct read requests are permitted while an exact repeated action is rejected.
 - The Governor generates a fresh SI plan locally. Standing scope is accepted only when every plan step is `mode=read` and `risk_level=low`, and every step still matches a reviewed workflow contract and owner-permitted action.
-- High/critical read-only gates require independent appraisal. Mutations, external communication, payment, deployment, credential changes, and irreversible operations are not included in the standing profile.
+- High/critical read-only gates still require an owner-bound risk classification and independent appraisal; the v1 broker request currently does not carry a complete risk-classification contract, so such read-only actions remain HOLD. Mutations, external communication, payment, deployment, credential changes, and irreversible operations are not included in the standing profile.
 
 The owner-signed envelopes are not currently configured. Their signatures must be produced locally with the existing owner signing process. The AgentZ model cannot create or modify owner authority. The current in-process runtime remains a reference implementation only; owner signatures and a Supabase receipt table do not make an in-process policy check an independent broker.
 
@@ -69,14 +72,14 @@ The appraiser public key must be cryptographically distinct from the owner and A
 1. Review the source Worker at `workers/si-authority-broker/`; confirm a $0 Hyperdrive/database path before any provisioning. The broker uses a dedicated database login, not `service_role`.
 2. Replace the in-process `get_production_runtime()` path with a remote broker client; ensure AgentZ cannot write replay/revocation/receipt tables directly.
 3. Review and explicitly authorize `20261223003100_si_remote_broker_least_privilege.sql`; do not apply it without separate authorization.
-4. Apply it to the correct Supabase project from the broker service; verify RLS, service-role-only access, unique replay consumption, revocation, and receipt-chain behavior.
+4. Apply it through the owner-controlled migration process (not from the broker login); verify that service_role has no table access, the dedicated login has only the documented grants, RLS is effective, replay consumption is unique, revocation is serialized, and the receipt chain is append-only.
 5. Provision the owner public key and metadata in the broker; confirm the fingerprint pin and derived DID.
 6. Provision the published AgentZ key read-only and verify key possession against the existing DID.
 7. Provision the independent appraiser key and service; verify it cannot self-grant or share AgentZ/owner identity.
 8. Create and sign the narrow standing cycle envelope and read-only child envelopes locally.
 9. Configure only the broker URL and broker verification public key in AgentZ; keep service-role and appraiser private keys outside AgentZ.
 10. Run local model health, SI dry-run, negative authorization tests, and one controlled read-only broker execution.
-11. Independently verify the broker decision, durable replay row, hash-chained receipt, and exact action result before enabling more workflows.
+11. Independently verify the broker decision, durable replay row, hash-chained receipt, one-use dispatch redemption, and exact action result before enabling more workflows.
 
 No migration, secret provisioning, Worker deployment, merge, or live execution is performed by this document. The remote broker Worker source exists but is not deployed or provisioned. No AgentZ route is yet integrated with its authorize/dispatch-consume endpoints; all direct side-effect HOLDs remain active.
 
