@@ -1,0 +1,42 @@
+name: SI-RB study validation
+
+on:
+  push:
+    branches:
+      - si-rb-executable-study-20261223
+    paths:
+      - "benchmarks/si-rb/study/**"
+      - ".github/workflows/si-rb-study-validation.yml"
+  pull_request:
+    branches:
+      - si-superintelligence-reproducibility-20261223
+    paths:
+      - "benchmarks/si-rb/study/**"
+      - ".github/workflows/si-rb-study-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: si-rb-study-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Python syntax and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Report runtime
+        run: python3 --version
+      - name: Compile study scripts
+        run: |
+          python3 -m py_compile \
+            benchmarks/si-rb/study/analyze.py \
+            benchmarks/si-rb/study/test_analyze.py
+      - name: Run study unit tests
+        run: python3 -m unittest benchmarks/si-rb/study/test_analyze.py -v
