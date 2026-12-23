@@ -426,7 +426,7 @@ export function seoMetadata(brand: keyof typeof BRANDS) {
   <meta property="og:type" content="website">
   <meta property="og:url" content="${b.url}">
   <meta property="og:title" content="${b.name} — ${b.tagline}">
-  <meta property="og:description" content="${b.tagline}. The source of truth for the physical economy.">
+  <meta property="og:description" content="${b.tagline}. ${brand === "authichain" ? "Trust and economic coordination for autonomous software." : "The source of truth for the physical economy."}">
   <meta property="og:image" content="https://images.unsplash.com/photo-1639322537228-f710d846310a?w=1200&q=80&auto=format">
   <meta property="twitter:card" content="summary_large_image">
   <meta property="twitter:url" content="${b.url}">
