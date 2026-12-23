@@ -1,0 +1,140 @@
+name: Collect AC-OP-ATT-001 Host Evidence (Private, Redacted)
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  collect:
+    # Deliberately excludes authichain-wsl and authichain-deploy.
+    runs-on: [self-hosted, authichain-ops]
+    timeout-minutes: 5
+
+    steps:
+      - name: Validate private destination before collecting anything
+        shell: bash
+        env:
+          PRIVATE_UPLOAD_URL: ${{ secrets.AC_OP_ATT_PRIVATE_UPLOAD_URL }}
+          PRIVATE_UPLOAD_TOKEN: ${{ secrets.AC_OP_ATT_PRIVATE_UPLOAD_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${PRIVATE_UPLOAD_URL:?Configure AC_OP_ATT_PRIVATE_UPLOAD_URL as a repository secret}"
+          : "${PRIVATE_UPLOAD_TOKEN:?Configure AC_OP_ATT_PRIVATE_UPLOAD_TOKEN as a repository secret}"
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+
+          u = urlsplit(os.environ["PRIVATE_UPLOAD_URL"])
+          if u.scheme != "https" or not u.hostname or u.username or u.password:
+              raise SystemExit("Private upload destination must be an HTTPS URL without embedded credentials.")
+          host = u.hostname.lower()
+          if host in {"github.com", "api.github.com", "raw.githubusercontent.com"} or host.endswith(".githubusercontent.com"):
+              raise SystemExit("Public GitHub destinations are not accepted for diagnostic storage.")
+          PY
+
+      - name: Collect minimized diagnostics and upload privately
+        shell: bash
+        env:
+          PRIVATE_UPLOAD_URL: ${{ secrets.AC_OP_ATT_PRIVATE_UPLOAD_URL }}
+          PRIVATE_UPLOAD_TOKEN: ${{ secrets.AC_OP_ATT_PRIVATE_UPLOAD_TOKEN }}
+          PUBLIC_JWKS_URL: ${{ vars.AC_OP_ATT_PUBLIC_JWKS_URL }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+
+          WORK="$(mktemp -d "${RUNNER_TEMP}/ac-op-att-001.XXXXXX")"
+          BUNDLE="${RUNNER_TEMP}/ac-op-att-001-${GITHUB_RUN_ID}.tar.gz"
+          trap 'rm -rf "$WORK" "$BUNDLE"' EXIT
+
+          python3 - "$WORK/diagnostic.json" <<'PY'
+          import json
+          import os
+          import shutil
+          import subprocess
+          import sys
+          import urllib.error
+          import urllib.request
+          from datetime import datetime, timezone
+          from urllib.parse import urlsplit
+
+          def http_status(url):
+              try:
+                  req = urllib.request.Request(url, method="GET", headers={"User-Agent": "AC-OP-ATT-001-readonly"})
+                  with urllib.request.urlopen(req, timeout=5) as response:
+                      return response.status
+              except urllib.error.HTTPError as exc:
+                  return exc.code
+              except Exception:
+                  return None
+
+          listener_state = {"3099": None, "8000": None}
+          if shutil.which("ss"):
+              result = subprocess.run(
+                  ["ss", "-H", "-ltn"], text=True, stdout=subprocess.PIPE,
+                  stderr=subprocess.DEVNULL, timeout=5, check=False
+              )
+              if result.returncode == 0:
+                  lines = result.stdout.splitlines()
+                  listener_state = {
+                      port: any(line.split()[3].endswith(":" + port) for line in lines if len(line.split()) >= 4)
+                      for port in ("3099", "8000")
+                  }
+
+          journal_count = None
+          if shutil.which("journalctl"):
+              result = subprocess.run(
+                  ["journalctl", "-u", "cloudflared", "--since", "30 days ago", "--no-pager", "-q"],
+                  text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                  timeout=10, check=False
+              )
+              if result.returncode == 0:
+                  journal_count = len(result.stdout.splitlines())
+
+          jwks_url = os.environ.get("PUBLIC_JWKS_URL", "").strip()
+          jwks_status = "not_configured"
+          if jwks_url:
+              parsed = urlsplit(jwks_url)
+              if parsed.scheme == "https" and parsed.hostname == "authichain.com" and not parsed.username and not parsed.password:
+                  jwks_status = http_status(jwks_url)
+              else:
+                  jwks_status = "rejected_untrusted_url"
+
+          report = {
+              "evidence_id": "AC-OP-ATT-001",
+              "collected_at_utc": datetime.now(timezone.utc).isoformat(),
+              "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
+              "runner_scope": "authichain-ops",
+              "listeners_present": listener_state,
+              "local_http_status": {
+                  "offer_3099": http_status("http://127.0.0.1:3099/offer"),
+                  "health_8000": http_status("http://127.0.0.1:8000/health")
+              },
+              "public_jwks_http_status": jwks_status,
+              "cloudflared_journal_entries_last_30d": journal_count,
+              "collection_policy": "status_counts_and_booleans_only; no raw bodies, logs, host identifiers, process data, paths, or credentials"
+          }
+          with open(sys.argv[1], "w", encoding="utf-8") as f:
+              json.dump(report, f, sort_keys=True, indent=2)
+              f.write("\n")
+          PY
+
+          (
+            cd "$WORK"
+            sha256sum diagnostic.json > SHA256SUMS
+          )
+          tar -czf "$BUNDLE" -C "$WORK" diagnostic.json SHA256SUMS
+
+          STATUS="$(curl --fail --silent --show-error --max-time 30 \
+            --proto '=https' --tlsv1.2 --request PUT \
+            --header "Authorization: Bearer ${PRIVATE_UPLOAD_TOKEN}" \
+            --header "Content-Type: application/gzip" \
+            --data-binary "@${BUNDLE}" \
+            --output /dev/null --write-out "%{http_code}" \
+            "${PRIVATE_UPLOAD_URL}")"
+
+          case "$STATUS" in
+            200|201|202|204) printf 'Private diagnostic upload accepted (HTTP %s).\n' "$STATUS" ;;
+            *) printf 'Private diagnostic upload returned HTTP %s.\n' "$STATUS"; exit 1 ;;
+          esac
