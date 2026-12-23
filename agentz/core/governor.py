@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import uuid
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -218,6 +219,7 @@ class LaunchGovernor:
                 if isinstance(task, dict)
             }
             request_payload = {
+                "cycle_execution_id": uuid.uuid4().hex,
                 "cycle": "launch_governor",
                 "mode": self.mode.value,
                 "daily_budget_usd": self.daily_budget,
