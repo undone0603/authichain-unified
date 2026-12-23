@@ -121,6 +121,10 @@
           "type": "boolean",
           "default": false
         },
+        "orchestration_allowed": {
+          "type": "boolean",
+          "default": false
+        },
         "chain": {
           "type": "array",
           "maxItems": 16,
@@ -476,7 +480,8 @@
             "read",
             "analyze",
             "write",
-            "execute"
+            "execute",
+            "orchestrate"
           ]
         },
         "request_digest": {
