@@ -40,11 +40,15 @@ test("forwards owner-signed SI autonomy envelopes without inventing defaults", (
     SI_TASK_ENVELOPES_JSON: '{"launch_observe":{"task_id":"observe"}}',
     SI_EVIDENCE_INVENTORY_JSON: '[{"evidence_id":"repo-source"}]',
     SI_OBJECTIVE: "read-only observation",
+    SI_AUDIENCE: "agentz",
+    SI_REASONING_PLAN_JSON: '{"plan_digest":"sha256:abc"}',
   });
   assert.equal(env.SI_CYCLE_ENVELOPE_JSON, '{"task_id":"cycle"}');
   assert.equal(env.SI_TASK_ENVELOPES_JSON, '{"launch_observe":{"task_id":"observe"}}');
   assert.equal(env.SI_EVIDENCE_INVENTORY_JSON, '[{"evidence_id":"repo-source"}]');
   assert.equal(env.SI_OBJECTIVE, "read-only observation");
+  assert.equal(env.SI_AUDIENCE, "agentz");
+  assert.equal(env.SI_REASONING_PLAN_JSON, '{"plan_digest":"sha256:abc"}');
 });
 
 test("omits unset secrets so placeholders are not invented", () => {
