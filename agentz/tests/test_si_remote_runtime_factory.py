@@ -17,6 +17,6 @@ def test_in_process_reference_runtime_remains_test_only():
     try:
         si_runtime.build_production_runtime()
     except si_runtime.SIProductionRuntimeUnavailable as exc:
-        assert "remote SI broker" in str(exc) or "test-only" in str(exc)
+        assert "remote broker" in str(exc) or "reference-only" in str(exc)
     else:
         raise AssertionError("in-process reference runtime must not initialize in production mode")
