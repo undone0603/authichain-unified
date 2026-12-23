@@ -139,9 +139,18 @@ export async function verifySignedRequestChain(
   const envelope = await verifyJws(ownerEnvelopeJws, ownerPublicKeyB64, "JWT");
   const attestation = await verifyJws(agentAttestationJws, ownerPublicKeyB64, "JWT");
   const agentRequest = await verifyJws(agentRequestJws, String(attestation.public_key_ed25519_b64 || ""), "JWT");
-  if (attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject ||
-      attestation.aud !== envelope.executing_agent?.audience || agentRequest.sub !== attestation.sub) {
-    throw new Error("signed principal chain mismatch");
+  const taskId = String(envelope.task_id || "");
+  const taskJti = String(envelope.replay_guard?.jti || "");
+  const taskNonce = String(envelope.replay_guard?.nonce || envelope.replay_guard?.idempotency_key || "");
+  if (envelope.schema_version !== "2.0.0" || !taskId || !taskJti || !taskNonce ||
+      envelope.replay_guard?.single_use !== true || typeof envelope.delegation_jti !== "string" ||
+      !envelope.delegation_jti || attestation.iss !== "authichain-owner" ||
+      attestation.sub !== envelope.executing_agent?.subject ||
+      attestation.aud !== envelope.executing_agent?.audience ||
+      agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId ||
+      agentRequest.grant_jti !== taskJti || agentRequest.grant_nonce !== taskNonce ||
+      agentRequest.delegation_jti !== envelope.delegation_jti) {
+    throw new Error("signed principal or task-grant binding mismatch");
   }
   return { envelope, attestation, agentRequest };
 }
@@ -158,7 +167,7 @@ export async function verifyStandingDelegation(
       typeof delegation.delegator?.subject !== "string" || typeof delegation.delegate?.subject !== "string" ||
       !Array.isArray(delegation.scope) || delegation.scope.length < 1 ||
       !Number.isFinite(delegation.spend_limit_usd) || delegation.spend_limit_usd < 0 ||
-      !validNotBeforeEpoch(delegation.nbf, now) || typeof delegation.exp !== "number" || delegation.exp * 1000 <= now) {
+      !validNotBeforeEpoch(delegation.nbf, now) || typeof delegation.exp !== "number" || delegation.exp * 1000 <= now || delegation.exp * 1000 > now + 90 * 86_400_000) {
     throw new Error("standing delegation schema or time invalid");
   }
   return delegation;
@@ -170,7 +179,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   const body = await request.json() as Record<string, any>;
   const { owner_envelope_jws, delegation_jws, agent_attestation_jws, agent_request_jws, approval_jws, appraisal_jws,
     operation, target, mode, request_payload, estimated_cost_usd = 0, evidence = [] } = body;
-  if ([owner_envelope_jws, agent_attestation_jws, agent_request_jws, operation, target, mode].some(x => typeof x !== "string") ||
+  if ([owner_envelope_jws, delegation_jws, agent_attestation_jws, agent_request_jws, operation, target, mode].some(x => typeof x !== "string") ||
       !Array.isArray(evidence)) return fail("MALFORMED_REQUEST", 400);
   let envelope: Record<string, any>, attestation: Record<string, any>, agentRequest: Record<string, any>;
   let delegation: Record<string, any> | null = null;
@@ -283,10 +292,17 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   }
   const consumedAt = new Date(now).toISOString();
   const expiresAt = new Date(Math.min(Date.parse(String(envelope.expires_at)), now + 86_400_000)).toISOString();
+  if (taskJti === requestJti) return fail("TASK_AND_REQUEST_JTI_MUST_DIFFER");
+  // Consume both the owner-issued one-use task grant and the AgentZ dispatch JTI
+  // in one guarded SQL statement. A repeated task grant cannot be replayed with
+  // a fresh AgentZ request token.
   const nonce = await env.SI_DB.prepare(
-    "INSERT OR IGNORE INTO si_execution_nonces (jti, task_id, action_digest, consumed_at, expires_at) VALUES (?, ?, ?, ?, ?)"
-  ).bind(requestJti, taskId, actionDigest, consumedAt, expiresAt).run();
-  if (nonce.meta?.changes !== 1) return fail("REPLAYED_OR_NONCE_STORE_UNAVAILABLE", 409);
+    "INSERT INTO si_execution_nonces (jti, task_id, action_digest, consumed_at, expires_at) " +
+    "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM si_execution_nonces WHERE jti IN (?, ?)) " +
+    "UNION ALL SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM si_execution_nonces WHERE jti IN (?, ?))"
+  ).bind(taskJti, taskId, actionDigest, consumedAt, expiresAt, taskJti, requestJti,
+    requestJti, taskId, actionDigest, consumedAt, expiresAt, taskJti, requestJti).run();
+  if (nonce.meta?.changes !== 2) return fail("REPLAYED_OR_NONCE_STORE_UNAVAILABLE", 409);
   const receiptId = crypto.randomUUID();
   const receipt = {
     receipt_id: receiptId, task_id: taskId, authorization_jti: requestJti, action_digest: actionDigest,
