@@ -456,19 +456,20 @@ async function handleInbound(c: InboundContext) {
 
     console.log("[resend-inbound] processed reply", {
       senderDomain: senderEmail.split("@")[1],
-      sentiment: sentiment.sentiment,
+      sentiment: sentiment?.sentiment ?? "pending",
     });
 
     return c.json(
       {
         success: true,
         replyId: reply.id,
-        sentiment: sentiment.sentiment,
+        sentiment: sentiment?.sentiment ?? null,
+        classificationStatus: sentiment ? "complete" : "pending",
         matchConfidence: match.confidence,
         leadId,
         action: sentiment ? inboundReplyAction(sentiment.sentiment, leadId) : "review_required",
         classifier: {
-          provider: sentiment.provider,
+          provider: sentiment?.provider ?? null,
           workersAiAvailable: backend.workersAiAvailable,
           missingSecret: backend.missingSecret ?? null,
           paidLlmAvailable: backend.paidLlmAvailable,
