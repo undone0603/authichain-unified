@@ -136,8 +136,6 @@ class RemoteExecutionBroker:
         request_digest = sha256_digest(request_payload)
         action_digest = sha256_digest({
             "task_id": task_id,
-            "grant_jti": str(envelope.get("replay_guard", {}).get("jti") or ""),
-            "grant_nonce": str(envelope.get("replay_guard", {}).get("nonce") or envelope.get("replay_guard", {}).get("idempotency_key") or ""),
             "operation": operation,
             "target": target,
             "mode": mode,
@@ -149,6 +147,8 @@ class RemoteExecutionBroker:
             "sub": actor["subject"],
             "aud": actor["audience"],
             "task_id": task_id,
+            "grant_jti": str(envelope.get("replay_guard", {}).get("jti") or ""),
+            "grant_nonce": str(envelope.get("replay_guard", {}).get("nonce") or envelope.get("replay_guard", {}).get("idempotency_key") or ""),
             "operation": operation,
             "target": target,
             "mode": mode,
