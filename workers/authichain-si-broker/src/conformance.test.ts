@@ -32,7 +32,8 @@ test("Worker and AgentZ consume the same action-digest vector", () => {
     request_digest: requestDigest,
   };
   assert.equal(Object.keys(action).sort().join(","), "mode,operation,request_digest,target,task_id");
-  assert.match(digest(action), /^sha256:[a-f0-9]{64}$/);
+  assert.equal(digest(request.request_payload), vector.expected_digests.request_digest);
+  assert.equal(digest(action), vector.expected_digests.action_digest);
 });
 
 test("Worker vector binds owner grant JTI and nonce", () => {
