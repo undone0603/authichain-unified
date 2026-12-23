@@ -416,8 +416,12 @@ class SIProductionRuntime:
         )
 
 
-def build_production_runtime() -> SIProductionRuntime:
-    """Construct only from pinned owner/agent keys and the existing service DB."""
+def build_production_runtime(*, allow_inprocess_for_tests: bool = False) -> SIProductionRuntime:
+    """Build the in-process reference runtime only for tests; production requires a remote broker."""
+    if not allow_inprocess_for_tests:
+        raise SIProductionRuntimeUnavailable(
+            "in-process SI broker is reference-only; production requires the separate AuthiChain remote broker"
+        )
     from supabase import create_client
 
     owner_subject = os.environ.get("SI_OWNER_SUBJECT", "").strip()
