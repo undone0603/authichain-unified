@@ -212,10 +212,46 @@ def test_execution_adapter_dispatches_only_through_shared_broker(tmp_path):
     assert receipt.evidence[-1]["authority"] == "none"
 
 
+def test_owner_signed_standing_scope_reuses_low_risk_read_plan(tmp_path):
+    plan = SIReasoner(lambda prompt: json.dumps(plan_payload())).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    broker, identity, task = make_broker(tmp_path)
+    task["metadata"] = {"standing_plan_scope": True}
+    task["reasoning_plan_digest"] = "sha256:" + "f" * 64
+    task["permitted_actions"] = [{
+        "operation": "read_parcels",
+        "target": "dataset:parcels:v1",
+        "mode": "read",
+    }]
+    result, decision, receipt = SIExecutionAdapter(broker, identity).execute_step(
+        plan, "step.fetch.001", task, lambda: {"features": []}
+    )
+    assert result == {"features": []}
+    assert decision.allowed and receipt.status == "executed"
+
+
+def test_standing_scope_cannot_authorize_high_risk_or_write_plan(tmp_path):
+    payload = plan_payload()
+    payload["steps"][0]["risk_level"] = "high"
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    broker, identity, task = make_broker(tmp_path)
+    task["metadata"] = {"standing_plan_scope": True}
+    task["reasoning_plan_digest"] = "sha256:" + "f" * 64
+    with pytest.raises(ReasoningPlanError, match="standing read-only scope"):
+        SIExecutionAdapter(broker, identity).execute_step(
+            plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
+        )
+
+
 def test_hold_plan_cannot_execute(tmp_path):
     plan = SIReasoner(lambda prompt: "not json").plan("Review data")
     broker, identity, task = make_broker(tmp_path)
-    with pytest.raises(ReasoningPlanError, match="HOLD plan"):
+    with pytest.raises(ReasoningPlanError, match="HOLD/INDETERMINATE plans cannot execute"):
         SIExecutionAdapter(broker, identity).execute_step(
             plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
         )
