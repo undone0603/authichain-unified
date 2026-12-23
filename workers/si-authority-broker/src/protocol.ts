@@ -17,6 +17,7 @@ export type BrokerDecision = {
   evaluated_at: string; expires_at: string; dispatch_id: string | null;
   receipt_id: string; receipt_digest: string;
 };
+export type DispatchAck = { protocol_version:string; dispatch_id:string; request_id:string; receipt_id:string; action_digest:string; consumed_at:string; expires_at:string };
 export type BrokerConfig = {
   audience: string; ownerSubject: string; ownerIssuer: string; ownerKeyId: string;
   ownerPublicKey: string; ownerFingerprintPin: string; agentSubject: string;
@@ -174,6 +175,10 @@ export function ownerSignableEnvelope(e: JsonObject): JsonObject {
 export function appraisalSignablePayload(a: JsonObject): JsonObject {
   const x={...a}; copyNumericLexemes(a,x); delete x.signature;
   return {...x,domain_separator:"authichain-si-appraisal/1"};
+}
+export function dispatchConsumeSignablePayload(r: JsonObject): JsonObject {
+  const x={...r}; delete x.agent_signature;
+  return {domain_separator:"authichain-si-dispatch-consume/1",request:x};
 }
 export function requestSignablePayload(r: JsonObject): JsonObject {
   const x={...r}; copyNumericLexemes(r,x); delete x.agent_signature;
