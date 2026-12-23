@@ -155,6 +155,23 @@ export async function verifySignedRequestChain(
   return { envelope, attestation, agentRequest };
 }
 
+export function matchesStandingDelegation(
+  delegation: Record<string, any>,
+  envelope: Record<string, any>,
+  operation: string,
+  target: string,
+  mode: string,
+): boolean {
+  const scope = operation + "|" + target + "|" + mode;
+  return delegation.jti === envelope.delegation_jti &&
+    delegation.delegator?.subject === envelope.requesting_principal?.subject &&
+    delegation.delegate?.subject === envelope.executing_agent?.subject &&
+    delegation.aud === envelope.executing_agent?.audience &&
+    Array.isArray(delegation.scope) && delegation.scope.includes(scope) &&
+    Date.parse(String(envelope.expires_at)) <= Number(delegation.exp) * 1000 &&
+    Number(envelope.spend_limit_usd) <= Number(delegation.spend_limit_usd);
+}
+
 export async function verifyStandingDelegation(
   delegationJws: string,
   ownerPublicKeyB64: string,
@@ -245,13 +262,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   }
   if (envelope.requesting_principal?.audience !== envelope.executing_agent?.audience) return fail("AUDIENCE_MISMATCH");
   if (envelope.requesting_principal?.subject !== envelope.executing_agent?.subject) {
-    if (!delegation || delegation.jti !== envelope.delegation_jti ||
-        delegation.delegator?.subject !== envelope.requesting_principal.subject ||
-        delegation.delegate?.subject !== envelope.executing_agent.subject ||
-        delegation.aud !== envelope.executing_agent.audience ||
-        !delegation.scope.includes(actionScope) ||
-        Date.parse(String(envelope.expires_at)) > Number(delegation.exp) * 1000 ||
-        Number(envelope.spend_limit_usd) > Number(delegation.spend_limit_usd) ||
+    if (!delegation || !matchesStandingDelegation(delegation, envelope, operation, target, mode) ||
         await isRevoked(env.SI_DB, String(delegation.jti))) return fail("DELEGATION_INVALID");
   } else if (delegation_jws !== undefined && delegation_jws !== null) {
     return fail("UNNECESSARY_DELEGATION");
