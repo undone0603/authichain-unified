@@ -1,11 +1,11 @@
 /**
  * A2A 1.0 JSON-RPC binding for AuthiChain.
  *
- * Methods follow the 1.0 spec (PascalCase): SendMessage, GetTask, ListTasks,
- * CancelTask. Streaming, push, and the extended card are refused with the
- * spec error codes because the agent card declares those capabilities off.
- * This handler never settles a payment and never treats a signature as
- * real-world truth.
+ * The public endpoint advertises SendMessage only. Request-local helper
+ * methods can inspect tasks created earlier in the same JSON-RPC batch, but
+ * task retrieval is not durable across HTTP requests. Streaming, push, and
+ * extended-card operations are refused. This handler never verifies a
+ * record, settles a payment, or treats a signature as real-world truth.
  */
 
 import { dppFirstEngagementOffer } from "./plans";
