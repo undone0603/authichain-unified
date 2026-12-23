@@ -7,7 +7,7 @@ interface Env {
   SI_OWNER_SUBJECT?:string;SI_OWNER_ISSUER?:string;SI_OWNER_KEY_ID?:string;SI_OWNER_PUBLIC_KEY?:string;
   SI_AGENT_SUBJECT?:string;SI_AGENT_ISSUER?:string;SI_AGENT_KEY_ID?:string;SI_AGENT_PUBLIC_KEY?:string;
   SI_APPRAISER_SUBJECT?:string;SI_APPRAISER_KEY_ID?:string;SI_APPRAISER_PUBLIC_KEY?:string;
-  SI_BROKER_KEY_ID?:string;SI_BROKER_PRIVATE_KEY?:string;SI_AUDIENCE?:string;
+  SI_BROKER_KEY_ID?:string;SI_BROKER_PUBLIC_KEY?:string;SI_BROKER_PRIVATE_KEY?:string;SI_AUDIENCE?:string;
 }
 function config(env:Env):BrokerConfig {
   const vals:Record<string,string|undefined>={SI_OWNER_SUBJECT:env.SI_OWNER_SUBJECT,SI_OWNER_ISSUER:env.SI_OWNER_ISSUER,
@@ -15,7 +15,7 @@ function config(env:Env):BrokerConfig {
     SI_AGENT_SUBJECT:env.SI_AGENT_SUBJECT,SI_AGENT_ISSUER:env.SI_AGENT_ISSUER,SI_AGENT_KEY_ID:env.SI_AGENT_KEY_ID,
     SI_AGENT_PUBLIC_KEY:env.SI_AGENT_PUBLIC_KEY,SI_APPRAISER_SUBJECT:env.SI_APPRAISER_SUBJECT,
     SI_APPRAISER_KEY_ID:env.SI_APPRAISER_KEY_ID,SI_APPRAISER_PUBLIC_KEY:env.SI_APPRAISER_PUBLIC_KEY,
-    SI_BROKER_KEY_ID:env.SI_BROKER_KEY_ID,SI_BROKER_PRIVATE_KEY:env.SI_BROKER_PRIVATE_KEY,SI_AUDIENCE:env.SI_AUDIENCE};
+    SI_BROKER_KEY_ID:env.SI_BROKER_KEY_ID,SI_BROKER_PUBLIC_KEY:env.SI_BROKER_PUBLIC_KEY,SI_BROKER_PRIVATE_KEY:env.SI_BROKER_PRIVATE_KEY,SI_AUDIENCE:env.SI_AUDIENCE};
   const missing=Object.entries(vals).filter(([,v])=>!v).map(([k])=>k);
   if(missing.length) throw new Error("broker trust configuration incomplete: "+missing.join(", "));
   return {audience:env.SI_AUDIENCE!,ownerSubject:env.SI_OWNER_SUBJECT!,ownerIssuer:env.SI_OWNER_ISSUER!,
@@ -24,7 +24,7 @@ function config(env:Env):BrokerConfig {
     agentSubject:env.SI_AGENT_SUBJECT!,agentIssuer:env.SI_AGENT_ISSUER!,agentKeyId:env.SI_AGENT_KEY_ID!,
     agentPublicKey:env.SI_AGENT_PUBLIC_KEY!,appraiserSubject:env.SI_APPRAISER_SUBJECT!,
     appraiserKeyId:env.SI_APPRAISER_KEY_ID!,appraiserPublicKey:env.SI_APPRAISER_PUBLIC_KEY!,
-    brokerKeyId:env.SI_BROKER_KEY_ID!,brokerPrivateKey:env.SI_BROKER_PRIVATE_KEY!};
+    brokerKeyId:env.SI_BROKER_KEY_ID!,brokerPublicKey:env.SI_BROKER_PUBLIC_KEY!,brokerPrivateKey:env.SI_BROKER_PRIVATE_KEY!};
 }
 function json(data:unknown,status=200):Response {
   return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8",
