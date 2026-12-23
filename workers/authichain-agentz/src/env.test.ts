@@ -28,6 +28,14 @@ test("does not forward broker-only service credentials or trust roots into Agent
     SUPABASE_SERVICE_ROLE_KEY: "must-not-forward",
     SI_OWNER_PUBLIC_KEY: "must-not-forward",
     SI_APPRAISAL_PUBLIC_KEY: "must-not-forward",
+    SI_APPRAISER_PUBLIC_KEY: "must-not-forward",
+    SI_APPRAISER_KEY_ID: "must-not-forward",
+    SI_APPRAISER_SUBJECT: "must-not-forward",
+    SI_BROKER_PRIVATE_KEY: "must-not-forward",
+    SI_BROKER_DB_LOGIN: "must-not-forward",
+    SI_AGENT_PUBLIC_KEY: "must-not-forward",
+    SI_OWNER_ISSUER: "must-not-forward",
+    SI_OWNER_KEY_ID: "must-not-forward",
   } as any);
   assert.equal(env.AGENT_SECRET, "agent-secret");
   assert.equal(env.SI_BROKER_URL, "https://si-broker.authichain.com");
@@ -35,6 +43,14 @@ test("does not forward broker-only service credentials or trust roots into Agent
   assert.equal(env.SUPABASE_SERVICE_ROLE_KEY, undefined);
   assert.equal(env.SI_OWNER_PUBLIC_KEY, undefined);
   assert.equal(env.SI_APPRAISAL_PUBLIC_KEY, undefined);
+  assert.equal(env.SI_APPRAISER_PUBLIC_KEY, undefined);
+  assert.equal(env.SI_APPRAISER_KEY_ID, undefined);
+  assert.equal(env.SI_APPRAISER_SUBJECT, undefined);
+  assert.equal(env.SI_BROKER_PRIVATE_KEY, undefined);
+  assert.equal(env.SI_BROKER_DB_LOGIN, undefined);
+  assert.equal(env.SI_AGENT_PUBLIC_KEY, undefined);
+  assert.equal(env.SI_OWNER_ISSUER, undefined);
+  assert.equal(env.SI_OWNER_KEY_ID, undefined);
 });
 
 test("forwards owner-signed SI autonomy envelopes without inventing defaults", () => {
