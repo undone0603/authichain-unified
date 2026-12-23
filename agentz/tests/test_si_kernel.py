@@ -281,3 +281,62 @@ def test_handler_blocked_result_is_not_recorded_as_executed(tmp_path):
     assert result["status"] == "blocked"
     assert receipt.status == "failed"
     assert receipt.error_type == "HandlerOutcome:blocked"
+
+
+def test_write_ahead_audit_receipt_is_sealed_before_action(tmp_path):
+    class WriteAheadAudit(AuditRecorder):
+        supports_write_ahead = True
+
+    audit = WriteAheadAudit(tmp_path / "write-ahead.jsonl")
+    evaluator = PolicyEvaluator(
+        "agentz",
+        principal_trusted=lambda identity: True,
+        delegation_active=lambda link: True,
+        approval_valid=lambda ref, task: True,
+        appraisal_valid=lambda task, operation, target, mode, digest: True,
+    )
+    broker_with_intent = ExecutionBroker(evaluator, InMemoryReplayStore(), audit)
+    task = fixture_task()
+
+    def action():
+        rows = [json.loads(line) for line in (tmp_path / "write-ahead.jsonl").read_text().splitlines()]
+        assert len(rows) == 1
+        assert rows[0]["status"] == "dispatching"
+        assert rows[0]["receipt_digest"].startswith("sha256:")
+        return {"status": "ok"}
+
+    _, decision, final_receipt = call(broker_with_intent, task, action=action)
+    rows = [json.loads(line) for line in (tmp_path / "write-ahead.jsonl").read_text().splitlines()]
+    assert decision.allowed
+    assert [row["status"] for row in rows] == ["dispatching", "executed"]
+    assert any(item["kind"] == "si_dispatch_intent_receipt" for item in final_receipt.evidence)
+
+
+def test_write_ahead_receipt_failure_prevents_action(tmp_path):
+    class BrokenWriteAheadAudit:
+        supports_write_ahead = True
+        def append(self, receipt):
+            raise RuntimeError("cannot persist intent")
+
+    evaluator = PolicyEvaluator(
+        "agentz",
+        principal_trusted=lambda identity: True,
+        delegation_active=lambda link: True,
+        approval_valid=lambda ref, task: True,
+        appraisal_valid=lambda task, operation, target, mode, digest: True,
+    )
+    broker_with_intent = ExecutionBroker(
+        evaluator, InMemoryReplayStore(), BrokenWriteAheadAudit()
+    )
+    task = fixture_task()
+    called = []
+    with pytest.raises(RuntimeError, match="cannot persist intent"):
+        broker_with_intent.execute(
+            task,
+            operation="read_parcels",
+            target="dataset:parcels:v1",
+            mode="read",
+            actor=task["executing_agent"],
+            action=lambda: called.append(True),
+        )
+    assert called == []
