@@ -69,13 +69,13 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
   const agentPin={subject:cfg.agentSubject,issuer:cfg.agentIssuer,audience:cfg.audience,key_id:cfg.agentKeyId};
   if(!identity(req.agent_identity,agentPin)||!identity(task.executing_agent,agentPin))
     throw new BrokerDenied("AgentZ identity is not the pinned execution principal");
-  const [agentKey,ownerKey,appraiserKey,brokerKey,brokerPublicKey]=await Promise.all([
+  const [agentKey,ownerKey,brokerKey,brokerPublicKey]=await Promise.all([
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.ownerPublicKey),
-    importEd25519Public(cfg.appraiserPublicKey),importEd25519Private(cfg.brokerPrivateKey),importEd25519Public(cfg.brokerPublicKey),
+    importEd25519Private(cfg.brokerPrivateKey),importEd25519Public(cfg.brokerPublicKey),
   ]);
-  const [ownerPrints,agentPrints,appraiserPrints,brokerPrints]=await Promise.all([
+  const [ownerPrints,agentPrints,brokerPrints]=await Promise.all([
     ed25519Fingerprints(cfg.ownerPublicKey),ed25519Fingerprints(cfg.agentPublicKey),
-    ed25519Fingerprints(cfg.appraiserPublicKey),ed25519Fingerprints(cfg.brokerPublicKey)]);
+    ed25519Fingerprints(cfg.brokerPublicKey)]);
   if(!ownerPrints.includes(cfg.ownerFingerprintPin)||ed25519DidKey(cfg.ownerPublicKey)!==cfg.ownerKeyId)
     throw new BrokerDenied("owner key does not match pinned fingerprint or did:key",503);
   if(ed25519DidKey(cfg.agentPublicKey)!==cfg.agentKeyId)
@@ -84,15 +84,10 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     ownerPrints.some(x=>agentPrints.includes(x)))
     throw new BrokerDenied("owner and AgentZ trust roots must be cryptographically distinct",503);
   if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
-    cfg.brokerKeyId===cfg.ownerKeyId||cfg.brokerKeyId===cfg.agentKeyId||cfg.brokerKeyId===cfg.appraiserKeyId||
-    brokerPrints.some(x=>ownerPrints.includes(x)||agentPrints.includes(x)||appraiserPrints.includes(x))||
+    cfg.brokerKeyId===cfg.ownerKeyId||cfg.brokerKeyId===cfg.agentKeyId||
+    brokerPrints.some(x=>ownerPrints.includes(x)||agentPrints.includes(x))||
     !await verifyEd25519(brokerPublicKey,{domain_separator:"authichain-si-broker-key-pair-check/1"},await signEd25519(brokerKey,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
     throw new BrokerDenied("broker signing key does not match pinned public key",503);
-  if(ed25519DidKey(cfg.appraiserPublicKey)!==cfg.appraiserKeyId||
-    cfg.appraiserKeyId===cfg.ownerKeyId||cfg.appraiserKeyId===cfg.agentKeyId||
-    cfg.appraiserSubject===cfg.ownerSubject||cfg.appraiserSubject===cfg.agentSubject||
-    appraiserPrints.some(x=>ownerPrints.includes(x)||agentPrints.includes(x)))
-    throw new BrokerDenied("appraiser trust root is not independent or key identifier mismatch",503);
   if(!await verifyEd25519(agentKey,requestSignablePayload(raw),req.agent_signature))
     throw new BrokerDenied("AgentZ request signature invalid");
   const ownerProof=task.owner_signature;
@@ -135,6 +130,15 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     if(!digest(a.request_digest)||!digest(replay.request_digest)||a.request_digest!==replay.request_digest||
       !isObject(permitted[0])||permitted[0].request_digest!==a.request_digest)
       throw new BrokerDenied("consequential action request digest mismatch");
+    if(!cfg.appraiserPublicKey||!cfg.appraiserKeyId||!cfg.appraiserSubject)
+      throw new BrokerDenied("independent appraiser trust root unavailable",503);
+    const [appraiserKey,appraiserPrints]=await Promise.all([
+      importEd25519Public(cfg.appraiserPublicKey),ed25519Fingerprints(cfg.appraiserPublicKey)]);
+    if(ed25519DidKey(cfg.appraiserPublicKey)!==cfg.appraiserKeyId||
+      cfg.appraiserKeyId===cfg.ownerKeyId||cfg.appraiserKeyId===cfg.agentKeyId||cfg.appraiserKeyId===cfg.brokerKeyId||
+      cfg.appraiserSubject===cfg.ownerSubject||cfg.appraiserSubject===cfg.agentSubject||
+      appraiserPrints.some(x=>ownerPrints.includes(x)||agentPrints.includes(x)||brokerPrints.includes(x)))
+      throw new BrokerDenied("appraiser trust root is not independent or key identifier mismatch",503);
     const appraisal=task.si_appraisal;
     if(!isObject(appraisal)||appraisal.key_id!==cfg.appraiserKeyId||appraisal.appraiser_subject!==cfg.appraiserSubject||
       appraisal.task_id!==task.task_id||appraisal.operation!==operation||appraisal.target!==target||
