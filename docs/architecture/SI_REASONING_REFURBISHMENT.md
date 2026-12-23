@@ -6,6 +6,31 @@ Refurbish the AgentZ reasoning path as a planning capability under the shared Au
 
 This is an additive SI reasoning and broker-integration slice. Legacy runner and Governor entry points route through the broker in source. The authority tables have been applied to the existing QRON-v2 Supabase project, and three low-risk read-only workflows are explicitly classified. Production dispatch remains fail-closed until trust roots, service credentials, AgentZ key possession, appraisal authority, and owner-issued action envelopes are configured.
 
+## Operational definition of evidence-aware SI
+
+An evidence-aware SI system must satisfy all of these observable properties:
+
+1. **Evidence provenance:** every material claim references immutable or content-addressed evidence with source, acquisition method, timestamp, digest, evidence class, and an explicit producer.
+2. **Evidence appraisal:** trusted code retrieves artifacts and recomputes hashes; an independent appraiser checks signatures, issuer trust, freshness, source independence, contradictions, and claim support. Metadata shape alone is not appraisal.
+3. **Uncertainty-preserving reasoning:** plans expose assumptions, unknowns, dependencies, competing explanations, falsifiable acceptance criteria, and the evidence required to resolve each uncertainty.
+4. **Authority separation:** the planner cannot issue identity, delegation, approval, appraisal, or execution permission. A separate policy engine verifies owner authority and exact action scope.
+5. **Mediated effects:** every consequential operation is dispatched through one broker with exact request binding, single-use replay protection, and an independently stored receipt.
+6. **Outcome reconciliation:** a returned tool result is not automatically an external success. The system reads back the resulting state and records settlement, fulfillment, independent reproduction, and external acceptance as separate evidence classes.
+7. **Correction and learning:** new evidence can supersede a claim or change a plan, but cannot rewrite prior evidence or turn an agent assertion into independent acceptance.
+
+The model output is a proposal. READY_FOR_AUTHICHAIN_APPRAISAL is a structural planning state, not verification or authorization. Only the independent appraisal service can accept evidence; only the broker can authorize an effect.
+
+## Bounded autonomy contract
+
+Autonomy means the system continues useful work without asking the owner to approve every routine step, while staying inside a durable, revocable mandate.
+
+- **Autonomous when explicitly delegated:** inspect, reconcile, draft, collect evidence, measure, and retry idempotent work. Initial SI registry classifications are limited to three low-risk read-only workflows: `launch_observe`, `launch_bottleneck`, and `launch_score_prospects`.
+- **Requires independent appraisal and scoped authority:** internal mutations, external execution, and any high/critical-risk action.
+- **Requires explicit owner approval plus matching capability:** outbound messages, public posts, purchases, payments, refunds, transfers, contracts, production deployments, migrations, credential rotation, destructive changes, and protocol/identity changes.
+- **Never autonomous by default:** spending, paid infrastructure/model usage, remote model fallback, or actions that fabricate buyer intent, settlement, fulfillment, or external acceptance.
+
+A production-grade unattended loop additionally needs an owner-signed standing mandate, exact allowed action/resource scopes, a durable action quota and budget counter, short-lived derived task envelopes, revocation checks, lease/recovery semantics, and independent reconciliation. The current PR still requires a signed cycle envelope and separate child-step envelopes; standing-mandate issuance and renewal are not implemented. Thus the present code is a brokered authorization path under construction, not yet a self-sustaining autonomous operator.
+
 ## Architecture and separation of duties
 
 1. **AgentZ / SIReasoner**: converts an objective and untrusted context into a schema-validated plan; identifies assumptions, unknowns, exact candidate operations/targets/modes, dependencies, claims, and evidence requirements.
