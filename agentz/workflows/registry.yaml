@@ -912,6 +912,7 @@ workflows:
     financial_limit_usd: 0
     reputational_impact: low
     requires_human_approval: false
+    si_action_class: read_only
 
   - id: launch_score
     title: "Calculate Launch Score"
@@ -1002,18 +1003,19 @@ workflows:
     max_runs_per_day: 3
 
   - id: launch_score_prospects
-    title: "GrowthScout: score prospects on 100-point rubric"
+    title: "GrowthScout: score supplied prospects on 100-point rubric"
     priority: medium
     blocks_revenue: false
     handler: handlers.launch.score_prospects
     type: composite
     estimated_minutes: 3
     requires: []
-    prerequisites: [launch_find_prospects]
+    prerequisites: []
     risk_class: low
-    financial_limit_usd: 1
+    financial_limit_usd: 0
     reputational_impact: low
     requires_human_approval: false
+    si_action_class: read_only
 
   - id: launch_prepare_outreach
     title: "PilotCloser: prepare personalized outreach materials"
