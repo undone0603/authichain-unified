@@ -308,6 +308,9 @@ class SIProductionRuntime:
             return False
         candidate = candidates[0]
         try:
+            chain = self.client.rpc("verify_agent_action_receipts").execute()
+            if getattr(chain, "data", None):
+                return False
             response = (
                 self.client.table("agent_action_receipts")
                 .select("id,receipt_sha256,verdict,chosen")
