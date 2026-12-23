@@ -4,7 +4,7 @@ import {enqueue,recent,runQueue} from "./memory.mjs";
  * Configure AGENTZ_MCP_TOKEN as a Worker secret before deployment.
  */
 const TOOLS = [
-  {name:"agentz_enqueue_probe",description:"Queue a bounded public GitHub repository inspection",inputSchema:{type:"object",properties:{target:{type:"string"},priority:{type:"integer"},idempotency_key:{type:"string",minLength:8,maxLength:128}},required:["target"],additionalProperties:false}},
+  {name:"agentz_enqueue_probe",description:"Queue a bounded public GitHub repository inspection",inputSchema:{type:"object",properties:{target:{type:"string"},priority:{type:"integer"},idempotency_key:{type:"string",minLength:8,maxLength:128},owner_envelope_jws:{type:"string",minLength:20,maxLength:20000},delegation_jws:{type:"string",minLength:20,maxLength:20000},agent_attestation_jws:{type:"string",minLength:20,maxLength:20000}},required:["target","owner_envelope_jws","delegation_jws","agent_attestation_jws"],additionalProperties:false}},
   {name:"agentz_memory_recent",description:"Read recent task outcomes and learned observations",inputSchema:{type:"object",properties:{limit:{type:"integer"}},additionalProperties:false}},
   {name:"agentz_readiness",description:"Check the read-only AgentZ Cloudflare gateway",inputSchema:{type:"object",properties:{},additionalProperties:false}},
 ];
