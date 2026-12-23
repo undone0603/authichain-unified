@@ -4,7 +4,7 @@ This package is a separate Cloudflare Worker source implementation. It is **not 
 
 ## Endpoints
 
-- POST /v1/authorize — verifies the signed AgentZ request, owner-signed task, pinned DIDs/fingerprint, exact one-hop delegation, revocation state, exact action, zero-spend policy, and (for write/execute) independent appraisal plus scoped approval. The broker atomically consumes the task nonce and writes a sealed decision receipt before signing a short-lived decision.
+- POST /v1/authorize — verifies the signed AgentZ request, owner-signed task, pinned DIDs/fingerprint, exact one-hop delegation, revocation state, exact action, reviewed read-only operation vocabulary, zero-spend policy, and (for write/execute) independent appraisal plus scoped approval. The broker atomically consumes the task nonce and writes a sealed decision receipt before signing a short-lived decision.
 - POST /v1/dispatch/consume — verifies the broker decision and AgentZ redemption signature, rechecks revocation and the durable receipt binding, then consumes the dispatch ID exactly once. The caller must not execute a side effect without the signed acknowledgement.
 - POST /v1/delegations/revoke — accepts only an owner-signed revocation event and appends it through the broker database role.
 
