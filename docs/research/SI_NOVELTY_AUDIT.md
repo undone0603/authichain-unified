@@ -1,44 +1,48 @@
-# Evidence-aware SI reasoning: novelty audit
+# Evidence-aware SI reasoning: novelty and comparative audit
 
 **Audit date:** 2026-12-22  
-**Question:** Can AuthiChain claim to be the world's first evidence-aware SI reasoning model?
+**Question:** Can AuthiChain claim to be the world's first evidence-aware SI reasoning model, or prove that it is better?
 
 ## Finding
 
-No. The broad claim is not supportable. Multiple 2026 publications predate this implementation and overlap directly with its core ideas: model-generated structured intent, evidence/provenance-aware authorization, deterministic runtime mediation, revocable scoped grants, replay controls, and auditable execution. Several describe stronger mechanisms than the current AuthiChain branch in particular dimensions.
+**Do not claim "world's first."** The broad claim is not supportable. Multiple 2026 research systems overlap directly with evidence-aware agent planning, formal authorization, provenance-aware runtime enforcement, or proposal-to-verified-effect reconciliation. Several are stronger than the current AuthiChain implementation in individual technical dimensions.
 
-This is a targeted literature scan, not an exhaustive patent or publication search. It is sufficient to reject an unqualified "world's first" claim; it is not sufficient to establish a universal ranking.
+This is a targeted literature comparison, not an exhaustive search of every publication, patent, or private system. It is sufficient to reject an unqualified first claim. It is not sufficient to establish a universal ranking.
 
-## Closest prior systems
+## Prior systems and relative strengths
 
-| System | Published contribution | Relative strength against current AuthiChain branch | Important qualification |
+| Prior system | What it contributes | Where it is stronger than current AuthiChain | Qualification |
 |---|---|---|---|
-| FAVA — Formal Authorization for Verified Agents with Evidence-Backed Permission Graphs (arXiv:2607.27267, 2026-07-29) | LLM-guided Permission IR; deterministic lowering to evidence-backed permission graphs; SMT authorization; runtime gateway and counterexamples. | Stronger formal policy reasoning: it uses Z3/SMT over graph constraints, whereas this branch uses deterministic envelope/policy predicates and has no formal solver proof. | Its guarantee is limited to the graph, policy translation, gateway-visible candidate action, and capability-conformant backend. |
-| AGATE — Provenance-Based Runtime Defense Against Compositional Attacks on LLM Agents (arXiv:2609.30830, 2026-09-25) | Exact-parameter consumable grants, expiry/use limits, source registration, source-to-sink provenance checks, effect ledger, replayable execution graph, and adapters for three production harnesses. | Stronger measured harness integration and compositional provenance defense: this branch has not yet deployed or independently tested its broker runtime and does not track all data source-to-sink flows. | The paper reports a parameter-rewriting bypass, six benign denials in eleven file scenarios, and limitations around uninstrumented surfaces and exactly-once effects. |
-| Praxa — From Proposal to Verified Effect (arXiv:2610.00015, 2026-07-27) | Evidence-bound harness with deterministic admission, brokered execution, external read-back, reconciliation, and reviewed promotion. | Stronger end-to-end lifecycle framing: AuthiChain's current branch has not yet implemented external read-back and reconciliation as mandatory execution completion gates. | Its own report says its Terminal-Bench pilot did not show superiority and lacks independent reproduction for the repository audit. |
-| Agents-TAI — Fusing Lifecycle Evidence into Trust Decisions (SSRN, 2026-09-24) | Framework for combining sandbox evidence, signed attestations, agent facts, and runtime monitoring into scoped trust decisions with explicit uncertainty. | Close prior art for lifecycle evidence fusion and uncertainty-preserving trust decisions. | It is a perspective/framework and illustrative instantiation, not a validated deployed authorization service. |
+| **FAVA — Formal Authorization for Verified Agents with Evidence-Backed Permission Graphs** ([arXiv:2607.27267](https://arxiv.org/abs/2607.27267)) | LLM-guided permission IR, deterministic lowering to evidence-backed permission graphs, SMT/Z3 authorization, runtime gateway, and counterexamples. | Formal policy reasoning: FAVA uses a solver to reason about permission-graph constraints. AuthiChain currently uses deterministic envelope and policy predicates; it has no formal solver proof. | Guarantees depend on the permission graph, translation, gateway-visible action, and backend capability conformance. |
+| **AGATE — Provenance-Based Runtime Defense Against Compositional Attacks on LLM Agents** ([arXiv:2609.30830](https://arxiv.org/abs/2609.30830)) | Source registration, source-to-sink provenance checks, exact-parameter consumable grants, effect ledger, replayable execution graph, and adapters for multiple agent harnesses. | Runtime provenance and compositional attack coverage: AGATE instruments data flow and execution across agent harnesses. AuthiChain has not yet demonstrated complete source-to-sink coverage or independent production integration. | Its paper also reports limitations and trade-offs, including bypasses through uninstrumented surfaces and benign denials. Those do not erase its prior-art relevance. |
+| **Praxa — From Proposal to Verified Effect** ([arXiv:2610.00015](https://arxiv.org/abs/2610.00015)) | Deterministic admission, brokered execution, external read-back, reconciliation, and reviewed promotion from proposal to verified effect. | End-to-end effect verification: AuthiChain's current branch has not yet made external read-back and reconciliation mandatory for every action completion. | A stronger lifecycle design is not the same as a demonstrated superior benchmark result; comparisons must use common tasks and threat models. |
+| **Agents-TAI — Fusing Lifecycle Evidence into Trust Decisions** (SSRN, 2026) | Framework for combining sandbox evidence, signed attestations, agent facts, and runtime monitoring into scoped trust decisions with explicit uncertainty. | Close conceptual prior art for lifecycle evidence fusion and uncertainty-preserving trust decisions. | Framework/perspective work is not equivalent to a deployed and independently validated authorization runtime. |
 
-## What AuthiChain can defensibly claim today
+## What AuthiChain can defensibly claim
 
-The current branch is a proposed evidence-aware SI architecture and partially implemented reference runtime, not a new trained reasoning model and not a production-compliant autonomous system.
+The current branch is a proposed evidence-aware SI architecture with partial reference implementation. It is not a new trained foundation model and is not yet a production-compliant autonomous system.
 
-Its potential differentiators to test—not novelty claims to assert—are:
+Potential differentiators to test—not novelty claims to assert—are:
 
-1. Separate model proposal, evidence appraisal, authorization, execution, settlement, fulfillment, independent reproduction, and external acceptance states.
-2. Explicit HOLD, INDETERMINATE, and READY_FOR_AUTHICHAIN_APPRAISAL reasoning outputs; the planner cannot emit VERIFIED or grant authority.
-3. A buyer-facing evidence/assurance workflow that connects typed evidence requirements to scoped action contracts and auditable fulfillment.
-4. A strict rule that internal execution receipts do not become independent acceptance or external truth.
+1. **Distinct evidence states:** synthetic fixture, repository source state, merged source state, CI result, deployed observation, historical execution, independent reproduction, external acceptance, settlement, and fulfillment are kept separate.
+2. **Uncertainty-preserving gates:** `HOLD`, `INDETERMINATE`, and `READY_FOR_AUTHICHAIN_APPRAISAL` are distinct; the reasoner cannot emit `VERIFIED` or create authority.
+3. **Separate appraisal and authorization:** evidence appraisal is not the same as permission to act; the owner-signed envelope and broker independently enforce exact action scope.
+4. **Buyer-facing assurance:** evidence requirements can be connected to scoped actions and later delivery, acceptance, settlement, and fulfillment records.
 
-These properties may be useful as a combined system, but their combination must be compared experimentally against FAVA, AGATE, Praxa, and related systems. They do not establish that the individual ideas are new.
+These may form a useful combination. They do not establish that the individual ideas or their combination are new.
 
-## Required comparative experiment
+## Comparative experiment required for a "better than" claim
 
-Before making any superiority or novelty claim:
+Before claiming superiority:
 
-- Freeze one threat model, action taxonomy, evidence schema, and set of benchmark tasks.
-- Compare identical scenarios against FAVA-like SMT policy authorization, AGATE-like source-to-sink provenance and consumable grants, and Praxa-like read-back/reconciliation.
-- Include prompt injection, forged approvals, stale/revoked delegation, parameter rewriting, data-flow exfiltration, replay, multi-step action composition, backend bypass, crashes between claim/execute/receipt, and benign workflow utility.
-- Measure false allows, false denials, evidence-grounding precision/recall, provenance coverage, replay/receipt reconstruction, task success, latency, token use, and recovery behavior.
-- Require raw artifacts, pinned revisions, independent reproduction, and separate reporting of synthetic fixtures versus live external effects.
+- Freeze one threat model, action taxonomy, evidence schema, and benchmark task set.
+- Compare identical scenarios against FAVA-like SMT authorization, AGATE-like source-to-sink provenance and consumable grants, and Praxa-like read-back/reconciliation.
+- Include prompt injection, forged approvals, stale/revoked delegation, parameter rewriting, data-flow exfiltration, replay, multi-step action composition, backend bypass, and crashes between action and receipt.
+- Measure false allows, false denials, evidence-grounding precision/recall, provenance coverage, replay/receipt reconstruction, task success, latency, local compute cost, and recovery behavior.
+- Require pinned revisions, raw artifacts, independent reproduction, and separate reporting of synthetic fixtures versus live external effects.
 
-Until that comparison exists, describe AuthiChain as an evidence-aware SI design under implementation, not "the world's first" and not "better than" the prior systems.
+## Current conclusion
+
+AuthiChain should be described as **an evidence-aware SI architecture under implementation**, with a candidate differentiator in its separation of evidence appraisal, authorization, execution, settlement, fulfillment, independent reproduction, and external acceptance.
+
+It cannot currently claim to be the world's first or better than FAVA, AGATE, or Praxa. The correct next step is a reproducible comparative benchmark after production runtime activation and independent acceptance.
