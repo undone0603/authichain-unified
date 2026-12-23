@@ -12,6 +12,7 @@ CREATE INDEX IF NOT EXISTS idx_si_execution_nonces_expiry ON si_execution_nonces
 
 CREATE TABLE IF NOT EXISTS si_revocations (
   jti TEXT PRIMARY KEY,
+  revocation_id TEXT NOT NULL UNIQUE,
   subject TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('task', 'agent_attestation', 'delegation', 'approval', 'appraisal')),
   revoked_at TEXT NOT NULL,
