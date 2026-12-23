@@ -1002,6 +1002,7 @@ class LaunchGovernor:
                         "step_id": action.get("si_step_id"),
                         "receipt_id": result.si_receipt_id,
                         "receipt_sha256": result.si_receipt_digest.removeprefix("sha256:"),
+                        "action_digest": result.si_action_digest,
                         "plan_digest": plan.plan_digest if plan else None,
                     })
                 executed.append({
