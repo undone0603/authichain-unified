@@ -117,7 +117,9 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
   for(const permittedAction of task.permitted_actions) validateAction(permittedAction);
   const permitted=(task.permitted_actions as unknown[]).filter(x=>isObject(x)&&x.operation===operation&&x.target===target&&x.mode===mode);
   if(permitted.length!==1) throw new BrokerDenied("action must match exactly one owner-permitted action");
+  const standingReadScope=isObject(task.metadata)&&task.metadata.standing_plan_scope===true&&mode==="read";
   if(isObject(permitted[0])&&(permitted[0].request_digest!==undefined||a.request_digest!==undefined)&&
+    !(standingReadScope&&permitted[0].request_digest===undefined)&&
     (!digest(permitted[0].request_digest)||permitted[0].request_digest!==a.request_digest))
     throw new BrokerDenied("action request digest differs from owner-permitted action");
   const high=mode==="write"||mode==="execute",payment=paymentAction(operation,req.payment===true);
