@@ -70,3 +70,9 @@ The appraiser public key must be cryptographically distinct from the owner and A
 9. Independently verify the broker decision, durable replay row, hash-chained receipt, and exact action result before enabling more workflows.
 
 No migration, secret provisioning, Worker deployment, merge, or live execution is performed by this document.
+
+## Direct API routes still outside this broker path
+
+The FastAPI surface has additional agent-facing or mutating routes that are not automatically wrapped by `runner.execute()` or `LaunchGovernor.run_cycle()`. The current source inventory includes product/scan/redeem operations, credential updates, browser task/navigation operations, notary operations, GitHub dispatch/proposal/PR operations, and gift/purchase/mandate flows.
+
+Existing `AGENT_SECRET`, operator tokens, or endpoint-specific approval checks are not substitutes for the SI broker. These routes must be individually migrated to an SI request envelope and broker receipt, or disabled for autonomous callers. Until that work is completed, the autonomous SI profile must not call these endpoints and overall AgentZ/API compliance must remain HOLD.
