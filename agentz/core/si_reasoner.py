@@ -397,6 +397,8 @@ class SIExecutionAdapter:
         if len(steps) != 1:
             raise ReasoningPlanError("step is missing or ambiguous")
         step = steps[0]
+        if set(envelope.get("reasoning_evidence_refs", [])) != set(step["evidence_refs"]):
+            raise ReasoningPlanError("owner envelope evidence references do not match the exact SI step")
         if request_payload is None:
             raise ReasoningPlanError("every SI step requires a canonical request payload")
         try:
