@@ -105,7 +105,6 @@ class SignedBrokerStub:
 
 
 def setup_client(*, mismatch=None):
-    owner_key = Ed25519PrivateKey.generate()
     agent_key = Ed25519PrivateKey.generate()
     broker_key = Ed25519PrivateKey.generate()
     broker_public = broker_key.public_key().public_bytes(
