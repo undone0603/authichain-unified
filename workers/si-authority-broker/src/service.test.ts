@@ -36,7 +36,7 @@ async function fixture() {
     ownerPublicKey:owner.publicKey,ownerFingerprintPin:await ed25519Fingerprint(owner.publicKey),
     agentSubject:agentIdentity.subject,agentIssuer:agentIdentity.issuer,agentKeyId:agentIdentity.key_id,agentPublicKey:agent.publicKey,
     appraiserSubject:"did:example:independent-appraiser",appraiserKeyId:ed25519DidKey(appraiser.publicKey),appraiserPublicKey:appraiser.publicKey,
-    brokerKeyId:"did:key:broker",brokerPrivateKey:broker.privateKey,
+    brokerKeyId:ed25519DidKey(broker.publicKey),brokerPublicKey:broker.publicKey,brokerPrivateKey:broker.privateKey,
   };
   const now=Date.now(),issued=new Date(now-5000).toISOString(),expires=new Date(now+90000).toISOString();
   const task:any={
