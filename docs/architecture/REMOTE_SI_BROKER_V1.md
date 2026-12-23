@@ -84,7 +84,7 @@ The Worker is not yet a production authority: no AgentZ remote client or common 
 
 - Missing broker URL/key, missing database, malformed envelope, unknown AgentZ key, invalid owner signature, invalid appraisal, expired task, revoked delegation, scope mismatch, request digest mismatch, replay, broker timeout, DB timeout, and receipt failure all deny before dispatch.
 - Replaying the same signed request concurrently results in exactly one consumed nonce and no more than one dispatch authorization.
-- AgentZ container env mapping rejects/omits all service-role keys, database URLs/passwords, owner public keys, appraiser public keys, and broker private signing keys.
+- AgentZ container env mapping rejects/omits the full-privilege AGENT_SECRET operator token, credentials-management token, all service-role keys, database URLs/passwords, owner/appraiser trust roots, and broker private signing keys. Only scoped READ/RUN API tokens may be forwarded; RUN is not execution authority and remains subject to the remote broker.
 - Direct route invocation without a broker decision returns HOLD and proves the side-effect handler was not called.
 - No local broker fallback exists in production code.
 - Positive test uses a synthetic zero-spend read-only request and a disposable test database; it is not evidence of production acceptance.
