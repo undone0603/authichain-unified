@@ -32,7 +32,7 @@ export function renderLlmsTxt(): string {
 
   return [
     "# AuthiChain",
-    "> The authentic agentic economy. Signed seals, MCP verify, x402 pay-per-call.",
+    "> Trust and economic coordination infrastructure for autonomous software. Discover, authorize, execute, verify, and settle through independently verifiable interactions.",
     "",
     "## Agent pay (x402)",
     `- Unpaid POST https://authichain.com/api/x402 returns HTTP 402 ($${X402_USD} USDC on Base)`,
@@ -83,14 +83,23 @@ export function renderLlmsTxt(): string {
     ...whenToUseLines(),
     "",
     "## Positioning",
-    "- https://authichain.com/authentic-agentic-economy",
+    "- AuthiChain is a trust and economic coordination layer for autonomous software.",
+    "- Core domains: verifiable identity, explicit authorization, evidence, interoperability, execution accountability, and machine-to-machine commerce.",
+    "- A discovery response, quote, agent-generated artifact, or internal test is not buyer acceptance, payment authorization, settlement, or independent verification.",
+    "- A valid signature or registry match does not by itself establish physical authenticity, ownership, custody, or legal compliance.",
+    "- AI Catalog: https://authichain.com/.well-known/ai-catalog.json",
+    "- ARD manifest: https://authichain.com/.well-known/ard.json",
+    "- MCP Server Card: https://authichain.com/.well-known/mcp/server-card.json",
+    "- A2A Agent Card: https://authichain.com/.well-known/agent-card.json",
+    "- Agent Store: https://authichain.com/api/agent-store/catalog",
+    "- Positioning brief: https://authichain.com/authentic-agentic-economy",
   ].join("\n");
 }
 
 function whenToUseLines(): string[] {
   return [
     "## When to use this",
-    "- Use AuthiChain when an agent needs a paid, machine-readable check of a signed product seal before trusting a physical-good claim.",
+    "- Use AuthiChain when autonomous software needs discoverable trust capabilities, evidence verification, provenance context, or bounded economic coordination.",
     `- Pay $${X402_USD} USDC on Base per paid verify. Unpaid POST https://authichain.com/api/v1/agent-verify returns HTTP 402.`,
     "- Use free MCP tools get_pricing, verify_record, and dpp_readiness_check when you only need a quote or a demonstration record.",
     "- Humans buy the QRON Starter Pack ($29) or EU DPP Workspace ($299) on Stripe Payment Links listed above.",
