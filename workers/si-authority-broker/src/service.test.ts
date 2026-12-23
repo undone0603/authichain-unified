@@ -58,7 +58,7 @@ async function fixture() {
     estimated_cost_usd:0,payment:false,
   };
   request.agent_signature=await signEd25519(agent.privateCrypto,requestSignablePayload(request));
-  return {cfg,request,store:new MemoryStore(),brokerPublic:broker.publicCrypto};
+  return {cfg,request,store:new MemoryStore(),brokerPublic:broker.publicCrypto,ownerPrivate:owner.privateCrypto,agentPrivate:agent.privateCrypto};
 }
 test("authorizes a signed, delegated, zero-spend read and signs a bound decision",async()=>{
   const f=await fixture(),result=await authorizeRequest(f.request,f.cfg,f.store);
@@ -75,8 +75,8 @@ test("rejects request mutation after AgentZ signs it",async()=>{
 });
 test("rejects a changed task after owner signature",async()=>{
   const f=await fixture();f.request.task_envelope.objective="tampered";
-  f.request.agent_signature=await signEd25519((await importEd25519Private(f.request.agent_signature)).constructor as any,{});
-  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store));
+  f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/owner task signature invalid/);
 });
 test("rejects expired requests before touching authority store",async()=>{
   const f=await fixture();f.request.expires_at=new Date(Date.now()-1000).toISOString();
@@ -103,8 +103,11 @@ test("requires independent appraisal and approval for writes",async()=>{
   f.request.action={operation:"test.write",target:"fixture",mode:"write",request_digest:"sha256:"+"c".repeat(64)};
   f.request.task_envelope.permitted_actions=[{...f.request.action}];
   f.request.task_envelope.replay_guard.request_digest=f.request.action.request_digest;
-  f.request.agent_signature=await signEd25519((await importEd25519Private(f.request.agent_signature)).constructor as any,{});
-  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store));
+  const task=f.request.task_envelope;
+  task.owner_signature={algorithm:"Ed25519",key_id:f.cfg.ownerKeyId,
+    signature:await signEd25519(f.ownerPrivate,ownerSignableEnvelope(task)),signed_at:task.issued_at};
+  f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/independent appraisal/);
 });
 test("rejects service with non-independent appraiser trust root",async()=>{
   const f=await fixture();f.cfg.appraiserKeyId=f.cfg.ownerKeyId;
