@@ -261,9 +261,106 @@ class SupabaseAuditRecorder(AuditRecorder):
 
 
 class SIProductionRuntime:
-    def __init__(self, *, broker: ExecutionBroker, actor: dict[str, str]):
+    def __init__(
+        self,
+        *,
+        broker: ExecutionBroker,
+        actor: dict[str, str],
+        client: Any,
+        appraisal_verifier: Callable[[dict[str, Any], str, str, str, str | None], bool],
+    ):
         self.broker = broker
         self.actor = dict(actor)
+        self.client = client
+        self._appraisal_verifier = appraisal_verifier
+
+    def verify_plan_appraisal(
+        self, plan, step, envelope, appraisal_records, request_digest: str
+    ) -> bool:
+        appraisal = envelope.get("si_appraisal")
+        if not isinstance(appraisal, dict):
+            return False
+        if appraisal not in appraisal_records:
+            return False
+        if (
+            envelope.get("reasoning_plan_digest") != plan.plan_digest
+            or appraisal.get("plan_digest") != plan.plan_digest
+            or appraisal.get("request_digest") != request_digest
+            or not set(step.get("evidence_refs", [])).issubset(set(appraisal.get("evidence_refs", [])))
+        ):
+            return False
+        return self._appraisal_verifier(
+            envelope, step["operation"], step["target"], step["mode"], request_digest
+        ) is True
+
+    def verify_dependency_receipt(
+        self, dependency_step_id: str, completed_receipts: list[dict[str, Any]], plan_digest: str
+    ) -> bool:
+        candidates = [
+            item for item in completed_receipts
+            if item.get("step_id") == dependency_step_id
+            and item.get("plan_digest") == plan_digest
+        ]
+        if len(candidates) != 1:
+            return False
+        candidate = candidates[0]
+        try:
+            response = (
+                self.client.table("agent_action_receipts")
+                .select("id,receipt_sha256,verdict,chosen")
+                .eq("id", candidate["receipt_id"])
+                .single()
+                .execute()
+            )
+            row = getattr(response, "data", None)
+            if not isinstance(row, dict):
+                return False
+            if (
+                str(row.get("id")) != str(candidate["receipt_id"])
+                or row.get("receipt_sha256") != candidate.get("receipt_sha256")
+                or row.get("verdict") != "executed"
+            ):
+                return False
+            chosen = row.get("chosen") or {}
+            evidence = chosen.get("evidence") or []
+            plan_record = any(
+                isinstance(item, dict)
+                and item.get("kind") == "si_reasoning_plan"
+                and item.get("plan_digest") == plan_digest
+                and item.get("step_id") == dependency_step_id
+                for item in evidence
+            )
+            result_record = any(
+                isinstance(item, dict)
+                and item.get("kind") == "si_action_result"
+                and item.get("status") == "ok"
+                for item in evidence
+            )
+            return bool(plan_record and result_record and chosen.get("result_digest"))
+        except Exception as exc:
+            raise SIProductionRuntimeUnavailable(
+                "dependency receipt store unavailable; dependent step refused"
+            ) from exc
+
+    def execute_reasoning_step(
+        self,
+        plan,
+        step_id: str,
+        envelope: dict[str, Any],
+        action: Callable[..., Any],
+        **kwargs,
+    ):
+        from agentz.core.si_reasoner import SIExecutionAdapter
+
+        adapter = SIExecutionAdapter(
+            self.broker,
+            self.actor,
+            dependency_verifier=lambda dependency, receipts: self.verify_dependency_receipt(
+                dependency, receipts, plan.plan_digest
+            ),
+            appraisal_verifier=self.verify_plan_appraisal,
+        )
+        return adapter.execute_step(plan, step_id, envelope, action, **kwargs)
 
     def execute(
         self,
@@ -348,6 +445,9 @@ def build_production_runtime() -> SIProductionRuntime:
         if not isinstance(proof, dict):
             return False
         if proof.get("algorithm") != "Ed25519" or proof.get("key_id") != owner_key_id:
+            return False
+        plan_digest = task.get("reasoning_plan_digest")
+        if not isinstance(plan_digest, str) or not plan_digest.startswith("sha256:") or len(plan_digest) != 71:
             return False
         if principal.get("subject") != owner_subject:
             return False
@@ -449,6 +549,7 @@ def build_production_runtime() -> SIProductionRuntime:
             or appraisal.get("target") != target
             or appraisal.get("mode") != mode
             or appraisal.get("request_digest") != request_digest
+            or appraisal.get("plan_digest") != task.get("reasoning_plan_digest")
             or appraisal.get("verdict") != "APPROVED"
             or not isinstance(appraisal.get("evidence_refs"), list)
             or not appraisal.get("evidence_refs")
@@ -496,7 +597,12 @@ def build_production_runtime() -> SIProductionRuntime:
         "audience": audience,
         "key_id": DID_KEY,
     }
-    return SIProductionRuntime(broker=broker, actor=actor)
+    return SIProductionRuntime(
+        broker=broker,
+        actor=actor,
+        client=client,
+        appraisal_verifier=appraisal_valid,
+    )
 
 
 @lru_cache(maxsize=1)
