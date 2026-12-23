@@ -33,7 +33,7 @@ const SUBJECT='did:key:agentz-test';
 const AUDIENCE='authichain-si-broker';
 const MIN=60000;
 const b64=(bytes)=>{let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s);};
-const b64url=(bytes)=>b64(bytes).replace(/=/g,'').replace(/\\+/g,'-').replace(/\\//g,'_');
+const b64url=(bytes)=>b64(bytes).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
 const decode=(part)=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-part.length%4)%4)),c=>c.charCodeAt(0))));
 const canonical=(value)=>{
  if(value===null||typeof value!=='object')return JSON.stringify(value);
