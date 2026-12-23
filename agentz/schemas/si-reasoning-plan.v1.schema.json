@@ -80,7 +80,6 @@
           "mode": {
             "enum": [
               "read",
-              "analyze",
               "write",
               "execute"
             ]
@@ -122,7 +121,9 @@
                     "fulfillment",
                     "geospatial_dataset",
                     "professional_review",
-                    "other"
+                    "other",
+                    "reference_verifier",
+                    "historical_execution"
                   ]
                 },
                 "minimum_sources": {
