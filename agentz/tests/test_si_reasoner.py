@@ -226,7 +226,7 @@ def test_owner_signed_standing_scope_reuses_low_risk_read_plan(tmp_path):
         "mode": "read",
     }]
     result, decision, receipt = SIExecutionAdapter(broker, identity).execute_step(
-        plan, "step.fetch.001", task, lambda: {"features": []}
+        plan, "step.fetch.001", task, lambda: {"features": []}, request_payload={"query": "parcel-index"}
     )
     assert result == {"features": []}
     assert decision.allowed and receipt.status == "executed"
@@ -244,7 +244,7 @@ def test_standing_scope_cannot_authorize_high_risk_or_write_plan(tmp_path):
     task["reasoning_plan_digest"] = "sha256:" + "f" * 64
     with pytest.raises(ReasoningPlanError, match="standing read-only scope"):
         SIExecutionAdapter(broker, identity).execute_step(
-            plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
+            plan, "step.fetch.001", task, lambda: pytest.fail("must not run"), request_payload={"query": "parcel-index"}
         )
 
 
@@ -253,7 +253,7 @@ def test_hold_plan_cannot_execute(tmp_path):
     broker, identity, task = make_broker(tmp_path)
     with pytest.raises(ReasoningPlanError, match="HOLD/INDETERMINATE plans cannot execute"):
         SIExecutionAdapter(broker, identity).execute_step(
-            plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
+            plan, "step.fetch.001", task, lambda: pytest.fail("must not run"), request_payload={"query": "parcel-index"}
         )
 
 
@@ -286,6 +286,7 @@ def test_execution_adapter_requires_completed_dependencies(tmp_path):
             "step.analyze.002",
             task,
             lambda: pytest.fail("dependency gate must stop dispatch"),
+            request_payload={"dataset": "counties"},
         )
 
 
@@ -330,6 +331,7 @@ def test_dependency_executes_only_after_authoritative_receipt_verification(tmp_p
         "step.analyze.002",
         task,
         lambda: {"analysis": "complete"},
+        request_payload={"dataset": "counties"},
         completed_step_receipts=[{
             "step_id": "step.fetch.001",
             "verified_by": "authichain",
@@ -375,12 +377,17 @@ def test_consequential_step_requires_independent_appraisal(tmp_path):
         "approval_reference": "owner-approval-1",
     }
     called = []
+    request_payload = {"record": {"id": "public-1", "status": "reviewed"}}
+    request_digest = sha256_digest(request_payload)
+    task["permitted_actions"][0]["request_digest"] = request_digest
+    task["replay_guard"]["request_digest"] = request_digest
     with pytest.raises(ReasoningPlanError, match="lacks an authoritative AuthiChain appraisal verifier"):
         SIExecutionAdapter(broker, identity).execute_step(
             plan,
             "step.fetch.001",
             task,
             lambda: called.append(True),
+            request_payload=request_payload,
             approval_reference="owner-approval-1",
         )
     assert called == []
