@@ -166,3 +166,21 @@ test('only read_only_public authorization class can exist',async()=>{
  const {env}=await setup();
  assert.throws(()=>env.AGENTZ_DB.db.exec("INSERT INTO agentz_tasks(id,kind,target,authorization_class) VALUES ('x','public_probe','"+target+"','write')"),/CHECK/);
 });
+
+
+test('successful GitHub response without a verifiable broker receipt is never recorded as success',async()=>{
+ const {env,brokerFetch,db}=await setup();await enqueue(env,signedArgs());let githubCalls=0,completeCalls=0;
+ const fetcher=async(url,init)=>{
+  if(String(url).startsWith('https://github.com/')){githubCalls++;return new Response(null,{status:200});}
+  if(String(url).endsWith('/v1/complete')){
+   completeCalls++;
+   if(completeCalls===1)return new Response(JSON.stringify({completed:true,receipt_jws:'not-a-valid-jws'}),{status:200});
+   return new Response(JSON.stringify({completed:false,code:'GRANT_ALREADY_FINALIZED'}),{status:409});
+  }
+  return brokerFetch(url,init);
+ };
+ const r=await runQueue(env,1,{fetch:fetcher});assert.equal(r.processed,1);assert.equal(githubCalls,1);
+ const [row]=db.rows('SELECT status,last_error FROM agentz_tasks');
+ assert.equal(row.status,'failed');assert.match(row.last_error,/completion receipt unavailable/);
+ assert.match(row.last_error,/outcome HOLD\/unknown/);
+});
