@@ -126,6 +126,10 @@ test("rejects service with non-independent appraiser trust root",async()=>{
 test("enforces global zero-spend even if a signed task requests a budget",async()=>{
   const f=await fixture();
   f.request.estimated_cost_usd=0.01;
+  f.request.task_envelope.spend_limit_usd=1;
+  f.request.task_envelope.owner_signature={algorithm:"Ed25519",key_id:f.cfg.ownerKeyId,
+    signature:await signEd25519(f.ownerPrivate,ownerSignableEnvelope(f.request.task_envelope)),
+    signed_at:f.request.task_envelope.issued_at};
   f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
   await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/global zero-spend/);
   assert.equal(f.store.consumed.size,0);
