@@ -287,6 +287,45 @@ class SIReasoner:
             )
 
 
+def validate_plan_document(
+    document: dict[str, Any],
+    *,
+    evidence: list[dict[str, Any]],
+) -> ReasoningPlan:
+    """Recompute a serialized plan's digest and evidence gate; never trust its status."""
+    allowed = {
+        "plan_digest", "objective", "assumptions", "unknowns", "steps", "claims",
+        "gate_status", "gate_reasons", "authority",
+    }
+    required = {"plan_digest", "objective", "assumptions", "unknowns", "steps", "claims"}
+    if not isinstance(document, dict) or not required.issubset(document) or set(document) - allowed:
+        raise ReasoningPlanError("serialized SI plan fields are invalid")
+    if document.get("authority", "none") != "none":
+        raise ReasoningPlanError("serialized SI plan cannot carry authority")
+    if not isinstance(document["plan_digest"], str) or not DIGEST_RE.fullmatch(document["plan_digest"]):
+        raise ReasoningPlanError("serialized SI plan digest is invalid")
+    model_data = {
+        "schema_version": "1.0.0",
+        "objective": document["objective"],
+        "assumptions": document["assumptions"],
+        "unknowns": document["unknowns"],
+        "steps": document["steps"],
+        "claims": document["claims"],
+    }
+    response = json.dumps(model_data, ensure_ascii=False, sort_keys=True)
+    plan = SIReasoner(lambda _prompt: response).plan(
+        str(document["objective"]),
+        context={},
+        evidence=evidence,
+    )
+    if plan.plan_digest != document["plan_digest"]:
+        raise ReasoningPlanError("serialized SI plan digest mismatch")
+    supplied_status = document.get("gate_status")
+    if supplied_status is not None and supplied_status != plan.gate_status:
+        raise ReasoningPlanError("serialized SI plan evidence gate is stale; regenerate/re-appraise")
+    return plan
+
+
 def _plan_payload(plan: ReasoningPlan) -> dict[str, Any]:
     return {
         "schema_version": "1.0.0",
