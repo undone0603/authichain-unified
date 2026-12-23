@@ -166,7 +166,7 @@ export function ed25519DidKey(rawBase64:string):string {
   return "did:key:z"+base58(multicodec);
 }
 export function parseTime(v: unknown): number {
-  if (typeof v !== "string" || !Number.isFinite(Date.parse(v))) throw new BrokerDenied("timestamp missing or malformed");
+  if (typeof v !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(v) || !Number.isFinite(Date.parse(v))) throw new BrokerDenied("timestamp must be timezone-aware ISO-8601");
   return Date.parse(v);
 }
 export function ownerSignableEnvelope(e: JsonObject): JsonObject {
