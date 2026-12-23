@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  actionDigest, ed25519DidKey, ed25519Fingerprint,
+  actionDigest, dispatchConsumeSignablePayload, ed25519DidKey, ed25519Fingerprint,
   ownerSignableEnvelope, requestSignablePayload, signEd25519, verifyEd25519,
 } from "./protocol.ts";
-import { authorizeRequest, type AuthorityStore, type ReceiptInput } from "./service.ts";
+import { authorizeRequest, consumeDispatchRequest, type AuthorityStore, type ReceiptInput } from "./service.ts";
 
 async function keyPair() {
   const pair=await crypto.subtle.generateKey({name:"Ed25519"},true,["sign","verify"]);
@@ -13,7 +13,7 @@ async function keyPair() {
   return {publicKey:btoa(String.fromCharCode(...pub)),privateKey:btoa(String.fromCharCode(...priv)),publicCrypto:pair.publicKey,privateCrypto:pair.privateKey};
 }
 class MemoryStore implements AuthorityStore {
-  revoked=new Set<string>(); consumed=new Set<string>(); receipts:ReceiptInput[]=[];
+  revoked=new Set<string>(); consumed=new Set<string>(); dispatches=new Set<string>(); receipts:ReceiptInput[]=[];
   fail=false;
   async consumeAndRecord(input:ReceiptInput,jtis:string[]) {
     if(this.fail) throw new Error("store unavailable");
@@ -25,6 +25,11 @@ class MemoryStore implements AuthorityStore {
     this.consumed.add(input.nonceDigest);
     this.receipts.push(input);
     return {status:"recorded" as const,receiptId:"receipt-1",receiptDigest:"sha256:"+"a".repeat(64)};
+  }
+  async consumeDispatch(decision:any,agentSubject:string,nowIso:string):Promise<"consumed"|"replay"|"mismatch"> {
+    if(decision.receipt_id!=="receipt-1"||agentSubject!=="did:example:agentz") return "mismatch";
+    if(this.dispatches.has(decision.dispatch_id)) return "replay";
+    this.dispatches.add(decision.dispatch_id); return "consumed";
   }
 }
 async function fixture() {
@@ -131,4 +136,22 @@ test("rejects mutation disguised as read-only operation",async()=>{
     signed_at:f.request.task_envelope.issued_at};
   f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
   await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/side-effect operation/);
+});
+
+test("requires and consumes a signed dispatch ID exactly once",async()=>{
+  const f=await fixture();
+  const authorized=await authorizeRequest(f.request,f.cfg,f.store);
+  const consume:any={
+    protocol_version:"1",audience:"authichain-si-broker",request_id:"consume-test-0001",
+    agent_identity:f.request.agent_identity,issued_at:new Date().toISOString(),
+    expires_at:new Date(Date.now()+20000).toISOString(),
+    decision:authorized.decision,decision_signature:authorized.signature,
+  };
+  consume.agent_signature=await signEd25519(f.agentPrivate,dispatchConsumeSignablePayload(consume));
+  const ack=await consumeDispatchRequest(consume,f.cfg,f.store);
+  assert.equal(ack.ack.dispatch_id,authorized.decision.dispatch_id);
+  assert.equal(await verifyEd25519(f.brokerPublic,{domain_separator:"authichain-si-broker-dispatch-ack/1",ack:ack.ack},ack.signature),true);
+  const replay={...consume,request_id:"consume-test-0002"};
+  replay.agent_signature=await signEd25519(f.agentPrivate,dispatchConsumeSignablePayload(replay));
+  await assert.rejects(()=>consumeDispatchRequest(replay,f.cfg,f.store),/already consumed/);
 });
