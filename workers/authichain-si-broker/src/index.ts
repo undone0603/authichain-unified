@@ -161,7 +161,9 @@ async function authorize(request: Request, env: Env): Promise<Response> {
       Date.parse(String(envelope.expires_at)) <= Date.parse(String(envelope.issued_at))) return fail("TASK_TIME_OR_ID_INVALID");
   if (typeof attestation.jti !== "string" || !attestation.jti || attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
       !validNotBeforeEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
-  if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.grant_jti !== taskJti || agentRequest.aud !== envelope.executing_agent?.audience ||
+  if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.grant_jti !== taskJti ||
+      agentRequest.grant_nonce !== String(envelope.replay_guard?.nonce || envelope.replay_guard?.idempotency_key || "") ||
+      agentRequest.aud !== envelope.executing_agent?.audience ||
       !validIssuedEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now || agentRequest.exp * 1000 > now + 300_000) return fail("AGENT_REQUEST_BINDING_INVALID");
   if (await isRevoked(env.SI_DB, taskJti) || await isRevoked(env.SI_DB, String(attestation.jti || "")) || await isRevoked(env.SI_DB, requestJti)) return fail("AUTHORITY_REVOKED");
   if (typeof agentRequest.jti !== "string" || !agentRequest.jti || agentRequest.operation !== operation || agentRequest.target !== target || agentRequest.mode !== mode) return fail("SIGNED_ACTION_MISMATCH");
