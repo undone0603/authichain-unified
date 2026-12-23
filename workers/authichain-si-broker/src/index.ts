@@ -184,7 +184,8 @@ export async function verifyStandingDelegation(
       typeof delegation.delegator?.subject !== "string" || typeof delegation.delegate?.subject !== "string" ||
       !Array.isArray(delegation.scope) || delegation.scope.length < 1 ||
       !Number.isFinite(delegation.spend_limit_usd) || delegation.spend_limit_usd < 0 ||
-      !validNotBeforeEpoch(delegation.nbf, now) || typeof delegation.exp !== "number" || delegation.exp * 1000 <= now || delegation.exp * 1000 > now + 90 * 86_400_000) {
+      !validNotBeforeEpoch(delegation.nbf, now) || typeof delegation.exp !== "number" ||
+      !Number.isFinite(delegation.exp) || delegation.exp * 1000 <= now || delegation.exp * 1000 > now + 90 * 86_400_000) {
     throw new Error("standing delegation schema or time invalid");
   }
   return delegation;
@@ -238,12 +239,15 @@ async function authorize(request: Request, env: Env): Promise<Response> {
       !validIssuedTime(envelope.issued_at, now) || !validFutureTime(envelope.expires_at, now) ||
       Date.parse(String(envelope.expires_at)) <= Date.parse(String(envelope.issued_at))) return fail("TASK_TIME_OR_ID_INVALID");
   if (typeof attestation.jti !== "string" || !attestation.jti || attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
-      !validNotBeforeEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
+      !validNotBeforeEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" ||
+      !Number.isFinite(attestation.exp) || attestation.exp * 1000 <= now ||
+      attestation.exp * 1000 > now + 90 * 86_400_000) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
   if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.grant_jti !== taskJti ||
       agentRequest.grant_nonce !== String(envelope.replay_guard?.nonce || envelope.replay_guard?.idempotency_key || "") ||
       agentRequest.delegation_jti !== String(envelope.delegation_jti || "") ||
       agentRequest.aud !== envelope.executing_agent?.audience ||
-      !validIssuedEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now || agentRequest.exp * 1000 > now + 300_000) return fail("AGENT_REQUEST_BINDING_INVALID");
+      !validIssuedEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" ||
+      !Number.isFinite(agentRequest.exp) || agentRequest.exp * 1000 <= now || agentRequest.exp * 1000 > now + 300_000) return fail("AGENT_REQUEST_BINDING_INVALID");
   if (await isRevoked(env.SI_DB, taskJti) || await isRevoked(env.SI_DB, String(attestation.jti || "")) || await isRevoked(env.SI_DB, requestJti)) return fail("AUTHORITY_REVOKED");
   if (typeof agentRequest.jti !== "string" || !agentRequest.jti || agentRequest.operation !== operation || agentRequest.target !== target || agentRequest.mode !== mode) return fail("SIGNED_ACTION_MISMATCH");
   const actionScope = operation + "|" + target + "|" + mode;
@@ -303,7 +307,8 @@ async function authorize(request: Request, env: Env): Promise<Response> {
           !appraiserAttestation.scopes.includes("APPRAISE_SI_ACTION") ||
           typeof appraiserAttestation.jti !== "string" ||
           !validNotBeforeEpoch(appraiserAttestation.nbf, now) ||
-          typeof appraiserAttestation.exp !== "number" || appraiserAttestation.exp * 1000 <= now ||
+          typeof appraiserAttestation.exp !== "number" || !Number.isFinite(appraiserAttestation.exp) ||
+          appraiserAttestation.exp * 1000 <= now || appraiserAttestation.exp * 1000 > now + 90 * 86_400_000 ||
           typeof appraiserAttestation.public_key_ed25519_b64 !== "string" ||
           await isRevoked(env.SI_DB, appraiserAttestation.jti)) return fail("APPRAISER_ATTESTATION_INVALID");
       const appraisal = await verifyJws(appraisal_jws, appraiserAttestation.public_key_ed25519_b64, "JWT");
@@ -313,7 +318,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
           !Array.isArray(appraisal.verified_dependency_step_ids) ||
           dependencies.some((id: string) => !appraisal.verified_dependency_step_ids.includes(id)) ||
           !validRecentIssuedTime(appraisal.issued_at, now) || !validFutureTime(appraisal.expires_at, now, 900_000) ||
-          typeof appraisal.jti !== "string" || await isRevoked(env.SI_DB, appraisal.jti)) return fail("AUTHICHAIN_APPRAISAL_INVALID");
+          typeof appraisal.jti !== "string" || !appraisal.jti || await isRevoked(env.SI_DB, appraisal.jti)) return fail("AUTHICHAIN_APPRAISAL_INVALID");
     } catch { return fail("AUTHICHAIN_APPRAISAL_SIGNATURE_INVALID"); }
   }
   const consumedAt = new Date(now).toISOString();
