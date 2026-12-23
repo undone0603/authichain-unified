@@ -433,7 +433,7 @@ async function handleInbound(c: InboundContext) {
       });
     }
 
-    if (leadId) {
+    if (leadId && sentiment) {
       const { data: lead } = await admin
         .from("leads")
         .select("repliesReceived")
