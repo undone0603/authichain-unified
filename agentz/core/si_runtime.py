@@ -58,7 +58,7 @@ def _public_key_did(public_key) -> str:
     raw = public_key.public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
     )
-    return "did:key:z" + _b58(b"\\xed\\x01" + raw)
+    return "did:key:z" + _b58(b"\xed\x01" + raw)
 
 
 def _verify_ed25519(public_key, payload: dict[str, Any], signature: str) -> bool:
