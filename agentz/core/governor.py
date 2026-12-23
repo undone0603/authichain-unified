@@ -86,6 +86,9 @@ class GovernorCycle:
     veto_reason: str = ""
     budget_used: float = 0.0
     budget_remaining: float = 0.0
+    si_plan_digest: str | None = None
+    si_plan_gate_status: str = "HOLD"
+    si_plan_gate_reasons: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -130,10 +133,21 @@ class LaunchGovernor:
         mode: Mode = Mode.DRY_RUN,
         audit_log_path: Path = DEFAULT_AUDIT_LOG,
         daily_budget: float = DEFAULT_DAILY_BUDGET_USD,
+        si_task_envelopes: dict[str, dict[str, Any]] | None = None,
+        si_cycle_envelope: dict[str, Any] | None = None,
+        si_reasoning_plan: dict[str, Any] | None = None,
+        si_evidence_inventory: list[dict[str, Any]] | None = None,
+        si_objective: str | None = None,
     ):
         self.mode = mode
         self.audit_log_path = audit_log_path
         self.daily_budget = daily_budget
+        self.si_task_envelopes = dict(si_task_envelopes) if isinstance(si_task_envelopes, dict) else {}
+        self.si_cycle_envelope = si_cycle_envelope
+        self.si_reasoning_plan_document = si_reasoning_plan
+        self.si_evidence_inventory = list(si_evidence_inventory or [])
+        self.si_objective = si_objective
+        self._validated_si_plan = None
         self.supervisor = Supervisor(log_path=audit_log_path)
         self.state_machine = LaunchStateMachine()
         self.protocol_guardian = ProtocolGuardian()
@@ -141,12 +155,121 @@ class LaunchGovernor:
     # ── The Autonomous Loop ──────────────────────────────────────────────────
 
     def run_cycle(self, verbose: bool = True) -> GovernorCycle:
+        """Authorize the complete Governor cycle, then broker each child workflow."""
+        if self.mode == Mode.DRY_RUN:
+            return self._run_cycle_core(verbose=verbose)
+
+        now = datetime.now(timezone.utc).isoformat()
+        def held(reason: str) -> GovernorCycle:
+            return GovernorCycle(
+                cycle_id=f"gov-hold-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}",
+                started_at=now,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                stage_before=self.state_machine.current_stage.value,
+                stage_after=self.state_machine.current_stage.value,
+                actions_blocked=[{"workflow_id": "launch_governor", "reason": f"SI broker HOLD: {reason}"}],
+                veto_exercised=True,
+                veto_reason=reason,
+            )
+
+        if not isinstance(self.si_cycle_envelope, dict):
+            return held("owner-signed cycle envelope required; no Governor observation or execution occurred")
+
+        try:
+            from agentz.core.si_kernel import AuthorizationDenied, _BROKER_EXECUTION_TOKEN, sha256_digest
+            from agentz.core.si_reasoner import validate_plan_document
+            from agentz.core.si_runtime import SIProductionRuntimeUnavailable, get_production_runtime
+
+            if not isinstance(self.si_reasoning_plan_document, dict):
+                return held("precomputed SI reasoning plan is required before live Governor dispatch")
+            plan = validate_plan_document(
+                self.si_reasoning_plan_document,
+                evidence=self.si_evidence_inventory,
+            )
+            if plan.gate_status != "READY_FOR_AUTHICHAIN_APPRAISAL":
+                return held("SI reasoning plan gate is " + plan.gate_status + ": " + "; ".join(plan.gate_reasons))
+            if self.si_cycle_envelope.get("reasoning_plan_digest") != plan.plan_digest:
+                return held("cycle envelope is not signed for the exact SI reasoning plan")
+            plan_evidence_refs = sorted({
+                ref
+                for step in plan.steps
+                for ref in step["evidence_refs"]
+            } | {
+                ref
+                for claim in plan.claims
+                for ref in claim["evidence_refs"]
+            })
+            if set(self.si_cycle_envelope.get("reasoning_evidence_refs", [])) != set(plan_evidence_refs):
+                return held("cycle envelope evidence references do not match the exact plan")
+            for workflow_id, child_envelope in self.si_task_envelopes.items():
+                if isinstance(child_envelope, dict) and child_envelope.get("reasoning_plan_digest") != plan.plan_digest:
+                    return held("child workflow envelope is not signed for the exact SI reasoning plan: " + workflow_id)
+            self._validated_si_plan = plan
+            runtime = get_production_runtime()
+            child_task_digests = {
+                workflow_id: sha256_digest(task)
+                for workflow_id, task in sorted(self.si_task_envelopes.items())
+                if isinstance(task, dict)
+            }
+            request_payload = {
+                "cycle": "launch_governor",
+                "mode": self.mode.value,
+                "daily_budget_usd": self.daily_budget,
+                "reasoning_plan_digest": plan.plan_digest,
+                "child_task_digests": child_task_digests,
+            }
+            request_digest = sha256_digest(request_payload)
+            approval = self.si_cycle_envelope.get("human_approval", {})
+            cycle_data, _, _ = runtime.execute(
+                self.si_cycle_envelope,
+                operation="agentz.launch_governor.cycle",
+                target="launch_governor",
+                mode="execute",
+                action=lambda: asdict(self._run_cycle_core(
+                    verbose=verbose,
+                    _si_broker_token=_BROKER_EXECUTION_TOKEN,
+                    _si_reasoning_plan=plan,
+                )),
+                estimated_cost_usd=0.0,
+                approval_reference=approval.get("approval_reference"),
+                request_digest=request_digest,
+                evidence=[
+                    {
+                        "kind": "si_reasoning_plan",
+                        "plan_digest": plan.plan_digest,
+                        "authority": "none",
+                    },
+                    {
+                        "kind": "governor_child_task_envelopes",
+                        "workflow_ids": sorted(child_task_digests),
+                    },
+                ],
+            )
+            return GovernorCycle(**cycle_data)
+        except AuthorizationDenied as exc:
+            return held("; ".join(exc.decision.reasons))
+        except SIProductionRuntimeUnavailable as exc:
+            return held(str(exc))
+        except Exception as exc:
+            return held(f"brokered Governor cycle failed: {type(exc).__name__}")
+
+    def _run_cycle_core(
+        self, verbose: bool = True, _si_broker_token: object | None = None,
+        _si_reasoning_plan=None,
+    ) -> GovernorCycle:
         """
-        Execute one full autonomous loop:
+        Execute one full autonomous loop inside the outer SI broker dispatch:
           OBSERVE → MEASURE → IDENTIFY BOTTLENECK → GENERATE ACTIONS →
           RISK SCORE → EXECUTE SAFE ACTION → VERIFY OUTCOME →
           RECORD RESULT → UPDATE PRIORITIES
         """
+        if self.mode != Mode.DRY_RUN:
+            from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
+            if _si_broker_token is not _BROKER_EXECUTION_TOKEN:
+                raise PermissionError(
+                    "SI broker HOLD: internal Governor core cannot be called directly"
+                )
+
         # Clear the conformance cache so each cycle runs fresh checks
         try:
             from agentz.core.launch_gates import clear_conformance_cache
@@ -200,25 +323,43 @@ class LaunchGovernor:
             print(f"  {score_before.summary()}")
 
         # 4. IDENTIFY BOTTLENECK — already done by score calculation
-        # 5a. FLEET ASSESSMENT + LLM PLAN (absorbed from Architect)
+        # 5a. EVIDENCE-AWARE SI REASONING — the only action planner.
         if verbose:
-            print("\n  [ASSESS] Fleet assessment + LLM plan generation...")
+            print("\n  [ASSESS] Building evidence-aware SI reasoning plan...")
         fleet_state = self.assess_fleet()
         if verbose:
             print(f"  {fleet_state.summary()}")
-        llm_plan = self.generate_llm_plan(
-            fleet_state,
-            goal=f"Advance from {cycle.stage_before} stage. Bottleneck: {score_before.bottleneck}",
-        )
-        ctx["_llm_plan"] = llm_plan
-        if verbose and llm_plan.actions:
-            print(f"  LLM plan: {len(llm_plan.actions)} actions, {len(llm_plan.skip)} skip, {len(llm_plan.escalate)} escalate")
-            if llm_plan.rationale:
-                print(f"  Rationale: {llm_plan.rationale[:100]}")
-
-        # 5b. GENERATE ACTIONS — merge LLM plan with specialist recommendations
+        plan = _si_reasoning_plan or self._validated_si_plan
+        if plan is None:
+            from agentz.core.architect import ArchitectAgent
+            objective = self.si_objective or (
+                f"Advance from {cycle.stage_before} stage. "
+                f"Current bottleneck: {score_before.bottleneck}. "
+                "Propose only actions supported by the supplied evidence inventory."
+            )
+            planner = ArchitectAgent(audit_log_path=self.audit_log_path)
+            plan = planner.generate_si_plan(
+                objective,
+                context={
+                    "observations": ctx,
+                    "specialist_results": cycle.specialist_results,
+                    "fleet_state": fleet_state.summary(),
+                },
+                evidence=self.si_evidence_inventory,
+            )
+        self._validated_si_plan = plan
+        cycle.si_plan_digest = plan.plan_digest
+        cycle.si_plan_gate_status = plan.gate_status
+        cycle.si_plan_gate_reasons = list(plan.gate_reasons)
+        ctx["_si_reasoning_plan"] = plan
         if verbose:
-            print("\n  [GENERATE] Collecting recommended actions...")
+            print(f"  SI plan: {plan.gate_status} ({len(plan.steps)} steps)")
+            for reason in plan.gate_reasons[:5]:
+                print(f"    [evidence gate] {reason}")
+
+        # 5b. GENERATE ACTIONS — only exact steps from the SI reasoning plan.
+        if verbose:
+            print("\n  [GENERATE] Validating proposed SI steps against the workflow registry...")
         actions = self._generate_actions(specialist_results, ctx)
         cycle.actions_planned = actions
 
@@ -595,12 +736,12 @@ class LaunchGovernor:
 
     def generate_llm_plan(self, fleet_state: FleetState, goal: str) -> ArchitectPlan:
         """
-        Ask the LLM to produce a prioritized action plan given the fleet
-        state and goal. Falls back to specialist recommendations if the
-        LLM is unavailable.
+        Legacy advisory planner retained for compatibility only.
 
-        Absorbed from the Architect's generate_plan method so the Governor
-        can use LLM intelligence for action planning.
+        This method is not called by the Governor cycle and its output is
+        never an executable action source. All action candidates must now
+        come from SIReasoner and pass the evidence, registry, envelope,
+        appraisal, and broker gates.
         """
         system_prompt = (
             "You are the Launch Governor, the top-level meta-agent for the "
@@ -690,69 +831,83 @@ class LaunchGovernor:
         specialist_results: dict[str, SpecialistResult],
         ctx: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """Collect recommended actions, merging LLM plan with specialist recs.
+        """Only evidence-ready, registry-matched SI plan steps become candidates."""
+        from agentz.core.si_reasoner import ReasoningPlanError
 
-        If an LLM plan is available in ctx (generated by generate_llm_plan),
-        it takes priority. Specialist recommendations fill gaps for
-        workflows the LLM plan didn't address.
+        plan = ctx.get("_si_reasoning_plan")
+        rejections: list[dict[str, str]] = []
+        if plan is None or plan.gate_status != "READY_FOR_AUTHICHAIN_APPRAISAL":
+            reasons = list(getattr(plan, "gate_reasons", ())) or ["no evidence-ready SI plan"]
+            ctx["_si_plan_rejections"] = [{"step_id": "plan", "reason": reason} for reason in reasons]
+            return []
 
-        Adaptive strategy: if a persistent bottleneck is detected, actions
-        targeting that bottleneck dimension are prioritized to the front.
-        """
-        seen: set[str] = set()
+        registry = load_registry()
+        contracts = {
+            "read_only": ("agentz.workflow.read", "read"),
+            "mutation": ("agentz.workflow.write", "write"),
+            "external": ("agentz.workflow.execute", "execute"),
+            "payment": ("agentz.workflow.payment", "write"),
+        }
+        by_id = {step["step_id"]: step for step in plan.steps}
+        pending = dict(by_id)
+        ordered: list[dict[str, Any]] = []
+        completed: set[str] = set()
+        while pending:
+            ready = [
+                step for step in pending.values()
+                if set(step["depends_on"]).issubset(completed)
+            ]
+            if not ready:
+                raise ReasoningPlanError("SI plan cannot be topologically ordered")
+            for step in ready:
+                ordered.append(step)
+                completed.add(step["step_id"])
+                pending.pop(step["step_id"])
+
         actions: list[dict[str, Any]] = []
+        seen_workflows: set[str] = set()
+        for step in ordered:
+            workflow_id = step["target"]
+            workflow = registry.get(workflow_id)
+            if workflow is None:
+                rejections.append({
+                    "step_id": step["step_id"],
+                    "reason": "plan target is not a registered AgentZ workflow",
+                })
+                continue
+            action_class = getattr(workflow, "si_action_class", "unclassified")
+            contract = contracts.get(action_class)
+            if contract is None:
+                rejections.append({
+                    "step_id": step["step_id"],
+                    "reason": "workflow has no reviewed si_action_class",
+                })
+                continue
+            expected_operation, expected_mode = contract
+            if (
+                step["operation"] != expected_operation
+                or step["mode"] != expected_mode
+                or step["risk_level"] != getattr(workflow, "risk_class", "unknown")
+            ):
+                rejections.append({
+                    "step_id": step["step_id"],
+                    "reason": "plan operation/mode/risk does not match the reviewed workflow contract",
+                })
+                continue
+            if workflow_id in seen_workflows:
+                rejections.append({
+                    "step_id": step["step_id"],
+                    "reason": "multiple plan steps target one legacy workflow; explicit sub-step handler required",
+                })
+                continue
+            seen_workflows.add(workflow_id)
+            actions.append({
+                "workflow_id": workflow_id,
+                "si_step_id": step["step_id"],
+                "reason": "evidence-aware SI plan step",
+            })
 
-        # ── LLM plan first (if available) ───────────────────────────────────
-        llm_plan: ArchitectPlan | None = ctx.get("_llm_plan")
-        if llm_plan and llm_plan.actions:
-            for action in llm_plan.actions:
-                wf_id = action.get("workflow_id", "")
-                if wf_id and wf_id not in seen:
-                    actions.append(action)
-                    seen.add(wf_id)
-
-        # ── Specialist recommendations fill gaps ────────────────────────────
-        for name, result in specialist_results.items():
-            for action in result.recommended_actions:
-                wf_id = action.get("workflow_id", "")
-                if wf_id and wf_id not in seen:
-                    actions.append(action)
-                    seen.add(wf_id)
-
-        # Store skip/escalate lists in ctx for the firewall to use
-        if llm_plan:
-            if llm_plan.skip:
-                ctx["_llm_skip"] = set(llm_plan.skip)
-            if llm_plan.escalate:
-                ctx["_llm_escalate"] = set(llm_plan.escalate)
-
-        # ── Adaptive prioritization ────────────────────────────────────────
-        # If a persistent bottleneck is detected, move actions targeting it
-        # to the front of the list so they execute first.
-        strategy = ctx.get("_adaptive_strategy", {})
-        if strategy.get("bottleneck_persistent"):
-            bottleneck = strategy.get("priority_override", "")
-            if bottleneck:
-                # Map bottleneck dimension to specialist name → workflow IDs
-                bottleneck_to_specialist = {
-                    "protocol": "ProtocolGuardian",
-                    "launch_readiness": "LaunchBuilder",
-                    "customer_pipeline": "PilotCloser",
-                    "revenue": "RevenueOperator",
-                    "trust": "TrustHealer",
-                    "growth": "GrowthScout",
-                }
-                specialist_name = bottleneck_to_specialist.get(bottleneck, "")
-                if specialist_name and specialist_name in specialist_results:
-                    # Move specialist's actions to the front
-                    priority_wf_ids = {
-                        a["workflow_id"] for a in specialist_results[specialist_name].recommended_actions
-                        if "workflow_id" in a
-                    }
-                    actions.sort(
-                        key=lambda a: 0 if a.get("workflow_id") in priority_wf_ids else 1
-                    )
-
+        ctx["_si_plan_rejections"] = rejections
         return actions
 
     def _execute_with_firewall(
@@ -773,8 +928,10 @@ class LaunchGovernor:
         escalated: list[str] = []
 
         veto_active = bool(ctx.get("protocol_violations"))
-        llm_skip: set[str] = ctx.get("_llm_skip", set())
-        llm_escalate: set[str] = ctx.get("_llm_escalate", set())
+        # Legacy LLM skip/escalate lists are intentionally ignored. The SI
+        # reasoning plan is the sole source of candidate actions.
+        plan = ctx.get("_si_reasoning_plan")
+        completed_step_receipts: list[dict[str, Any]] = ctx.setdefault("_si_completed_step_receipts", [])
 
         for action in actions:
             wf_id = action.get("workflow_id", "")
@@ -782,19 +939,6 @@ class LaunchGovernor:
             if not wf:
                 if verbose:
                     print(f"    [skip] {wf_id} — not in registry")
-                continue
-
-            # Honor LLM plan skip list
-            if wf_id in llm_skip:
-                if verbose:
-                    print(f"    [skip] {wf_id} — LLM plan skip")
-                continue
-
-            # Honor LLM plan escalate list
-            if wf_id in llm_escalate:
-                if verbose:
-                    print(f"    [escalate] {wf_id} — LLM plan escalate")
-                escalated.append(wf_id)
                 continue
 
             # Look up risk fields from the registry entry
@@ -843,13 +987,33 @@ class LaunchGovernor:
                     "reason": action.get("reason", ""),
                 })
             else:
-                result = execute(wf, effective_mode, verbose=verbose, audit_log_path=self.audit_log_path)
+                result = execute(
+                    wf,
+                    effective_mode,
+                    verbose=verbose,
+                    audit_log_path=self.audit_log_path,
+                    task_envelope=self.si_task_envelopes.get(wf_id),
+                    si_reasoning_plan=plan,
+                    si_step_id=action.get("si_step_id"),
+                    completed_step_receipts=completed_step_receipts,
+                )
+                if result.status == "ok" and result.si_receipt_id and result.si_receipt_digest:
+                    completed_step_receipts.append({
+                        "step_id": action.get("si_step_id"),
+                        "receipt_id": result.si_receipt_id,
+                        "receipt_sha256": result.si_receipt_digest.removeprefix("sha256:"),
+                        "action_digest": result.si_action_digest,
+                        "plan_digest": plan.plan_digest if plan else None,
+                    })
                 executed.append({
                     "workflow_id": wf_id,
+                    "step_id": action.get("si_step_id"),
                     "status": result.status,
                     "mode": effective_mode.value,
                     "risk_class": risk_class,
                     "cost_usd": result.cost_usd,
+                    "si_receipt_id": result.si_receipt_id,
+                    "si_receipt_digest": result.si_receipt_digest,
                     "error": result.error,
                 })
 

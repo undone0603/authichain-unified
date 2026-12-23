@@ -909,6 +909,7 @@ workflows:
     requires: []
     prerequisites: []
     risk_class: low
+    si_action_class: read_only
     financial_limit_usd: 0
     reputational_impact: low
     requires_human_approval: false
@@ -937,6 +938,7 @@ workflows:
     requires: []
     prerequisites: [launch_score]
     risk_class: low
+    si_action_class: read_only
     financial_limit_usd: 0
     reputational_impact: low
     requires_human_approval: false
@@ -1011,6 +1013,7 @@ workflows:
     requires: []
     prerequisites: [launch_find_prospects]
     risk_class: low
+    si_action_class: read_only
     financial_limit_usd: 1
     reputational_impact: low
     requires_human_approval: false

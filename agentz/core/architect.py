@@ -211,6 +211,78 @@ class ArchitectAgent:
             self._llm = LimitProofLLM(temperature=0.0)
         return self._llm
 
+    def generate_si_plan(
+        self,
+        objective: str,
+        *,
+        context: dict[str, Any] | None = None,
+        evidence: list[dict[str, Any]] | None = None,
+    ):
+        """Generate a non-authorizing SI plan using local models only.
+
+        This path never dispatches workflows. Model unavailability or invalid
+        output returns HOLD through SIReasoner; it does not fall back to an
+        execution-capable deterministic workflow plan.
+        """
+        from langchain_core.messages import HumanMessage, SystemMessage
+        from agentz.core.llm import LimitProofLLM, invoke_within, plan_budget_seconds
+        from agentz.core.si_reasoner import SIReasoner
+
+        local_llm = LimitProofLLM(temperature=0.0, local_only=True)
+
+        def propose(prompt: str) -> str:
+            response = invoke_within(
+                local_llm,
+                [
+                    SystemMessage(
+                        content=(
+                            "You are a planning-only model. You have no tools, "
+                            "credentials, approval authority, or execution authority."
+                        )
+                    ),
+                    HumanMessage(content=prompt),
+                ],
+                plan_budget_seconds(),
+            )
+            content = getattr(response, "content", response)
+            return content if isinstance(content, str) else str(content)
+
+        from agentz.core.runner import load_registry
+
+        operation_modes = {
+            "read_only": ("agentz.workflow.read", "read"),
+            "mutation": ("agentz.workflow.write", "write"),
+            "external": ("agentz.workflow.execute", "execute"),
+            "payment": ("agentz.workflow.payment", "write"),
+        }
+        contracts = {}
+        for workflow_id, workflow in load_registry().items():
+            action_class = getattr(workflow, "si_action_class", "unclassified")
+            contract = operation_modes.get(action_class)
+            if contract is None:
+                continue
+            contracts[workflow_id] = {
+                "operation": contract[0],
+                "target": workflow_id,
+                "mode": contract[1],
+                "risk_level": getattr(workflow, "risk_class", "unknown"),
+                "action_class": action_class,
+            }
+        import json
+
+        planner_context = dict(context or {})
+        planner_context["workflow_action_contracts"] = contracts
+        # Normalize observation objects into inert JSON data before the model
+        # sees them; this is serialization only, never evidence appraisal.
+        planner_context = json.loads(json.dumps(
+            planner_context, ensure_ascii=False, default=str, sort_keys=True
+        ))
+        return SIReasoner(propose).plan(
+            objective,
+            context=planner_context,
+            evidence=evidence,
+        )
+
     # ── Phase 1: Fleet Assessment ─────────────────────────────────────────────
 
     def assess_fleet(self) -> FleetState:
@@ -501,12 +573,17 @@ class ArchitectAgent:
         goal: str = "Assess fleet health, fix failing workflows, and run priority jobs.",
         mode: Mode = Mode.AUTO,
         verbose: bool = True,
+        si_task_envelopes: dict[str, dict[str, Any]] | None = None,
+        si_cycle_envelope: dict[str, Any] | None = None,
+        si_reasoning_plan: dict[str, Any] | None = None,
+        si_evidence_inventory: list[dict[str, Any]] | None = None,
+        si_objective: str | None = None,
     ) -> CycleReport:
         """
         Execute one architect cycle.
 
         The Governor is now the single execution authority. This method:
-          1. Runs the Governor cycle (which absorbs fleet assessment + LLM plan)
+          1. Runs the Governor cycle (which uses SIReasoner as its only action planner)
           2. Maps the GovernorCycle results into a CycleReport for backward
              compatibility with existing callers and audit log format.
         """
@@ -515,6 +592,11 @@ class ArchitectAgent:
         governor = LaunchGovernor(
             mode=mode,
             audit_log_path=self.audit_log_path,
+            si_task_envelopes=si_task_envelopes,
+            si_cycle_envelope=si_cycle_envelope,
+            si_reasoning_plan=si_reasoning_plan,
+            si_evidence_inventory=si_evidence_inventory,
+            si_objective=si_objective,
         )
 
         if verbose:
@@ -524,8 +606,8 @@ class ArchitectAgent:
             print(f"  Mode: {mode.value}")
             print(f"{'='*60}")
 
-        # Run the Governor cycle — it handles observe, fleet assessment,
-        # LLM plan, specialist measurement, risk firewall, and execution.
+        # Run the Governor cycle — it handles observation, specialist context,
+        # SI evidence reasoning, registry validation, brokered execution, and verification.
         gov_cycle = governor.run_cycle(verbose=verbose)
 
         # Map GovernorCycle → CycleReport for backward compatibility

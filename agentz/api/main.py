@@ -255,7 +255,25 @@ async def api_run_workflow(
         endpoint="workflow",
     )
     m = parse_mode(resolved)
-    result = execute(wf, m, verbose=False, parameters=body)
+    from agentz.core.si_reasoner import ReasoningPlanError, validate_plan_document
+
+    plan = None
+    try:
+        if isinstance(body.get("si_reasoning_plan"), dict):
+            inventory = body.get("si_evidence_inventory")
+            plan = validate_plan_document(
+                body["si_reasoning_plan"],
+                evidence=inventory if isinstance(inventory, list) else [],
+            )
+    except ReasoningPlanError:
+        plan = None
+    result = execute(
+        wf, m, verbose=False, parameters=body,
+        task_envelope=body.get("si_task_envelope"),
+        si_reasoning_plan=plan,
+        si_step_id=body.get("si_step_id"),
+        completed_step_receipts=body.get("completed_step_receipts"),
+    )
     return {
         "workflow_id": result.workflow_id,
         "status": result.status,
@@ -265,7 +283,31 @@ async def api_run_workflow(
         "mode": resolved,
         "coerced_to_dry_run": coerced,
         "live": live_flag,
+        "si_receipt_id": result.si_receipt_id,
+        "si_receipt_digest": result.si_receipt_digest,
+        "si_plan_digest": result.si_plan_digest,
+        "si_step_id": result.si_step_id,
     }
+
+
+@app.post("/si/plan", dependencies=[Depends(verify_token)])
+async def api_si_plan(request: Request):
+    """Generate a local-only, non-authorizing evidence-aware SI plan."""
+    from dataclasses import asdict
+    from agentz.core.architect import ArchitectAgent
+
+    body = await _read_json_object(request)
+    objective = body.get("objective")
+    if not isinstance(objective, str) or not objective.strip():
+        objective = "Assess the supplied objective using only the provided evidence inventory."
+    context = body.get("context") if isinstance(body.get("context"), dict) else {}
+    inventory = body.get("evidence_inventory") if isinstance(body.get("evidence_inventory"), list) else []
+    plan = ArchitectAgent().generate_si_plan(
+        objective,
+        context=context,
+        evidence=inventory,
+    )
+    return asdict(plan)
 
 
 @app.post("/architect/cycle", dependencies=[Depends(verify_token)])
@@ -303,7 +345,12 @@ async def api_architect_cycle(
     # (AGENTZ_PLAN_TIMEOUT); keep it off the event loop so /health and other
     # requests are still served meanwhile.
     report = await run_in_threadpool(
-        architect.run_cycle, goal=effective_goal, mode=m, verbose=False
+        architect.run_cycle, goal=effective_goal, mode=m, verbose=False,
+        si_task_envelopes=body.get("si_task_envelopes"),
+        si_cycle_envelope=body.get("si_cycle_envelope"),
+        si_reasoning_plan=body.get("si_reasoning_plan"),
+        si_evidence_inventory=body.get("si_evidence_inventory"),
+        si_objective=body.get("si_objective"),
     )
     return {
         "report": report.to_dict(),
@@ -406,7 +453,15 @@ async def api_governor_cycle(
         if budget is not None
         else body_budget if isinstance(body_budget, (int, float)) else DEFAULT_DAILY_BUDGET_USD
     )
-    governor = LaunchGovernor(mode=parse_mode(resolved), daily_budget=float(daily_budget))
+    governor = LaunchGovernor(
+        mode=parse_mode(resolved),
+        daily_budget=float(daily_budget),
+        si_task_envelopes=body.get("si_task_envelopes"),
+        si_cycle_envelope=body.get("si_cycle_envelope"),
+        si_reasoning_plan=body.get("si_reasoning_plan"),
+        si_evidence_inventory=body.get("si_evidence_inventory"),
+        si_objective=body.get("si_objective"),
+    )
     cycle = governor.run_cycle(verbose=False)
     return {
         "cycle": cycle.to_dict(),

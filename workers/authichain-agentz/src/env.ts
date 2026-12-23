@@ -14,6 +14,14 @@ export type AgentZSecretBindings = {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SI_OWNER_SUBJECT?: string;
+  SI_OWNER_ISSUER?: string;
+  SI_OWNER_KEY_ID?: string;
+  SI_OWNER_PUBLIC_KEY?: string;
+  SI_APPRAISAL_PUBLIC_KEY?: string;
+  SI_APPRAISAL_KEY_ID?: string;
+  SI_APPRAISER_SUBJECT?: string;
+  AGENTZ_KEY_DIR?: string;
 };
 
 export function containerEnvFromBindings(
@@ -31,6 +39,21 @@ export function containerEnvFromBindings(
   if (serviceKey) {
     out.SUPABASE_SERVICE_ROLE_KEY = serviceKey;
     out.SUPABASE_SERVICE_KEY = serviceKey;
+  }
+  // SI authority keys are owner/appraiser trust roots. Forward only explicit
+  // Worker secrets; never derive them from AgentZ identity or a model response.
+  for (const name of [
+    "SI_OWNER_SUBJECT",
+    "SI_OWNER_ISSUER",
+    "SI_OWNER_KEY_ID",
+    "SI_OWNER_PUBLIC_KEY",
+    "SI_APPRAISAL_PUBLIC_KEY",
+    "SI_APPRAISAL_KEY_ID",
+    "SI_APPRAISER_SUBJECT",
+    "AGENTZ_KEY_DIR",
+  ] as const) {
+    const value = bindings[name];
+    if (value) out[name] = value;
   }
   return out;
 }

@@ -144,8 +144,9 @@ class LimitProofLLM:
     Zero-budget order: local models first, free cloud tiers next, paid APIs
     (OpenAI / OpenRouter / DeepSeek / Anthropic) only as a last resort.
     """
-    def __init__(self, temperature: float = 0.0):
+    def __init__(self, temperature: float = 0.0, *, local_only: bool = False):
         self.temperature = temperature
+        self.local_only = local_only
         self._tools = []
         self._bind_kwargs = {}
 
@@ -165,6 +166,13 @@ class LimitProofLLM:
             ("gpt-4o", self._get_openai),
             ("claude-3-5-sonnet", self._get_claude),
         ]
+        if self.local_only:
+            # SI reasoning must remain $0 by default: no remote provider fallback.
+            self.providers = [
+                (name, factory)
+                for name, factory in self.providers
+                if name in {"local-lmstudio", "local-lmstudio-fallback", "local-ollama"}
+            ]
 
     @property
     def model_name(self):
@@ -246,7 +254,20 @@ class LimitProofLLM:
             return 40.0
         return min(max(value, 5.0), 120.0)
 
+    def _require_loopback_origin(self, url: str) -> None:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme not in {"http", "https"}
+            or parsed.username
+            or parsed.password
+            or host not in {"localhost", "127.0.0.1", "::1"}
+        ):
+            raise RuntimeError("local_only model mode requires a credential-free loopback-only HTTP(S) endpoint")
+
     def _get_lmstudio(self):
+        if self.local_only:
+            self._require_loopback_origin(self._local_base_url())
         llm = ChatOpenAI(
             model=os.environ.get("LOCAL_MODEL_ID", "google/gemma-4-e4b"),
             temperature=self.temperature,
@@ -296,6 +317,8 @@ class LimitProofLLM:
         model = os.environ.get("OLLAMA_MODEL", "llama3.2")
         api_key = get("ollama_api_key", required=False) or os.environ.get("OLLAMA_API_KEY")
         host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+        if self.local_only:
+            self._require_loopback_origin(host)
         if api_key and "localhost" not in host:
             # Remote Ollama with auth (OpenAI-compatible endpoint)
             llm = ChatOpenAI(model=model, temperature=self.temperature, api_key=api_key,
