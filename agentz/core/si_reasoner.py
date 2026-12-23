@@ -434,6 +434,8 @@ class SIExecutionAdapter:
             or payment_action
         )
         appraisal_records = list(appraisal_evidence or [])
+        if requires_appraisal and self.defer_appraisal_to_broker and not isinstance(envelope.get("si_appraisal"), dict):
+            raise ReasoningPlanError("remote SI broker requires the signed independent appraisal for this consequential step")
         if requires_appraisal and not self.defer_appraisal_to_broker:
             if self.appraisal_verifier is None:
                 raise ReasoningPlanError(
