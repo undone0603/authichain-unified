@@ -28,7 +28,7 @@ export default {
    const execution=await runQueue(env,3);
    return json({service:"agentz-mcp-edge",...execution});
   }
-  if(request.method==="GET"&&new URL(request.url).pathname==="/health")return json({service:"agentz-mcp-edge",status:env.AGENTZ_DB?"up":"degraded",authenticated_tools:true,durable_memory:!!env.AGENTZ_DB},env.AGENTZ_DB?200:503);
+  if(request.method==="GET"&&new URL(request.url).pathname==="/health"){\n   const brokerReady=!!(env.SI_BROKER_URL&&env.SI_BROKER_SERVICE_TOKEN&&env.SI_BROKER_PUBLIC_KEY_ED25519_B64);\n   const agentKeyReady=!!(env.AGENTZ_AGENT_PRIVATE_KEY_ED25519_PKCS8_B64&&env.AGENTZ_AGENT_SUBJECT&&env.AGENTZ_AGENT_AUDIENCE);\n   const ready=!!env.AGENTZ_DB&&brokerReady&&agentKeyReady;\n   return json({service:"agentz-mcp-edge",status:ready?"up":"degraded",authenticated_tools:true,durable_memory:!!env.AGENTZ_DB,broker_authorization_configured:brokerReady,agentz_signing_key_configured:agentKeyReady},ready?200:503);\n  }
   if(!env.AGENTZ_MCP_TOKEN)return json({error:"not configured"},503);
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer /i,"");
   if(!supplied||!(await equalSecret(supplied,env.AGENTZ_MCP_TOKEN)))return json({error:"unauthorized"},401);
@@ -46,7 +46,7 @@ export default {
    try {const value=name==="agentz_enqueue_probe"?await enqueue(env,call.params?.arguments):await recent(env,call.params?.arguments);return result({content:[{type:"text",text:JSON.stringify(value)}]})}
    catch(e){return error(-32000,String(e.message).slice(0,200))}
   }
-  if(name==="agentz_readiness")return result({content:[{type:"text",text:JSON.stringify({cloudflare_edge:true,durable_memory:!!env.AGENTZ_DB,browser_inspect:false,code_write:false,production_dispatch:false})}]});
+  if(name==="agentz_readiness")return result({content:[{type:"text",text:JSON.stringify({cloudflare_edge:true,durable_memory:!!env.AGENTZ_DB,broker_authorization_configured:!!(env.SI_BROKER_URL&&env.SI_BROKER_SERVICE_TOKEN&&env.SI_BROKER_PUBLIC_KEY_ED25519_B64),agentz_signing_key_configured:!!(env.AGENTZ_AGENT_PRIVATE_KEY_ED25519_PKCS8_B64&&env.AGENTZ_AGENT_SUBJECT&&env.AGENTZ_AGENT_AUDIENCE),browser_inspect:false,code_write:false,production_dispatch:false})}]});
   return error(-32602,"unknown tool");
  }
 };
