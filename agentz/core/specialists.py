@@ -39,6 +39,7 @@ class SpecialistResult:
     """Return value from a specialist agent's assessment."""
     role: str
     healthy: bool = True
+    evidence_status: str = "indeterminate"
     findings: list[str] = field(default_factory=list)
     recommended_actions: list[dict[str, Any]] = field(default_factory=list)
     veto: bool = False
@@ -54,6 +55,19 @@ class SpecialistResult:
         for a in self.recommended_actions:
             lines.append(f"  → {a.get('workflow_id', '?')}: {a.get('reason', '')}")
         return "\n".join(lines)
+
+
+def _require_evidence(result: SpecialistResult, ctx: Dict[str, Any], keys: List[str]) -> bool:
+    """Do not convert absent telemetry into zero/healthy claims."""
+    missing = [key for key in keys if key not in ctx or ctx[key] is None]
+    if missing:
+        result.healthy = False
+        result.evidence_status = "indeterminate"
+        result.findings.append("Evidence unavailable for: " + ", ".join(missing))
+        result.metrics["missing_evidence_fields"] = missing
+        return False
+    result.evidence_status = "observed"
+    return True
 
 
 # ── 1. ProtocolGuardian ─────────────────────────────────────────────────────
@@ -80,6 +94,8 @@ class ProtocolGuardian:
     def assess(self, ctx: Optional[dict] = None) -> SpecialistResult:
         result = SpecialistResult(role=self.ROLE)
         ctx = ctx or {}
+        if not _require_evidence(result, ctx, ["protocol_schema_pass","protocol_signature_pass","protocol_violations"]):
+            return result
 
         # These would run actual checks in production
         if not ctx.get("protocol_schema_pass", True):
@@ -133,6 +149,8 @@ class LaunchBuilder:
     def assess(self, ctx: Optional[dict] = None) -> SpecialistResult:
         result = SpecialistResult(role=self.ROLE)
         ctx = ctx or {}
+        if not _require_evidence(result, ctx, ["open_github_issues","failing_tests","ci_failing"]):
+            return result
 
         open_issues = ctx.get("open_github_issues", 0)
         failing_tests = ctx.get("failing_tests", 0)
@@ -197,6 +215,8 @@ class GrowthScout:
     def assess(self, ctx: Optional[dict] = None) -> SpecialistResult:
         result = SpecialistResult(role=self.ROLE)
         ctx = ctx or {}
+        if not _require_evidence(result, ctx, ["qualified_prospects","new_prospects"]):
+            return result
 
         prospects = ctx.get("qualified_prospects", 0)
         new_prospects = ctx.get("new_prospects", 0)
@@ -268,6 +288,8 @@ class PilotCloser:
     def assess(self, ctx: Optional[dict] = None) -> SpecialistResult:
         result = SpecialistResult(role=self.ROLE)
         ctx = ctx or {}
+        if not _require_evidence(result, ctx, ["pipeline","followups_needed"]):
+            return result
 
         pipeline = ctx.get("pipeline", {})
         for stage in self.FUNNEL_STAGES:
@@ -320,6 +342,8 @@ class RevenueOperator:
     def assess(self, ctx: Optional[dict] = None) -> SpecialistResult:
         result = SpecialistResult(role=self.ROLE)
         ctx = ctx or {}
+        if not _require_evidence(result, ctx, ["cac","revenue_mtd","pilot_to_paid_rate","gross_margin","ai_cost_mtd","infra_cost_mtd","stage"]):
+            return result
 
         metrics = {
             "cac": ctx.get("cac", 0.0),
@@ -382,6 +406,8 @@ class TrustHealer:
     def assess(self, ctx: Optional[dict] = None) -> SpecialistResult:
         result = SpecialistResult(role=self.ROLE)
         ctx = ctx or {}
+        if not _require_evidence(result, ctx, ["active_incidents","failed_verifications","api_errors","credentials_expiring","abnormal_scan_patterns"]):
+            return result
 
         incidents = ctx.get("active_incidents", 0)
         failed_verifications = ctx.get("failed_verifications", 0)
