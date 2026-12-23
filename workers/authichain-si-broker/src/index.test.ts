@@ -90,6 +90,8 @@ test("end-to-end Ed25519 JWS chain verifies owner envelope, owner attestation, a
   const envelope = {
     schema_version: "2.0.0",
     task_id: "task-jws-positive",
+    delegation_jti: "standing-jti",
+    replay_guard: { jti: "task-jti", nonce: "task-nonce", single_use: true },
     requesting_principal: { subject: "did:key:owner", audience: "authichain-si-broker" },
     executing_agent: { subject: "did:key:agentz", audience: "authichain-si-broker" },
   };
@@ -97,7 +99,7 @@ test("end-to-end Ed25519 JWS chain verifies owner envelope, owner attestation, a
     iss: "authichain-owner", sub: "did:key:agentz", aud: "authichain-si-broker",
     public_key_ed25519_b64: agentPublic, jti: "attestation-jti",
   };
-  const request = { sub: "did:key:agentz", aud: "authichain-si-broker", task_id: "task-jws-positive", jti: "request-jti" };
+  const request = { sub: "did:key:agentz", aud: "authichain-si-broker", task_id: "task-jws-positive", grant_jti: "task-jti", grant_nonce: "task-nonce", delegation_jti: "standing-jti", jti: "request-jti" };
   const [envelopeJws, attestationJws, requestJws] = await Promise.all([
     sign(envelope, owner.privateKey), sign(attestation, owner.privateKey), sign(request, agent.privateKey),
   ]);
@@ -117,11 +119,11 @@ test("end-to-end JWS chain rejects an AgentZ request signed by a different key",
     iss: "authichain-owner", sub: "did:key:agentz", aud: "authichain-si-broker",
     public_key_ed25519_b64: await publicB64(agent.publicKey), jti: "attestation-jti",
   };
-  const envelope = { schema_version: "2.0.0", task_id: "task-jws-negative",
-    requesting_principal: { subject: "did:key:owner" }, executing_agent: { subject: "did:key:agentz", audience: "authichain-si-broker" } };
+  const envelope = { schema_version: "2.0.0", task_id: "task-jws-negative", delegation_jti: "standing-jti",
+    replay_guard: { jti: "task-jti", nonce: "task-nonce", single_use: true }, requesting_principal: { subject: "did:key:owner" }, executing_agent: { subject: "did:key:agentz", audience: "authichain-si-broker" } };
   const [e, a, forged] = await Promise.all([
     sign(envelope, owner.privateKey), sign(attestation, owner.privateKey),
-    sign({ sub: "did:key:agentz", task_id: "task-jws-negative" }, impostor.privateKey),
+    sign({ sub: "did:key:agentz", task_id: "task-jws-negative", grant_jti: "task-jti", grant_nonce: "task-nonce", delegation_jti: "standing-jti" }, impostor.privateKey),
   ]);
   await assert.rejects(() => verifySignedRequestChain(e, a, forged, ownerPublic));
 });
