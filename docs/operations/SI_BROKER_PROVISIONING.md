@@ -28,6 +28,9 @@ The current in-process reference runtime expects these values, but the productio
 | `SI_TASK_ENVELOPES_JSON` | AgentZ container | JSON object mapping workflow IDs to owner-signed standing task envelopes | Signed authority artifacts |
 | `SI_EVIDENCE_INVENTORY_JSON` | AgentZ container | Optional explicit evidence inventory; omitted to use hashed repository source evidence | Evidence metadata |
 | `SI_OBJECTIVE` | AgentZ container | Optional bounded objective for local SI planning | Non-secret |
+| `SI_REASONING_PLAN_JSON` | AgentZ container | Optional precomputed plan; otherwise local-only planner generates one | Non-secret |
+| `SI_BROKER_URL` | AgentZ container | Remote authoritative broker endpoint | Public endpoint |
+| `SI_BROKER_PUBLIC_KEY` | AgentZ container | Verify broker-signed permits and receipts | Public key |
 
 The Worker code forwards only explicitly configured bindings. Read-only inspection of the currently deployed `authichain-agentz` Worker showed `AGENT_SECRET` and `SUPABASE_URL`; the service-role key, SI trust roots, AgentZ key directory, and signed envelope bundle were not configured. Preserve the absence of the service-role key in AgentZ. The in-process runtime factory must fail closed until replaced by the remote broker client.
 
