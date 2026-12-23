@@ -1,0 +1,18 @@
+{
+  "status": "NOT_ACCEPTED_TEMPLATE",
+  "operator_identity": "",
+  "reviewer_identity": "",
+  "preregistration_frozen": false,
+  "system_identity_verified": false,
+  "task_hashes_verified": false,
+  "human_ethics_and_consent_verified": false,
+  "blinded_scoring_locked": false,
+  "independent_operator_reproduction_accepted": false,
+  "independent_reviewer_accepted": false,
+  "raw_evidence_integrity_verified": false,
+  "deviations_adjudicated": false,
+  "heldout_transfer_verified": false,
+  "multi_domain_independent_replication_accepted": false,
+  "evidence_refs": {},
+  "reviewer_signature_reference": ""
+}
