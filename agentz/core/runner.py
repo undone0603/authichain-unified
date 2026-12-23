@@ -276,6 +276,16 @@ def _execute_core(
             if output is not None:
                 setattr(ctx, "fetched_context", output)
         except Exception as e:
+            if _si_broker_token is _BROKER_EXECUTION_TOKEN:
+                return RunResult(
+                    workflow_id=wf.id,
+                    status="failed",
+                    started_at=started_iso,
+                    finished_at=datetime.now(timezone.utc).isoformat(),
+                    duration_s=time.time() - started,
+                    error=f"brokered context fetcher failed: {type(e).__name__}",
+                    notes="SI brokered dispatch stopped before handler invocation",
+                )
             print(f"   [!] Context fetcher failed: {e}")
 
     blocked = containment_block()
@@ -305,7 +315,9 @@ def _execute_core(
         )
 
     attempts = 0
-    max_attempts = wf.max_retries + 1
+    # A single-use SI authorization must never fan out into hidden handler
+    # retries. A retry needs a fresh owner/delegation decision and nonce.
+    max_attempts = 1 if _si_broker_token is _BROKER_EXECUTION_TOKEN else wf.max_retries + 1
     
     while attempts < max_attempts:
         blocked = containment_block()
@@ -333,7 +345,7 @@ def _execute_core(
                 token_usage=token_usage,
                 cost_usd=cost_usd,
             )
-            if res.status == "ok":
+            if res.status == "ok" and _si_broker_token is not _BROKER_EXECUTION_TOKEN:
                 _trigger_notifications(wf, "Completed", f"Workflow {wf.id} finished successfully.\nNotes: {notes}")
             return res
         except KeyboardInterrupt:
@@ -352,7 +364,8 @@ def _execute_core(
                 duration_s=time.time() - started,
                 error=f"{type(e).__name__}: {e}\n{traceback.format_exc()}",
             )
-            _trigger_notifications(wf, "Failed", f"Workflow {wf.id} failed.\nError: {e}")
+            if _si_broker_token is not _BROKER_EXECUTION_TOKEN:
+                _trigger_notifications(wf, "Failed", f"Workflow {wf.id} failed.\nError: {e}")
             return res
 
 
