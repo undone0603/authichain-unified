@@ -318,7 +318,7 @@ async function revoke(request: Request, env: Env): Promise<Response> {
     record = await verifyJws(body.revocation_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64, "JWT");
   } catch { return fail("REVOCATION_SIGNATURE_INVALID"); }
   const allowedKinds = ["task", "agent_attestation", "delegation", "approval", "appraisal"];
-  if (record.iss !== "authichain-owner" || record.sub !== "owner" ||
+  if (record.iss !== "authichain-owner" || typeof record.sub !== "string" || !record.sub ||
       typeof record.target_jti !== "string" || !record.target_jti ||
       !allowedKinds.includes(record.kind) || typeof record.reason !== "string" ||
       !record.reason.trim() || !validRecentIssuedTime(record.issued_at, Date.now()) ||
@@ -326,7 +326,7 @@ async function revoke(request: Request, env: Env): Promise<Response> {
   const inserted = await env.SI_DB.prepare(
     "INSERT OR IGNORE INTO si_revocations (jti, subject, kind, revoked_at, reason, revoked_by, evidence_ref) VALUES (?, ?, ?, ?, ?, ?, ?)"
   ).bind(record.target_jti, String(record.target_subject || "unknown"), record.kind,
-    new Date().toISOString(), record.reason, "owner", typeof record.evidence_ref === "string" ? record.evidence_ref : null).run();
+    new Date().toISOString(), record.reason, record.sub, typeof record.evidence_ref === "string" ? record.evidence_ref : null).run();
   if (inserted.meta?.changes !== 1) return fail("REVOCATION_ALREADY_EXISTS", 409);
   return json({ revoked: true, target_jti: record.target_jti, kind: record.kind });
 }
