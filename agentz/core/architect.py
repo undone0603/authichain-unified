@@ -268,8 +268,15 @@ class ArchitectAgent:
                 "risk_level": getattr(workflow, "risk_class", "unknown"),
                 "action_class": action_class,
             }
+        import json
+
         planner_context = dict(context or {})
         planner_context["workflow_action_contracts"] = contracts
+        # Normalize observation objects into inert JSON data before the model
+        # sees them; this is serialization only, never evidence appraisal.
+        planner_context = json.loads(json.dumps(
+            planner_context, ensure_ascii=False, default=str, sort_keys=True
+        ))
         return SIReasoner(propose).plan(
             objective,
             context=planner_context,
