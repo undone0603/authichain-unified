@@ -27,7 +27,8 @@
   //   SI_OWNER_SUBJECT / SI_OWNER_ISSUER / SI_OWNER_KEY_ID / SI_OWNER_PUBLIC_KEY
   //   SI_APPRAISAL_PUBLIC_KEY / SI_APPRAISAL_KEY_ID / SI_APPRAISER_SUBJECT
   //   SI_CYCLE_ENVELOPE_JSON / SI_TASK_ENVELOPES_JSON (owner-signed standing scopes)
-  //   SI_EVIDENCE_INVENTORY_JSON / SI_OBJECTIVE (optional read-only plan inputs)
+  //   SI_EVIDENCE_INVENTORY_JSON / SI_REASONING_PLAN_JSON / SI_OBJECTIVE (optional plan inputs)
+  //   SI_AUDIENCE (defaults to agentz)
   //
   // Keep Cloudflare Access on agentz.authichain.com (do not bypass).
   // Do not invent OPENCLAW_GATEWAY_URL here; that stays owner-set on claw.
