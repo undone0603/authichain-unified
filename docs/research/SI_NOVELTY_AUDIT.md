@@ -17,6 +17,18 @@ This is a targeted literature scan, not an exhaustive patent or publication sear
 | AGATE — Provenance-Based Runtime Defense Against Compositional Attacks on LLM Agents (arXiv:2609.30830, 2026-09-25) | Exact-parameter consumable grants, expiry/use limits, source registration, source-to-sink provenance checks, effect ledger, replayable execution graph, and adapters for three production harnesses. | Stronger measured harness integration and compositional provenance defense: this branch has not yet deployed or independently tested its broker runtime and does not track all data source-to-sink flows. | The paper reports a parameter-rewriting bypass, six benign denials in eleven file scenarios, and limitations around uninstrumented surfaces and exactly-once effects. |
 | Praxa — From Proposal to Verified Effect (arXiv:2610.00015, 2026-07-27) | Evidence-bound harness with deterministic admission, brokered execution, external read-back, reconciliation, and reviewed promotion. | Stronger end-to-end lifecycle framing: AuthiChain's current branch has not yet implemented external read-back and reconciliation as mandatory execution completion gates. | Its own report says its Terminal-Bench pilot did not show superiority and lacks independent reproduction for the repository audit. |
 | Agents-TAI — Fusing Lifecycle Evidence into Trust Decisions (SSRN, 2026-09-24) | Framework for combining sandbox evidence, signed attestations, agent facts, and runtime monitoring into scoped trust decisions with explicit uncertainty. | Close prior art for lifecycle evidence fusion and uncertainty-preserving trust decisions. | It is a perspective/framework and illustrative instantiation, not a validated deployed authorization service. |
+| PACE — Provenance-Aware Capability Enforcement for Tool-Using LLM Agents (arXiv:2610.01349, 2026-10-01) | Per-tool-call provenance-aware capability enforcement, path confinement, and effect verification immediately before execution. | Stronger last-mile capability/effect checking and a benchmarked tool-call enforcement layer; this branch does not yet enforce data-flow influence paths at every tool boundary. | Its evaluated configuration and certified execution contract are distinct; results are from its stated benchmark/harness setup, not a universal guarantee. |
+| AuthGraph — Aligning Provenance with Authorization (arXiv:2605.26497, 2026-05-26) | Dual-graph comparison between actual reasoning/data provenance and an authorization graph derived from authenticated intent. | Stronger parameter-source/injection analysis: this branch binds request digests but does not yet construct and align dual provenance graphs for every parameter. | Reported attack-success results are benchmark-specific and should be independently reproduced before treating them as general production guarantees. |
+| ToolFence — Fine-Grained Authorization for Secure Tool-Using LLM Agents (arXiv:2609.37196) | Task-scoped capabilities plus deterministic Guarded Colored Petri Net checks of tools, effects, workflow stage, and argument provenance. | Stronger formalized argument-level runtime authorization than the current envelope predicates. | The available paper description reports a hybrid model/rule approach; implementation coverage and benchmark scope need separate validation. |
+
+## Standards and ecosystem context
+
+This is also not an empty field outside academic papers:
+
+- NIST's agent-identity design tenets emphasize distinct cryptographically verifiable agent identities, linked and attenuated delegation, short-lived revocable authorization, separation of policy from reasoning, continuous monitoring, and immutable evidence.
+- OWASP Agentic Evidence is an engineering/research initiative for execution reconstruction, evidence provenance/integrity, security investigation, evidence taxonomies, and reproducible agent-security scenarios.
+
+These initiatives are not drop-in competing SI models, but they show that several of AuthiChain's core requirements are already recognized community priorities. AuthiChain should map its schema and broker behavior to these efforts rather than claim ownership of the general concept.
 
 ## What AuthiChain can defensibly claim today
 
@@ -36,7 +48,7 @@ These properties may be useful as a combined system, but their combination must 
 Before making any superiority or novelty claim:
 
 - Freeze one threat model, action taxonomy, evidence schema, and set of benchmark tasks.
-- Compare identical scenarios against FAVA-like SMT policy authorization, AGATE-like source-to-sink provenance and consumable grants, and Praxa-like read-back/reconciliation.
+- Compare identical scenarios against FAVA-like SMT policy authorization, AGATE/PACE-like provenance-aware runtime enforcement, AuthGraph-like dual-graph provenance/authorization alignment, ToolFence-like argument-level capability checks, and Praxa-like read-back/reconciliation.
 - Include prompt injection, forged approvals, stale/revoked delegation, parameter rewriting, data-flow exfiltration, replay, multi-step action composition, backend bypass, crashes between claim/execute/receipt, and benign workflow utility.
 - Measure false allows, false denials, evidence-grounding precision/recall, provenance coverage, replay/receipt reconstruction, task success, latency, token use, and recovery behavior.
 - Require raw artifacts, pinned revisions, independent reproduction, and separate reporting of synthetic fixtures versus live external effects.
