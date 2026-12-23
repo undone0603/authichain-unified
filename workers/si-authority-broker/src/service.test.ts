@@ -53,7 +53,7 @@ async function fixture() {
     requesting_principal:ownerIdentity,executing_agent:agentIdentity,issued_at:issued,expires_at:expires,
     permitted_actions:[{operation:"test.read",target:"fixture",mode:"read"}],spend_limit_usd:0,payment_authorized:false,
     human_approval:{required:false,approval_scope:[]},evidence_requirements:[{claim:"fixture read",evidence_type:"source_record",minimum_sources:1}],
-    output_contract:{format:"json",required_fields:[]},
+    output_contract:{format:"json",required_fields:[]},metadata:{standing_plan_scope:true,risk_level:"low"},
     delegation:{redelegation_allowed:false,chain:[{delegator:ownerIdentity,delegate:agentIdentity,
       scope:["test.read|fixture|read"],expires_at:expires,jti:"delegation-test-01"}]},
     replay_guard:{jti:"replay-test-0001",nonce:"nonce-value-that-is-long-enough",single_use:true},
@@ -274,4 +274,18 @@ test("rejects unsigned action parameters outside the exact action schema",async(
     signed_at:f.request.task_envelope.issued_at};
   f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
   await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/only operation, target, mode/);
+});
+
+test("requires independent appraisal for a read outside owner-signed low-risk standing scope",async()=>{
+  const f=await fixture();
+  f.request.task_envelope.metadata={risk_level:"high"};
+  f.request.action={operation:"test.read",target:"fixture",mode:"read",request_digest:"sha256:"+"d".repeat(64)};
+  f.request.task_envelope.permitted_actions=[{...f.request.action}];
+  f.request.task_envelope.replay_guard.request_digest=f.request.action.request_digest;
+  f.request.task_envelope.owner_signature={algorithm:"Ed25519",key_id:f.cfg.ownerKeyId,
+    signature:await signEd25519(f.ownerPrivate,ownerSignableEnvelope(f.request.task_envelope)),
+    signed_at:f.request.task_envelope.issued_at};
+  f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/independent appraisal/);
+  assert.equal(f.store.consumed.size,0);
 });
