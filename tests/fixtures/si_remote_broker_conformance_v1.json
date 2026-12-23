@@ -40,7 +40,7 @@
       "path": "README.md",
       "ref": "main"
     },
-    "plan_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "plan_digest": "sha256:c0b6595ddba1c6d6c2044749078e3917f1961e5d413e5389e98d3f428c5891e2",
     "dependency_step_ids": [],
     "delegation_jti": "standing-delegation-jti-001",
     "jti": "agent-request-jti-001"
