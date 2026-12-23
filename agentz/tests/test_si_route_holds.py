@@ -15,6 +15,7 @@ EXPECTED_HELD_POST_ROUTES = {
     "/redeem",
     "/credentials/{key}",
     "/agentz/notary",
+    "/agentz/research",
     "/agentz/github/dispatch-protected",
     "/agentz/github/dispatch-arm64-evidence",
     "/agentz/github/code-proposal",
@@ -40,7 +41,6 @@ EXPECTED_UNMEDIATED_POST_ROUTES = {
     "/launch/governor/cycle",  # child side effects must pass through the canonical runner
     "/agentz/browser/tasks",  # fixed read-only GitHub page inspection
     "/agentz/browser/navigate",  # public HTTPS read-only navigation
-    "/agentz/research",  # read-only research
     "/gifts/research",  # read-only public research
     "/gifts/snapshot",  # read-only public page capture
 }
@@ -86,7 +86,7 @@ def test_every_current_direct_post_side_effect_route_keeps_its_remote_broker_hol
         if isinstance(node, ast.FunctionDef) and _route_path(node) and _has_remote_hold(node)
     }
     assert held == EXPECTED_HELD_POST_ROUTES
-    assert len(held) == 19
+    assert len(held) == 20
 
 
 def test_post_route_inventory_has_no_unreviewed_entry_points():
