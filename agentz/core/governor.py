@@ -86,6 +86,9 @@ class GovernorCycle:
     veto_reason: str = ""
     budget_used: float = 0.0
     budget_remaining: float = 0.0
+    si_plan_digest: str | None = None
+    si_plan_gate_status: str = "HOLD"
+    si_plan_gate_reasons: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -302,25 +305,43 @@ class LaunchGovernor:
             print(f"  {score_before.summary()}")
 
         # 4. IDENTIFY BOTTLENECK — already done by score calculation
-        # 5a. FLEET ASSESSMENT + LLM PLAN (absorbed from Architect)
+        # 5a. EVIDENCE-AWARE SI REASONING — the only action planner.
         if verbose:
-            print("\n  [ASSESS] Fleet assessment + LLM plan generation...")
+            print("\n  [ASSESS] Building evidence-aware SI reasoning plan...")
         fleet_state = self.assess_fleet()
         if verbose:
             print(f"  {fleet_state.summary()}")
-        llm_plan = self.generate_llm_plan(
-            fleet_state,
-            goal=f"Advance from {cycle.stage_before} stage. Bottleneck: {score_before.bottleneck}",
-        )
-        ctx["_llm_plan"] = llm_plan
-        if verbose and llm_plan.actions:
-            print(f"  LLM plan: {len(llm_plan.actions)} actions, {len(llm_plan.skip)} skip, {len(llm_plan.escalate)} escalate")
-            if llm_plan.rationale:
-                print(f"  Rationale: {llm_plan.rationale[:100]}")
-
-        # 5b. GENERATE ACTIONS — merge LLM plan with specialist recommendations
+        plan = _si_reasoning_plan or self._validated_si_plan
+        if plan is None:
+            from agentz.core.architect import ArchitectAgent
+            objective = self.si_objective or (
+                f"Advance from {cycle.stage_before} stage. "
+                f"Current bottleneck: {score_before.bottleneck}. "
+                "Propose only actions supported by the supplied evidence inventory."
+            )
+            planner = ArchitectAgent(audit_log_path=self.audit_log_path)
+            plan = planner.generate_si_plan(
+                objective,
+                context={
+                    "observations": ctx,
+                    "specialist_results": cycle.specialist_results,
+                    "fleet_state": fleet_state.summary(),
+                },
+                evidence=self.si_evidence_inventory,
+            )
+        self._validated_si_plan = plan
+        cycle.si_plan_digest = plan.plan_digest
+        cycle.si_plan_gate_status = plan.gate_status
+        cycle.si_plan_gate_reasons = list(plan.gate_reasons)
+        ctx["_si_reasoning_plan"] = plan
         if verbose:
-            print("\n  [GENERATE] Collecting recommended actions...")
+            print(f"  SI plan: {plan.gate_status} ({len(plan.steps)} steps)")
+            for reason in plan.gate_reasons[:5]:
+                print(f"    [evidence gate] {reason}")
+
+        # 5b. GENERATE ACTIONS — only exact steps from the SI reasoning plan.
+        if verbose:
+            print("\n  [GENERATE] Validating proposed SI steps against the workflow registry...")
         actions = self._generate_actions(specialist_results, ctx)
         cycle.actions_planned = actions
 
