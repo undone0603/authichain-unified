@@ -114,6 +114,7 @@ class RemoteExecutionBroker:
         *,
         owner_envelope_jws: str,
         agent_attestation_jws: str,
+        delegation_jws: str | None = None,
         operation: str,
         target: str,
         mode: str,
@@ -148,6 +149,7 @@ class RemoteExecutionBroker:
             "aud": actor["audience"],
             "task_id": task_id,
             "grant_jti": str(envelope.get("replay_guard", {}).get("jti") or ""),
+            "delegation_jti": str(envelope.get("delegation_jti") or ""),
             "grant_nonce": str(envelope.get("replay_guard", {}).get("nonce") or envelope.get("replay_guard", {}).get("idempotency_key") or ""),
             "operation": operation,
             "target": target,
@@ -162,6 +164,7 @@ class RemoteExecutionBroker:
         })
         authorized = self._post("/v1/authorize", {
             "owner_envelope_jws": owner_envelope_jws,
+            "delegation_jws": delegation_jws,
             "agent_attestation_jws": agent_attestation_jws,
             "agent_request_jws": signed_request,
             "approval_jws": approval_jws,
