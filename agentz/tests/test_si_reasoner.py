@@ -60,6 +60,27 @@ def plan_payload(evidence_id="census-snapshot"):
     }
 
 
+def bind_task_to_step(plan, task, step_id, request_payload=None):
+    step = next(item for item in plan.steps if item["step_id"] == step_id)
+    payload = request_payload or {
+        "plan_digest": plan.plan_digest,
+        "step_id": step_id,
+        "operation": step["operation"],
+        "target": step["target"],
+        "mode": step["mode"],
+    }
+    digest = sha256_digest(payload)
+    task["reasoning_plan_digest"] = plan.plan_digest
+    task["permitted_actions"] = [{
+        "operation": step["operation"],
+        "target": step["target"],
+        "mode": step["mode"],
+        "request_digest": digest,
+    }]
+    task["replay_guard"]["request_digest"] = digest
+    return payload, digest
+
+
 def make_broker(tmp_path):
     identity = {
         "issuer": "https://authichain.com",
@@ -71,6 +92,7 @@ def make_broker(tmp_path):
         principal_trusted=lambda value: True,
         delegation_active=lambda value: True,
         approval_valid=lambda reference, task: False,
+        appraisal_valid=lambda task, operation, target, mode, digest: True,
     )
     broker = ExecutionBroker(
         evaluator,
@@ -182,10 +204,14 @@ def test_execution_adapter_requires_exact_owner_envelope(tmp_path):
     )
     broker, identity, task = make_broker(tmp_path)
     adapter = SIExecutionAdapter(broker, identity)
+    request_payload, _ = bind_task_to_step(plan, task, "step.fetch.001")
     task["permitted_actions"][0]["target"] = "dataset:other"
     called = []
-    with pytest.raises(ReasoningPlanError, match="does not authorize"):
-        adapter.execute_step(plan, "step.fetch.001", task, lambda: called.append(True))
+    with pytest.raises(ReasoningPlanError, match="does not authorize the exact step"):
+        adapter.execute_step(
+            plan, "step.fetch.001", task, lambda: called.append(True),
+            request_payload=request_payload,
+        )
     assert called == []
 
 
@@ -198,24 +224,30 @@ def test_execution_adapter_dispatches_only_through_shared_broker(tmp_path):
     broker, identity, task = make_broker(tmp_path)
     adapter = SIExecutionAdapter(broker, identity)
 
+    request_payload, _ = bind_task_to_step(plan, task, "step.fetch.001")
     result, decision, receipt = adapter.execute_step(
         plan,
         "step.fetch.001",
         task,
         lambda: {"features": [{"GEOID": "26001"}]},
+        request_payload=request_payload,
     )
 
     assert result["features"][0]["GEOID"] == "26001"
     assert decision.allowed is True
     assert receipt.status == "executed"
-    assert receipt.evidence[-1]["plan_digest"] == plan.plan_digest
-    assert receipt.evidence[-1]["authority"] == "none"
+    assert any(
+        item.get("kind") == "si_reasoning_plan"
+        and item.get("plan_digest") == plan.plan_digest
+        and item.get("authority") == "none"
+        for item in receipt.evidence
+    )
 
 
 def test_hold_plan_cannot_execute(tmp_path):
     plan = SIReasoner(lambda prompt: "not json").plan("Review data")
     broker, identity, task = make_broker(tmp_path)
-    with pytest.raises(ReasoningPlanError, match="HOLD plan"):
+    with pytest.raises(ReasoningPlanError, match="only an evidence-ready SI plan"):
         SIExecutionAdapter(broker, identity).execute_step(
             plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
         )
@@ -228,7 +260,7 @@ def test_execution_adapter_requires_completed_dependencies(tmp_path):
         "description": "Analyze fetched dataset",
         "operation": "analyze_public_data",
         "target": "dataset:counties",
-        "mode": "analyze",
+        "mode": "read",
         "depends_on": ["step.fetch.001"],
         "evidence_requirements": [{
             "claim": "Analysis is derived from the retrieved dataset",
@@ -244,12 +276,14 @@ def test_execution_adapter_requires_completed_dependencies(tmp_path):
         evidence=[evidence_record()],
     )
     broker, identity, task = make_broker(tmp_path)
+    request_payload, _ = bind_task_to_step(plan, task, "step.analyze.002")
     with pytest.raises(ReasoningPlanError, match="dependencies lack independently verified completion receipts"):
         SIExecutionAdapter(broker, identity).execute_step(
             plan,
             "step.analyze.002",
             task,
             lambda: pytest.fail("dependency gate must stop dispatch"),
+            request_payload=request_payload,
         )
 
 
@@ -289,11 +323,13 @@ def test_dependency_executes_only_after_authoritative_receipt_verification(tmp_p
             and any(item.get("verified_by") == "authichain" for item in receipts)
         ),
     )
+    request_payload, _ = bind_task_to_step(plan, task, "step.analyze.002")
     result, decision, receipt = adapter.execute_step(
         plan,
         "step.analyze.002",
         task,
         lambda: {"analysis": "complete"},
+        request_payload=request_payload,
         completed_step_receipts=[{
             "step_id": "step.fetch.001",
             "verified_by": "authichain",
@@ -328,16 +364,12 @@ def test_consequential_step_requires_independent_appraisal(tmp_path):
         evidence=[evidence_record()],
     )
     broker, identity, task = make_broker(tmp_path)
-    task["permitted_actions"] = [{
-        "operation": "write_public_record",
-        "target": "dataset:counties",
-        "mode": "write",
-    }]
     task["human_approval"] = {
         "required": True,
         "approval_scope": ["data_mutation"],
         "approval_reference": "owner-approval-1",
     }
+    request_payload, _ = bind_task_to_step(plan, task, "step.fetch.001")
     called = []
     with pytest.raises(ReasoningPlanError, match="lacks an authoritative AuthiChain appraisal verifier"):
         SIExecutionAdapter(broker, identity).execute_step(
@@ -345,6 +377,7 @@ def test_consequential_step_requires_independent_appraisal(tmp_path):
             "step.fetch.001",
             task,
             lambda: called.append(True),
+            request_payload=request_payload,
             approval_reference="owner-approval-1",
         )
     assert called == []
@@ -362,6 +395,7 @@ def test_consequential_dispatch_uses_canonical_payload_digest(tmp_path):
     broker, identity, task = make_broker(tmp_path)
     request_payload = {"record": {"id": "public-1", "status": "reviewed"}}
     request_digest = sha256_digest(request_payload)
+    task["reasoning_plan_digest"] = plan.plan_digest
     task["permitted_actions"] = [{
         "operation": "write_public_record",
         "target": "dataset:counties",
@@ -384,7 +418,7 @@ def test_consequential_dispatch_uses_canonical_payload_digest(tmp_path):
     adapter = SIExecutionAdapter(
         broker,
         identity,
-        appraisal_verifier=lambda plan, step, records: any(
+        appraisal_verifier=lambda plan, step, envelope, records, digest: any(
             record.get("verified_by") == "authichain" for record in records
         ),
     )
@@ -422,10 +456,11 @@ def test_consequential_dispatch_rejects_caller_digest_not_matching_payload(tmp_p
         "request_digest": actual_digest,
     }]
     task["replay_guard"]["request_digest"] = actual_digest
+    task["reasoning_plan_digest"] = plan.plan_digest
     adapter = SIExecutionAdapter(
         broker,
         identity,
-        appraisal_verifier=lambda plan, step, records: True,
+        appraisal_verifier=lambda plan, step, envelope, records, digest: True,
     )
     with pytest.raises(ReasoningPlanError, match="does not match canonical request payload"):
         adapter.execute_step(
