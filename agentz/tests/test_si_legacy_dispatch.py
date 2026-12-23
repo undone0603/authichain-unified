@@ -1,6 +1,10 @@
 """Legacy AgentZ execution entry points must not bypass the SI broker."""
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from agentz.core.modes import Mode
 from agentz.core.runner import Workflow, execute
@@ -63,10 +67,53 @@ def test_unclassified_workflow_cannot_execute_even_with_an_envelope(tmp_path):
         blocks_revenue=False, handler="does_not_exist", type="task",
         estimated_minutes=1, si_action_class="unclassified",
     )
+    from agentz.core.si_reasoner import SIReasoner
+
+    evidence = [{
+        "evidence_id": "test-evidence",
+        "source": "https://evidence.example.test/source",
+        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "sha256": "sha256:" + "a" * 64,
+        "evidence_class": "deployed_runtime_observation",
+        "evidence_type": "geospatial_dataset",
+    }]
+    payload = {
+        "schema_version": "1.0.0",
+        "objective": "Inspect the unclassified test workflow",
+        "assumptions": [],
+        "unknowns": [],
+        "steps": [{
+            "step_id": "step.unclassified.001",
+            "description": "Inspect the workflow",
+            "operation": "agentz.workflow.read",
+            "target": "unclassified-test",
+            "mode": "read",
+            "depends_on": [],
+            "evidence_requirements": [{
+                "claim": "The workflow is present in the registry",
+                "evidence_type": "geospatial_dataset",
+                "minimum_sources": 1,
+                "independent_source_required": False,
+            }],
+            "evidence_refs": ["test-evidence"],
+            "risk_level": "low",
+        }],
+        "claims": [{
+            "claim_id": "claim.workflow.exists",
+            "statement": "The workflow exists.",
+            "evidence_refs": ["test-evidence"],
+        }],
+    }
+    plan = SIReasoner(lambda _prompt: json.dumps(payload)).plan(
+        payload["objective"], evidence=evidence,
+    )
+    assert plan.gate_status == "READY_FOR_AUTHICHAIN_APPRAISAL"
     result = execute(
         workflow, Mode.AUTO, verbose=False,
         audit_log_path=tmp_path / "audit.jsonl",
         task_envelope={"task_id": "owner-signed-envelope-placeholder"},
+        si_reasoning_plan=plan,
+        si_step_id="step.unclassified.001",
     )
     assert result.status == "blocked"
     assert "no reviewed si_action_class" in result.notes
