@@ -45,9 +45,8 @@ JTI/nonce, delegation JTI, exact action, payload digest, plan digest, time windo
 and a unique request JTI. The owner-signed AgentZ attestation binds the agent
 subject, audience, public key and capability scope.
 
-The bounded public GitHub probe is low-risk/read-only and has no dependency or
-independent-evidence prerequisite; any expanded action requires a separately
-reviewed risk/appraisal contract. AgentZ cannot mint its own appraisal.
+The bounded public GitHub probe uses the fixed plan digest
+`sha256:c0b6595ddba1c6d6c2044749078e3917f1961e5d413e5389e98d3f428c5891e2`, is low-risk/read-only, and has no dependency or independent-evidence prerequisite; any expanded action requires a separately reviewed risk/appraisal contract. AgentZ cannot mint its own appraisal.
 
 ## Authenticated scheduling
 
