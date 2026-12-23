@@ -449,6 +449,9 @@ def build_production_runtime() -> SIProductionRuntime:
         plan_digest = task.get("reasoning_plan_digest")
         if not isinstance(plan_digest, str) or not plan_digest.startswith("sha256:") or len(plan_digest) != 71:
             return False
+        task_evidence_refs = task.get("reasoning_evidence_refs")
+        if not isinstance(task_evidence_refs, list) or not task_evidence_refs or any(not isinstance(ref, str) for ref in task_evidence_refs):
+            return False
         if principal.get("subject") != owner_subject:
             return False
         if principal.get("issuer") != owner_issuer or principal.get("key_id") != owner_key_id:
@@ -550,6 +553,7 @@ def build_production_runtime() -> SIProductionRuntime:
             or appraisal.get("mode") != mode
             or appraisal.get("request_digest") != request_digest
             or appraisal.get("plan_digest") != task.get("reasoning_plan_digest")
+            or not set(task.get("reasoning_evidence_refs", [])).issubset(set(appraisal.get("evidence_refs", [])))
             or appraisal.get("verdict") != "APPROVED"
             or not isinstance(appraisal.get("evidence_refs"), list)
             or not appraisal.get("evidence_refs")
