@@ -136,8 +136,13 @@ class RemoteExecutionBroker:
                 or not envelope.get("delegation_jti")):
             raise RemoteBrokerError("v2 single-use task grant and separate standing delegation are required")
         task_id = str(envelope.get("task_id") or "")
-        if not task_id:
-            raise RemoteBrokerError("task_id is required")
+        replay_guard = envelope.get("replay_guard", {})
+        if (not task_id or not replay_guard.get("jti")
+                or not (replay_guard.get("nonce") or replay_guard.get("idempotency_key"))):
+            raise RemoteBrokerError("task_id and one-use task-grant JTI/nonce are required")
+        if (actor.get("subject") != envelope.get("executing_agent", {}).get("subject")
+                or actor.get("audience") != envelope.get("executing_agent", {}).get("audience")):
+            raise RemoteBrokerError("AgentZ actor does not match the owner-signed task grant")
         request_digest = sha256_digest(request_payload)
         action_digest = sha256_digest({
             "task_id": task_id,
