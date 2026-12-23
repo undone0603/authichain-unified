@@ -203,6 +203,7 @@ def test_execution_adapter_dispatches_only_through_shared_broker(tmp_path):
         "step.fetch.001",
         task,
         lambda: {"features": [{"GEOID": "26001"}]},
+        request_payload={"query": "county parcels"},
     )
 
     assert result["features"][0]["GEOID"] == "26001"
