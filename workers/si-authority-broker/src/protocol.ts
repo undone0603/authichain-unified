@@ -71,12 +71,21 @@ export async function verifyEd25519(key: CryptoKey, payload: unknown, signature:
 export async function signEd25519(key: CryptoKey, payload: unknown): Promise<string> {
   return toBase64(new Uint8Array(await crypto.subtle.sign({name:"Ed25519"},key,new TextEncoder().encode(canonicalJson(payload)))));
 }
-export async function ed25519Fingerprint(rawBase64: string): Promise<string> {
+export async function ed25519Fingerprints(rawBase64: string): Promise<string[]> {
   const raw = fromBase64(rawBase64);
   if (raw.length !== 32) throw new Error("Ed25519 public key must be 32 bytes");
   const prefix = Uint8Array.from([0x30,0x2a,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x03,0x21,0x00]);
   const spki = new Uint8Array(prefix.length + raw.length); spki.set(prefix); spki.set(raw,prefix.length);
-  return "SHA256:" + toBase64(new Uint8Array(await crypto.subtle.digest("SHA-256",spki))).replace(/=+$/g,"");
+  const alg = new TextEncoder().encode("ssh-ed25519");
+  const ssh = new Uint8Array(4 + alg.length + 4 + raw.length);
+  new DataView(ssh.buffer).setUint32(0,alg.length); ssh.set(alg,4);
+  new DataView(ssh.buffer).setUint32(4+alg.length,raw.length); ssh.set(raw,8+alg.length);
+  const hashes = await Promise.all([raw,spki,ssh].map(async bytes =>
+    "SHA256:" + toBase64(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))).replace(/=+$/g,"")));
+  return hashes;
+}
+export async function ed25519Fingerprint(rawBase64: string): Promise<string> {
+  return (await ed25519Fingerprints(rawBase64))[1];
 }
 export function parseTime(v: unknown): number {
   if (typeof v !== "string" || !Number.isFinite(Date.parse(v))) throw new BrokerDenied("timestamp missing or malformed");
