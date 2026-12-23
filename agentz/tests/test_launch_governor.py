@@ -110,11 +110,11 @@ class TestLaunchStateMachine:
         checks = GATE_CHECKS[LaunchStage.THREE_PILOTS.value]
         assert len(checks) == 1
         # With 3 pilots, should pass
-        passed, evidence = checks[0]({"active_pilots": 3})
+        passed, evidence = checks[0]({"active_pilots": 3, "business_metrics_status": "observed"})
         assert passed is True
         assert "3" in evidence
         # With 2 pilots, should fail
-        passed, evidence = checks[0]({"active_pilots": 2})
+        passed, evidence = checks[0]({"active_pilots": 2, "business_metrics_status": "observed"})
         assert passed is False
         assert "2" in evidence
 
@@ -122,9 +122,9 @@ class TestLaunchStateMachine:
         """FIRST_REVENUE gate checks for >= 1 paying customer."""
         checks = GATE_CHECKS[LaunchStage.FIRST_REVENUE.value]
         assert len(checks) == 1
-        passed, evidence = checks[0]({"paying_customers": 1})
+        passed, evidence = checks[0]({"paying_customers": 1, "business_metrics_status": "observed"})
         assert passed is True
-        passed, evidence = checks[0]({"paying_customers": 0})
+        passed, evidence = checks[0]({"paying_customers": 0, "business_metrics_status": "observed"})
         assert passed is False
 
     def test_set_stage_persists(self):
