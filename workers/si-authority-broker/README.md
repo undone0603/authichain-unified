@@ -20,7 +20,7 @@ npm test
 npm run typecheck
 ```
 
-The test suite uses generated ephemeral Ed25519 keys and an in-memory authority-store fake. It is isolated protocol logic only; it does not prove database grants, Cloudflare runtime behavior, production operation, independent appraisal, or external acceptance. The Postgres adapter still requires isolated database integration tests.
+The Node test suite uses generated ephemeral Ed25519 keys and an in-memory authority-store fake. The AgentZ Python client tests use an isolated fake broker transport and ephemeral signing keys. It is isolated protocol logic only; it does not prove database grants, Cloudflare runtime behavior, production operation, independent appraisal, or external acceptance. The Postgres adapter still requires isolated database integration tests.
 
 Cloudflare Hyperdrive requires node-postgres pg@8.16.3 or later; this package pins 8.16.3. See the Cloudflare Hyperdrive node-postgres guide: https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/node-postgres/.
 
@@ -38,4 +38,4 @@ Cloudflare Hyperdrive requires node-postgres pg@8.16.3 or later; this package pi
 
 Never forward the database login/password, owner/appraiser private keys, owner/appraiser trust roots, or broker signing private key into AgentZ. AgentZ receives only its own identity material, owner-signed bounded envelopes, broker URL, and broker public verification key.
 
-No AgentZ remote client or shared dispatch adapter is integrated yet. The 19 direct FastAPI side-effect routes remain HTTP 503/HOLD. Do not remove a route's HOLD until that exact route is mediated and has a negative test proving no handler side effect occurs without a valid signed one-use dispatch acknowledgement.
+The AgentZ remote client is present at `agentz/core/si_remote_broker.py` and is wired into the canonical workflow runner. It signs requests, verifies broker decisions, redeems one-use dispatch IDs, verifies acknowledgements, and invokes the handler only afterward. Multi-step dependency verification remains HOLD until a remote receipt lookup exists. The 19 direct FastAPI side-effect routes remain HTTP 503/HOLD. Do not remove a route's HOLD until that exact route is mediated and has a negative test proving no handler side effect occurs without a valid signed one-use dispatch acknowledgement.
