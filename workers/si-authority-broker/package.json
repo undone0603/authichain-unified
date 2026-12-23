@@ -1,6 +1,6 @@
 {
   "name":"authichain-si-authority-broker","version":"1.0.0","private":true,"type":"module",
   "scripts":{"test":"node --experimental-strip-types --test src/*.test.ts","typecheck":"tsc --noEmit"},
-  "dependencies":{"pg":"8.16.3"},
-  "devDependencies":{"@cloudflare/workers-types":"^5.20261008.1","@types/node":"^24.0.0","@types/pg":"^8.15.5","typescript":"^7.0.2"}
+  "dependencies":{"pg":"^8.23.1"},
+  "devDependencies":{"@cloudflare/workers-types":"^5.20261008.1","@types/node":"^26.6.5","@types/pg":"^8.23.1","typescript":"^7.0.2"}
 }
