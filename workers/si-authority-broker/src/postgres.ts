@@ -3,7 +3,8 @@ import type { AuthorityStore, ReceiptInput } from "./service.ts";
 import type { BrokerDecision } from "./protocol.ts";
 export interface HyperdriveBinding { connectionString:string }
 export class PostgresAuthorityStore implements AuthorityStore {
-  constructor(private readonly hyperdrive:HyperdriveBinding) {}
+  private readonly hyperdrive:HyperdriveBinding;
+  constructor(hyperdrive:HyperdriveBinding) { this.hyperdrive=hyperdrive; }
   async consumeAndRecord(input:ReceiptInput,revocationJtis:string[]) {
     const client=new Client({connectionString:this.hyperdrive.connectionString,connectionTimeoutMillis:5000,query_timeout:5000,statement_timeout:5000});
     await client.connect();
