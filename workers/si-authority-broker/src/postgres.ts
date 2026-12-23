@@ -5,7 +5,7 @@ export interface HyperdriveBinding { connectionString:string }
 export class PostgresAuthorityStore implements AuthorityStore {
   constructor(private readonly hyperdrive:HyperdriveBinding) {}
   async consumeAndRecord(input:ReceiptInput,revocationJtis:string[]) {
-    const client=new Client({connectionString:this.hyperdrive.connectionString});
+    const client=new Client({connectionString:this.hyperdrive.connectionString,connectionTimeoutMillis:5000,query_timeout:5000,statement_timeout:5000});
     await client.connect();
     try {
       await client.query("BEGIN");
