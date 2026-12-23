@@ -70,13 +70,19 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.ownerPublicKey),
     importEd25519Public(cfg.appraiserPublicKey),importEd25519Private(cfg.brokerPrivateKey),importEd25519Public(cfg.brokerPublicKey),
   ]);
-  const [ownerPrints,agentPrints,appraiserPrints]=await Promise.all([
-    ed25519Fingerprints(cfg.ownerPublicKey),ed25519Fingerprints(cfg.agentPublicKey),ed25519Fingerprints(cfg.appraiserPublicKey)]);
+  const [ownerPrints,agentPrints,appraiserPrints,brokerPrints]=await Promise.all([
+    ed25519Fingerprints(cfg.ownerPublicKey),ed25519Fingerprints(cfg.agentPublicKey),
+    ed25519Fingerprints(cfg.appraiserPublicKey),ed25519Fingerprints(cfg.brokerPublicKey)]);
   if(!ownerPrints.includes(cfg.ownerFingerprintPin)||ed25519DidKey(cfg.ownerPublicKey)!==cfg.ownerKeyId)
     throw new BrokerDenied("owner key does not match pinned fingerprint or did:key",503);
   if(ed25519DidKey(cfg.agentPublicKey)!==cfg.agentKeyId)
     throw new BrokerDenied("AgentZ public key does not match pinned did:key",503);
+  if(cfg.ownerKeyId===cfg.agentKeyId||cfg.ownerSubject===cfg.agentSubject||
+    ownerPrints.some(x=>agentPrints.includes(x)))
+    throw new BrokerDenied("owner and AgentZ trust roots must be cryptographically distinct",503);
   if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
+    cfg.brokerKeyId===cfg.ownerKeyId||cfg.brokerKeyId===cfg.agentKeyId||cfg.brokerKeyId===cfg.appraiserKeyId||
+    brokerPrints.some(x=>ownerPrints.includes(x)||agentPrints.includes(x)||appraiserPrints.includes(x))||
     !await verifyEd25519(brokerPublicKey,{domain_separator:"authichain-si-broker-key-pair-check/1"},await signEd25519(brokerKey,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
     throw new BrokerDenied("broker signing key does not match pinned public key",503);
   if(ed25519DidKey(cfg.appraiserPublicKey)!==cfg.appraiserKeyId||
