@@ -156,7 +156,7 @@ test("rejects mutation disguised as read-only operation",async()=>{
     signature:await signEd25519(f.ownerPrivate,ownerSignableEnvelope(f.request.task_envelope)),
     signed_at:f.request.task_envelope.issued_at};
   f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
-  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/side-effect operation/);
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/reviewed read-only vocabulary/);
 });
 
 test("requires and consumes a signed dispatch ID exactly once",async()=>{
@@ -249,4 +249,16 @@ test("allows only explicitly scoped zero-spend Governor orchestration",async()=>
   f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
   const result=await authorizeRequest(f.request,f.cfg,f.store);
   assert.equal(result.decision.decision,"ALLOW");
+});
+
+test("holds unknown operations even when labeled read-only",async()=>{
+  const f=await fixture();
+  f.request.action={operation:"provider.invoke",target:"external",mode:"read"};
+  f.request.task_envelope.permitted_actions=[{operation:"provider.invoke",target:"external",mode:"read"}];
+  f.request.task_envelope.delegation.chain[0].scope=["provider.invoke|external|read"];
+  f.request.task_envelope.owner_signature={algorithm:"Ed25519",key_id:f.cfg.ownerKeyId,
+    signature:await signEd25519(f.ownerPrivate,ownerSignableEnvelope(f.request.task_envelope)),
+    signed_at:f.request.task_envelope.issued_at};
+  f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/reviewed read-only vocabulary/);
 });
