@@ -65,7 +65,7 @@ GOVERNOR_LOG = Path(__file__).resolve().parents[1] / "logs" / "governor_cycles.j
 SCORE_HISTORY = Path(__file__).resolve().parents[1] / "logs" / "launch_scores.jsonl"
 
 # Daily budget for autonomous spending (across all workflows)
-DEFAULT_DAILY_BUDGET_USD = 50.0
+DEFAULT_DAILY_BUDGET_USD = 0.0
 
 
 @dataclass
@@ -143,8 +143,10 @@ class LaunchGovernor:
     ):
         self.mode = mode
         self.audit_log_path = audit_log_path
-        self.daily_budget = daily_budget
+        self.daily_budget = 0.0
         self.si_envelope_load_error = None
+        if isinstance(daily_budget, bool) or not isinstance(daily_budget, (int, float)) or daily_budget != 0:
+            self.si_envelope_load_error = "standing SI autonomy requires an exact $0 daily budget"
 
         def _json_env(name: str, expected_type):
             raw = os.getenv(name)
