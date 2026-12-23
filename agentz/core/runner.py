@@ -519,7 +519,7 @@ def execute(
             finished_at=datetime.now(timezone.utc).isoformat(),
             duration_s=time.time() - started,
             error=f"{type(exc).__name__}: {exc}",
-            notes="SI broker dispatched the handler but reported an execution or receipt failure",
+            notes="SI broker failure; reconcile the authoritative receipt before inferring whether the handler completed",
         )
 
 
