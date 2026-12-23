@@ -178,3 +178,22 @@ test("task-grant and AgentZ request JTIs are atomically single-use", async () =>
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM si_execution_nonces").get().n, 2);
   sqlite.close();
 });
+
+
+test("signed JWS chain rejects a task-grant nonce or audience mismatch", async () => {
+  const { verifySignedRequestChain } = await import("./index.ts");
+  const owner = await keyPair();
+  const agent = await keyPair();
+  const ownerPublic = await publicB64(owner.publicKey);
+  const envelope = { schema_version: "2.0.0", task_id: "task-jws-binding",
+    delegation_jti: "delegation-jti", replay_guard: { jti: "task-jti", nonce: "owner-nonce", single_use: true },
+    executing_agent: { subject: "did:key:agentz", audience: "authichain-si-broker" } };
+  const attestation = { iss: "authichain-owner", sub: "did:key:agentz", aud: "authichain-si-broker",
+    public_key_ed25519_b64: await publicB64(agent.publicKey), jti: "attestation-jti" };
+  const request = { sub: "did:key:agentz", aud: "wrong-audience", task_id: "task-jws-binding",
+    grant_jti: "task-jti", grant_nonce: "wrong-nonce", delegation_jti: "delegation-jti" };
+  const [e, a, r] = await Promise.all([
+    sign(envelope, owner.privateKey), sign(attestation, owner.privateKey), sign(request, agent.privateKey),
+  ]);
+  await assert.rejects(() => verifySignedRequestChain(e, a, r, ownerPublic));
+});
