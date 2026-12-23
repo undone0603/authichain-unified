@@ -122,6 +122,16 @@ def test_valid_plan_is_ready_for_independent_appraisal():
     assert result.plan_digest.startswith("sha256:")
 
 
+def test_repository_source_snapshot_is_a_distinct_accepted_evidence_class():
+    record = evidence_record()
+    record["evidence_class"] = "repository_source_state"
+    result = SIReasoner(lambda prompt: json.dumps(plan_payload())).plan(
+        "Plan a read-only repository inspection",
+        evidence=[record],
+    )
+    assert result.gate_status == "READY_FOR_AUTHICHAIN_APPRAISAL"
+
+
 def test_planner_cannot_invent_evidence_ids():
     payload = plan_payload("made-up-evidence")
     reasoner = SIReasoner(lambda prompt: json.dumps(payload))
