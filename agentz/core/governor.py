@@ -188,11 +188,28 @@ class LaunchGovernor:
             )
             if plan.gate_status != "READY_FOR_AUTHICHAIN_APPRAISAL":
                 return held("SI reasoning plan gate is " + plan.gate_status + ": " + "; ".join(plan.gate_reasons))
-            if self.si_cycle_envelope.get("reasoning_plan_digest") != plan.plan_digest:
-                return held("cycle envelope is not signed for the exact SI reasoning plan")
+            standing_read_plan = (
+                self.si_cycle_envelope.get("metadata", {}).get("standing_plan_scope") is True
+                and bool(plan.steps)
+                and all(step.get("mode") == "read" and step.get("risk_level") == "low" for step in plan.steps)
+            )
+            if self.si_cycle_envelope.get("reasoning_plan_digest") != plan.plan_digest and not standing_read_plan:
+                return held("cycle envelope is not signed for this exact plan or an authorized standing read-only scope")
             for workflow_id, child_envelope in self.si_task_envelopes.items():
-                if isinstance(child_envelope, dict) and child_envelope.get("reasoning_plan_digest") != plan.plan_digest:
-                    return held("child workflow envelope is not signed for the exact SI reasoning plan: " + workflow_id)
+                if not isinstance(child_envelope, dict):
+                    continue
+                if child_envelope.get("reasoning_plan_digest") != plan.plan_digest:
+                    matching_steps = [
+                        step for step in plan.steps
+                        if step.get("target") == workflow_id
+                        and step.get("mode") == "read"
+                        and step.get("risk_level") == "low"
+                    ]
+                    if not (
+                        child_envelope.get("metadata", {}).get("standing_plan_scope") is True
+                        and len(matching_steps) == 1
+                    ):
+                        return held("child workflow envelope is not signed for this plan or an authorized standing read-only scope: " + workflow_id)
             self._validated_si_plan = plan
             runtime = get_production_runtime()
             child_task_digests = {
@@ -211,9 +228,9 @@ class LaunchGovernor:
             approval = self.si_cycle_envelope.get("human_approval", {})
             cycle_data, _, _ = runtime.execute(
                 self.si_cycle_envelope,
-                operation="agentz.launch_governor.cycle",
+                operation="agentz.launch_governor.orchestrate",
                 target="launch_governor",
-                mode="execute",
+                mode="orchestrate",
                 action=lambda: asdict(self._run_cycle_core(
                     verbose=verbose,
                     _si_broker_token=_BROKER_EXECUTION_TOKEN,
