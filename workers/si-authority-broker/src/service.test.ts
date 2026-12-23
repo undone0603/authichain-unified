@@ -234,3 +234,19 @@ test("rejects broker signing key reused as an execution key",async()=>{
   f.cfg.brokerPrivateKey=f.agentPrivateB64;
   await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store));
 });
+
+test("allows only explicitly scoped zero-spend Governor orchestration",async()=>{
+  const f=await fixture();
+  const action={operation:"agentz.launch_governor.orchestrate",target:"launch_governor",mode:"orchestrate"};
+  f.request.action=action;
+  f.request.task_envelope.permitted_actions=[action];
+  f.request.task_envelope.metadata={standing_plan_scope:true};
+  f.request.task_envelope.delegation.orchestration_allowed=true;
+  f.request.task_envelope.delegation.chain[0].scope=["agentz.launch_governor.orchestrate|launch_governor|orchestrate"];
+  f.request.task_envelope.owner_signature={algorithm:"Ed25519",key_id:f.cfg.ownerKeyId,
+    signature:await signEd25519(f.ownerPrivate,ownerSignableEnvelope(f.request.task_envelope)),
+    signed_at:f.request.task_envelope.issued_at};
+  f.request.agent_signature=await signEd25519(f.agentPrivate,requestSignablePayload(f.request));
+  const result=await authorizeRequest(f.request,f.cfg,f.store);
+  assert.equal(result.decision.decision,"ALLOW");
+});
