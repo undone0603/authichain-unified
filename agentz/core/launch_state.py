@@ -177,6 +177,8 @@ def _check_pilot_count(ctx: Optional[dict], min_count: int) -> tuple[bool, str]:
     """Check if we have enough active pilots."""
     if not ctx:
         return False, "no context provided"
+    if ctx.get("business_metrics_status") != "observed" or ctx.get("active_pilots") is None:
+        return False, "active pilot evidence unavailable; gate indeterminate"
     count = ctx.get("active_pilots", 0)
     if count >= min_count:
         return True, f"{count} active pilots (>= {min_count} required)"
@@ -187,6 +189,8 @@ def _check_revenue(ctx: Optional[dict]) -> tuple[bool, str]:
     """Check if we have recorded first revenue."""
     if not ctx:
         return False, "no context provided"
+    if ctx.get("business_metrics_status") != "observed" or ctx.get("paying_customers") is None:
+        return False, "paying-customer evidence unavailable; gate indeterminate"
     paying = ctx.get("paying_customers", 0)
     if paying >= 1:
         return True, f"{paying} paying customer(s), revenue recorded"
