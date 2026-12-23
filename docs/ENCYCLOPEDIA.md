@@ -1,6 +1,6 @@
 # AuthiChain + AgentZ Encyclopedia
 
-_Canonical definitions for the authentic agentic economy. Source of truth: this file + `docs/OPERATING_CHARTER.md` + `.github/autonomy.json`. Last compiled 2026-11-27. Never invent customers, revenue, certifications, or results._
+_Canonical definitions for AuthiChain's trust and economic coordination layer for autonomous software. Source of truth: this file + `docs/OPERATING_CHARTER.md` + `.github/autonomy.json` + `docs/strategy/AUTONOMOUS_TRUST_ECONOMY.md`. Never invent customers, revenue, certifications, or results._
 
 **Repo:** `github.com/undone0603/authichain-unified`  
 **Public hosts:** authichain.com · qron.space · govchain.us · strainchain.io  
