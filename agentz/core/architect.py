@@ -568,6 +568,9 @@ class ArchitectAgent:
         verbose: bool = True,
         si_task_envelopes: dict[str, dict[str, Any]] | None = None,
         si_cycle_envelope: dict[str, Any] | None = None,
+        si_reasoning_plan: dict[str, Any] | None = None,
+        si_evidence_inventory: list[dict[str, Any]] | None = None,
+        si_objective: str | None = None,
     ) -> CycleReport:
         """
         Execute one architect cycle.
@@ -584,6 +587,9 @@ class ArchitectAgent:
             audit_log_path=self.audit_log_path,
             si_task_envelopes=si_task_envelopes,
             si_cycle_envelope=si_cycle_envelope,
+            si_reasoning_plan=si_reasoning_plan,
+            si_evidence_inventory=si_evidence_inventory,
+            si_objective=si_objective,
         )
 
         if verbose:
