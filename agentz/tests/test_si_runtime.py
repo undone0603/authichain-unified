@@ -113,13 +113,14 @@ def test_independent_appraisal_payload_is_domain_separated_and_signed():
     private = Ed25519PrivateKey.generate()
     public = private.public_key()
     appraisal = {
-        "key_id": "did:key:appraiser",
+        "key_id": _public_key_did(public),
         "appraiser_subject": "agent:authichain:appraiser",
         "task_id": "task-appraisal-0001",
         "operation": "agentz.workflow.write",
         "target": "workflow:example",
         "mode": "write",
         "request_digest": "sha256:" + "a" * 64,
+        "plan_digest": "sha256:" + "c" * 64,
         "verdict": "APPROVED",
         "evidence_refs": ["sha256:" + "b" * 64],
         "appraised_at": datetime.now(timezone.utc).isoformat(),
