@@ -34,7 +34,7 @@ function json(data:unknown,status=200):Response {
 export default { async fetch(request:Request,env:Env):Promise<Response> {
   const route=new URL(request.url).pathname;
   if(request.method!=="POST"||!["/v1/authorize","/v1/dispatch/consume","/v1/delegations/revoke"].includes(route)) return json({error:"not_found"},404);
-  if(!/^application\\/json(?:\\s*;|$)/i.test(request.headers.get("content-type")??"")) return json({error:"application_json_required"},415);
+  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")??"")) return json({error:"application_json_required"},415);
   if(!env.HYPERDRIVE?.connectionString) return json({error:"authority_store_unavailable"},503);
   try {
     const raw=await request.text();
