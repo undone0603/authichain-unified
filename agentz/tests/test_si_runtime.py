@@ -15,6 +15,8 @@ from agentz.core.si_runtime import (
     owner_signable_envelope,
     sign_task_envelope,
     _load_ed25519_public_key,
+    _public_key_did,
+    appraisal_signable_payload,
 )
 
 
@@ -30,6 +32,8 @@ def test_owner_signs_exact_task_envelope_and_tampering_is_detected():
         serialization.PublicFormat.Raw,
     )
     public = _load_ed25519_public_key(base64.b64encode(public_raw).decode("ascii"))
+    from agentz.core.identity import did_key_from_pem
+    assert _public_key_did(public) == did_key_from_pem(private_pem)
     now = datetime.now(timezone.utc)
     envelope = {
         "task_id": "si-runtime-test-0001",
@@ -103,3 +107,27 @@ def test_production_runtime_requires_explicit_owner_trust_root(monkeypatch):
     from agentz.core.si_runtime import build_production_runtime
     with pytest.raises(SIProductionRuntimeUnavailable, match="missing authoritative SI runtime configuration"):
         build_production_runtime()
+
+
+def test_independent_appraisal_payload_is_domain_separated_and_signed():
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key()
+    appraisal = {
+        "key_id": "did:key:appraiser",
+        "appraiser_subject": "agent:authichain:appraiser",
+        "task_id": "task-appraisal-0001",
+        "operation": "agentz.workflow.write",
+        "target": "workflow:example",
+        "mode": "write",
+        "request_digest": "sha256:" + "a" * 64,
+        "verdict": "APPROVED",
+        "evidence_refs": ["sha256:" + "b" * 64],
+        "appraised_at": datetime.now(timezone.utc).isoformat(),
+    }
+    signable = appraisal_signable_payload(appraisal)
+    assert signable["domain_separator"] == "authichain-si-appraisal/1"
+    signature = base64.b64encode(private.sign(canonical_json(signable))).decode("ascii")
+    assert _verify_ed25519(public, appraisal_signable_payload(appraisal), signature)
+    altered = dict(appraisal)
+    altered["target"] = "workflow:other"
+    assert not _verify_ed25519(public, appraisal_signable_payload(altered), signature)
