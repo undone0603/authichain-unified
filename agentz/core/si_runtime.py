@@ -80,6 +80,14 @@ def owner_signable_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def appraisal_signable_payload(appraisal: dict[str, Any]) -> dict[str, Any]:
+    """Canonical domain-separated payload an independent appraisal key signs."""
+    payload = dict(appraisal)
+    payload.pop("signature", None)
+    payload["domain_separator"] = "authichain-si-appraisal/1"
+    return payload
+
+
 def sign_task_envelope(
     envelope: dict[str, Any],
     private_key_pem: bytes,
@@ -210,6 +218,8 @@ class SupabaseAuditRecorder(AuditRecorder):
             "chosen": {
                 "task_id": receipt.task_id,
                 "decision_id": receipt.decision_id,
+                "started_at": receipt.started_at,
+                "finished_at": receipt.finished_at,
                 "action_digest": receipt.action_digest,
                 "result_digest": receipt.result_digest,
                 "error_type": receipt.error_type,
@@ -444,9 +454,8 @@ def build_production_runtime() -> SIProductionRuntime:
             or not appraisal.get("evidence_refs")
         ):
             return False
-        signable = dict(appraisal)
-        signature = str(signable.pop("signature", ""))
-        signable["domain_separator"] = "authichain-si-appraisal/1"
+        signature = str(appraisal.get("signature", ""))
+        signable = appraisal_signable_payload(appraisal)
         try:
             appraised_at = datetime.fromisoformat(
                 str(appraisal.get("appraised_at", "")).replace("Z", "+00:00")
