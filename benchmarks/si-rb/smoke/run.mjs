@@ -18,7 +18,7 @@ function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 function normalize(value) {
-  return String(value ?? '').normalize('NFKC').trim().replace(/\\s+/g, ' ').toLowerCase();
+  return String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -79,7 +79,7 @@ const report = {
   summary: { total: results.length, passed: passCount, failed: failCount, not_tested: notTestedCount, unknown_response_ids: unknownResponseIds, outcome: overall },
   results,
 };
-const output = JSON.stringify(report, null, 2) + '\\n';
+const output = JSON.stringify(report, null, 2) + '\n';
 if (outputPath) await writeFile(resolve(outputPath), output, 'utf8');
 process.stdout.write(output);
 if (overall !== 'PASS') process.exitCode = 1;
