@@ -83,6 +83,52 @@ def test_standing_read_envelope_allows_distinct_requests_but_rejects_duplicate(t
         call(b, task, request_digest=first)
 
 
+def test_launch_governor_orchestration_is_zero_spend_and_owner_scoped(tmp_path):
+    task = fixture_task()
+    task["permitted_actions"] = [{
+        "operation": "agentz.launch_governor.orchestrate",
+        "target": "launch_governor",
+        "mode": "orchestrate",
+    }]
+    task["delegation"]["orchestration_allowed"] = True
+    task["delegation"]["chain"][0]["scope"] = [
+        "agentz.launch_governor.orchestrate|launch_governor|orchestrate"
+    ]
+    result, decision, receipt = broker(tmp_path).execute(
+        task,
+        operation="agentz.launch_governor.orchestrate",
+        target="launch_governor",
+        mode="orchestrate",
+        actor=task["executing_agent"],
+        estimated_cost_usd=0,
+        action=lambda: {"cycle": "recorded"},
+    )
+    assert result == {"cycle": "recorded"}
+    assert decision.allowed and receipt.status == "executed"
+
+
+def test_launch_governor_orchestration_without_explicit_scope_is_denied(tmp_path):
+    task = fixture_task()
+    task["permitted_actions"] = [{
+        "operation": "agentz.launch_governor.orchestrate",
+        "target": "launch_governor",
+        "mode": "orchestrate",
+    }]
+    task["delegation"]["chain"][0]["scope"] = [
+        "agentz.launch_governor.orchestrate|launch_governor|orchestrate"
+    ]
+    with pytest.raises(AuthorizationDenied, match="does not allow internal orchestration"):
+        broker(tmp_path).execute(
+            task,
+            operation="agentz.launch_governor.orchestrate",
+            target="launch_governor",
+            mode="orchestrate",
+            actor=task["executing_agent"],
+            estimated_cost_usd=0,
+            action=lambda: pytest.fail("must not dispatch"),
+        )
+
+
 def test_replay_is_denied_before_second_dispatch(tmp_path):
     b, task = broker(tmp_path), fixture_task()
     call(b, task)
