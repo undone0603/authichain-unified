@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  actionDigest, ed25519Fingerprint, fromBase64, importEd25519Private, importEd25519Public,
+  actionDigest, ed25519Fingerprint,
   ownerSignableEnvelope, requestSignablePayload, signEd25519, verifyEd25519,
-} from "./protocol";
-import { authorizeRequest, type AuthorityStore, type ReceiptInput } from "./service";
+} from "./protocol.ts";
+import { authorizeRequest, type AuthorityStore, type ReceiptInput } from "./service.ts";
 
 async function keyPair() {
   const pair=await crypto.subtle.generateKey({name:"Ed25519"},true,["sign","verify"]);
