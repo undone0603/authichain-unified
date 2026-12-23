@@ -31,7 +31,7 @@ class MemoryStore implements AuthorityStore {
     this.revoked.add(event.delegationJti); return "recorded";
   }
   async consumeDispatch(decision:any,agentSubject:string,nowIso:string):Promise<"consumed"|"replay"|"mismatch"> {
-    if(decision.receipt_id!=="receipt-1"||agentSubject!=="did:example:agentz") return "mismatch";
+    if(decision.receipt_id!=="receipt-1"||agentSubject!=="did:example:agentz"||this.revoked.has(decision.delegation_jti)) return "mismatch";
     if(this.dispatches.has(decision.dispatch_id)) return "replay";
     this.dispatches.add(decision.dispatch_id); return "consumed";
   }
@@ -185,4 +185,16 @@ test("rejects revocation signed by an untrusted key",async()=>{
     signature:"invalid"};
   await assert.rejects(()=>recordDelegationRevocation(event,f.cfg,f.store),/signature invalid/);
   assert.equal(f.store.revoked.has(event.delegation_jti),false);
+});
+
+test("rechecks revocation at dispatch redemption, not only at authorization",async()=>{
+  const f=await fixture(),authorized=await authorizeRequest(f.request,f.cfg,f.store);
+  f.store.revoked.add(authorized.decision.delegation_jti);
+  const consume:any={protocol_version:"1",audience:"authichain-si-broker",request_id:"consume-revoked-0001",
+    agent_identity:f.request.agent_identity,issued_at:new Date().toISOString(),
+    expires_at:new Date(Math.min(Date.parse(authorized.decision.expires_at),Date.now()+20000)).toISOString(),
+    decision:authorized.decision,decision_signature:authorized.signature};
+  consume.agent_signature=await signEd25519(f.agentPrivate,dispatchConsumeSignablePayload(consume));
+  await assert.rejects(()=>consumeDispatchRequest(consume,f.cfg,f.store),/durable broker receipt/);
+  assert.equal(f.store.dispatches.size,0);
 });
