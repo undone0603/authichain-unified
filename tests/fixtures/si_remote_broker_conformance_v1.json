@@ -42,7 +42,8 @@
     },
     "plan_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "dependency_step_ids": [],
-    "delegation_jti": "standing-delegation-jti-001"
+    "delegation_jti": "standing-delegation-jti-001",
+    "jti": "agent-request-jti-001"
   },
   "action_digest_fields": [
     "task_id",
