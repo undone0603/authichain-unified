@@ -1,0 +1,7 @@
+{
+  "name":"authichain-si-authority-broker","main":"src/index.ts","compatibility_date":"2026-12-23",
+  "workers_dev":false,"observability":{"enabled":true},
+  // Hyperdrive is intentionally unbound until the dedicated DB login is owner-provisioned.
+  // Without HYPERDRIVE, the authorization endpoint returns HTTP 503.
+  "vars":{}
+}
