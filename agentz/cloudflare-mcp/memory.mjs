@@ -122,7 +122,8 @@ async function brokerComplete(env, authorization, status, resultDigest, httpFetc
       receipt.task_id !== authorization.grant.task_id || receipt.action_digest !== authorization.actionDigest ||
       receipt.request_digest !== authorization.requestDigest || receipt.operation !== BROKER_OPERATION ||
       receipt.target !== BROKER_TARGET || receipt.mode !== BROKER_MODE ||
-      receipt.result_digest !== resultDigest || receipt.status !== status) {
+      receipt.result_digest !== resultDigest || receipt.status !== status ||
+      receipt.result_semantics !== "agent_reported_not_independently_verified") {
     throw Error("broker completion receipt mismatch");
   }
   return body.receipt_jws;
@@ -296,7 +297,7 @@ export async function runQueue(env, max = 3, options = {}) {
       if (!response.ok) throw Error('HTTP ' + response.status);
       const resultDigest = await digest({ url: target, http_status: response.status });
       await brokerComplete(env, authorization, 'executed', resultDigest, httpFetch);
-      detail = 'Broker-authorized public GitHub probe; signed completion receipt verified';
+      detail = 'Broker-authorized public GitHub probe; signed receipt verified (agent-reported result, not independent acceptance)';
       evidenceUrl = target;
     } catch (e) {
       outcome = 'failure';
