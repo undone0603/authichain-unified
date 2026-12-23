@@ -8,26 +8,26 @@ The reference runtime also expects migration `supabase/migrations/20261222143000
 
 The migration is present in source but **has not been applied**. Do not enable live dispatch until it is applied to the correct project and its ACLs, unique constraints, and append-only behavior are independently checked.
 
-## Required container bindings
+## Required bindings for the eventual split runtime
 
-The following values are required by the production runtime:
+The current in-process reference runtime expects these values, but the production split must keep broker-only trust roots and service credentials outside AgentZ. The AgentZ container should receive only its published identity key, signed standing envelopes, bounded objective/evidence inputs, and a remote broker URL/public verification key once that client exists. The following table defines the intended placement:
 
-| Binding | Purpose | Secret/public |
+| Binding | Where it belongs | Purpose | Secret/public |
 |---|---|---|
-| `SUPABASE_URL` | Existing AuthiChain project URL | Public endpoint |
-| `SUPABASE_SERVICE_ROLE_KEY` | Required only by the separate broker service; never place in the AgentZ container | Secret — broker-only |
-| `SI_OWNER_SUBJECT` | Exact owner principal subject | Public identity metadata |
-| `SI_OWNER_ISSUER` | Exact owner issuer | Public identity metadata |
-| `SI_OWNER_KEY_ID` | Owner DID/key identifier derived from the public key | Public identity metadata |
-| `SI_OWNER_PUBLIC_KEY` | Owner Ed25519 public key | Public key |
-| `AGENTZ_KEY_DIR` | Read-only directory containing the published AgentZ private key file | Sensitive path; key remains protected |
-| `SI_APPRAISAL_PUBLIC_KEY` | Separate AuthiChain appraiser Ed25519 public key | Public key |
-| `SI_APPRAISAL_KEY_ID` | Appraiser key identifier | Public identity metadata |
-| `SI_APPRAISER_SUBJECT` | Independent appraiser subject | Public identity metadata |
-| `SI_CYCLE_ENVELOPE_JSON` | Owner-signed standing Governor cycle envelope | Signed authority artifact |
-| `SI_TASK_ENVELOPES_JSON` | JSON object mapping workflow IDs to owner-signed standing task envelopes | Signed authority artifacts |
-| `SI_EVIDENCE_INVENTORY_JSON` | Optional explicit evidence inventory; omitted to use hashed repository source evidence | Evidence metadata |
-| `SI_OBJECTIVE` | Optional bounded objective for local SI planning | Non-secret |
+| `SUPABASE_URL` | AgentZ + broker | Existing AuthiChain project URL | Public endpoint |
+| `SUPABASE_SERVICE_ROLE_KEY` | Separate broker only | Atomic replay, revocation, and receipt operations | Secret — never in AgentZ |
+| `SI_OWNER_SUBJECT` | Separate broker only | Exact owner principal subject | Public identity metadata |
+| `SI_OWNER_ISSUER` | Separate broker only | Exact owner issuer | Public identity metadata |
+| `SI_OWNER_KEY_ID` | Separate broker only | Owner DID/key identifier derived from the public key | Public identity metadata |
+| `SI_OWNER_PUBLIC_KEY` | Separate broker only | Owner Ed25519 public key | Public key |
+| `AGENTZ_KEY_DIR` | AgentZ container | Read-only directory containing the published AgentZ private key file | Sensitive path; key remains protected |
+| `SI_APPRAISAL_PUBLIC_KEY` | Separate broker only | Separate AuthiChain appraiser Ed25519 public key | Public key |
+| `SI_APPRAISAL_KEY_ID` | Separate broker only | Appraiser key identifier | Public identity metadata |
+| `SI_APPRAISER_SUBJECT` | Separate broker only | Independent appraiser subject | Public identity metadata |
+| `SI_CYCLE_ENVELOPE_JSON` | AgentZ container | Owner-signed standing Governor cycle envelope | Signed authority artifact |
+| `SI_TASK_ENVELOPES_JSON` | AgentZ container | JSON object mapping workflow IDs to owner-signed standing task envelopes | Signed authority artifacts |
+| `SI_EVIDENCE_INVENTORY_JSON` | AgentZ container | Optional explicit evidence inventory; omitted to use hashed repository source evidence | Evidence metadata |
+| `SI_OBJECTIVE` | AgentZ container | Optional bounded objective for local SI planning | Non-secret |
 
 The Worker code forwards only explicitly configured bindings. Read-only inspection of the currently deployed `authichain-agentz` Worker showed `AGENT_SECRET` and `SUPABASE_URL`; the service-role key, SI trust roots, AgentZ key directory, and signed envelope bundle were not configured. Preserve the absence of the service-role key in AgentZ. The in-process runtime factory must fail closed until replaced by the remote broker client.
 
