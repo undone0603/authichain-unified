@@ -1,5 +1,5 @@
 import { Client } from "pg";
-import type { AuthorityStore, ReceiptInput } from "./service";
+import type { AuthorityStore, ReceiptInput } from "./service.ts";
 export interface HyperdriveBinding { connectionString:string }
 export class PostgresAuthorityStore implements AuthorityStore {
   constructor(private readonly hyperdrive:HyperdriveBinding) {}
