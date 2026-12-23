@@ -1,0 +1,3 @@
+task_id,domain,arm,participant_id,score,valid,critical_failure
+EXAMPLE-001,reasoning,human,HUMAN-001,0.75,1,0
+EXAMPLE-001,reasoning,system,SYSTEM-RUN-001,0.80,1,0

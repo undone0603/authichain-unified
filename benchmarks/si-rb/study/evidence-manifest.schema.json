@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SI-RB study evidence manifest",
+  "type": "object",
+  "required": [
+    "study_id",
+    "frozen_commit",
+    "preregistration_sha256",
+    "system_manifest_sha256",
+    "task_spec_sha256",
+    "rubric_sha256",
+    "trial_data_sha256",
+    "analysis_script_sha256",
+    "runtime",
+    "operators",
+    "artifacts",
+    "deviations"
+  ],
+  "properties": {
+    "study_id": {
+      "type": "string"
+    },
+    "frozen_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "preregistration_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "system_manifest_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "task_spec_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "rubric_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "trial_data_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "analysis_script_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "runtime": {
+      "type": "object",
+      "required": [
+        "os",
+        "architecture",
+        "python_version",
+        "utc"
+      ]
+    },
+    "operators": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "identity",
+          "role",
+          "affiliation",
+          "conflicts",
+          "signature_or_attestation"
+        ]
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "bytes",
+          "sha256",
+          "classification"
+        ]
+      }
+    },
+    "deviations": {
+      "type": "array"
+    },
+    "gate_decisions": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

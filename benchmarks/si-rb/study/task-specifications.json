@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "si-rb-task-spec-v1",
+  "status": "TEMPLATE_NOT_FROZEN",
+  "studyId": "SI-RB-HS-001",
+  "domains": [
+    "reasoning",
+    "research",
+    "software_engineering",
+    "quantitative_analysis",
+    "bounded_autonomous_execution"
+  ],
+  "taskFormPolicy": {
+    "sampleFromFrozenBlueprint": true,
+    "hiddenHoldout": true,
+    "novelVariants": true,
+    "taskContentMustBeCommittedBeforeTrials": true,
+    "recordTaskHash": true
+  },
+  "taskFields": {
+    "task_id": "unique stable ID",
+    "domain": "one preregistered domain",
+    "form_id": "matched form identifier",
+    "prompt_sha256": "SHA-256 of exact prompt bytes",
+    "materials_sha256": "SHA-256 of all supplied materials or null",
+    "expected_artifacts": "explicit deliverable list",
+    "scoring_rubric_id": "rubric reference",
+    "time_limit_seconds": "positive integer",
+    "resource_budget": "declared tools/tokens/network policy",
+    "allowed_tools": "explicit allowlist",
+    "prohibited_actions": "explicit denylist",
+    "holdout": "boolean",
+    "answer_key_commit": "restricted, escrowed commit reference",
+    "sampling_seed": "frozen seed"
+  },
+  "requiredControls": [
+    "No task content changes after registration without amendment",
+    "No benchmark item leakage to system developers",
+    "Equivalent task statements and materials across arms",
+    "Record all attempts, tool calls, retries, refusals and timeouts",
+    "Use sandbox-only execution for autonomous actions",
+    "Never include live destructive targets or unapproved communications"
+  ],
+  "taskRecords": []
+}

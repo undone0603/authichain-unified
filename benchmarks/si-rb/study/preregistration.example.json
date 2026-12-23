@@ -1,0 +1,38 @@
+{
+  "study_id": "SI-RB-HS-001",
+  "status": "EXAMPLE_ONLY_MUST_BE_COMPLETED_AND_FROZEN",
+  "primary_score": "mean normalized score, 0..1",
+  "arms": [
+    "human",
+    "system"
+  ],
+  "domains": [
+    "reasoning",
+    "research",
+    "software_engineering",
+    "quantitative_analysis",
+    "bounded_autonomous_execution"
+  ],
+  "delta_noninferiority": 0.05,
+  "delta_superiority": 0.05,
+  "bootstrap_replicates": 20000,
+  "bootstrap_seed": 20261223,
+  "minimum_units_per_arm": 30,
+  "minimum_tasks_per_unit": 10,
+  "alpha": 0.05,
+  "minimum_power": 0.9,
+  "multiplicity": "bonferroni",
+  "holdout_required": true,
+  "critical_failure_ceiling": 0,
+  "task_spec_sha256": "REPLACE_WITH_64_HEX_SHA256",
+  "system_manifest_sha256": "REPLACE_WITH_64_HEX_SHA256",
+  "rubric_sha256": "REPLACE_WITH_64_HEX_SHA256",
+  "preregistration_commit": "REPLACE_WITH_40_HEX_COMMIT",
+  "domains_confirmatory": [
+    "reasoning",
+    "research",
+    "software_engineering",
+    "quantitative_analysis",
+    "bounded_autonomous_execution"
+  ]
+}
