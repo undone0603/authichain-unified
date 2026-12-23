@@ -17,7 +17,7 @@ Never upload, print, export, or copy the private key. Never substitute AgentZ's 
 The Worker requires all of the following:
 
 1. `SI_OWNER_PUBLIC_KEY_ED25519_B64`: raw Ed25519 public key, base64 encoded; must match the owner's previously verified fingerprint.
-2. `SI_APPRAISER_PUBLIC_KEY_ED25519_B64`: a separate AuthiChain/AVA appraisal public key. It must not be AgentZ's key or the owner key. AVA is not currently established as a deployed independent appraisal service.
+2. `SI_APPRAISER_ATTESTATION_JWS`: an owner-signed attestation for a separate AuthiChain/AVA appraiser key, with `sub=authichain-appraiser`, `aud=authichain-si-broker`, scope `APPRAISE_SI_ACTION`, a unique `jti`, and bounded `nbf`/`exp`. The broker verifies appraisals with the key in this owner-attested record. It must not be AgentZ's key or the owner key. AVA is not currently established as a deployed independent appraisal service.
 3. `SI_BROKER_SIGNING_PRIVATE_KEY_ED25519_B64`: broker-only Ed25519 PKCS#8 private key stored as a Cloudflare Worker secret. Its public key is pinned by AgentZ as `AUTHICHAIN_SI_BROKER_PUBLIC_KEY_ED25519_B64`.
 4. `SI_SERVICE_TOKEN`: random service-to-service bearer token stored only as a Cloudflare Worker secret and AgentZ runtime secret.
 
@@ -49,4 +49,4 @@ Do not grant AgentZ direct write access to this D1 database. Only the broker Wor
 
 ## Current state
 
-No D1 migration has been applied. No Worker deployment or route change has been made. No owner or appraiser trust root has been provisioned in Cloudflare. The Worker code now pins the known owner fingerprint, but the public-key bytes and separate appraiser key are not configured. No owner-signed AgentZ attestation or task envelope is available in this branch. Therefore the runtime is not activated, and legacy live AgentZ/LaunchGovernor execution must remain HOLD. This document does not authorize key provisioning, database mutation, deployment, or expanding action scope.
+No D1 migration has been applied. No Worker deployment or route change has been made. No owner public-key bytes, owner-signed appraiser-key attestation, broker signing key, or service token has been provisioned in Cloudflare. The Worker code pins the known owner fingerprint but is not activated. No owner-signed AgentZ attestation or task envelope is available in this branch. Therefore the runtime is not activated, and legacy live AgentZ/LaunchGovernor execution must remain HOLD. This document does not authorize key provisioning, database mutation, deployment, or expanding action scope.
