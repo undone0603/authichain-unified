@@ -163,7 +163,9 @@ class SIReasoner:
             "IDs, sources, hashes, approvals, identities, test results, or outcomes. "
             "List assumptions and unknowns explicitly. Each step must specify an exact "
             "candidate operation, target, mode, dependencies, and evidence requirements. "
-            "Claims may reference only evidence IDs in the supplied inventory. Never "
+            "Only target workflows listed in context.workflow_action_contracts; copy their "
+            "operation, target, mode, and risk_level exactly. Never target unclassified or "
+            "unregistered workflows. Claims may reference only evidence IDs in the supplied inventory. Never "
             "declare a claim verified or an action authorized. No prose outside JSON.\n"
             + json.dumps(packet, ensure_ascii=False, sort_keys=True)
         )
