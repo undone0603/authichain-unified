@@ -112,6 +112,12 @@ test('enqueue requires owner task grant, standing delegation, and AgentZ attesta
  const {env}=await setup();
  await assert.rejects(enqueue(env,{target}),/JWS are required/);
 });
+test('repeated scheduling of the same signed task grant is idempotent',async()=>{
+ const {env}=await setup();const args=signedArgs();
+ const first=await enqueue(env,args);const second=await enqueue(env,args);
+ assert.equal(first.id,second.id);assert.equal(first.deduplicated,false);assert.equal(second.deduplicated,true);
+ await assert.rejects(enqueue(env,{...args,priority:99}),/different authorization or priority/);
+});
 test('scheduled probe reaches GitHub only after signed broker authorization and verifies completion receipt',async()=>{
  const {env,brokerFetch,db}=await setup();
  const args=signedArgs();const queued=await enqueue(env,args);
