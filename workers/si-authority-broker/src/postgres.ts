@@ -42,7 +42,7 @@ export class PostgresAuthorityStore implements AuthorityStore {
 
 
   async appendRevocation(event:{delegationJti:string;ownerSubject:string;ownerKeyId:string;ownerSignature:string;revokedAt:string;reason:string;revocationDigest:string}):Promise<"recorded"|"exists"> {
-    const client=new Client({connectionString:this.hyperdrive.connectionString});
+    const client=new Client({connectionString:this.hyperdrive.connectionString,connectionTimeoutMillis:5000,query_timeout:5000,statement_timeout:5000});
     await client.connect();
     try {
       await client.query(
@@ -56,7 +56,7 @@ export class PostgresAuthorityStore implements AuthorityStore {
   }
 
   async consumeDispatch(decision:BrokerDecision,agentSubject:string,nowIso:string):Promise<"consumed"|"replay"|"mismatch"> {
-    const client=new Client({connectionString:this.hyperdrive.connectionString});
+    const client=new Client({connectionString:this.hyperdrive.connectionString,connectionTimeoutMillis:5000,query_timeout:5000,statement_timeout:5000});
     await client.connect();
     try {
       await client.query("BEGIN");
