@@ -375,8 +375,14 @@ class SIExecutionAdapter:
         expected_digest = "sha256:" + hashlib.sha256(_canonical(_plan_payload(plan))).hexdigest()
         if plan.plan_digest != expected_digest:
             raise ReasoningPlanError("reasoning plan digest mismatch; plan was modified")
-        if envelope.get("reasoning_plan_digest") != plan.plan_digest:
-            raise ReasoningPlanError("owner envelope is not bound to this exact reasoning plan")
+        standing_read_scope = (
+            envelope.get("metadata", {}).get("standing_plan_scope") is True
+        )
+        if envelope.get("reasoning_plan_digest") != plan.plan_digest and not (
+            standing_read_scope
+            and all(step.get("mode") == "read" and step.get("risk_level") == "low" for step in plan.steps)
+        ):
+            raise ReasoningPlanError("owner envelope is not bound to this plan or an authorized standing read-only scope")
         steps = [step for step in plan.steps if step["step_id"] == step_id]
         if len(steps) != 1:
             raise ReasoningPlanError("step is missing or ambiguous")
@@ -398,7 +404,10 @@ class SIExecutionAdapter:
             if item.get("operation") == step["operation"]
             and item.get("target") == step["target"]
             and item.get("mode") == step["mode"]
-            and item.get("request_digest") == request_digest
+            and (
+                item.get("request_digest") == request_digest
+                or (standing_read_scope and step["mode"] == "read" and item.get("request_digest") is None)
+            )
         ]
         if len(permitted) != 1:
             raise ReasoningPlanError(
