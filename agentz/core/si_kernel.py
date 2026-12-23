@@ -322,7 +322,13 @@ class ExecutionBroker:
         if decision.allowed:
             try:
                 result = action()
-                status = "executed"
+                # A handler returning an explicit failed/blocked outcome did
+                # not complete successfully, even though the broker dispatched it.
+                if isinstance(result, dict) and result.get("status") in {"failed", "blocked"}:
+                    status = "failed"
+                    error_type = "HandlerOutcome:" + str(result.get("status"))
+                else:
+                    status = "executed"
             except Exception as exc:
                 error_type, status = type(exc).__name__, "failed"
                 raise
