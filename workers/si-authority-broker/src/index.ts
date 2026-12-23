@@ -1,5 +1,5 @@
 import { PostgresAuthorityStore } from "./postgres.ts";
-import { authorizeRequest } from "./service.ts";
+import { authorizeRequest, consumeDispatchRequest } from "./service.ts";
 import { parseJsonPreservingNumbers } from "./protocol.ts";
 import type { BrokerConfig } from "./protocol.ts";
 interface Env {
@@ -31,14 +31,17 @@ function json(data:unknown,status=200):Response {
     "cache-control":"no-store","x-content-type-options":"nosniff"}});
 }
 export default { async fetch(request:Request,env:Env):Promise<Response> {
-  if(request.method!=="POST"||new URL(request.url).pathname!=="/v1/authorize") return json({error:"not_found"},404);
+  const route=new URL(request.url).pathname;
+  if(request.method!=="POST"||!["/v1/authorize","/v1/dispatch/consume"].includes(route)) return json({error:"not_found"},404);
   if(!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return json({error:"application_json_required"},415);
   if(!env.HYPERDRIVE?.connectionString) return json({error:"authority_store_unavailable"},503);
   try {
     const raw=await request.text();
     if(new TextEncoder().encode(raw).length>65536) return json({error:"request_too_large"},413);
     let body:unknown;try { body=parseJsonPreservingNumbers(raw); } catch { return json({error:"invalid_json"},400); }
-    return json(await authorizeRequest(body,config(env),new PostgresAuthorityStore(env.HYPERDRIVE)));
+    const cfg=config(env),store=new PostgresAuthorityStore(env.HYPERDRIVE);
+    if(route==="/v1/dispatch/consume") return json(await consumeDispatchRequest(body,cfg,store));
+    return json(await authorizeRequest(body,cfg,store));
   } catch(error) {
     const message=error instanceof Error?error.message:"broker_internal_error";
     const status=typeof error==="object"&&error&&"status" in error?Number((error as {status:number}).status):503;
