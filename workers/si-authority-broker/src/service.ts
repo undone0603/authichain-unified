@@ -59,9 +59,9 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
   const agentPin={subject:cfg.agentSubject,issuer:cfg.agentIssuer,audience:cfg.audience,key_id:cfg.agentKeyId};
   if(!identity(req.agent_identity,agentPin)||!identity(task.executing_agent,agentPin))
     throw new BrokerDenied("AgentZ identity is not the pinned execution principal");
-  const [agentKey,ownerKey,appraiserKey,brokerKey]=await Promise.all([
+  const [agentKey,ownerKey,appraiserKey,brokerKey,brokerPublicKey]=await Promise.all([
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.ownerPublicKey),
-    importEd25519Public(cfg.appraiserPublicKey),importEd25519Private(cfg.brokerPrivateKey),
+    importEd25519Public(cfg.appraiserPublicKey),importEd25519Private(cfg.brokerPrivateKey),importEd25519Public(cfg.brokerPublicKey),
   ]);
   const [ownerPrints,agentPrints,appraiserPrints]=await Promise.all([
     ed25519Fingerprints(cfg.ownerPublicKey),ed25519Fingerprints(cfg.agentPublicKey),ed25519Fingerprints(cfg.appraiserPublicKey)]);
@@ -69,6 +69,9 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     throw new BrokerDenied("owner key does not match pinned fingerprint or did:key",503);
   if(ed25519DidKey(cfg.agentPublicKey)!==cfg.agentKeyId)
     throw new BrokerDenied("AgentZ public key does not match pinned did:key",503);
+  if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
+    !await verifyEd25519(brokerPublicKey,{domain_separator:"authichain-si-broker-key-pair-check/1"},await signEd25519(brokerKey,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
+    throw new BrokerDenied("broker signing key does not match pinned public key",503);
   if(ed25519DidKey(cfg.appraiserPublicKey)!==cfg.appraiserKeyId||
     cfg.appraiserKeyId===cfg.ownerKeyId||cfg.appraiserKeyId===cfg.agentKeyId||
     cfg.appraiserSubject===cfg.ownerSubject||cfg.appraiserSubject===cfg.agentSubject||
