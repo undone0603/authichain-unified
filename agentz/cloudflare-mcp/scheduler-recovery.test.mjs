@@ -108,6 +108,10 @@ function signedArgs(id=crypto.randomUUID()){
   agent_attestation_jws:opaque({iss:'authichain-owner',sub:SUBJECT,aud:AUDIENCE}),idempotency_key:id};
 }
 
+test('enqueue refuses scheduling until broker and AgentZ signing configuration exists',async()=>{
+ const {env}=await setup();delete env.SI_BROKER_PUBLIC_KEY_ED25519_B64;
+ await assert.rejects(enqueue(env,signedArgs()),/authenticated SI broker scheduling is not configured/);
+});
 test('enqueue requires owner task grant, standing delegation, and AgentZ attestation',async()=>{
  const {env}=await setup();
  await assert.rejects(enqueue(env,{target}),/JWS are required/);
