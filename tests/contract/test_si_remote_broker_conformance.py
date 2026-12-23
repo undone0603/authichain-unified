@@ -18,7 +18,10 @@ class TestSIRemoteBrokerConformance(unittest.TestCase):
         cls.request = cls.vector["agent_request"]
 
     def test_request_digest_is_canonical(self):
-        self.assertRegex(sha256_digest(self.request["request_payload"]), r"^sha256:[a-f0-9]{64}$")
+        self.assertEqual(
+            sha256_digest(self.request["request_payload"]),
+            self.vector["expected_digests"]["request_digest"],
+        )
 
     def test_action_digest_uses_broker_canonical_fields(self):
         request_digest = sha256_digest(self.request["request_payload"])
@@ -29,7 +32,10 @@ class TestSIRemoteBrokerConformance(unittest.TestCase):
             set(action),
             {"task_id", "operation", "target", "mode", "request_digest"},
         )
-        self.assertRegex(sha256_digest(action), r"^sha256:[a-f0-9]{64}$")
+        self.assertEqual(
+            sha256_digest(action),
+            self.vector["expected_digests"]["action_digest"],
+        )
 
     def test_agent_request_binds_owner_grant_identifiers(self):
         guard = self.owner["replay_guard"]
