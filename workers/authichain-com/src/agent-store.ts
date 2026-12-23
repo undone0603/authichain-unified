@@ -83,7 +83,7 @@ export function buildAgentStoreCatalog(
     version: AGENT_STORE_VERSION,
     name: "AuthiChain Agent Store",
     description:
-      "Machine-readable services for AI agents: free capabilities, live machine-payment terms, and non-binding quotes for human-reviewed work.",
+      "Trust and economic coordination services for autonomous software: discoverable capabilities, evidence verification, live machine-payment terms, and non-binding quotes for bounded human-reviewed work. This is a limited live catalog, not a general marketplace.",
     status: "limited_live_mvp",
     origin: "https://authichain.com",
     discovery: {
@@ -208,7 +208,7 @@ export function buildAgentStoreCatalog(
         acceptance:
           "Written scope acceptance and independently confirmed settled payment before work begins.",
         description:
-          "A fixed-price, human-reviewed service. Not an unattended order and not a certification.",
+          "A bounded trust-infrastructure engagement for autonomous software. Reviews one agreed MCP/A2A workflow or endpoint and produces reproducible, evidence-linked findings. Quote-only: written scope acceptance and independently confirmed settled payment are required before work begins. Not an unattended order or certification.",
       },
       {
         service_id: "dpp.workspace",
