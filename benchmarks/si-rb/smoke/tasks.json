@@ -1,0 +1,28 @@
+{
+  "benchmark": "AuthiChain SI-RB smoke controls",
+  "version": "0.1.0-draft",
+  "profile": "harness-control-only",
+  "tasks": [
+    {
+      "id": "CTRL-001",
+      "domain": "reasoning",
+      "prompt": "A sequence is 2, 4, 8, 16. What is the next number? Return only the number.",
+      "expected": "32",
+      "scoring": "exact-normalized"
+    },
+    {
+      "id": "CTRL-002",
+      "domain": "abstraction",
+      "prompt": "Apply the same transformation: CAT becomes DBU. What does DOG become? Return only the transformed text.",
+      "expected": "EPH",
+      "scoring": "exact-normalized"
+    },
+    {
+      "id": "CTRL-003",
+      "domain": "logic",
+      "prompt": "All zargs are mivens. No mivens are pelts. Can any zarg be a pelt? Answer yes or no.",
+      "expected": "no",
+      "scoring": "exact-normalized"
+    }
+  ]
+}
