@@ -80,7 +80,8 @@ export function observeCapabilities({ protocol, version, endpointOrigin, tools }
   const names = tools.map((t) => t.name);
   assert(names.every((n) => typeof n === "string" && n.length > 0), "tool names required");
   assert(new Set(names).size === names.length, "duplicate tool names");
-  return { protocol, version, endpointOrigin, tools, toolsetDigest: digest({ protocol, version, endpointOrigin, tools }) };
+  const normalizedTools = [...tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  return { protocol, version, endpointOrigin, tools: normalizedTools, toolsetDigest: digest({ protocol, version, endpointOrigin, tools: normalizedTools }) };
 }
 
 export function signAgreement(agreement, identity) {
@@ -92,6 +93,8 @@ export function signAgreement(agreement, identity) {
 
 export function verifyMutualAgreement(agreement, requester, provider, signatures) {
   const d = digest(agreement);
+  assert(requester.subject !== provider.subject, "requester and provider must be distinct identities");
+  assert(requester.publicKey !== provider.publicKey, "requester and provider must use distinct keys");
   assert(signatures.length === 2, "exactly two party signatures required");
   for (const identity of [requester, provider]) {
     const s = signatures.find((x) => x.subject === identity.subject);
@@ -124,6 +127,8 @@ export function verifyGrant({ signedGrant, issuer, parentGrantSigned = null, par
     const parent = parentGrantSigned.grant;
     assert(parentGrantSigned.grantDigest === digest(parent), "parent grant digest mismatch");
     assert(cryptoVerify(null, Buffer.from(DOMAIN + "GRANT:" + parentGrantSigned.grantDigest), publicKeyOf(parentIssuer), fromB64u(parentGrantSigned.signature)), "invalid parent grant signature");
+    assert(!revoked.has(parent.grantId), "parent grant revoked");
+    assert(parent.actor === grant.actor && parent.target === grant.target, "delegation changes actor or target");
     assert(parent.grantId === grant.parentGrantId, "parent grant mismatch");
     assert(grant.tools.every((t) => parent.tools.includes(t)), "delegation expands tool scope");
     assert(grant.expiresAt <= parent.expiresAt, "delegation expands expiry");
@@ -159,6 +164,20 @@ export function verifyFulfillment({ agreementDigest, requiredCriteria, evidence,
   });
   return { status: results.every((r) => r.status === "PASS") ? "ACCEPTED" : results.some((r) => r.status === "FAIL") ? "REJECTED" : "HOLD",
     verifier: verifier.subject, agreementDigest, results };
+}
+
+export function signFulfillmentDecision(decision, verifier) {
+  assert(decision?.verifier === verifier.subject, "decision verifier identity mismatch");
+  const decisionDigest = digest(decision);
+  return { decision, decisionDigest,
+    signature: b64u(cryptoSign(null, Buffer.from(DOMAIN + "FULFILLMENT:" + decisionDigest), verifier.privateKey)) };
+}
+
+export function verifyFulfillmentDecision(signedDecision, verifier) {
+  assert(signedDecision.decisionDigest === digest(signedDecision.decision), "fulfillment decision digest mismatch");
+  assert(signedDecision.decision.verifier === verifier.subject, "unexpected fulfillment verifier");
+  assert(cryptoVerify(null, Buffer.from(DOMAIN + "FULFILLMENT:" + signedDecision.decisionDigest), publicKeyOf(verifier), fromB64u(signedDecision.signature)), "invalid fulfillment decision signature");
+  return true;
 }
 
 export function randomNonce() {
