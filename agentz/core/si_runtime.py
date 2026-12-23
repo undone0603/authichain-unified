@@ -122,6 +122,16 @@ def record_delegation_revocation(
     if event["owner_subject"] != owner_subject or not event["delegation_jti"] or not event["reason"]:
         raise ValueError("revocation event owner or content mismatch")
     public_key = _load_ed25519_public_key(owner_public_key)
+    if _public_key_did(public_key) != owner_key_id:
+        raise ValueError("revocation key ID must be the canonical did:key of the owner public key")
+    if not isinstance(event["delegation_jti"], str) or not (8 <= len(event["delegation_jti"]) <= 128):
+        raise ValueError("delegation_jti length is invalid")
+    try:
+        revoked_at = datetime.fromisoformat(str(event["revoked_at"]).replace("Z", "+00:00"))
+        if revoked_at.tzinfo is None:
+            raise ValueError("timezone required")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("revoked_at must be timezone-aware ISO-8601") from exc
     signable = {
         "domain_separator": "authichain-si-delegation-revocation/1",
         "delegation_jti": event["delegation_jti"],
