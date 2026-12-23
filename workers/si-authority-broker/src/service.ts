@@ -1,6 +1,6 @@
 import {
   actionDigest, appraisalSignablePayload, BrokerConfig, BrokerDecision, BrokerDenied,
-  BrokerRequest, canonicalJson, dispatchConsumeSignablePayload, DispatchAck, ed25519DidKey, ed25519Fingerprints, importEd25519Private, importEd25519Public,
+  BrokerRequest, canonicalJson, dispatchConsumeSignablePayload, DispatchAck, ed25519DidKey, RevocationAck, ed25519Fingerprints, importEd25519Private, importEd25519Public,
   isObject, ownerSignableEnvelope, parseTime, POLICY_VERSION, PROTOCOL_VERSION,
   requestSignablePayload, sha256, signEd25519, verifyEd25519,
 } from "./protocol.ts";
@@ -16,6 +16,7 @@ export interface AuthorityStore {
     {status:"recorded"|"revoked"|"replay";receiptId:string;receiptDigest:string}
   >;
   consumeDispatch(decision:BrokerDecision,agentSubject:string,nowIso:string):Promise<"consumed"|"replay"|"mismatch">;
+  appendRevocation(event:{delegationJti:string;ownerSubject:string;ownerKeyId:string;ownerSignature:string;revokedAt:string;reason:string;revocationDigest:string}):Promise<"recorded"|"exists">;
 }
 function str(v:unknown,n:string,max=2048):string {
   if(typeof v!=="string"||v.length<1||v.length>max) throw new BrokerDenied(n+" missing or invalid");
@@ -222,4 +223,36 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
     expires_at:new Date(Math.min(parseTime(decision.expires_at),now+10000)).toISOString(),
   };
   return {ack,signature:await signEd25519(brokerPrivate,{domain_separator:"authichain-si-broker-dispatch-ack/1",ack}),keyId:cfg.brokerKeyId};
+}
+
+
+export async function recordDelegationRevocation(raw:unknown,cfg:BrokerConfig,store:AuthorityStore,now=Date.now()):
+  Promise<{ack:RevocationAck;signature:string;keyId:string}> {
+  if(!isObject(raw)||new TextEncoder().encode(canonicalJson(raw)).length>16384)
+    throw new BrokerDenied("revocation request must be a JSON object under 16 KiB",400);
+  const event=raw as Record<string,unknown>;
+  if(event.protocol_version!==PROTOCOL_VERSION||event.audience!=="authichain-si-broker"||
+    event.owner_subject!==cfg.ownerSubject||event.owner_key_id!==cfg.ownerKeyId)
+    throw new BrokerDenied("revocation owner identity or protocol mismatch");
+  const jti=str(event.delegation_jti,"delegation_jti",128),reason=str(event.reason,"reason",2000);
+  if(jti.length<8) throw new BrokerDenied("delegation JTI is too short");
+  const revokedAt=parseTime(event.revoked_at);
+  if(revokedAt>now+30000) throw new BrokerDenied("revocation timestamp is future-dated");
+  const ownerKey=await importEd25519Public(cfg.ownerPublicKey);
+  if(!(await ed25519Fingerprints(cfg.ownerPublicKey)).includes(cfg.ownerFingerprintPin)||
+    ed25519DidKey(cfg.ownerPublicKey)!==cfg.ownerKeyId)
+    throw new BrokerDenied("owner revocation key is not pinned",503);
+  const signable={domain_separator:"authichain-si-delegation-revocation/1",
+    delegation_jti:jti,owner_subject:cfg.ownerSubject,reason,revoked_at:String(event.revoked_at)};
+  if(!await verifyEd25519(ownerKey,signable,String(event.signature??"")))
+    throw new BrokerDenied("owner revocation signature invalid");
+  const revocationDigest=await sha256(canonicalJson(signable));
+  const status=await store.appendRevocation({delegationJti:jti,ownerSubject:cfg.ownerSubject,
+    ownerKeyId:cfg.ownerKeyId,ownerSignature:String(event.signature),revokedAt:String(event.revoked_at),
+    reason,revocationDigest});
+  if(status==="exists") throw new BrokerDenied("delegation already revoked",409);
+  const ack:RevocationAck={delegation_jti:jti,owner_subject:cfg.ownerSubject,owner_key_id:cfg.ownerKeyId,
+    revoked_at:String(event.revoked_at),revocation_digest:revocationDigest,recorded_at:new Date(now).toISOString()};
+  const privateKey=await importEd25519Private(cfg.brokerPrivateKey);
+  return {ack,signature:await signEd25519(privateKey,{domain_separator:"authichain-si-revocation-ack/1",ack}),keyId:cfg.brokerKeyId};
 }
