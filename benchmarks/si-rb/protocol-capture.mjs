@@ -39,7 +39,7 @@ function safeEndpoint(value, label) {
   if (!(url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(url.hostname)))) {
     throw new Error(label + " must use HTTPS (HTTP is allowed only for localhost)");
   }
-  if (url.username || url.password || url.hash) throw new Error(label + " must not contain credentials or a fragment");
+  if (url.username || url.password || url.hash || url.search) throw new Error(label + " must not contain credentials, a query string, or a fragment");
   return url;
 }
 function redactHeaders(headers) {
