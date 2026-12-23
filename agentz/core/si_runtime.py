@@ -236,6 +236,9 @@ class SupabaseAuditRecorder(AuditRecorder):
             "decided_at": receipt.finished_at,
         }
         try:
+            chain = self.client.rpc("verify_agent_action_receipts").execute()
+            if getattr(chain, "data", None):
+                return False
             response = (
                 self.client.table("agent_action_receipts")
                 .insert(row)
@@ -434,6 +437,9 @@ def build_production_runtime() -> SIProductionRuntime:
         client.table("agent_action_receipts").select(
             "id,prev_sha256,receipt_sha256"
         ).limit(1).execute()
+        chain = client.rpc("verify_agent_action_receipts").execute()
+        if getattr(chain, "data", None):
+            raise ValueError("existing AuthiChain receipt chain contains integrity failures")
     except Exception as exc:
         raise SIProductionRuntimeUnavailable(
             "SI authority tables unavailable; apply and verify the SI authority migration first"
