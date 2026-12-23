@@ -238,6 +238,15 @@ class PolicyEvaluator:
                 reasons.append("delegation chain does not terminate at executing agent")
             payment_action = payment or any(token in operation.lower()
                 for token in ("payment", "charge", "transfer", "purchase", "refund"))
+            if mode == "orchestrate":
+                if operation != "agentz.launch_governor.orchestrate" or target != "launch_governor":
+                    reasons.append("orchestrate mode is reserved for LaunchGovernor coordination")
+                if delegation.get("orchestration_allowed") is not True:
+                    reasons.append("owner delegation does not allow internal orchestration")
+                if payment_action or estimated_cost_usd != 0 or task["spend_limit_usd"] != 0:
+                    reasons.append("orchestration must be zero-spend and non-payment")
+                if task["payment_authorized"] or task["human_approval"].get("required"):
+                    reasons.append("orchestration cannot carry payment or implicit approval authority")
             if mode in {"write", "execute"} or payment_action:
                 if self.appraisal_valid is None:
                     reasons.append("independent AuthiChain appraisal verifier unavailable")
