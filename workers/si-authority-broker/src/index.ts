@@ -1,5 +1,5 @@
 import { PostgresAuthorityStore } from "./postgres.ts";
-import { authorizeRequest, consumeDispatchRequest } from "./service.ts";
+import { authorizeRequest, consumeDispatchRequest, recordDelegationRevocation } from "./service.ts";
 import { parseJsonPreservingNumbers } from "./protocol.ts";
 import type { BrokerConfig } from "./protocol.ts";
 interface Env {
@@ -32,7 +32,7 @@ function json(data:unknown,status=200):Response {
 }
 export default { async fetch(request:Request,env:Env):Promise<Response> {
   const route=new URL(request.url).pathname;
-  if(request.method!=="POST"||!["/v1/authorize","/v1/dispatch/consume"].includes(route)) return json({error:"not_found"},404);
+  if(request.method!=="POST"||!["/v1/authorize","/v1/dispatch/consume","/v1/delegations/revoke"].includes(route)) return json({error:"not_found"},404);
   if(!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return json({error:"application_json_required"},415);
   if(!env.HYPERDRIVE?.connectionString) return json({error:"authority_store_unavailable"},503);
   try {
@@ -41,6 +41,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
     let body:unknown;try { body=parseJsonPreservingNumbers(raw); } catch { return json({error:"invalid_json"},400); }
     const cfg=config(env),store=new PostgresAuthorityStore(env.HYPERDRIVE);
     if(route==="/v1/dispatch/consume") return json(await consumeDispatchRequest(body,cfg,store));
+    if(route==="/v1/delegations/revoke") return json(await recordDelegationRevocation(body,cfg,store));
     return json(await authorizeRequest(body,cfg,store));
   } catch(error) {
     const message=error instanceof Error?error.message:"broker_internal_error";
