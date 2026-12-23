@@ -50,7 +50,7 @@ BEGIN
   NEW.prev_receipt_digest := COALESCE(previous_digest, repeat('0', 64));
   NEW.created_at := clock_timestamp();
   payload := to_jsonb(NEW) - 'prev_receipt_digest' - 'receipt_digest';
-  NEW.receipt_digest := encode(digest(
+  NEW.receipt_digest := encode(extensions.digest(
     convert_to(NEW.prev_receipt_digest || ':' || payload::text, 'UTF8'), 'sha256'
   ), 'hex');
   RETURN NEW;
