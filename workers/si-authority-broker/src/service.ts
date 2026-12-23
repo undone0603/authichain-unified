@@ -236,7 +236,8 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
     importEd25519Private(cfg.brokerPrivateKey),ed25519Fingerprints(cfg.agentPublicKey),
     ed25519Fingerprints(cfg.ownerPublicKey),ed25519Fingerprints(cfg.brokerPublicKey)]);
   if(ed25519DidKey(cfg.agentPublicKey)!==cfg.agentKeyId||ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
-    cfg.brokerKeyId===cfg.agentKeyId||cfg.brokerKeyId===cfg.ownerKeyId||
+    cfg.brokerKeyId===cfg.agentKeyId||cfg.brokerKeyId===cfg.ownerKeyId||cfg.agentKeyId===cfg.ownerKeyId||
+    ownerPrints.some(x=>agentPrints.includes(x))||
     brokerPrints.some(x=>agentPrints.includes(x)||ownerPrints.includes(x))||
     !await verifyEd25519(brokerPublic,{domain_separator:"authichain-si-broker-key-pair-check/1"},
       await signEd25519(brokerPrivate,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
