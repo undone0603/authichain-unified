@@ -72,6 +72,7 @@ def bind_task_to_step(plan, task, step_id, request_payload=None):
     }
     digest = sha256_digest(payload)
     task["reasoning_plan_digest"] = plan.plan_digest
+    task["reasoning_evidence_refs"] = list(step["evidence_refs"])
     task["permitted_actions"] = [{
         "operation": step["operation"],
         "target": step["target"],
@@ -402,6 +403,7 @@ def test_consequential_dispatch_uses_canonical_payload_digest(tmp_path):
     }
     request_digest = sha256_digest(request_payload)
     task["reasoning_plan_digest"] = plan.plan_digest
+    task["reasoning_evidence_refs"] = ["census-snapshot"]
     task["permitted_actions"] = [{
         "operation": "write_public_record",
         "target": "dataset:counties",
@@ -469,6 +471,7 @@ def test_consequential_dispatch_rejects_caller_digest_not_matching_payload(tmp_p
     }]
     task["replay_guard"]["request_digest"] = actual_digest
     task["reasoning_plan_digest"] = plan.plan_digest
+    task["reasoning_evidence_refs"] = ["census-snapshot"]
     adapter = SIExecutionAdapter(
         broker,
         identity,
