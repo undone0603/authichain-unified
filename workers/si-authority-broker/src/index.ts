@@ -36,7 +36,7 @@ async function readBodyLimited(request:Request,limit:number):Promise<string|null
       const {done,value}=await reader.read();
       if(done) break;
       total+=value.byteLength;
-      if(total>limit) { await reader.cancel(); return null; }
+      if(total>limit) { try { await reader.cancel(); } catch { /* size limit already requires denial */ } return null; }
       result+=decoder.decode(value,{stream:true});
     }
     result+=decoder.decode();
