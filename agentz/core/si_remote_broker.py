@@ -66,6 +66,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 class RemoteSIExecutionBroker:
     """Remote authorize → one-use redeem → local callback; fail closed at each boundary."""
+    remote_authority = True
 
     def __init__(
         self,
@@ -159,6 +160,8 @@ class RemoteSIExecutionBroker:
         request_digest: str | None = None,
         evidence: list[dict[str, Any]] | None = None,
     ):
+        if actor != self.actor:
+            raise SIProductionRuntimeUnavailable("execution actor differs from the locally proven AgentZ identity")
         started = _iso(datetime.now(timezone.utc))
         action_data: dict[str, Any] = {"operation": operation, "target": target, "mode": mode}
         if request_digest is not None:
@@ -178,6 +181,7 @@ class RemoteSIExecutionBroker:
             str(actor.get("subject", "unknown")), operation, target, action_digest,
             "denied", started, started, evidence=list(evidence or []),
         )
+        action_started = False
         try:
             now = datetime.now(timezone.utc)
             request_id = uuid.uuid4().hex
@@ -228,12 +232,15 @@ class RemoteSIExecutionBroker:
             if any(remote_decision.get(k) != v for k, v in expected.items()):
                 raise SIProductionRuntimeUnavailable("remote SI broker decision binding mismatch")
             expires = datetime.fromisoformat(str(remote_decision["expires_at"]).replace("Z", "+00:00"))
-            if expires <= datetime.now(timezone.utc):
-                raise SIProductionRuntimeUnavailable("remote SI broker decision expired before redemption")
+            evaluated_at = datetime.fromisoformat(str(remote_decision["evaluated_at"]).replace("Z", "+00:00"))
+            if expires <= datetime.now(timezone.utc) or expires > evaluated_at + timedelta(seconds=30):
+                raise SIProductionRuntimeUnavailable("remote SI broker decision expired or exceeded its 30-second validity window")
             receipt_id = str(remote_decision.get("receipt_id", ""))
             receipt_digest = str(remote_decision.get("receipt_digest", ""))
             dispatch_id = str(remote_decision.get("dispatch_id", ""))
-            if not receipt_id or not dispatch_id or len(receipt_digest) != 71 or not receipt_digest.startswith("sha256:"):
+            if (not receipt_id or not dispatch_id or len(receipt_digest) != 71
+                    or not receipt_digest.startswith("sha256:")
+                    or any(ch not in "0123456789abcdef" for ch in receipt_digest[7:])):
                 raise SIProductionRuntimeUnavailable("remote SI broker decision receipt binding is incomplete")
 
             consume_now = datetime.now(timezone.utc)
@@ -268,8 +275,9 @@ class RemoteSIExecutionBroker:
             if any(ack.get(k) != v for k, v in ack_expected.items()):
                 raise SIProductionRuntimeUnavailable("remote SI broker dispatch acknowledgement binding mismatch")
             ack_expiry = datetime.fromisoformat(str(ack["expires_at"]).replace("Z", "+00:00"))
-            if ack_expiry <= datetime.now(timezone.utc):
-                raise SIProductionRuntimeUnavailable("remote SI broker dispatch acknowledgement expired")
+            ack_consumed = datetime.fromisoformat(str(ack["consumed_at"]).replace("Z", "+00:00"))
+            if ack_expiry <= datetime.now(timezone.utc) or ack_expiry > ack_consumed + timedelta(seconds=10):
+                raise SIProductionRuntimeUnavailable("remote SI broker dispatch acknowledgement expired or exceeded its 10-second validity window")
 
             decision = AuthorizationDecision(
                 str(remote_decision["decision_id"]), task_id, True, (),
@@ -293,6 +301,7 @@ class RemoteSIExecutionBroker:
             result = None
             error_type = None
             try:
+                action_started = True
                 result = action()
                 local_receipt.result_digest = sha256_digest(result) if result is not None else None
                 return result, decision, local_receipt
@@ -309,6 +318,8 @@ class RemoteSIExecutionBroker:
         except SIProductionRuntimeUnavailable:
             raise
         except Exception as exc:
+            if action_started:
+                raise
             raise SIProductionRuntimeUnavailable("remote SI authorization or dispatch redemption failed closed") from exc
 
 
@@ -316,6 +327,14 @@ class RemoteSIProductionRuntime:
     def __init__(self, broker: RemoteSIExecutionBroker, actor: dict[str, str]):
         self.broker = broker
         self.actor = dict(actor)
+
+    def execute(self, envelope, *, operation, target, mode, action, estimated_cost_usd=0.0,
+                payment=False, approval_reference=None, request_digest=None, evidence=None):
+        return self.broker.execute(
+            envelope, operation=operation, target=target, mode=mode, actor=self.actor,
+            action=action, estimated_cost_usd=estimated_cost_usd, payment=payment,
+            approval_reference=approval_reference, request_digest=request_digest, evidence=evidence,
+        )
 
     def verify_plan_appraisal(self, *args, **kwargs) -> bool:
         # The independent broker owns the appraiser trust root and verifies the
