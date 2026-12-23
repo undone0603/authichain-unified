@@ -305,7 +305,14 @@ def test_write_ahead_audit_receipt_is_sealed_before_action(tmp_path):
         assert rows[0]["receipt_digest"].startswith("sha256:")
         return {"status": "ok"}
 
-    _, decision, final_receipt = call(broker_with_intent, task, action=action)
+    _, decision, final_receipt = broker_with_intent.execute(
+        task,
+        operation="read_parcels",
+        target="dataset:parcels:v1",
+        mode="read",
+        actor=task["executing_agent"],
+        action=action,
+    )
     rows = [json.loads(line) for line in (tmp_path / "write-ahead.jsonl").read_text().splitlines()]
     assert decision.allowed
     assert [row["status"] for row in rows] == ["dispatching", "executed"]
