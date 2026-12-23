@@ -40,6 +40,7 @@ EVIDENCE_CLASSES = {
     "local_test_result",
     "repository_ci_result",
     "merged_source_state",
+    "repository_source_state",
     "deployed_runtime_observation",
     "independent_reproduction",
     "external_acceptance",
