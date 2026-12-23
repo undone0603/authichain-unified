@@ -141,6 +141,11 @@ const validTarget = (s) => {
 
 export async function enqueue(env, args) {
   if (!env.AGENTZ_DB) throw Error("D1 not configured");
+  if (!env.SI_BROKER_SERVICE_TOKEN || !env.SI_BROKER_PUBLIC_KEY_ED25519_B64 ||
+      !env.AGENTZ_AGENT_PRIVATE_KEY_ED25519_PKCS8_B64 || !env.AGENTZ_AGENT_SUBJECT || !env.AGENTZ_AGENT_AUDIENCE) {
+    throw Error("authenticated SI broker scheduling is not configured");
+  }
+  brokerEndpoint(env, "/v1/authorize");
   const target = validTarget(args?.target);
   const ownerJws = args?.owner_envelope_jws;
   const delegationJws = args?.delegation_jws;
