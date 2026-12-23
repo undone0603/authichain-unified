@@ -22,6 +22,10 @@ export type AgentZSecretBindings = {
   SI_APPRAISAL_KEY_ID?: string;
   SI_APPRAISER_SUBJECT?: string;
   AGENTZ_KEY_DIR?: string;
+  SI_CYCLE_ENVELOPE_JSON?: string;
+  SI_TASK_ENVELOPES_JSON?: string;
+  SI_EVIDENCE_INVENTORY_JSON?: string;
+  SI_OBJECTIVE?: string;
 };
 
 export function containerEnvFromBindings(
@@ -51,6 +55,10 @@ export function containerEnvFromBindings(
     "SI_APPRAISAL_KEY_ID",
     "SI_APPRAISER_SUBJECT",
     "AGENTZ_KEY_DIR",
+    "SI_CYCLE_ENVELOPE_JSON",
+    "SI_TASK_ENVELOPES_JSON",
+    "SI_EVIDENCE_INVENTORY_JSON",
+    "SI_OBJECTIVE",
   ] as const) {
     const value = bindings[name];
     if (value) out[name] = value;
