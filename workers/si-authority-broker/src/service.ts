@@ -45,7 +45,7 @@ function paymentAction(op:string,payment:boolean):boolean {
 function readOnlyOperation(op:string):boolean {
   const name=op.toLowerCase();
   return /(?:^|[._-])(read|list|get|search|fetch|inspect|observe|snapshot|status|health|query|verify|analyze|analysis|score|preview|lookup|check|poll|discover|enumerate|count|compare|describe|show)$/.test(name)||
-    /^(read|list|get|search|fetch|inspect|observe|snapshot|status|health|query|verify|analyze|lookup|check|poll|discover|enumerate|count|compare|describe|show)_[a-z0-9_]+$/.test(name)||
+    /(?:^|[._-])(read|list|get|search|fetch|inspect|observe|snapshot|status|health|query|verify|analyze|lookup|check|poll|discover|enumerate|count|compare|describe|show|find)_[a-z0-9_]+$/.test(name)||
     /^find_[a-z0-9_]+$/.test(name);
 }
 function sideEffectOperation(op:string):boolean {
