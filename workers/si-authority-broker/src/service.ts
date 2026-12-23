@@ -40,6 +40,11 @@ function schema(task:Record<string,unknown>):void {
 function paymentAction(op:string,payment:boolean):boolean {
   return payment||["payment","charge","transfer","purchase","refund"].some(x=>op.toLowerCase().includes(x));
 }
+function sideEffectOperation(op:string):boolean {
+  return ["create","update","delete","write","execute","send","post","publish","dispatch","purchase",
+    "payment","transfer","redeem","settle","submit","issue","revoke","credential","notary","approve",
+    "authorize","launch","mutate"].some(token=>op.toLowerCase().includes(token));
+}
 export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:AuthorityStore,now=Date.now()):
   Promise<{decision:BrokerDecision;signature:string;keyId:string}> {
   if(!isObject(raw)||new TextEncoder().encode(canonicalJson(raw)).length>65536)
@@ -96,9 +101,14 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     (!digest(permitted[0].request_digest)||permitted[0].request_digest!==a.request_digest))
     throw new BrokerDenied("action request digest differs from owner-permitted action");
   const high=mode==="write"||mode==="execute",payment=paymentAction(operation,req.payment===true);
-  if(typeof req.estimated_cost_usd!=="number"||!Number.isFinite(req.estimated_cost_usd)||
-    req.estimated_cost_usd<0||req.estimated_cost_usd>Number(task.spend_limit_usd))
+  if(typeof req.payment!=="boolean"||typeof req.estimated_cost_usd!=="number"||
+    !Number.isFinite(req.estimated_cost_usd)||req.estimated_cost_usd<0||
+    req.estimated_cost_usd>Number(task.spend_limit_usd))
     throw new BrokerDenied("requested spend exceeds owner-signed limit");
+  if(req.estimated_cost_usd!==0||req.payment===true||task.payment_authorized===true||Number(task.spend_limit_usd)!==0)
+    throw new BrokerDenied("global zero-spend policy: paid or budgeted execution is not delegated");
+  if((mode==="read"||mode==="analyze")&&sideEffectOperation(operation))
+    throw new BrokerDenied("side-effect operation cannot be labeled read/analyze");
   if(payment&&(task.payment_authorized!==true||req.estimated_cost_usd<=0)) throw new BrokerDenied("payment is not explicitly authorized");
   if(mode==="orchestrate"&&(!isObject(task.delegation)||task.delegation.orchestration_allowed!==true||
     operation!=="agentz.launch_governor.orchestrate"||target!=="launch_governor"||
