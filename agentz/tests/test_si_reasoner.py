@@ -212,10 +212,25 @@ def test_execution_adapter_dispatches_only_through_shared_broker(tmp_path):
     assert receipt.evidence[-1]["authority"] == "none"
 
 
+def test_indeterminate_plan_cannot_execute(tmp_path):
+    payload = plan_payload()
+    payload["claims"][0]["evidence_refs"] = []
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    assert plan.gate_status == "INDETERMINATE"
+    broker, identity, task = make_broker(tmp_path)
+    with pytest.raises(ReasoningPlanError, match="INDETERMINATE plans cannot execute"):
+        SIExecutionAdapter(broker, identity).execute_step(
+            plan, "step.fetch.001", task, lambda: pytest.fail("must not dispatch")
+        )
+
+
 def test_hold_plan_cannot_execute(tmp_path):
     plan = SIReasoner(lambda prompt: "not json").plan("Review data")
     broker, identity, task = make_broker(tmp_path)
-    with pytest.raises(ReasoningPlanError, match="HOLD plan"):
+    with pytest.raises(ReasoningPlanError, match="HOLD/INDETERMINATE plans cannot execute"):
         SIExecutionAdapter(broker, identity).execute_step(
             plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
         )
