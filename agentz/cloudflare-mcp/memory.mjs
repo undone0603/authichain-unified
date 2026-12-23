@@ -56,6 +56,14 @@ async function verifyBrokerJws(token, publicKeyB64) {
   if (!valid) throw Error("broker JWS signature invalid");
   return JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
 }
+function brokerEndpoint(env, route) {
+  let base;
+  try { base = new URL(env.SI_BROKER_URL); } catch { throw Error("SI broker URL is invalid"); }
+  if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash || base.pathname !== "/") {
+    throw Error("SI broker URL must be a clean HTTPS origin");
+  }
+  return base.origin + route;
+}
 async function brokerAuthorize(env, row, httpFetch = fetch) {
   if (!env.SI_BROKER_URL || !env.SI_BROKER_SERVICE_TOKEN ||
       !env.SI_BROKER_PUBLIC_KEY_ED25519_B64 || !env.AGENTZ_AGENT_SUBJECT ||
@@ -74,8 +82,8 @@ async function brokerAuthorize(env, row, httpFetch = fetch) {
     plan_digest: PLAN_DIGEST, dependency_step_ids: [], iat: now, exp: now + 300,
     jti: requestJti,
   });
-  const response = await httpFetch(env.SI_BROKER_URL.replace(/\/$/, "") + "/v1/authorize", {
-    method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
+  const response = await httpFetch(brokerEndpoint(env, "/v1/authorize"), {
+    method: "POST", redirect: "error", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
       "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ owner_envelope_jws: row.owner_envelope_jws,
       delegation_jws: row.delegation_jws, agent_attestation_jws: row.agent_attestation_jws,
@@ -100,7 +108,7 @@ async function brokerAuthorize(env, row, httpFetch = fetch) {
   return { grantJws: result.grant_jws, grant, requestDigest, actionDigest, payload };
 }
 async function brokerComplete(env, authorization, status, resultDigest, httpFetch = fetch) {
-  const response = await httpFetch(env.SI_BROKER_URL.replace(/\/$/, "") + "/v1/complete", {
+  const response = await httpFetch(brokerEndpoint(env, "/v1/complete"), {
     method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
       "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ grant_jws: authorization.grantJws, status,
