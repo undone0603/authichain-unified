@@ -16,6 +16,7 @@ from agentz.core.si_reasoner import (
     ReasoningPlanError,
     SIExecutionAdapter,
     SIReasoner,
+    validate_plan_document,
 )
 
 
@@ -511,3 +512,34 @@ def test_evidence_freshness_and_independence_require_appraisal():
     reasons = " ".join(result.gate_reasons)
     assert "stale evidence" in reasons
     assert "independent source appraisal" in reasons
+
+
+def test_plan_digest_binds_referenced_evidence_metadata():
+    payload = plan_payload()
+    evidence = evidence_record()
+    first = SIReasoner(lambda _prompt: json.dumps(payload)).plan(
+        payload["objective"], evidence=[evidence],
+    )
+    changed_evidence = dict(evidence)
+    changed_evidence["sha256"] = "sha256:" + "c" * 64
+    second = SIReasoner(lambda _prompt: json.dumps(payload)).plan(
+        payload["objective"], evidence=[changed_evidence],
+    )
+    assert first.evidence_inventory_digest != second.evidence_inventory_digest
+    assert first.plan_digest != second.plan_digest
+    with pytest.raises(ReasoningPlanError, match="serialized SI plan digest mismatch"):
+        validate_plan_document(
+            {
+                "plan_digest": first.plan_digest,
+                "evidence_inventory_digest": first.evidence_inventory_digest,
+                "objective": first.objective,
+                "assumptions": list(first.assumptions),
+                "unknowns": list(first.unknowns),
+                "steps": list(first.steps),
+                "claims": list(first.claims),
+                "gate_status": first.gate_status,
+                "gate_reasons": list(first.gate_reasons),
+                "authority": "none",
+            },
+            evidence=[changed_evidence],
+        )
