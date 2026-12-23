@@ -346,7 +346,7 @@ class SIExecutionAdapter:
         actor: dict[str, Any],
         *,
         dependency_verifier: Callable[[str, list[dict[str, Any]]], bool] | None = None,
-        appraisal_verifier: Callable[[ReasoningPlan, dict[str, Any], list[dict[str, Any]]], bool] | None = None,
+        appraisal_verifier: Callable[[ReasoningPlan, dict[str, Any], dict[str, Any], list[dict[str, Any]], str], bool] | None = None,
     ):
         self.broker = broker
         self.actor = dict(actor)
@@ -368,16 +368,44 @@ class SIExecutionAdapter:
         completed_step_receipts: list[dict[str, Any]] | None = None,
         appraisal_evidence: list[dict[str, Any]] | None = None,
     ):
-        if plan.gate_status == "HOLD":
-            raise ReasoningPlanError("HOLD plan cannot be executed")
+        if plan.gate_status != "READY_FOR_AUTHICHAIN_APPRAISAL":
+            raise ReasoningPlanError("only an evidence-ready SI plan may reach appraisal/authorization")
         expected_digest = "sha256:" + hashlib.sha256(_canonical(_plan_payload(plan))).hexdigest()
         if plan.plan_digest != expected_digest:
             raise ReasoningPlanError("reasoning plan digest mismatch; plan was modified")
+        if envelope.get("reasoning_plan_digest") != plan.plan_digest:
+            raise ReasoningPlanError("owner envelope is not bound to this exact reasoning plan")
         steps = [step for step in plan.steps if step["step_id"] == step_id]
         if len(steps) != 1:
             raise ReasoningPlanError("step is missing or ambiguous")
         step = steps[0]
-        appraisal_records = list(appraisal_evidence or [])
+        if request_payload is None:
+            raise ReasoningPlanError("every SI step requires a canonical request payload")
+        try:
+            canonical_payload = json.loads(_canonical(request_payload))
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise ReasoningPlanError("request payload is not canonical JSON data") from exc
+        computed_request_digest = sha256_digest(canonical_payload)
+        if request_digest is not None and request_digest != computed_request_digest:
+            raise ReasoningPlanError("provided request digest does not match canonical request payload")
+        request_digest = computed_request_digest
+
+        permitted = [
+            item
+            for item in envelope.get("permitted_actions", [])
+            if item.get("operation") == step["operation"]
+            and item.get("target") == step["target"]
+            and item.get("mode") == step["mode"]
+            and item.get("request_digest") == request_digest
+        ]
+        if len(permitted) != 1:
+            raise ReasoningPlanError(
+                "owner-issued envelope does not authorize the exact step and canonical request digest"
+            )
+        guard = envelope.get("replay_guard", {})
+        if guard.get("request_digest") != request_digest:
+            raise ReasoningPlanError("owner replay guard is not bound to the canonical request digest")
+
         payment_action = any(
             token in step["operation"].lower()
             for token in ("payment", "charge", "transfer", "purchase", "refund")
@@ -387,19 +415,23 @@ class SIExecutionAdapter:
             or step["risk_level"] in {"high", "critical"}
             or payment_action
         )
+        appraisal_records = list(appraisal_evidence or [])
         if requires_appraisal:
             if self.appraisal_verifier is None:
                 raise ReasoningPlanError(
                     "consequential step lacks an authoritative AuthiChain appraisal verifier"
                 )
             try:
-                appraised = self.appraisal_verifier(plan, step, appraisal_records) is True
+                appraised = self.appraisal_verifier(
+                    plan, step, envelope, appraisal_records, request_digest
+                ) is True
             except Exception:
                 appraised = False
             if not appraised:
                 raise ReasoningPlanError(
                     "consequential step lacks a valid independent AuthiChain appraisal"
                 )
+
         receipts = completed_step_receipts or []
         missing_dependencies = []
         for dependency in step["depends_on"]:
@@ -417,56 +449,42 @@ class SIExecutionAdapter:
                 "step dependencies lack independently verified completion receipts: "
                 + ", ".join(sorted(missing_dependencies))
             )
-        permitted = [
-            item
-            for item in envelope.get("permitted_actions", [])
-            if item.get("operation") == step["operation"]
-            and item.get("target") == step["target"]
-            and item.get("mode") == step["mode"]
-        ]
-        if len(permitted) != 1:
-            raise ReasoningPlanError(
-                "owner-issued task envelope does not authorize this exact proposed step"
-            )
-        requires_request_digest = (
-            step["mode"] in {"write", "execute"} or payment_action
-        )
-        dispatch_action = action
-        if requires_request_digest:
-            if request_payload is None:
-                raise ReasoningPlanError(
-                    "consequential step requires a canonical request payload"
-                )
-            try:
-                canonical_payload = json.loads(_canonical(request_payload))
-            except (TypeError, ValueError, json.JSONDecodeError) as exc:
-                raise ReasoningPlanError("request payload is not canonical JSON data") from exc
-            computed_request_digest = sha256_digest(canonical_payload)
-            if request_digest is not None and request_digest != computed_request_digest:
-                raise ReasoningPlanError("provided request digest does not match canonical request payload")
-            request_digest = computed_request_digest
-            dispatch_action = lambda: action(canonical_payload)
 
-        receipt_evidence = list(evidence or [])
-        receipt_evidence.append(
-            {
-                "kind": "si_reasoning_plan",
-                "plan_digest": plan.plan_digest,
-                "step_id": step_id,
-                "authority": "none",
-            }
+        dispatch_action = (
+            (lambda: action(canonical_payload))
+            if step["mode"] in {"write", "execute"} or payment_action
+            else action
         )
+        receipt_evidence = list(evidence or [])
+        receipt_evidence.append({
+            "kind": "si_reasoning_plan",
+            "plan_digest": plan.plan_digest,
+            "step_id": step_id,
+            "evidence_refs": list(step["evidence_refs"]),
+            "authority": "none",
+        })
+
+        def recorded_action():
+            result = dispatch_action()
+            if isinstance(result, dict):
+                receipt_evidence.append({
+                    "kind": "si_action_result",
+                    "status": result.get("status", "unknown"),
+                })
+            return result
+
         return self.broker.execute(
             envelope,
             operation=step["operation"],
             target=step["target"],
             mode=step["mode"],
             actor=self.actor,
-            action=dispatch_action,
+            action=recorded_action,
             estimated_cost_usd=estimated_cost_usd,
             approval_reference=approval_reference,
             request_digest=request_digest,
             evidence=receipt_evidence,
         )
+
 
 
