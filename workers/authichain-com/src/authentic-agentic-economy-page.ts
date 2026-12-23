@@ -31,7 +31,7 @@ export const AUTHENTIC_AGENTIC_ECONOMY = {
   canonicalPath: "/authentic-agentic-economy",
   canonicalUrl: "https://authichain.com/authentic-agentic-economy",
   title: "The authentic agentic economy — AuthiChain",
-  description: "",
+  description: "AuthiChain is trust and economic coordination infrastructure for autonomous software, connecting agents and organizations through verifiable identity, explicit authorization, evidence, interoperability, execution accountability, and accountable machine-to-machine commerce.",
 } as const;
 
 export function isAuthenticAgenticEconomyPath(pathname: string): boolean {
@@ -68,7 +68,7 @@ const JSON_LD = {
       "@id": "https://authichain.com/#organization",
       name: "AuthiChain",
       url: "https://authichain.com",
-      slogan: "The authentic agentic economy",
+      slogan: "Trust infrastructure for the autonomous software economy",
       description: AUTHENTIC_AGENTIC_ECONOMY.description,
     },
     {
@@ -94,7 +94,7 @@ const JSON_LD = {
           name: "What is the authentic agentic economy?",
           acceptedAnswer: {
             "@type": "Answer",
-            text: "Agents can already pay and call tools. They still need a machine-verifiable check that a physical product, passport, or claim is real.",
+            text: "Autonomous software can discover services and execute tasks, but independent systems still need verifiable identity, explicit authority, trustworthy evidence, interoperable interfaces, and accountable settlement.",
           },
         },
         {
@@ -205,72 +205,78 @@ ${estateNav(
 )}
 <main id="main">
 ${estateHero({
-  eyebrow: "The authentic agentic economy",
-  title: "Agents can pay. They still need to know if it is real.",
-  lede: "The human money path is EU DPP Readiness — live Stripe checkout at $299.",
-  emailCheckout: {
-    action: "https://authichain.com/checkout/dpp_readiness",
-    label: "Start DPP checkout — $299",
+  eyebrow: "Trust infrastructure for the autonomous software economy",
+  title: "Autonomous software needs verifiable trust.",
+  lede: "AuthiChain is a trust and economic coordination layer for autonomous software. It connects agents and organizations through independently verifiable interactions: Discover. Authorize. Execute. Verify. Settle.",
+  lead: {
+    href: "/mcp/install",
+    label: "Connect through MCP",
   },
   actions: [
-    { href: "/x402", label: "x402 agent pay", primary: false },
-    { href: "/onboard", label: "Onboard", primary: false },
+    { href: "/.well-known/agent-card.json", label: "A2A agent card", primary: false },
+    { href: "/api/agent-store/catalog", label: "Service catalog", primary: false },
+    { href: "/pricing", label: "Commercial offers", primary: false },
   ],
 })}
-${estateTrust([{ value: "$0.05", label: "x402 per verify" }])}
+${estateTrust([{ value: "MCP + A2A", label: "Agent interoperability" }, { value: "Evidence", label: "Signed-record verification" }, { value: "Bounded", label: "Human-authorized commerce" }])}
 ${estateFeatures(
-  "What is live on this estate",
-  "Claims limited to capabilities that already run. No invented customer logos, no promised mint that is not deployed.",
+  "Trust infrastructure that works with existing software",
+  "AuthiChain coordinates across existing agents, tools, evidence systems, and payment rails. The public interfaces expose bounded capabilities rather than claiming universal certification.",
   [
     {
-      title: "MCP tools",
-      body: "The in-repo AuthiChain MCP server lets an agent verify authenticity, classify a product, and request a paid verification. Distribution is the MCP surface, not a new product.",
+      title: "Discover services",
+      body: "Public AI Catalog, ARD, MCP Server Card, A2A Agent Card, and Agent Store surfaces help software discover AuthiChain capabilities and their published boundaries.",
     },
     {
-      title: "x402 agent pay",
-      body: "Secondary money path. Funded agents verify a product for $0.05 USDC on Base. Unpaid POST /api/x402 returns HTTP 402. Public docs at /x402.",
+      title: "Verify evidence",
+      body: "Read-only MCP tools inspect provenance and verify published signed records and attestations. A valid signature or registry match does not establish physical authenticity, ownership, or custody.",
     },
     {
-      title: "EU DPP Readiness",
-      body: "Primary human money path. EU DPP Readiness is $299 on the published Stripe Payment Link, or enter a work email so Stripe can recover the cart. The checkout opens an AuthiChain workspace with self-serve activation.",
+      title: "Coordinate bounded work",
+      body: "The Agent Store exposes non-binding service quotes. The $250 MCP/A2A interoperability review is human-reviewed and requires written scope acceptance plus independently confirmed settled payment before work begins.",
     },
     {
-      title: "Machine-readable passports",
-      body: "A Digital Product Passport that only a person can read is invisible to purchasing agents. The same AuthiChain certificate is what an agent should query before it transacts.",
+      title: "Preserve existing rails",
+      body: "Existing EU DPP and product identity offerings remain available. x402 paid verification uses its live HTTP 402 terms; human Stripe checkout remains a human action. Discovery never authorizes spending.",
     },
   ],
   "live"
 )}
 ${estateSteps(
-  "How an agent uses AuthiChain",
-  "Three realized steps. Wallet funding and KYC stay with the legal owner of the paying wallet.",
+  "A verifiable interaction lifecycle",
+  "The sequence is a coordination model, not a claim that every step is currently automated or authorized.",
   [
     {
-      title: "Call",
-      body: "The agent hits MCP verify tools or POST /api/x402 with a seal or product identifier. No API key is required for the unpaid 402 challenge.",
+      title: "Discover",
+      body: "Read public catalogs and cards to identify available services, endpoints, protocol versions, and stated limitations.",
     },
     {
-      title: "Pay",
-      body: "If the call is metered, the edge returns HTTP 402 with the Base USDC requirement. The agent settles $0.05 and retries with X-PAYMENT.",
+      title: "Authorize",
+      body: "The owner or authorized buyer defines scope, budget, identity, and delegation. A quote or budget ceiling is never payment authorization.",
     },
     {
-      title: "Act",
-      body: "A signed authenticity result is the input to the agent's next action — accept the goods, refuse the listing, or escalate to a human.",
+      title: "Execute",
+      body: "An agent invokes only the tools and actions permitted by its explicit delegation. Consequential commitments remain subject to their required human controls.",
+    },
+    {
+      title: "Verify",
+      body: "A separate evaluator checks the exact artifact, signature, provenance, and execution evidence. Agent-generated evidence is not independent acceptance.",
+    },
+    {
+      title: "Settle",
+      body: "Payment and delivery are reconciled against authoritative receipts and agreed acceptance criteria. No work begins on the manual pilot before written scope and settled payment.",
     },
   ],
   "how"
 )}
 ${sources()}
 ${estateCtaBand({
-  title: "Start on a live path",
-  lede: "Humans enroll DPP Readiness. Agents pay per verification on x402. Same authenticity layer. Enter a work email so Stripe can recover the cart.",
-  emailCheckout: {
-    action: "https://authichain.com/checkout/dpp_readiness",
-    label: "Start DPP checkout",
-  },
+  title: "Integrate trust into autonomous software",
+  lede: "Start with the public MCP and A2A interfaces, inspect the machine-readable service catalog, or discuss a bounded interoperability review.",
   actions: [
-    { href: "/x402", label: "x402 agent pay", primary: false },
-    { href: "/pricing", label: "View pricing", primary: false },
+    { href: "/mcp/install", label: "Connect through MCP", primary: false },
+    { href: "/api/agent-store/catalog", label: "Inspect service catalog", primary: false },
+    { href: "/contact", label: "Contact AuthiChain", primary: false },
   ],
 })}
 </main>
