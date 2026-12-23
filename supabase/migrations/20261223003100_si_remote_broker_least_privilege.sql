@@ -42,13 +42,13 @@ CREATE OR REPLACE FUNCTION public.si_broker_receipt_seal()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, extensions
 AS $$
-DECLARE previous_digest text; payload jsonb;
+DECLARE previous_digest text; previous_created_at timestamptz; payload jsonb;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('authichain.si_broker_receipts'));
-  SELECT receipt_digest INTO previous_digest
+  SELECT receipt_digest, created_at INTO previous_digest, previous_created_at
     FROM public.si_broker_receipts ORDER BY created_at DESC, id DESC LIMIT 1;
   NEW.prev_receipt_digest := COALESCE(previous_digest, repeat('0', 64));
-  NEW.created_at := clock_timestamp();
+  NEW.created_at := GREATEST(clock_timestamp(), COALESCE(previous_created_at + interval '1 microsecond', clock_timestamp()));
   payload := to_jsonb(NEW) - 'prev_receipt_digest' - 'receipt_digest';
   NEW.receipt_digest := encode(extensions.digest(
     convert_to(NEW.prev_receipt_digest || ':' || payload::text, 'UTF8'), 'sha256'
