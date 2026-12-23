@@ -17,29 +17,29 @@ This is an additive SI reasoning and broker-integration slice. Legacy runner and
 
 ## Implemented in this branch
 
-- `agentz/core/si_reasoner.py`: strict schema parsing, unique step IDs, dependency graph cycle checks, evidence inventory structure checks, rejection of invented evidence references, per-step evidence-type/minimum-source/freshness checks, independent-source HOLD/INDETERMINATE handling, explicit assumptions/unknowns, and a non-authorizing plan digest.
+- `agentz/core/si_reasoner.py`: strict schema parsing, unique step IDs, dependency graph cycle checks, evidence inventory structure checks, rejection of invented evidence references, per-step evidence-type/minimum-source/freshness checks, independent-source HOLD/INDETERMINATE handling, explicit assumptions/unknowns, and a plan digest that includes the exact metadata of all referenced evidence records.
 - `agentz/schemas/si-reasoning-plan.v1.schema.json`: additional-properties-deny schema. There are no fields for model-granted authorization or model-declared verification.
-- `SIExecutionAdapter`: recomputes the plan digest before dispatch; only dispatches an exact plan step when the supplied SI task envelope permits the exact operation, target, and mode; delegates execution to the shared broker. Dependency steps require an injected authoritative receipt verifier. High/critical or write/execute steps additionally require an injected independent AuthiChain appraisal verifier. Missing verifier means HOLD.
+- `SIExecutionAdapter`: recomputes the evidence-bound plan digest before dispatch; requires an evidence-ready plan, exact step/operation/target/mode/risk, exact evidence references, owner envelope, canonical request digest, and replay guard. Dependency steps require a read-back verifier against the hash-chained receipt table. High/critical or write/execute/payment steps require a separate appraisal signature bound to plan digest, request digest, and evidence references. Missing verifier means HOLD.
 - Shared kernel hardening: multi-link delegation is denied unless redelegation is explicitly authorized; consequential write/execute/payment actions require one exact permitted action whose request digest matches both the owner-permitted action and the single-use replay guard. The SI adapter canonicalizes the request payload, computes its digest, and passes that canonical payload to the trusted action handler.
 - `ArchitectAgent.generate_si_plan()`: exposes the SI plan path using the existing AgentZ model wrapper, but in strict local-only mode.
 - `LimitProofLLM(local_only=True)`: permits only LM Studio/Ollama loopback endpoints. It excludes Groq, Gemini, Cerebras, OpenRouter, DeepSeek, OpenAI, and Anthropic. A missing local model or timeout returns HOLD; it does not fall back to a paid provider or a deterministic execution plan.
-- Tests cover invented evidence IDs, malformed provenance, missing claims, evidence counts/freshness/independence, dependency cycles, model failure, plan mutation/digest mismatch, exact-envelope mismatch, dependency receipt verification, consequential-action appraisal, request-digest mismatch, canonical payload binding, redelegation denial, and local-only provider selection/host restrictions.
+- Tests cover invented evidence IDs, malformed provenance, missing claims, evidence counts/freshness/independence, evidence-class substitution, evidence-bound plan digests, dependency cycles, model failure, plan mutation/digest mismatch, exact-envelope mismatch, dependency receipt verification, consequential-action appraisal, request-digest mismatch, canonical payload binding, redelegation denial, Governor plan-to-workflow mapping, and local-only provider selection/host restrictions.
 
 ## Legacy execution containment
 
-- `agentz/core/runner.py::execute` returns `blocked` for every non-dry-run invocation before credential checks, context fetchers, handler imports, or handler execution. This is the common choke point for the direct workflow API, Architect plan dispatch, and Governor child-workflow dispatch.
-- `LaunchGovernor.run_cycle` wraps the full live cycle in `ExecutionBroker` and requires a separately signed cycle envelope plus separately signed child workflow envelopes. Direct calls without these envelopes return HOLD.
+- `agentz/core/runner.py::execute` is now the common choke point. Live dispatch requires a validated evidence-ready SI plan, an exact step ID, a reviewed action class, a signed owner envelope, a separate appraisal when required, and the production broker runtime. It routes through `SIExecutionAdapter`; missing inputs return HOLD before context fetchers, handler imports, or handler execution.
+- `LaunchGovernor` uses SIReasoner as its sole action planner; specialist findings are context, not independent action sources, and the legacy LLM plan no longer creates executable candidates. Dry-run can generate a local-only plan. Live cycles require a precomputed plan, exact plan/evidence binding, a signed cycle envelope, and separately signed child-step envelopes. The full live cycle is brokered; child steps use `SIExecutionAdapter` and dependency receipts are read back from the hash-chained receipt table.
 - `ArchitectAgent.execute_plan` and `ArchitectAgent.run_cycle` inherit these protections through the runner and Governor respectively.
 - `agentz/scripts/run_all_workflows.py` no longer imports handler files and calls `module.run(ctx)` directly; it enumerates the canonical workflow registry and calls `runner.execute()`.
 - `agentz.workflows.runner` no longer imports or invokes handlers directly; registered dry-runs and live requests are routed through `agentz.core.runner.execute()`, and unregistered handlers are refused in every mode.
 - `ExecutionContext.step(action=...)` and `ExecutionContext.gated_step(...)` reject live side effects unless the internal broker capability is present. Internal runner and Governor cores also refuse direct live calls without that capability.
-- Live workflow dispatch additionally requires a reviewed `si_action_class`; every existing workflow defaults to `unclassified` and therefore remains HOLD. The existing deny-only root-owned containment policy remains an additional veto.
-- `agentz/tests/test_si_legacy_dispatch.py` asserts runner pre-dispatch blocking without authority, direct Governor HOLD without an envelope, internal core token enforcement, unclassified workflow HOLD, bulk-runner routing, and direct context-action denial.
+- Every workflow defaults to `si_action_class="unclassified"`. The local planner receives only reviewed action contracts; live execution requires a matching classification (`read_only`, `mutation`, `external`, or `payment`). The existing deny-only root-owned containment policy remains an additional veto.
+- Regression tests assert runner pre-dispatch HOLD without authority, direct Governor HOLD without a signed plan/envelope, internal core token enforcement, unclassified workflow HOLD, bulk-runner routing, direct context-action denial, and Governor action derivation only from evidence-ready SI plan steps.
 
 ## Gate semantics
 
 - `HOLD`: invalid plan/schema, invalid provenance structure, invented evidence reference, or missing authority needed for a requested dispatch.
-- `INDETERMINATE`: valid plan but claims lack evidence references. This is not a pass.
+- `INDETERMINATE`: insufficient source count, stale evidence, unsupported claims, or independent-source requirements awaiting appraisal. This is not a pass.
 - `READY_FOR_AUTHICHAIN_APPRAISAL`: references are present and structurally valid; this only queues claims for independent appraisal. It is not VERIFIED and is not permission to execute.
 - `VERIFIED`: deliberately not emitted by SIReasoner. Only the authoritative AuthiChain appraisal service may issue it under its own verifier and policy.
 - Execution authorization is a separate decision from evidence appraisal. A plan never creates permitted actions, approvals, delegation, or spend authority.
@@ -50,7 +50,7 @@ This is an additive SI reasoning and broker-integration slice. Legacy runner and
 2. The production runtime now verifies a pinned owner signature, published AgentZ key possession, owner-signed delegation scope, append-only revocation state, scoped owner approval, and an independently pinned appraisal signature. Its required keys and service-role DB binding are not configured in the current AgentZ Worker, so no live authorization is possible.
 3. AuthiChain's independent appraisal service and authoritative evidence store are not connected by this PR. The evidence inventory validator checks field shape, evidence class/type, timestamp format, and digest syntax; it does not fetch artifacts, recompute their hashes, validate signatures, or prove truth.
 4. Legacy live dispatch now submits owner-issued envelopes to `ExecutionBroker` in source. It remains HOLD until the runtime configuration, migration, appraiser authority, root-owned containment policy, and workflow action classifications are available. Dry-run remains available. Additional direct handler entry points still require inventory and independent review before system-wide conformance.
-5. No local model availability or successful model inference is claimed. The reasoning-model backlog remains blocked until a local model is installed and its health/dry-run are independently observed.
+5. No local model availability or successful model inference is claimed. The planner is an orchestration layer over an existing local LLM, not a newly trained foundation model. The model backlog remains blocked until a local model is installed and its health/dry-run are independently observed.
 6. No tests or CI are claimed as passing until they execute on the exact PR head.
 
 ## Reproduction
@@ -61,7 +61,7 @@ From the repository root:
 python -m pytest -q agentz/tests/test_si_reasoner.py agentz/tests/test_si_kernel.py agentz/tests/test_llm_local_url.py agentz/tests/test_si_cli.py
 ```
 
-Use the new planner path through `python -m agentz.cli si-plan "objective" --context-file context.json --evidence-file evidence.json`, or call `ArchitectAgent.generate_si_plan(objective, context=..., evidence=...)` directly. It makes no tool calls and does not execute the resulting plan. Exit codes are 0 for READY_FOR_AUTHICHAIN_APPRAISAL, 3 for INDETERMINATE, and 2 for HOLD.
+The Governor's old LLMPlan is no longer an action source; only SIReasoner plan steps that map to reviewed registry contracts become candidates. The `/si/plan` API route exposes the same local-only non-authorizing planner. Use the new planner path through `python -m agentz.cli si-plan "objective" --context-file context.json --evidence-file evidence.json`, or call `ArchitectAgent.generate_si_plan(objective, context=..., evidence=...)` directly. It makes no tool calls and does not execute the resulting plan. Exit codes are 0 for READY_FOR_AUTHICHAIN_APPRAISAL, 3 for INDETERMINATE, and 2 for HOLD.
 
 For an authorized step, construct `SIExecutionAdapter` with the shared `ExecutionBroker` and actor identity, then call `execute_step` with the owner-issued task envelope. Production deployment must inject authoritative verifiers and durable stores first.
 
@@ -107,3 +107,8 @@ The runtime will not authorize consequential actions until all of the following 
 6. Exact-head tests pass and an independent reviewer verifies the database replay and receipt behavior.
 
 No key values were added to the repository, no secrets were configured, no migration was applied, and no deployment or live workflow was run. The dedicated Cloudflare `authichain-si` D1 database was inspected read-only and is not currently the authority store used by this runtime; the runtime uses the existing Supabase receipt chain plus the new Supabase authority tables.
+
+
+## Novelty and prior art
+
+Do not claim "world's first" or overall superiority. The targeted literature audit in [SI_NOVELTY_AUDIT.md](../research/SI_NOVELTY_AUDIT.md) identifies FAVA (formal evidence-backed authorization/SMT), AGATE (provenance-aware runtime enforcement across multiple harnesses), Praxa (evidence-bound execution with external read-back/reconciliation), and Agents-TAI (lifecycle evidence fusion) as close prior art. AuthiChain's proposed differentiator is the explicit separation of evidence classes and lifecycle states, but this needs a controlled comparative benchmark and independent reproduction.
