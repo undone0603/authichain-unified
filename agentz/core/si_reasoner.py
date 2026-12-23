@@ -382,6 +382,7 @@ class SIExecutionAdapter:
             raise ReasoningPlanError("reasoning plan digest mismatch; plan was modified")
         standing_read_scope = (
             envelope.get("metadata", {}).get("standing_plan_scope") is True
+            and envelope.get("metadata", {}).get("risk_level") == "low"
         )
         if envelope.get("reasoning_plan_digest") != plan.plan_digest and not (
             standing_read_scope
