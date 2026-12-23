@@ -71,13 +71,21 @@ async function exchange({ fetchImpl, outDir, sequence, name, url, method, header
   await mkdir(folder, { recursive: true });
   await writeFile(resolve(folder, "request.bin"), requestBytes);
   await writeFile(resolve(folder, "response.bin"), responseBytes);
+  let requestJson = null, responseJson = null;
+  try { if (requestBytes.length) requestJson = JSON.parse(requestBytes.toString("utf8")); } catch {}
+  try { if (responseBytes.length) responseJson = JSON.parse(responseBytes.toString("utf8")); } catch {}
   const metadata = {
     sequence, name, request: {
       method, url, headers: redactHeaders(new Headers(headers)),
+      requestId: requestJson?.id ?? null,
+      jsonRpcMethod: requestJson?.method ?? null,
       bodyBytes: requestBytes.length, bodySha256: sha256(requestBytes),
     },
     response: {
-      status, headers: responseHeaders, bodyBytes: responseBytes.length,
+      status, headers: responseHeaders,
+      jsonRpcId: responseJson?.id ?? null,
+      jsonRpcError: responseJson?.error ?? null,
+      bodyBytes: responseBytes.length,
       bodySha256: sha256(responseBytes),
     },
     requestedAtUtc: requestedAt, receivedAtUtc: receivedAt, durationMs, fetchError,
