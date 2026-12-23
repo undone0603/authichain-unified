@@ -175,6 +175,10 @@ def _score_customer(ctx: Optional[dict]) -> DimensionScore:
         dim.evidence = "no context — using baseline"
         return dim
 
+    if ctx.get("business_metrics_status") != "observed" or ctx.get("active_pilots") is None:
+        dim.score = 50.0
+        dim.evidence = "indeterminate: active pilot evidence unavailable; using neutral baseline"
+        return dim
     subs: dict[str, float] = {}
     active_pilots = ctx.get("active_pilots", 0)
     subs["pilot_count"] = min(100.0, active_pilots / 3.0 * 100.0)
@@ -198,6 +202,10 @@ def _score_revenue(ctx: Optional[dict]) -> DimensionScore:
         dim.evidence = "no context — using baseline"
         return dim
 
+    if ctx.get("business_metrics_status") != "observed" or ctx.get("paying_customers") is None:
+        dim.score = 50.0
+        dim.evidence = "indeterminate: paying-customer evidence unavailable; using neutral baseline"
+        return dim
     subs: dict[str, float] = {}
     paying = ctx.get("paying_customers", 0)
     subs["paying_customers"] = min(100.0, paying / 3.0 * 100.0)
@@ -221,6 +229,10 @@ def _score_acquisition(ctx: Optional[dict]) -> DimensionScore:
         dim.evidence = "no context — using baseline"
         return dim
 
+    if ctx.get("business_metrics_status") != "observed" or ctx.get("qualified_prospects") is None:
+        dim.score = 50.0
+        dim.evidence = "indeterminate: qualified-prospect evidence unavailable; using neutral baseline"
+        return dim
     subs: dict[str, float] = {}
     prospects = ctx.get("qualified_prospects", 0)
     subs["prospect_pipeline"] = min(100.0, prospects / 50.0 * 100.0)
