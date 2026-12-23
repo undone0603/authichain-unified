@@ -50,8 +50,7 @@ The bounded public GitHub probe uses the fixed plan digest
 
 ## Authenticated scheduling
 
-The MCP enqueue tool requires three compact JWS values: owner task grant,
-standing delegation, and owner-signed AgentZ attestation. It decodes claims only
+The MCP enqueue tool requires broker HTTPS configuration, the AgentZ-only signing key, and three compact JWS values: owner task grant, standing delegation, and owner-signed AgentZ attestation. It decodes claims only
 to reject obviously mismatched tasks and stores the signed bytes unchanged.
 This preflight is not signature verification and does not authorize execution.
 
@@ -72,7 +71,8 @@ owner-signed grant. Legacy queue rows without signed grants are excluded.
 ## Secrets and storage boundary
 
 The AgentZ Worker may hold only its own Ed25519 signing key and a narrow SI
-broker service token. It must not hold the owner signing key, broker signing
+broker service token. The configured broker URL must be an HTTPS origin, and
+broker calls reject redirects so the service token cannot be forwarded. It must not hold the owner signing key, broker signing
 key, appraiser key, Supabase service-role key, or any credential that widens
 the probe's read-only scope. The broker alone holds its signing key. Owner and
 appraiser private keys remain outside both runtimes.
