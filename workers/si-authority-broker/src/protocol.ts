@@ -146,6 +146,23 @@ export async function ed25519Fingerprints(rawBase64: string): Promise<string[]> 
 export async function ed25519Fingerprint(rawBase64: string): Promise<string> {
   return (await ed25519Fingerprints(rawBase64))[1];
 }
+function base58(bytes:Uint8Array):string {
+  const alphabet="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let zeros=0; while(zeros<bytes.length&&bytes[zeros]===0) zeros++;
+  const digits:number[]=[];
+  for(let i=zeros;i<bytes.length;i++) {
+    let carry=bytes[i];
+    for(let j=0;j<digits.length;j++) { carry+=digits[j]<<8; digits[j]=carry%58; carry=Math.floor(carry/58); }
+    while(carry>0) { digits.push(carry%58); carry=Math.floor(carry/58); }
+  }
+  return "1".repeat(zeros)+digits.reverse().map(d=>alphabet[d]).join("");
+}
+export function ed25519DidKey(rawBase64:string):string {
+  const raw=fromBase64(rawBase64);
+  if(raw.length!==32) throw new Error("Ed25519 public key must be 32 bytes");
+  const multicodec=new Uint8Array(34); multicodec[0]=0xed; multicodec[1]=0x01; multicodec.set(raw,2);
+  return "did:key:z"+base58(multicodec);
+}
 export function parseTime(v: unknown): number {
   if (typeof v !== "string" || !Number.isFinite(Date.parse(v))) throw new BrokerDenied("timestamp missing or malformed");
   return Date.parse(v);
