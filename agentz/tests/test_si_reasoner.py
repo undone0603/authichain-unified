@@ -294,7 +294,7 @@ def test_dependency_executes_only_after_authoritative_receipt_verification(tmp_p
         "description": "Analyze fetched dataset",
         "operation": "analyze_public_data",
         "target": "dataset:counties",
-        "mode": "analyze",
+        "mode": "read",
         "depends_on": ["step.fetch.001"],
         "evidence_requirements": [{
             "claim": "Analysis derives from fetched data",
@@ -393,7 +393,12 @@ def test_consequential_dispatch_uses_canonical_payload_digest(tmp_path):
         evidence=[evidence_record()],
     )
     broker, identity, task = make_broker(tmp_path)
-    request_payload = {"record": {"id": "public-1", "status": "reviewed"}}
+    request_payload = {
+        "record": {"id": "public-1", "status": "reviewed"},
+        "plan_digest": plan.plan_digest,
+        "step_id": "step.fetch.001",
+        "evidence_refs": ["census-snapshot"],
+    }
     request_digest = sha256_digest(request_payload)
     task["reasoning_plan_digest"] = plan.plan_digest
     task["permitted_actions"] = [{
@@ -429,7 +434,13 @@ def test_consequential_dispatch_uses_canonical_payload_digest(tmp_path):
         task,
         lambda canonical_payload: {"written": canonical_payload},
         request_payload=request_payload,
-        appraisal_evidence=[{"verified_by": "authichain", "appraisal_ref": "appraisal:1"}],
+        appraisal_evidence=[{
+            "verified_by": "authichain",
+            "appraisal_ref": "appraisal:1",
+            "plan_digest": plan.plan_digest,
+            "request_digest": request_digest,
+            "evidence_refs": ["census-snapshot"],
+        }],
         approval_reference="approved-1",
     )
 
