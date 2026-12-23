@@ -59,7 +59,7 @@ The reusable profile is intentionally narrow:
 - Child envelopes permit only exact low-risk read-only actions such as `agentz.workflow.read | launch_observe | read` and `agentz.workflow.read | launch_score_prospects | read`.
 - The child envelope's `replay_guard` has a unique JTI and nonce; for standing read-only use, leave its request digest unset. The broker derives a replay key from the exact action digest, so distinct read requests are permitted while an exact repeated action is rejected.
 - The Governor generates a fresh SI plan locally. Standing scope is accepted only when every plan step is `mode=read` and `risk_level=low`, and every step still matches a reviewed workflow contract and owner-permitted action.
-- High/critical read-only gates still require an owner-bound risk classification and independent appraisal; the v1 broker request currently does not carry a complete risk-classification contract, so such read-only actions remain HOLD. Mutations, external communication, payment, deployment, credential changes, and irreversible operations are not included in the standing profile.
+- The broker permits an appraisal-free standing read only when the owner-signed envelope explicitly sets `metadata.standing_plan_scope=true` and `metadata.risk_level=low`. All other `read`/`analyze` actions require an independent appraisal bound to the exact action digest and plan digest. High/critical plan steps are also held by the AgentZ adapter without the signed appraisal artifact. Mutations, external communication, payment, deployment, credential changes, and irreversible operations are not included in the standing profile.
 
 The owner-signed envelopes are not currently configured. Their signatures must be produced locally with the existing owner signing process. The AgentZ model cannot create or modify owner authority. The current in-process runtime remains a reference implementation only; owner signatures and a Supabase receipt table do not make an in-process policy check an independent broker.
 
@@ -70,7 +70,7 @@ The appraiser public key must be cryptographically distinct from the owner and A
 ## Activation checklist
 
 1. Review the source Worker at `workers/si-authority-broker/`; confirm a $0 Hyperdrive/database path before any provisioning. The broker uses a dedicated database login, not `service_role`.
-2. Replace the in-process `get_production_runtime()` path with a remote broker client; ensure AgentZ cannot write replay/revocation/receipt tables directly.
+2. The source branch now routes `get_production_runtime()` through the remote broker client; verify the exact head and its tests before any activation. AgentZ cannot write replay/revocation/receipt tables directly.
 3. Review and explicitly authorize `20261223003100_si_remote_broker_least_privilege.sql`; do not apply it without separate authorization.
 4. Apply it through the owner-controlled migration process (not from the broker login); verify that service_role has no table access, the dedicated login has only the documented grants, RLS is effective, replay consumption is unique, revocation is serialized, and the receipt chain is append-only.
 5. Provision the owner public key and metadata in the broker; confirm the fingerprint pin and derived DID.
@@ -81,7 +81,7 @@ The appraiser public key must be cryptographically distinct from the owner and A
 10. Run local model health, SI dry-run, negative authorization tests, and one controlled read-only broker execution.
 11. Independently verify the broker decision, durable replay row, hash-chained receipt, one-use dispatch redemption, and exact action result before enabling more workflows.
 
-No migration, secret provisioning, Worker deployment, merge, or live execution is performed by this document. The remote broker Worker and AgentZ client source exist but are not deployed or provisioned. No AgentZ route is yet integrated with its authorize/dispatch-consume endpoints; all direct side-effect HOLDs remain active.
+No migration, secret provisioning, Worker deployment, merge, or live execution is performed by this document. The remote broker Worker and AgentZ client source exist but are not deployed or provisioned. The canonical workflow runner is integrated in source; all 19 direct side-effect routes remain HTTP 503/HOLD.
 
 ## Direct API routes still outside this broker path
 
