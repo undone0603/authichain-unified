@@ -1,6 +1,6 @@
-import { PostgresAuthorityStore } from "./postgres";
-import { authorizeRequest } from "./service";
-import type { BrokerConfig } from "./protocol";
+import { PostgresAuthorityStore } from "./postgres.ts";
+import { authorizeRequest } from "./service.ts";
+import type { BrokerConfig } from "./protocol.ts";
 interface Env {
   HYPERDRIVE?:{connectionString:string};
   SI_OWNER_SUBJECT?:string;SI_OWNER_ISSUER?:string;SI_OWNER_KEY_ID?:string;SI_OWNER_PUBLIC_KEY?:string;
