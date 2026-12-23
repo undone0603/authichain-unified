@@ -107,7 +107,7 @@ def test_production_runtime_requires_explicit_owner_trust_root(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     from agentz.core.si_runtime import build_production_runtime
     with pytest.raises(SIProductionRuntimeUnavailable, match="missing authoritative SI runtime configuration"):
-        build_production_runtime()
+        build_production_runtime(allow_inprocess_for_tests=True)
 
 
 def test_independent_appraisal_payload_is_domain_separated_and_signed():
@@ -134,12 +134,18 @@ def test_independent_appraisal_payload_is_domain_separated_and_signed():
     assert not _verify_ed25519(public, appraisal_signable_payload(altered), signature)
 
 
+def test_production_runtime_factory_refuses_inprocess_broker():
+    from agentz.core.si_runtime import build_production_runtime
+    with pytest.raises(SIProductionRuntimeUnavailable, match="in-process SI broker is reference-only"):
+        build_production_runtime()
+
+
 def test_owner_key_fingerprint_pin_rejects_substitute_key():
     private = Ed25519PrivateKey.generate()
     assert _owner_key_matches_pin(private.public_key()) is False
 
 
-def test_production_runtime_rejects_owner_key_outside_pinned_fingerprint(monkeypatch):
+def test_reference_runtime_rejects_owner_key_outside_pinned_fingerprint(monkeypatch):
     private = Ed25519PrivateKey.generate()
     public_raw = private.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
