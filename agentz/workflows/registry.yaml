@@ -955,6 +955,7 @@ workflows:
     financial_limit_usd: 0
     reputational_impact: high
     requires_human_approval: false
+    si_action_class: read_only
     description: |
       ProtocolGuardian gate checks. Has VETO POWER over protocol-touching
       workflows. If any check fails, all protocol changes are blocked.
@@ -972,6 +973,7 @@ workflows:
     financial_limit_usd: 0
     reputational_impact: medium
     requires_human_approval: false
+    si_action_class: read_only
 
   - id: launch_beta_gate
     title: "Beta readiness gate: end-to-end customer flow verification"
@@ -986,6 +988,7 @@ workflows:
     financial_limit_usd: 0
     reputational_impact: medium
     requires_human_approval: false
+    si_action_class: read_only
 
   - id: launch_find_prospects
     title: "GrowthScout: discover new prospects"
