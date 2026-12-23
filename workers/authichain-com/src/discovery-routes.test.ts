@@ -38,7 +38,7 @@ describe("public agent discovery routes", () => {
     expect(body.entries[1]["@context"]).toBe("https://agenticresourcediscovery.org/context/v1");
     expect(body.entries[0].url).toBe(ORIGIN + "/.well-known/agent-card.json");
     expect(body.entries[1].url).toBe(ORIGIN + "/mcp/server-card");
-    expect(body.entries[0].capabilities).toContain("agent-and-service-discovery");
+    expect(body.entries[0].capabilities).toContain("dpp-readiness-check");
     expect(body.entries[0].capabilities).toContain("dpp-workspace-first-engagement");
     expect(body.entries[0].capabilities).toContain("paid-evidence-check");
     expect(body.entries[1].capabilities).toContain("discover_services");
