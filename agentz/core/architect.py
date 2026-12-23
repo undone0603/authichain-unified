@@ -247,9 +247,32 @@ class ArchitectAgent:
             content = getattr(response, "content", response)
             return content if isinstance(content, str) else str(content)
 
+        from agentz.core.runner import load_registry
+
+        operation_modes = {
+            "read_only": ("agentz.workflow.read", "read"),
+            "mutation": ("agentz.workflow.write", "write"),
+            "external": ("agentz.workflow.execute", "execute"),
+            "payment": ("agentz.workflow.payment", "write"),
+        }
+        contracts = {}
+        for workflow_id, workflow in load_registry().items():
+            action_class = getattr(workflow, "si_action_class", "unclassified")
+            contract = operation_modes.get(action_class)
+            if contract is None:
+                continue
+            contracts[workflow_id] = {
+                "operation": contract[0],
+                "target": workflow_id,
+                "mode": contract[1],
+                "risk_level": getattr(workflow, "risk_class", "unknown"),
+                "action_class": action_class,
+            }
+        planner_context = dict(context or {})
+        planner_context["workflow_action_contracts"] = contracts
         return SIReasoner(propose).plan(
             objective,
-            context=context,
+            context=planner_context,
             evidence=evidence,
         )
 
