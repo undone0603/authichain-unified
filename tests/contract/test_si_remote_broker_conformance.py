@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from agentz.core.si_kernel import sha256_digest
+from agentz.core.si_remote import RemoteBrokerError, RemoteExecutionBroker
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "si_remote_broker_conformance_v1.json"
 
@@ -64,6 +65,37 @@ class TestSIRemoteBrokerConformance(unittest.TestCase):
             self.assertNotEqual(sha256_digest(original), sha256_digest(mutated), field)
         changed_payload = dict(self.request["request_payload"], path="different.md")
         self.assertNotEqual(request_digest, sha256_digest(changed_payload))
+
+
+def test_remote_client_requires_v2_task_grant_and_separate_delegation():
+    import base64
+    broker = RemoteExecutionBroker(
+        "https://broker.example",
+        "unit-service-token",
+        base64.b64encode(bytes(32)).decode("ascii"),
+        lambda claims: "unused",
+    )
+    common = dict(
+        owner_envelope_jws="owner.jws",
+        agent_attestation_jws="attestation.jws",
+        operation="github.read_public_probe",
+        target="github:undone0603/authichain-unified",
+        mode="read",
+        actor={"subject": "did:key:agentz", "audience": "authichain-si-broker"},
+        action=lambda: {"ok": True},
+        request_payload={"url": "https://github.com/undone0603/authichain-unified"},
+        plan_digest="sha256:" + "a" * 64,
+        risk_level="low",
+    )
+    with unittest.TestCase().assertRaises(RemoteBrokerError):
+        broker.execute_signed({"task_id": "legacy-task"}, **common)
+    with unittest.TestCase().assertRaises(RemoteBrokerError):
+        broker.execute_signed({
+            "schema_version": "2.0.0",
+            "task_id": "task-v2",
+            "delegation_jti": "standing-jti",
+            "replay_guard": {"jti": "task-jti", "nonce": "task-nonce", "single_use": True},
+        }, **common)
 
 
 if __name__ == "__main__":
