@@ -27,6 +27,22 @@ function config(env:Env,requireAppraiser=true):BrokerConfig {
     appraiserKeyId:env.SI_APPRAISER_KEY_ID!,appraiserPublicKey:env.SI_APPRAISER_PUBLIC_KEY!,
     brokerKeyId:env.SI_BROKER_KEY_ID!,brokerPublicKey:env.SI_BROKER_PUBLIC_KEY!,brokerPrivateKey:env.SI_BROKER_PRIVATE_KEY!};
 }
+async function readBodyLimited(request:Request,limit:number):Promise<string|null> {
+  if(!request.body) return "";
+  const reader=request.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});
+  let total=0,result="";
+  try {
+    while(true) {
+      const {done,value}=await reader.read();
+      if(done) break;
+      total+=value.byteLength;
+      if(total>limit) { await reader.cancel(); return null; }
+      result+=decoder.decode(value,{stream:true});
+    }
+    result+=decoder.decode();
+    return result;
+  } finally { reader.releaseLock(); }
+}
 function json(data:unknown,status=200):Response {
   return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8",
     "cache-control":"no-store","x-content-type-options":"nosniff"}});
@@ -35,10 +51,14 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
   const route=new URL(request.url).pathname;
   if(request.method!=="POST"||!["/v1/authorize","/v1/dispatch/consume","/v1/delegations/revoke"].includes(route)) return json({error:"not_found"},404);
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")??"")) return json({error:"application_json_required"},415);
+  const declaredLength=Number(request.headers.get("content-length")??"0");
+  if(Number.isFinite(declaredLength)&&declaredLength>65536) return json({error:"request_too_large"},413);
+  let raw:string|null;
+  try { raw=await readBodyLimited(request,65536); }
+  catch { return json({error:"invalid_utf8"},400); }
+  if(raw===null) return json({error:"request_too_large"},413);
   if(!env.HYPERDRIVE?.connectionString) return json({error:"authority_store_unavailable"},503);
   try {
-    const raw=await request.text();
-    if(new TextEncoder().encode(raw).length>65536) return json({error:"request_too_large"},413);
     let body:unknown;try { body=parseJsonPreservingNumbers(raw); } catch { return json({error:"invalid_json"},400); }
     const cfg=config(env,false),store=new PostgresAuthorityStore(env.HYPERDRIVE);
     if(route==="/v1/dispatch/consume") return json(await consumeDispatchRequest(body,cfg,store));
