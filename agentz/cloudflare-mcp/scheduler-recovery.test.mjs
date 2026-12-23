@@ -86,7 +86,7 @@ async function setup(){
   if(u.endsWith('/v1/complete')){
    const body=JSON.parse(init.body);const parts=body.grant_jws.split('.');const grant=decode(parts[1]);
    const receipt={...grant,typ:'si-execution-receipt',status:body.status,result_digest:body.result_digest,
-    completed_at:new Date().toISOString()};
+    result_semantics:'agent_reported_not_independently_verified',completed_at:new Date().toISOString()};
    return new Response(JSON.stringify({completed:true,receipt_jws:await signed(receipt,broker.privateKey)}),{status:200});
   }
   if(u.startsWith('https://github.com/'))return new Response(null,{status:200});
