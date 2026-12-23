@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import broker from "./index.ts";
 
 const db = {
@@ -148,4 +149,32 @@ test("standing delegation is independently owner-signed, scoped, and time-bounde
   await assert.rejects(() => verifyStandingDelegation(expired, ownerPublic, now));
   const wrongIssuer = await sign({ ...delegation, iss: "agentz" }, owner.privateKey);
   await assert.rejects(() => verifyStandingDelegation(wrongIssuer, ownerPublic, now));
+});
+
+
+test("task-grant and AgentZ request JTIs are atomically single-use", async () => {
+  const { consumeTaskAndRequestNonces } = await import("./index.ts");
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec("CREATE TABLE si_execution_nonces (jti TEXT PRIMARY KEY, task_id TEXT NOT NULL, action_digest TEXT NOT NULL, consumed_at TEXT NOT NULL, expires_at TEXT NOT NULL)");
+  const db = {
+    prepare(sql: string) {
+      return { bind(...values: unknown[]) {
+        return { async run() {
+          const result = sqlite.prepare(sql).run(...values as any[]);
+          return { success: true, meta: { changes: Number(result.changes) } };
+        } };
+      } };
+    },
+  };
+  const args = ["task-jti-1", "request-jti-1", "task-1", "sha256:" + "a".repeat(64),
+    "2026-12-22T00:00:00.000Z", "2026-12-23T00:00:00.000Z"] as const;
+  assert.equal(await consumeTaskAndRequestNonces(db, args[0], args[1], args[2], args[3], args[4], args[5]), true);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM si_execution_nonces").get().n, 2);
+  assert.equal(await consumeTaskAndRequestNonces(db, args[0], "fresh-request-jti", args[2], args[3], args[4], args[5]), false,
+    "same task grant cannot be replayed with a new request JTI");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM si_execution_nonces").get().n, 2);
+  assert.equal(await consumeTaskAndRequestNonces(db, "fresh-task-jti", args[1], "task-2", args[3], args[4], args[5]), false,
+    "same request JTI cannot be replayed with a new task grant");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM si_execution_nonces").get().n, 2);
+  sqlite.close();
 });
