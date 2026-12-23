@@ -10,7 +10,7 @@ const MAX_EXPIRY_MINUTES = 7 * 24 * 60;
 const BROKER_OPERATION = "github.read_public_probe";
 const BROKER_TARGET = "github:undone0603/authichain-unified";
 const BROKER_MODE = "read";
-const PLAN_DIGEST = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const PLAN_DIGEST = "sha256:c0b6595ddba1c6d6c2044749078e3917f1961e5d413e5389e98d3f428c5891e2";
 const b64urlDecode = (value) => {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
   return Uint8Array.from(atob(normalized + "=".repeat((4 - normalized.length % 4) % 4)), c => c.charCodeAt(0));
@@ -65,13 +65,14 @@ async function brokerAuthorize(env, row, httpFetch = fetch) {
   const actionDigest = await digest({ task_id: row.id, operation: BROKER_OPERATION,
     target: BROKER_TARGET, mode: BROKER_MODE, request_digest: requestDigest });
   const now = Math.floor(Date.now() / 1000);
+  const requestJti = crypto.randomUUID();
   const requestJws = await signAgentRequest(env, {
     sub: env.AGENTZ_AGENT_SUBJECT, aud: env.AGENTZ_AGENT_AUDIENCE, task_id: row.id,
     grant_jti: row.task_grant_jti, grant_nonce: row.task_grant_nonce,
     delegation_jti: row.delegation_jti, operation: BROKER_OPERATION, target: BROKER_TARGET,
     mode: BROKER_MODE, request_digest: requestDigest, action_digest: actionDigest,
     plan_digest: PLAN_DIGEST, dependency_step_ids: [], iat: now, exp: now + 300,
-    jti: crypto.randomUUID(),
+    jti: requestJti,
   });
   const response = await httpFetch(env.SI_BROKER_URL.replace(/\\/$/, "") + "/v1/authorize", {
     method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
@@ -91,7 +92,11 @@ async function brokerAuthorize(env, row, httpFetch = fetch) {
   if (grant.typ !== "si-execution-grant" || grant.task_id !== row.id ||
       grant.action_digest !== actionDigest || grant.request_digest !== requestDigest ||
       grant.operation !== BROKER_OPERATION || grant.target !== BROKER_TARGET ||
-      grant.mode !== BROKER_MODE) throw Error("broker grant does not bind exact probe");
+      grant.mode !== BROKER_MODE || grant.authorization_jti !== requestJti ||
+      grant.plan_digest !== PLAN_DIGEST || typeof grant.receipt_id !== "string" ||
+      typeof grant.expires_at !== "string" || Date.parse(grant.expires_at) <= Date.now()) {
+    throw Error("broker grant does not bind exact probe or is expired");
+  }
   return { grantJws: result.grant_jws, grant, requestDigest, actionDigest, payload };
 }
 async function brokerComplete(env, authorization, status, resultDigest, httpFetch = fetch) {
@@ -104,9 +109,14 @@ async function brokerComplete(env, authorization, status, resultDigest, httpFetc
   const body = await response.json();
   if (!response.ok || body.completed !== true) throw Error("broker completion receipt unavailable");
   const receipt = await verifyBrokerJws(body.receipt_jws, env.SI_BROKER_PUBLIC_KEY_ED25519_B64);
-  if (receipt.typ !== "si-execution-receipt" || receipt.task_id !== authorization.grant.task_id ||
-      receipt.action_digest !== authorization.actionDigest || receipt.result_digest !== resultDigest ||
-      receipt.status !== status) throw Error("broker completion receipt mismatch");
+  if (receipt.typ !== "si-execution-receipt" || receipt.receipt_id !== authorization.grant.receipt_id ||
+      receipt.authorization_jti !== authorization.grant.authorization_jti ||
+      receipt.task_id !== authorization.grant.task_id || receipt.action_digest !== authorization.actionDigest ||
+      receipt.request_digest !== authorization.requestDigest || receipt.operation !== BROKER_OPERATION ||
+      receipt.target !== BROKER_TARGET || receipt.mode !== BROKER_MODE ||
+      receipt.result_digest !== resultDigest || receipt.status !== status) {
+    throw Error("broker completion receipt mismatch");
+  }
   return body.receipt_jws;
 }
 
@@ -135,7 +145,8 @@ export async function enqueue(env, args) {
   const taskGuard = envelope.replay_guard || {};
   if (envelope.schema_version !== "2.0.0" || typeof taskId !== "string" ||
       !/^[A-Za-z0-9:_-]{8,128}$/.test(taskId) || taskGuard.single_use !== true ||
-      typeof taskGuard.jti !== "string" || typeof (taskGuard.nonce || taskGuard.idempotency_key) !== "string" ||
+      typeof taskGuard.jti !== "string" || !taskGuard.jti ||
+      typeof (taskGuard.nonce || taskGuard.idempotency_key) !== "string" || !(taskGuard.nonce || taskGuard.idempotency_key) ||
       typeof envelope.delegation_jti !== "string" || envelope.delegation_jti !== delegation.jti ||
       envelope.executing_agent?.subject !== env.AGENTZ_AGENT_SUBJECT ||
       envelope.executing_agent?.audience !== env.AGENTZ_AGENT_AUDIENCE ||
