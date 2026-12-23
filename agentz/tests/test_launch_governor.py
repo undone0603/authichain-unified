@@ -410,6 +410,13 @@ class TestGovernor:
         assert "invalid SI autonomy configuration" in cycle.veto_reason
         assert cycle.actions_executed == []
 
+    def test_nonzero_standing_autonomy_budget_fails_closed(self, tmp_path):
+        governor = LaunchGovernor(mode=Mode.AUTO, daily_budget=1.0, audit_log_path=tmp_path / "audit.jsonl")
+        cycle = governor.run_cycle(verbose=False)
+        assert governor.daily_budget == 0.0
+        assert cycle.veto_exercised is True
+        assert "exact $0 daily budget" in cycle.veto_reason
+
     def test_repository_evidence_inventory_contains_hashed_source_state(self):
         governor = LaunchGovernor(mode=Mode.DRY_RUN)
         records = governor._build_repository_evidence_inventory()
