@@ -120,6 +120,10 @@ DROP POLICY IF EXISTS si_broker_nonce_insert ON public.si_task_nonces;
 CREATE POLICY si_broker_nonce_insert ON public.si_task_nonces
   FOR INSERT TO si_broker_runtime WITH CHECK (true);
 
+DROP POLICY IF EXISTS si_broker_receipt_read ON public.si_broker_receipts;
+CREATE POLICY si_broker_receipt_read ON public.si_broker_receipts
+  FOR SELECT TO si_broker_runtime USING (true);
+
 DROP POLICY IF EXISTS si_broker_receipt_insert ON public.si_broker_receipts;
 CREATE POLICY si_broker_receipt_insert ON public.si_broker_receipts
   FOR INSERT TO si_broker_runtime WITH CHECK (true);
