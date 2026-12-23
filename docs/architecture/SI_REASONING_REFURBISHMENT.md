@@ -94,7 +94,7 @@ The broker receipt is an execution/audit record. It is not independent reproduct
 From the repository root:
 
 ```bash
-python -m pytest -q agentz/tests/test_si_reasoner.py agentz/tests/test_si_kernel.py agentz/tests/test_si_runtime.py agentz/tests/test_launch_governor.py agentz/tests/test_llm_local_url.py
+python -m pytest -q agentz/tests/test_si_reasoner.py agentz/tests/test_si_kernel.py agentz/tests/test_si_runtime.py agentz/tests/test_launch_governor.py agentz/tests/test_health_local_only.py agentz/tests/test_legacy_runner_policy.py agentz/tests/test_si_legacy_dispatch.py agentz/tests/test_llm_local_url.py
 ```
 
 No exact-head test pass is claimed until CI or a local test run completes successfully. A local-only plan can be generated through `python -m agentz.cli si-plan`; it does not invoke tools.
