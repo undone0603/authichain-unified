@@ -255,12 +255,16 @@ export async function runQueue(env, max = 3, options = {}) {
     const claimId = crypto.randomUUID();
     // Atomic queue claim: two cron triggers cannot both select the same row.
     const claim = await env.AGENTZ_DB.prepare(
-      "UPDATE agentz_tasks SET status='running',attempts=attempts+1,claim_id=?,lease_expires_at=?,updated_at=? WHERE id=(SELECT id FROM agentz_tasks WHERE status='pending' AND next_run_at<=? AND kind='public_probe' AND authorization_class='read_only_public' AND (expires_at IS NULL OR expires_at>?) ORDER BY priority DESC,created_at ASC LIMIT 1) AND status='pending' RETURNING id,target,attempts,max_attempts"
+      "UPDATE agentz_tasks SET status='running',attempts=attempts+1,claim_id=?,lease_expires_at=?,updated_at=? WHERE id=(SELECT id FROM agentz_tasks WHERE status='pending' AND next_run_at<=? AND kind='public_probe' AND authorization_class='read_only_public' AND owner_envelope_jws IS NOT NULL AND delegation_jws IS NOT NULL AND agent_attestation_jws IS NOT NULL AND (expires_at IS NULL OR expires_at>?) ORDER BY priority DESC,created_at ASC LIMIT 1) AND status='pending' RETURNING id,target,attempts,max_attempts,owner_envelope_jws,delegation_jws,agent_attestation_jws,task_grant_jti,task_grant_nonce,delegation_jti"
     ).bind(claimId, utcSql(now + LEASE_MS), utcSql(now), utcSql(now), utcSql(now)).all();
     const row = claim.results?.[0];
     if (!row) break;
     let outcome = 'success', detail = '', evidenceUrl = null;
+    let authorization = null;
     try {
+      // No probe network request is made until the remote broker verifies the
+      // owner-signed one-use task grant, standing delegation, and AgentZ JWS.
+      authorization = await brokerAuthorize(env, row);
       const target = validTarget(row.target);
       const response = await httpFetch(target, {
         method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000),
@@ -269,14 +273,28 @@ export async function runQueue(env, max = 3, options = {}) {
       if (response.body) await response.body.cancel();
       if (response.status >= 300 && response.status < 400) throw Error('redirect refused');
       if (!response.ok) throw Error('HTTP ' + response.status);
-      detail = 'GitHub public endpoint responded HTTP ' + response.status;
+      const resultDigest = await digest({ url: target, http_status: response.status });
+      await brokerComplete(env, authorization, 'executed', resultDigest);
+      detail = 'Broker-authorized public GitHub probe; signed completion receipt verified';
       evidenceUrl = target;
     } catch (e) {
       outcome = 'failure';
       detail = safe(e?.message);
+      if (authorization) {
+        // An authorized dispatch is single-use. Do not retry it if execution or
+        // receipt handling is uncertain; retain a terminal HOLD instead.
+        try {
+          await brokerComplete(env, authorization, 'failed', await digest({ error: detail }));
+          detail += '; broker-signed failure receipt verified';
+        } catch {
+          detail += '; completion receipt unavailable; outcome HOLD/unknown';
+        }
+      }
     }
     const doneAt = clock();
-    const status = outcome === 'success' ? 'succeeded' : row.attempts >= (row.max_attempts ?? RETRY_LIMIT) ? 'failed' : 'pending';
+    // Each owner task grant authorizes exactly one dispatch. Never retry the same
+    // signed grant after broker authorization, even when the probe fails.
+    const status = outcome === 'success' ? 'succeeded' : 'failed';
     const eventKey = crypto.randomUUID();
     // D1 batch is transactional. The claim_id fence prevents any late old
     // attempt from overwriting a recovered task or claiming success.
