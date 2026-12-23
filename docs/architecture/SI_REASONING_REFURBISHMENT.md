@@ -2,107 +2,100 @@
 
 ## Purpose
 
-Refurbish the AgentZ reasoning path as a planning capability under the shared AuthiChain SI kernel. The language model is an untrusted proposal generator. It is not an authority, evidence issuer, evidence appraiser, or execution broker.
+AgentZ's SI path is a local-only, evidence-aware planning and execution architecture. The model proposes a structured plan; it is not an authority, evidence issuer, independent appraiser, or execution broker.
 
-This is an additive SI reasoning and broker-integration slice. Legacy runner and Governor entry points now route through the broker in source, but remain fail-closed until authority keys, database migration, appraisal authority, and per-workflow classifications are provisioned.
+This implementation is a bounded reference system, not a new trained foundation model. It is not production-active until the Supabase authority migration and trust-root configuration are completed.
 
-## Architecture and separation of duties
+## Operational model
 
-1. **AgentZ / SIReasoner**: converts an objective and untrusted context into a schema-validated plan; identifies assumptions, unknowns, exact candidate operations/targets/modes, dependencies, claims, and evidence requirements.
-2. **Evidence inventory**: supplies source records with source locator, timestamp, SHA-256, and an explicit evidence class. Structural validation is not proof of source authenticity or content truth.
-3. **AuthiChain appraisal**: independently evaluates issuer/source trust, artifact integrity, freshness, evidence class, contradictions, independence, and whether each claim is actually supported. The reasoner cannot produce this appraisal.
-4. **AVA**: evaluates identity, delegation, approvals, and validation through authoritative verifiers. It cannot grant itself authority.
-5. **SI ExecutionBroker**: re-evaluates authorization at dispatch, checks the exact operation/target/mode against the owner-issued envelope, enforces replay controls, and writes a receipt. The model never receives tool handles.
-6. **Audit/evidence ledger**: records the plan digest, decision, action result, evidence references, and later independent appraisal as separate records.
-
-## Implemented in this branch
-
-- `agentz/core/si_reasoner.py`: strict schema parsing, unique step IDs, dependency graph cycle checks, evidence inventory structure checks, rejection of invented evidence references, per-step evidence-type/minimum-source/freshness checks, independent-source HOLD/INDETERMINATE handling, explicit assumptions/unknowns, and a non-authorizing plan digest.
-- `agentz/schemas/si-reasoning-plan.v1.schema.json`: additional-properties-deny schema. There are no fields for model-granted authorization or model-declared verification.
-- `SIExecutionAdapter`: recomputes the plan digest before dispatch; only dispatches an exact plan step when the supplied SI task envelope permits the exact operation, target, and mode; delegates execution to the shared broker. Dependency steps require an injected authoritative receipt verifier. High/critical or write/execute steps additionally require an injected independent AuthiChain appraisal verifier. Missing verifier means HOLD.
-- Shared kernel hardening: multi-link delegation is denied unless redelegation is explicitly authorized; consequential write/execute/payment actions require one exact permitted action whose request digest matches both the owner-permitted action and the single-use replay guard. The SI adapter canonicalizes the request payload, computes its digest, and passes that canonical payload to the trusted action handler.
-- `ArchitectAgent.generate_si_plan()`: exposes the SI plan path using the existing AgentZ model wrapper, but in strict local-only mode.
-- `LimitProofLLM(local_only=True)`: permits only LM Studio/Ollama loopback endpoints. It excludes Groq, Gemini, Cerebras, OpenRouter, DeepSeek, OpenAI, and Anthropic. A missing local model or timeout returns HOLD; it does not fall back to a paid provider or a deterministic execution plan.
-- Tests cover invented evidence IDs, malformed provenance, missing claims, evidence counts/freshness/independence, dependency cycles, model failure, plan mutation/digest mismatch, exact-envelope mismatch, dependency receipt verification, consequential-action appraisal, request-digest mismatch, canonical payload binding, redelegation denial, and local-only provider selection/host restrictions.
-
-## Legacy execution containment
-
-- `agentz/core/runner.py::execute` returns `blocked` for every non-dry-run invocation before credential checks, context fetchers, handler imports, or handler execution. This is the common choke point for the direct workflow API, Architect plan dispatch, and Governor child-workflow dispatch.
-- `LaunchGovernor.run_cycle` wraps the full live cycle in `ExecutionBroker` and requires a separately signed cycle envelope plus separately signed child workflow envelopes. Direct calls without these envelopes return HOLD.
-- `ArchitectAgent.execute_plan` and `ArchitectAgent.run_cycle` inherit these protections through the runner and Governor respectively.
-- `agentz/scripts/run_all_workflows.py` no longer imports handler files and calls `module.run(ctx)` directly; it enumerates the canonical workflow registry and calls `runner.execute()`.
-- `agentz.workflows.runner` no longer imports or invokes handlers directly; registered dry-runs and live requests are routed through `agentz.core.runner.execute()`, and unregistered handlers are refused in every mode.
-- `ExecutionContext.step(action=...)` and `ExecutionContext.gated_step(...)` reject live side effects unless the internal broker capability is present. Internal runner and Governor cores also refuse direct live calls without that capability.
-- Live workflow dispatch additionally requires a reviewed `si_action_class`; every existing workflow defaults to `unclassified` and therefore remains HOLD. The existing deny-only root-owned containment policy remains an additional veto.
-- `agentz/tests/test_si_legacy_dispatch.py` asserts runner pre-dispatch blocking without authority, direct Governor HOLD without an envelope, internal core token enforcement, unclassified workflow HOLD, bulk-runner routing, and direct context-action denial.
+1. **SIReasoner** converts an objective and evidence inventory into claims, assumptions, unknowns, steps, dependencies, evidence requirements, risk levels, and a canonical plan digest.
+2. **Evidence inventory** carries evidence IDs, source locators, timestamps, SHA-256 digests, evidence types, and evidence classes. Repository source snapshots are explicitly distinct from merged code, CI, deployed observations, historical execution, independent reproduction, external acceptance, settlement, and fulfillment.
+3. **AuthiChain appraisal** independently evaluates source/issuer trust, artifact bytes and hashes, signatures, freshness, contradictions, independence, and claim support. The reasoner cannot issue this appraisal.
+4. **Owner authorization** is a signed task envelope that names the principal, executing AgentZ identity, exact permitted operation/target/mode, delegation scope, expiry, replay guard, spend limit, and approval scope.
+5. **SI ExecutionBroker** rechecks identity, signature, delegation, revocation, exact action, budget, approval, appraisal, and replay at dispatch.
+6. **Trusted handler** executes only after broker admission. The model never receives a callable or direct tool handle.
+7. **Hash-chained receipt and independent outcome** are recorded separately. An agent-reported result is not independent reproduction, external acceptance, settlement, or fulfillment.
 
 ## Gate semantics
 
-- `HOLD`: invalid plan/schema, invalid provenance structure, invented evidence reference, or missing authority needed for a requested dispatch.
-- `INDETERMINATE`: valid plan but claims lack evidence references. This is not a pass.
-- `READY_FOR_AUTHICHAIN_APPRAISAL`: references are present and structurally valid; this only queues claims for independent appraisal. It is not VERIFIED and is not permission to execute.
-- `VERIFIED`: deliberately not emitted by SIReasoner. Only the authoritative AuthiChain appraisal service may issue it under its own verifier and policy.
-- Execution authorization is a separate decision from evidence appraisal. A plan never creates permitted actions, approvals, delegation, or spend authority.
+- `HOLD`: invalid plan, schema, provenance, signature, authority, delegation, scope, replay, or missing required verifier. No dispatch.
+- `INDETERMINATE`: evidence is insufficient, stale, contradictory, or not independent enough. Gather evidence or request appraisal; no consequential dispatch.
+- `READY_FOR_AUTHICHAIN_APPRAISAL`: plan and evidence references are structurally valid. This is not VERIFIED and does not itself grant permission.
+- `VERIFIED`: emitted only by the authoritative AuthiChain appraisal service, never by SIReasoner.
 
-## Known gaps / production HOLDs
+Authorization and evidence appraisal are separate decisions. A valid plan does not create permitted actions, delegation, approval, or spend authority.
 
-1. The shared SI kernel in PR #2942 remains draft. A Supabase unique-key replay adapter and migration are now present in source, but the migration has not been applied or independently verified.
-2. The production runtime now verifies a pinned owner signature, published AgentZ key possession, owner-signed delegation scope, append-only revocation state, scoped owner approval, and an independently pinned appraisal signature. Its required keys and service-role DB binding are not configured in the current AgentZ Worker, so no live authorization is possible.
-3. AuthiChain's independent appraisal service and authoritative evidence store are not connected by this PR. The evidence inventory validator checks field shape, evidence class/type, timestamp format, and digest syntax; it does not fetch artifacts, recompute their hashes, validate signatures, or prove truth.
-4. Legacy live dispatch now submits owner-issued envelopes to `ExecutionBroker` in source. It remains HOLD until the runtime configuration, migration, appraiser authority, root-owned containment policy, and workflow action classifications are available. Dry-run remains available. Additional direct handler entry points still require inventory and independent review before system-wide conformance.
-5. No local model availability or successful model inference is claimed. The reasoning-model backlog remains blocked until a local model is installed and its health/dry-run are independently observed.
-6. No tests or CI are claimed as passing until they execute on the exact PR head.
+## Implemented in this branch
+
+- `agentz/core/si_reasoner.py`: strict plan schema, unique step IDs, acyclic dependencies, explicit assumptions/unknowns, evidence inventory checks, invented-reference rejection, evidence type/source-count/freshness checks, plan digest, and non-authorizing gate states.
+- `agentz/schemas/si-reasoning-plan.v1.schema.json`: additional-properties-deny plan schema with no model-granted authority or model-declared verification.
+- `ArchitectAgent.generate_si_plan()`: uses the existing model wrapper in local-only mode. Automatic plan generation exposes only reviewed low-risk read-only workflow contracts.
+- `LimitProofLLM(local_only=True)`: LM Studio/Ollama loopback only; no remote provider fallback.
+- `agentz/core/si_runtime.py`: production runtime composition with owner-signature verification, pinned owner-key fingerprint, AgentZ DID/key-possession check, delegation/revocation verification, owner approval, separate appraisal verification, atomic Supabase replay storage, and the existing hash-chained receipt sink.
+- `SIExecutionAdapter`: validates plan digest, exact step/action scope, canonical request payload, replay guard, dependency receipts, and independent appraisal where required. An owner-signed `metadata.standing_plan_scope=true` can be reused only for plans consisting entirely of low-risk read steps and only for exact permitted operation/target/mode. It cannot authorize write, execute, payment, or high-risk steps.
+- `ExecutionBroker`: replay keys include the exact action digest. A standing read envelope can be reused for distinct read requests; replaying the same action digest is denied.
+- `LaunchGovernor`: generates a local SI plan when none is supplied, using hashed repository-source evidence; its outer cycle uses a narrowly scoped, zero-spend `orchestrate` action. Child workflows still pass through `runner.execute()` with their own SI envelopes.
+- `SI_CYCLE_ENVELOPE_JSON` and `SI_TASK_ENVELOPES_JSON`: allow owner-signed standing read scopes to be loaded into the AgentZ container so routine low-risk cycles do not require a new founder signature each run. Invalid JSON fails closed.
+- Workflow classifications: `launch_observe` and `launch_score_prospects` are low-risk read-only. `launch_protocol_gate`, `launch_production_gate`, and `launch_beta_gate` are read-only but retain high/critical risk and therefore require appraisal for live execution. The prospect scorer accepts supplied prospect records and no longer depends on the paid prospect-discovery workflow. Other workflows remain unclassified or in their existing higher-risk class.
+- Protocol and production readiness handlers no longer inject synthetic passing inputs into their specialist assessments; they report the actual gate checks.
+
+## Legacy execution boundaries
+
+- `runner.execute()` is the common workflow choke point. Live execution requires a valid SI reasoning plan, an exact plan step, a reviewed `si_action_class`, a signed task envelope, and the production broker.
+- `LaunchGovernor.run_cycle()` wraps the full internal cycle in the broker and separately brokers each child workflow.
+- Architect plan and cycle paths inherit the runner/Governor boundary.
+- `agentz.workflows.runner` and `agentz/scripts/run_all_workflows.py` route through the canonical runner; no direct handler import/dispatch is permitted.
+- `ExecutionContext.step(action=...)` and `gated_step(...)` reject direct live side effects without the internal broker capability.
+- Unclassified workflows remain HOLD. External communications, payments, production deployment, credential rotation, and irreversible actions are not part of the standing read-only profile.
+
+## Banded autonomy
+
+- **Level 0 — plan only:** generate and validate; no action.
+- **Level 1 — standing read-only:** owner-signed, reusable low-risk read scopes; distinct action digests are durably replay-protected.
+- **Level 2 — internal reversible mutation:** requires exact owner approval and independent appraisal; not in the default standing profile.
+- **Level 3 — external communication/system change:** requires exact owner approval and independent appraisal; silence is not consent.
+- **Level 4 — payment, settlement, production deployment, credential rotation, or irreversible action:** excluded from standing autonomy and requires separate explicit authorization.
+
+The Governor's `orchestrate` mode is reserved for zero-spend internal coordination. It cannot send messages, spend money, deploy, or authorize a child action. Every child workflow must independently pass the SI broker.
+
+## Production activation status
+
+**The runtime is wired in source but not active in production.**
+
+Read-only inspection of the connected AuthiChain Supabase project found the existing `agent_action_receipts` table, but not the required `si_task_nonces` and `si_delegation_revocations` tables. Migration `supabase/migrations/20261222143000_si_authority_runtime.sql` exists in source and has not been applied.
+
+Read-only inspection of the deployed `authichain-agentz` Worker settings exposed `AGENT_SECRET` and `SUPABASE_URL`; it did not expose the Supabase service-role key, SI owner trust-root bindings, appraisal trust-root bindings, `AGENTZ_KEY_DIR`, or the signed standing envelope bundle. The runtime factory therefore cannot initialize in the deployed container and must fail closed.
+
+The code pins the previously verified owner Ed25519 fingerprint:
+`SHA256:EtU+0KFzTQ9hL1Sty5tsVcNAFm3I58x5yPquQrlPjHg`.
+The runtime accepts an owner public key only if a raw, SPKI, or OpenSSH Ed25519 encoding matches this pin and the configured owner DID/key ID. The owner private key remains local and DPAPI-protected.
+
+Still required:
+1. Apply the SI authority migration to the correct Supabase project and independently verify service-role-only ACLs, unique replay behavior, and append-only revocation behavior.
+2. Provision the owner public key, issuer, subject, and key ID in protected configuration; never upload the owner private key.
+3. Provision the published AgentZ private key read-only at `AGENTZ_KEY_DIR` and verify possession against the published DID.
+4. Provision a separate, independently controlled AuthiChain appraisal key/service. AVA is not currently established as a deployed independent appraiser.
+5. Supply owner-signed cycle and child standing envelopes with the narrow zero-spend read-only scope. These are not currently configured.
+6. Review and classify additional workflows one at a time. External, payment, and mutation workflows remain outside standing autonomy.
+7. Migrate or disable direct API side-effect routes that are not part of the workflow runner; they remain a separate system-wide conformance gap.
+8. Run exact-head tests, local model health checks, broker integration tests, and independent read-only execution acceptance.
+
+## Evidence limitations
+
+The reasoner validates evidence metadata and hashes supplied in its inventory; it does not independently fetch every artifact, recompute arbitrary external artifact hashes, validate all source signatures, or establish truth. Repository-source hashes generated by the Governor are genuine hashes of local files, but they prove only the exact repository source snapshot—not merge, deployment, execution, or acceptance.
+
+The broker receipt is an execution/audit record. It is not independent reproduction, buyer acceptance, payment settlement, or fulfillment.
 
 ## Reproduction
 
 From the repository root:
 
 ```bash
-python -m pytest -q agentz/tests/test_si_reasoner.py agentz/tests/test_si_kernel.py agentz/tests/test_llm_local_url.py agentz/tests/test_si_cli.py
+python -m pytest -q agentz/tests/test_si_reasoner.py agentz/tests/test_si_kernel.py agentz/tests/test_si_runtime.py agentz/tests/test_launch_governor.py agentz/tests/test_llm_local_url.py
 ```
 
-Use the new planner path through `python -m agentz.cli si-plan "objective" --context-file context.json --evidence-file evidence.json`, or call `ArchitectAgent.generate_si_plan(objective, context=..., evidence=...)` directly. It makes no tool calls and does not execute the resulting plan. Exit codes are 0 for READY_FOR_AUTHICHAIN_APPRAISAL, 3 for INDETERMINATE, and 2 for HOLD.
+No exact-head test pass is claimed until CI or a local test run completes successfully. A local-only plan can be generated through `python -m agentz.cli si-plan`; it does not invoke tools.
 
-For an authorized step, construct `SIExecutionAdapter` with the shared `ExecutionBroker` and actor identity, then call `execute_step` with the owner-issued task envelope. Production deployment must inject authoritative verifiers and durable stores first.
+## Novelty
 
-## Acceptance before release
-
-- Exact-head tests pass and CI evidence is recorded.
-- A local-only model health check and representative SI dry-run produce a schema-valid plan without remote provider calls.
-- Prompt-injection, malformed JSON, hallucinated evidence IDs, malformed hashes/timestamps, unsupported claims, plan mutation, expired/revoked delegation, unauthorized redelegation, wrong audience/actor, wrong target/mode, over-budget, replay, missing/mismatched request digest, missing approval, dependency-receipt forgery, missing independent appraisal, and broker bypass tests all deny or HOLD.
-- Evidence artifacts are fetched and hashed by trusted code; AuthiChain independently appraises them.
-- Production broker adapters and migration are implemented in source; production use remains HOLD until migration, trust-root provisioning, and exact-head verification.
-- Legacy workflow paths are broker-wrapped in source; unclassified workflows remain explicitly disabled.
-- No self-certification, fabricated external acceptance, settlement, delivery, or runtime success.
-
-No production enablement, deployment, paid model use, external outreach, or change to protected release gates is authorized by this implementation.
-
-## Authoritative runtime wiring
-
-The source branch now includes a production runtime composition in `agentz/core/si_runtime.py`:
-
-- Owner authorization is an Ed25519 signature over the complete canonical task envelope (excluding only the signature object). The owner public key, key ID, issuer, and principal subject are pinned through explicit `SI_OWNER_*` configuration. The private signing key stays with the owner; `sign_task_envelope()` signs locally.
-- Agent identity is bound to the published AgentZ DID and local key-possession check. The runtime refuses if the private key at `AGENTZ_KEY_DIR/agentz.ed25519.pem` does not prove the published `did:key`.
-- Delegation scope and expiry are checked by the kernel. Revocation is checked against the append-only `public.si_delegation_revocations` table. `record_delegation_revocation()` accepts only a valid owner-signed revocation event.
-- Human approval is carried inside the owner-signed envelope; the approval reference and scope must match the exact action.
-- Consequential actions require a separate Ed25519 appraisal signature under domain `authichain-si-appraisal/1`, bound to task ID, operation, target, mode, request digest, timestamp, and non-empty evidence references. The appraiser key must be cryptographically distinct from both owner and AgentZ keys. Missing appraiser identity/key or invalid appraisal is a HOLD.
-- `public.si_task_nonces` provides atomic cross-process replay consumption through a unique Postgres primary key. The existing `public.agent_action_receipts` hash-chain trigger is the authoritative receipt sink.
-- `runner.execute()` wraps live handler invocation in `ExecutionBroker`; the internal core refuses direct live calls without the broker capability. `ExecutionContext.step/gated_step` accept live actions only when the broker capability is present.
-- `LaunchGovernor.run_cycle()` wraps its complete live cycle in the broker and requires a separate signed envelope for each child workflow. Its internal core also refuses direct live calls. Architect and API routes pass the envelope(s) through; CLI/bulk callers without envelopes remain HOLD.
-- Every workflow defaults to `si_action_class="unclassified"`. Live execution requires a reviewed classification (`read_only`, `mutation`, `external`, or `payment`) and an exact permitted action in the signed envelope. Payment-class workflows require an explicit positive estimated cost and `payment_authorized=true`.
-
-### Required configuration and remaining deployment gates
-
-The runtime is wired in source but is not active in production. The current Cloudflare Worker settings read for `authichain-agentz` exposed `AGENT_SECRET`, `AGENTZ`, and `SUPABASE_URL`; they did not expose the Supabase service-role key, owner trust-root bindings, appraisal trust-root bindings, or `AGENTZ_KEY_DIR`. The AgentZ container image contains the public identity roster but does not include the private AgentZ key. Therefore the production runtime factory must currently fail closed.
-
-The new migration `supabase/migrations/20261222143000_si_authority_runtime.sql` creates the append-only delegation-revocation and replay tables. It has **not** been applied. The existing hash-chained `agent_action_receipts` table is reused; no production database write was made in this work.
-
-The runtime will not authorize consequential actions until all of the following are true:
-1. The migration is applied to the correct AuthiChain Supabase project and the service-role-only ACLs are independently verified.
-2. The owner public key, issuer, key ID, and subject are pinned in protected Worker/container configuration, and a real owner-signed task envelope is supplied.
-3. AgentZ's private key is mounted read-only at the configured `AGENTZ_KEY_DIR` and possession matches the published DID.
-4. A separate AuthiChain appraisal service/key is provisioned and independently controlled; it must not reuse the owner or AgentZ key.
-5. Each workflow that may run live is reviewed and assigned an explicit `si_action_class`; the existing deny-only root-owned containment policy must also admit it.
-6. Exact-head tests pass and an independent reviewer verifies the database replay and receipt behavior.
-
-No key values were added to the repository, no secrets were configured, no migration was applied, and no deployment or live workflow was run. The dedicated Cloudflare `authichain-si` D1 database was inspected read-only and is not currently the authority store used by this runtime; the runtime uses the existing Supabase receipt chain plus the new Supabase authority tables.
+The broad "world's first" claim is rejected. FAVA, AGATE, and Praxa predate or overlap with key elements of this design and are stronger in formal authorization, provenance runtime enforcement, and proposal-to-verified-effect reconciliation, respectively. See `docs/research/SI_NOVELTY_AUDIT.md`. AuthiChain's possible differentiator is the combined evidence/authority/settlement/fulfillment state separation; it requires comparative benchmarks and independent reproduction.
