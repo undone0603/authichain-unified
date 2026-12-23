@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  actionDigest, ed25519Fingerprint,
+  actionDigest, ed25519DidKey, ed25519Fingerprint,
   ownerSignableEnvelope, requestSignablePayload, signEd25519, verifyEd25519,
 } from "./protocol.ts";
 import { authorizeRequest, type AuthorityStore, type ReceiptInput } from "./service.ts";
@@ -29,13 +29,13 @@ class MemoryStore implements AuthorityStore {
 }
 async function fixture() {
   const owner=await keyPair(),agent=await keyPair(),appraiser=await keyPair(),broker=await keyPair();
-  const ownerIdentity={issuer:"https://authichain.com",subject:"did:example:owner",audience:"agentz",key_id:"did:key:owner"};
-  const agentIdentity={issuer:"https://authichain.com",subject:"did:example:agentz",audience:"agentz",key_id:"did:key:agentz"};
+  const ownerIdentity={issuer:"https://authichain.com",subject:"did:example:owner",audience:"agentz",key_id:ed25519DidKey(owner.publicKey)};
+  const agentIdentity={issuer:"https://authichain.com",subject:"did:example:agentz",audience:"agentz",key_id:ed25519DidKey(agent.publicKey)};
   const cfg={
     audience:"agentz",ownerSubject:ownerIdentity.subject,ownerIssuer:ownerIdentity.issuer,ownerKeyId:ownerIdentity.key_id,
     ownerPublicKey:owner.publicKey,ownerFingerprintPin:await ed25519Fingerprint(owner.publicKey),
     agentSubject:agentIdentity.subject,agentIssuer:agentIdentity.issuer,agentKeyId:agentIdentity.key_id,agentPublicKey:agent.publicKey,
-    appraiserSubject:"did:example:independent-appraiser",appraiserKeyId:"did:key:appraiser",appraiserPublicKey:appraiser.publicKey,
+    appraiserSubject:"did:example:independent-appraiser",appraiserKeyId:ed25519DidKey(appraiser.publicKey),appraiserPublicKey:appraiser.publicKey,
     brokerKeyId:"did:key:broker",brokerPrivateKey:broker.privateKey,
   };
   const now=Date.now(),issued=new Date(now-5000).toISOString(),expires=new Date(now+90000).toISOString();
