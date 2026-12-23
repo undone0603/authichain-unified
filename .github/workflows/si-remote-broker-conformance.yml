@@ -1,0 +1,68 @@
+name: SI Remote Broker Conformance
+
+on:
+  pull_request:
+    paths:
+      - "agentz/cloudflare-mcp/**"
+      - "agentz/core/si_remote.py"
+      - "docs/architecture/SI_REMOTE_BROKER_CONFORMANCE_*.md"
+      - "docs/operations/SI_BROKER_PROVISIONING.md"
+      - "workers/authichain-si-broker/**"
+      - "tests/contract/test_si_remote_broker_conformance.py"
+      - "tests/fixtures/si_remote_broker_conformance_v1.json"
+      - ".github/workflows/si-remote-broker-conformance.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: si-remote-broker-conformance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  broker-jws:
+    name: Broker Ed25519 JWS and replay tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Run broker tests
+        run: npm test --prefix workers/authichain-si-broker
+
+  authenticated-scheduler:
+    name: Authenticated scheduler and fail-closed tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Run isolated D1 scheduler and MCP runtime tests
+        run: node --test agentz/cloudflare-mcp/scheduler-recovery.test.mjs agentz/cloudflare-mcp/worker-runtime.test.mjs
+
+  python-client:
+    name: Python remote client conformance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install AgentZ test dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-agentz.txt
+      - name: Run shared conformance test
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/contract/test_si_remote_broker_conformance.py
