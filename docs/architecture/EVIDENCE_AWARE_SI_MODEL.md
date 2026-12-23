@@ -84,7 +84,7 @@ The code path now includes:
 - A zero-spend LaunchGovernor orchestration mode, with children separately brokered.
 - A narrow reviewed read-only workflow set; all other workflows remain unclassified/HOLD unless explicitly reviewed.
 
-**Production is not active yet.** The Supabase authority migration has not been applied; the current AgentZ Worker does not have the service-role key, owner public-key binding, appraisal trust root, AgentZ key directory, or signed standing envelopes configured. No production broker-backed action has been completed or independently accepted.
+**Production is not active yet.** Direct FastAPI side-effect routes outside the workflow runner are also a remaining broker-bypass surface and must be migrated or disabled before overall AgentZ compliance. The Supabase authority migration has not been applied; the current AgentZ Worker does not have the service-role key, owner public-key binding, appraisal trust root, AgentZ key directory, or signed standing envelopes configured. No production broker-backed action has been completed or independently accepted.
 
 ## Comparative position
 
