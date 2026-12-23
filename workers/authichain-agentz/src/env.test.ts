@@ -34,6 +34,19 @@ test("SUPABASE_SERVICE_ROLE_KEY wins over the alias", () => {
   assert.equal(env.SUPABASE_SERVICE_ROLE_KEY, "canonical");
 });
 
+test("forwards owner-signed SI autonomy envelopes without inventing defaults", () => {
+  const env = containerEnvFromBindings({
+    SI_CYCLE_ENVELOPE_JSON: '{"task_id":"cycle"}',
+    SI_TASK_ENVELOPES_JSON: '{"launch_observe":{"task_id":"observe"}}',
+    SI_EVIDENCE_INVENTORY_JSON: '[{"evidence_id":"repo-source"}]',
+    SI_OBJECTIVE: "read-only observation",
+  });
+  assert.equal(env.SI_CYCLE_ENVELOPE_JSON, '{"task_id":"cycle"}');
+  assert.equal(env.SI_TASK_ENVELOPES_JSON, '{"launch_observe":{"task_id":"observe"}}');
+  assert.equal(env.SI_EVIDENCE_INVENTORY_JSON, '[{"evidence_id":"repo-source"}]');
+  assert.equal(env.SI_OBJECTIVE, "read-only observation");
+});
+
 test("omits unset secrets so placeholders are not invented", () => {
   const env = containerEnvFromBindings({});
   assert.deepEqual(env, {});
