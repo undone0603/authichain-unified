@@ -4,7 +4,7 @@ import {
   actionDigest, dispatchConsumeSignablePayload, ed25519DidKey, ed25519Fingerprint,
   ownerSignableEnvelope, requestSignablePayload, signEd25519, verifyEd25519,
 } from "./protocol.ts";
-import { authorizeRequest, consumeDispatchRequest, type AuthorityStore, type ReceiptInput } from "./service.ts";
+import { authorizeRequest, consumeDispatchRequest, recordDelegationRevocation, type AuthorityStore, type ReceiptInput } from "./service.ts";
 
 async function keyPair() {
   const pair=await crypto.subtle.generateKey({name:"Ed25519"},true,["sign","verify"]);
@@ -25,6 +25,10 @@ class MemoryStore implements AuthorityStore {
     this.consumed.add(input.nonceDigest);
     this.receipts.push(input);
     return {status:"recorded" as const,receiptId:"receipt-1",receiptDigest:"sha256:"+"a".repeat(64)};
+  }
+  async appendRevocation(event:{delegationJti:string;ownerSubject:string;ownerKeyId:string;ownerSignature:string;revokedAt:string;reason:string;revocationDigest:string}):Promise<"recorded"|"exists"> {
+    if(this.revoked.has(event.delegationJti)) return "exists";
+    this.revoked.add(event.delegationJti); return "recorded";
   }
   async consumeDispatch(decision:any,agentSubject:string,nowIso:string):Promise<"consumed"|"replay"|"mismatch"> {
     if(decision.receipt_id!=="receipt-1"||agentSubject!=="did:example:agentz") return "mismatch";
@@ -154,4 +158,27 @@ test("requires and consumes a signed dispatch ID exactly once",async()=>{
   const replay={...consume,request_id:"consume-test-0002"};
   replay.agent_signature=await signEd25519(f.agentPrivate,dispatchConsumeSignablePayload(replay));
   await assert.rejects(()=>consumeDispatchRequest(replay,f.cfg,f.store),/already consumed/);
+});
+
+test("accepts only owner-signed delegation revocations and returns signed receipt",async()=>{
+  const f=await fixture(),revokedAt=new Date().toISOString();
+  const event:any={protocol_version:"1",audience:"authichain-si-broker",
+    owner_subject:f.cfg.ownerSubject,owner_key_id:f.cfg.ownerKeyId,
+    delegation_jti:"delegation-revoke-01",reason:"owner revoked scope",revoked_at:revokedAt};
+  const signable={domain_separator:"authichain-si-delegation-revocation/1",
+    delegation_jti:event.delegation_jti,owner_subject:event.owner_subject,
+    reason:event.reason,revoked_at:event.revoked_at};
+  event.signature=await signEd25519(f.ownerPrivate,signable);
+  const result=await recordDelegationRevocation(event,f.cfg,f.store);
+  assert.equal(f.store.revoked.has(event.delegation_jti),true);
+  assert.equal(await verifyEd25519(f.brokerPublic,{domain_separator:"authichain-si-revocation-ack/1",ack:result.ack},result.signature),true);
+});
+test("rejects revocation signed by an untrusted key",async()=>{
+  const f=await fixture();
+  const event:any={protocol_version:"1",audience:"authichain-si-broker",
+    owner_subject:f.cfg.ownerSubject,owner_key_id:f.cfg.ownerKeyId,
+    delegation_jti:"delegation-revoke-02",reason:"not owner signed",revoked_at:new Date().toISOString(),
+    signature:"invalid"};
+  await assert.rejects(()=>recordDelegationRevocation(event,f.cfg,f.store),/signature invalid/);
+  assert.equal(f.store.revoked.has(event.delegation_jti),false);
 });
