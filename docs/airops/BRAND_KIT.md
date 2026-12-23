@@ -9,7 +9,7 @@ Use one kit. Name: **AuthiChain**. Domain: **authichain.com**.
 **Domain:** authichain.com
 
 **About the brand:**
-AuthiChain is the authenticity layer for the authentic agentic economy. It lets humans and agents verify physical products, documents, and credentials with cryptographic seals, QR scans, and on-chain certificates. The mission is to authenticate global goods and stop counterfeits — positioned as U.S.-built infrastructure with public verification on authichain.com.
+AuthiChain is the trust and economic coordination layer for autonomous software. It connects agents, applications, organizations, and human operators through verifiable identity, explicit authorization, evidence-backed interactions, interoperable interfaces, execution accountability, and accountable economic exchange. Physical product identity and provenance are important vertical applications of this shared trust infrastructure. Public interfaces and capability limits are published at authichain.com.
 
 Sister surfaces in the same product estate:
 - QRON (qron.space) — Living QR codes and artistic, scannable certificates
