@@ -910,8 +910,10 @@ class LaunchGovernor:
         escalated: list[str] = []
 
         veto_active = bool(ctx.get("protocol_violations"))
-        llm_skip: set[str] = ctx.get("_llm_skip", set())
-        llm_escalate: set[str] = ctx.get("_llm_escalate", set())
+        # Legacy LLM skip/escalate lists are intentionally ignored. The SI
+        # reasoning plan is the sole source of candidate actions.
+        plan = ctx.get("_si_reasoning_plan")
+        completed_step_receipts: list[dict[str, Any]] = ctx.setdefault("_si_completed_step_receipts", [])
 
         for action in actions:
             wf_id = action.get("workflow_id", "")
@@ -919,19 +921,6 @@ class LaunchGovernor:
             if not wf:
                 if verbose:
                     print(f"    [skip] {wf_id} — not in registry")
-                continue
-
-            # Honor LLM plan skip list
-            if wf_id in llm_skip:
-                if verbose:
-                    print(f"    [skip] {wf_id} — LLM plan skip")
-                continue
-
-            # Honor LLM plan escalate list
-            if wf_id in llm_escalate:
-                if verbose:
-                    print(f"    [escalate] {wf_id} — LLM plan escalate")
-                escalated.append(wf_id)
                 continue
 
             # Look up risk fields from the registry entry
@@ -986,13 +975,26 @@ class LaunchGovernor:
                     verbose=verbose,
                     audit_log_path=self.audit_log_path,
                     task_envelope=self.si_task_envelopes.get(wf_id),
+                    si_reasoning_plan=plan,
+                    si_step_id=action.get("si_step_id"),
+                    completed_step_receipts=completed_step_receipts,
                 )
+                if result.status == "ok" and result.si_receipt_id and result.si_receipt_digest:
+                    completed_step_receipts.append({
+                        "step_id": action.get("si_step_id"),
+                        "receipt_id": result.si_receipt_id,
+                        "receipt_sha256": result.si_receipt_digest.removeprefix("sha256:"),
+                        "plan_digest": plan.plan_digest if plan else None,
+                    })
                 executed.append({
                     "workflow_id": wf_id,
+                    "step_id": action.get("si_step_id"),
                     "status": result.status,
                     "mode": effective_mode.value,
                     "risk_class": risk_class,
                     "cost_usd": result.cost_usd,
+                    "si_receipt_id": result.si_receipt_id,
+                    "si_receipt_digest": result.si_receipt_digest,
                     "error": result.error,
                 })
 
