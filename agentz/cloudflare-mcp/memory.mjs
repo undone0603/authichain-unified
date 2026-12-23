@@ -56,7 +56,7 @@ async function verifyBrokerJws(token, publicKeyB64) {
   if (!valid) throw Error("broker JWS signature invalid");
   return JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
 }
-async function brokerAuthorize(env, row) {
+async function brokerAuthorize(env, row, httpFetch = fetch) {
   if (!env.SI_BROKER_URL || !env.SI_BROKER_SERVICE_TOKEN ||
       !env.SI_BROKER_PUBLIC_KEY_ED25519_B64 || !env.AGENTZ_AGENT_SUBJECT ||
       !env.AGENTZ_AGENT_AUDIENCE) throw Error("authenticated broker execution not configured");
@@ -73,7 +73,7 @@ async function brokerAuthorize(env, row) {
     plan_digest: PLAN_DIGEST, dependency_step_ids: [], iat: now, exp: now + 300,
     jti: crypto.randomUUID(),
   });
-  const response = await fetch(env.SI_BROKER_URL.replace(/\\/$/, "") + "/v1/authorize", {
+  const response = await httpFetch(env.SI_BROKER_URL.replace(/\\/$/, "") + "/v1/authorize", {
     method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
       "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ owner_envelope_jws: row.owner_envelope_jws,
@@ -94,8 +94,8 @@ async function brokerAuthorize(env, row) {
       grant.mode !== BROKER_MODE) throw Error("broker grant does not bind exact probe");
   return { grantJws: result.grant_jws, grant, requestDigest, actionDigest, payload };
 }
-async function brokerComplete(env, authorization, status, resultDigest) {
-  const response = await fetch(env.SI_BROKER_URL.replace(/\\/$/, "") + "/v1/complete", {
+async function brokerComplete(env, authorization, status, resultDigest, httpFetch = fetch) {
+  const response = await httpFetch(env.SI_BROKER_URL.replace(/\\/$/, "") + "/v1/complete", {
     method: "POST", headers: { authorization: "Bearer " + env.SI_BROKER_SERVICE_TOKEN,
       "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ grant_jws: authorization.grantJws, status,
@@ -264,7 +264,7 @@ export async function runQueue(env, max = 3, options = {}) {
     try {
       // No probe network request is made until the remote broker verifies the
       // owner-signed one-use task grant, standing delegation, and AgentZ JWS.
-      authorization = await brokerAuthorize(env, row);
+      authorization = await brokerAuthorize(env, row, httpFetch);
       const target = validTarget(row.target);
       const response = await httpFetch(target, {
         method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000),
@@ -274,7 +274,7 @@ export async function runQueue(env, max = 3, options = {}) {
       if (response.status >= 300 && response.status < 400) throw Error('redirect refused');
       if (!response.ok) throw Error('HTTP ' + response.status);
       const resultDigest = await digest({ url: target, http_status: response.status });
-      await brokerComplete(env, authorization, 'executed', resultDigest);
+      await brokerComplete(env, authorization, 'executed', resultDigest, httpFetch);
       detail = 'Broker-authorized public GitHub probe; signed completion receipt verified';
       evidenceUrl = target;
     } catch (e) {
@@ -284,7 +284,7 @@ export async function runQueue(env, max = 3, options = {}) {
         // An authorized dispatch is single-use. Do not retry it if execution or
         // receipt handling is uncertain; retain a terminal HOLD instead.
         try {
-          await brokerComplete(env, authorization, 'failed', await digest({ error: detail }));
+          await brokerComplete(env, authorization, 'failed', await digest({ error: detail }), httpFetch);
           detail += '; broker-signed failure receipt verified';
         } catch {
           detail += '; completion receipt unavailable; outcome HOLD/unknown';
