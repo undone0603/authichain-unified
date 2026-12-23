@@ -110,7 +110,8 @@ GRANT SELECT, INSERT ON TABLE public.si_delegation_revocations TO si_broker_runt
 GRANT INSERT ON TABLE public.si_task_nonces TO si_broker_runtime;
 GRANT INSERT ON TABLE public.si_broker_receipts TO si_broker_runtime;
 GRANT SELECT (id, receipt_digest, request_id, task_id, dispatch_id, nonce_digest,
-  action_digest, operation, target, mode, decision, agent_subject, expires_at)
+  action_digest, operation, target, mode, decision, agent_subject, expires_at,
+  delegation_jti, policy_version)
   ON TABLE public.si_broker_receipts TO si_broker_runtime;
 GRANT INSERT ON TABLE public.si_broker_dispatch_consumptions TO si_broker_runtime;
 GRANT USAGE, SELECT ON SEQUENCE public.si_broker_receipts_id_seq TO si_broker_runtime;
