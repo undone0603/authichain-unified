@@ -1,6 +1,6 @@
 import {
   actionDigest, appraisalSignablePayload, BrokerConfig, BrokerDecision, BrokerDenied,
-  BrokerRequest, canonicalJson, ed25519Fingerprints, importEd25519Private, importEd25519Public,
+  BrokerRequest, canonicalJson, ed25519DidKey, ed25519Fingerprints, importEd25519Private, importEd25519Public,
   isObject, ownerSignableEnvelope, parseTime, POLICY_VERSION, PROTOCOL_VERSION,
   requestSignablePayload, sha256, signEd25519, verifyEd25519,
 } from "./protocol.ts";
@@ -63,12 +63,17 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.ownerPublicKey),
     importEd25519Public(cfg.appraiserPublicKey),importEd25519Private(cfg.brokerPrivateKey),
   ]);
-  if(!(await ed25519Fingerprints(cfg.ownerPublicKey)).includes(cfg.ownerFingerprintPin))
-    throw new BrokerDenied("owner key does not match pinned fingerprint",503);
-  if(cfg.appraiserKeyId===cfg.ownerKeyId||cfg.appraiserKeyId===cfg.agentKeyId||
+  const [ownerPrints,agentPrints,appraiserPrints]=await Promise.all([
+    ed25519Fingerprints(cfg.ownerPublicKey),ed25519Fingerprints(cfg.agentPublicKey),ed25519Fingerprints(cfg.appraiserPublicKey)]);
+  if(!ownerPrints.includes(cfg.ownerFingerprintPin)||ed25519DidKey(cfg.ownerPublicKey)!==cfg.ownerKeyId)
+    throw new BrokerDenied("owner key does not match pinned fingerprint or did:key",503);
+  if(ed25519DidKey(cfg.agentPublicKey)!==cfg.agentKeyId)
+    throw new BrokerDenied("AgentZ public key does not match pinned did:key",503);
+  if(ed25519DidKey(cfg.appraiserPublicKey)!==cfg.appraiserKeyId||
+    cfg.appraiserKeyId===cfg.ownerKeyId||cfg.appraiserKeyId===cfg.agentKeyId||
     cfg.appraiserSubject===cfg.ownerSubject||cfg.appraiserSubject===cfg.agentSubject||
-    cfg.appraiserPublicKey===cfg.ownerPublicKey||cfg.appraiserPublicKey===cfg.agentPublicKey)
-    throw new BrokerDenied("appraiser trust root is not independent",503);
+    appraiserPrints.some(x=>ownerPrints.includes(x)||agentPrints.includes(x)))
+    throw new BrokerDenied("appraiser trust root is not independent or key identifier mismatch",503);
   if(!await verifyEd25519(agentKey,requestSignablePayload(raw),req.agent_signature))
     throw new BrokerDenied("AgentZ request signature invalid");
   const ownerProof=task.owner_signature;
@@ -84,6 +89,9 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
   const aDigest=await actionDigest({operation,target,mode,request_digest:typeof a.request_digest==="string"?a.request_digest:undefined});
   const permitted=(task.permitted_actions as unknown[]).filter(x=>isObject(x)&&x.operation===operation&&x.target===target&&x.mode===mode);
   if(permitted.length!==1) throw new BrokerDenied("action must match exactly one owner-permitted action");
+  if(isObject(permitted[0])&&(permitted[0].request_digest!==undefined||a.request_digest!==undefined)&&
+    (!digest(permitted[0].request_digest)||permitted[0].request_digest!==a.request_digest))
+    throw new BrokerDenied("action request digest differs from owner-permitted action");
   const high=mode==="write"||mode==="execute",payment=paymentAction(operation,req.payment===true);
   if(typeof req.estimated_cost_usd!=="number"||!Number.isFinite(req.estimated_cost_usd)||
     req.estimated_cost_usd<0||req.estimated_cost_usd>Number(task.spend_limit_usd))
@@ -122,7 +130,8 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
   }
   const delegation=isObject(task.delegation)?task.delegation:{};
   const chain=Array.isArray(delegation.chain)?delegation.chain:[];
-  if(chain.length>16||(chain.length>1&&delegation.redelegation_allowed!==true)) throw new BrokerDenied("delegation chain invalid");
+  if(chain.length>1) throw new BrokerDenied("multi-hop delegation HOLD: schema has no independently signed per-link grants");
+  if(chain.length>16) throw new BrokerDenied("delegation chain invalid");
   let expected:unknown=task.requesting_principal;
   const revoked:string[]=[];
   const scope=operation+"|"+target+"|"+mode;
