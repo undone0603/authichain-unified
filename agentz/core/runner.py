@@ -10,6 +10,7 @@ import importlib
 import json
 import sys
 import time
+import uuid
 import traceback
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -452,6 +453,8 @@ def execute(
             "step_id": si_step_id,
             "evidence_refs": list(plan_step.get("evidence_refs", [])),
         }
+        if action_class == "read_only":
+            request_payload["execution_id"] = uuid.uuid4().hex
         approval = task_envelope.get("human_approval", {})
 
         def dispatch(canonical_payload=None):
