@@ -141,3 +141,6 @@ gov_pursue_list.csv
 
 # Turborepo local cache; CI deletes it between jobs — never commit
 .turbo/
+
+# SI-RB raw protocol evidence (review/redact before any public submission)
+/artifacts/si-rb/runs/
