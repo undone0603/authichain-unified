@@ -204,8 +204,8 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   if(issued>now+30000||expires<=now||expires<=issued||expires-issued>60000)
     throw new BrokerDenied("dispatch consume request expired or outside time window");
   const agentPin={subject:cfg.agentSubject,issuer:cfg.agentIssuer,audience:cfg.audience,key_id:cfg.agentKeyId};
-  if(!identity(req.agent_identity,agentPin)||!isObject(req.decision))
-    throw new BrokerDenied("dispatch consume AgentZ identity or decision missing");
+  if(!identity(req.agent_identity,agentPin)||!isObject(req.decision)||!isObject(req.action))
+    throw new BrokerDenied("dispatch consume AgentZ identity, action, or decision missing");
   const [agentKey,brokerPublic,brokerPrivate,agentPrints,ownerPrints,brokerPrints]=await Promise.all([
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.brokerPublicKey),
     importEd25519Private(cfg.brokerPrivateKey),ed25519Fingerprints(cfg.agentPublicKey),
@@ -230,6 +230,11 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   if(!await verifyEd25519(brokerPublic,{domain_separator:"authichain-si-broker-decision/1",decision},
     String(req.decision_signature??"")))
     throw new BrokerDenied("broker decision signature invalid");
+  const consumeAction=req.action as unknown as BrokerAction;
+  if(req.task_id!==decision.task_id||consumeAction.operation!==decision.operation||
+    consumeAction.target!==decision.target||consumeAction.mode!==decision.mode||
+    await actionDigest(consumeAction)!==decision.action_digest)
+    throw new BrokerDenied("dispatch action does not match the signed authorization");
   if(!await verifyEd25519(agentKey,dispatchConsumeSignablePayload(raw),String(req.agent_signature??"")))
     throw new BrokerDenied("AgentZ dispatch consume signature invalid");
   const consumedAt=new Date(now).toISOString();
