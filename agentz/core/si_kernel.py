@@ -311,6 +311,7 @@ class ExecutionBroker:
             "task_id": str(task.get("task_id", "")),
             "jti": str(guard.get("jti", "")),
             "nonce": str(guard.get("nonce") or guard.get("idempotency_key", "")),
+            "action_digest": decision.action_digest,
         }).decode("utf-8")
         if decision.allowed and not self.replay_store.consume(replay_key):
             decision = AuthorizationDecision(decision.decision_id, decision.task_id, False,
