@@ -41,6 +41,8 @@ class TestSIRemoteBrokerConformance(unittest.TestCase):
         guard = self.owner["replay_guard"]
         self.assertEqual(self.request["grant_jti"], guard["jti"])
         self.assertEqual(self.request["grant_nonce"], guard["nonce"])
+        self.assertEqual(self.request["delegation_jti"], self.owner["delegation_jti"])
+        self.assertNotEqual(self.request["jti"], guard["jti"])
         self.assertTrue(guard["single_use"])
 
     def test_payload_or_action_mutation_changes_digest(self):
