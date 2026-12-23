@@ -30,6 +30,7 @@ Optimization:
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import os
 import uuid
@@ -143,15 +144,81 @@ class LaunchGovernor:
         self.mode = mode
         self.audit_log_path = audit_log_path
         self.daily_budget = daily_budget
-        self.si_task_envelopes = dict(si_task_envelopes) if isinstance(si_task_envelopes, dict) else {}
-        self.si_cycle_envelope = si_cycle_envelope
-        self.si_reasoning_plan_document = si_reasoning_plan
-        self.si_evidence_inventory = list(si_evidence_inventory or [])
-        self.si_objective = si_objective
+        self.si_envelope_load_error = None
+
+        def _json_env(name: str, expected_type):
+            raw = os.getenv(name)
+            if not raw:
+                return None
+            value = json.loads(raw)
+            if not isinstance(value, expected_type):
+                raise ValueError(f"{name} must decode to {expected_type.__name__}")
+            return value
+
+        try:
+            env_tasks = _json_env("SI_TASK_ENVELOPES_JSON", dict)
+            env_cycle = _json_env("SI_CYCLE_ENVELOPE_JSON", dict)
+            env_plan = _json_env("SI_REASONING_PLAN_JSON", dict)
+            env_evidence = _json_env("SI_EVIDENCE_INVENTORY_JSON", list)
+        except Exception as exc:
+            self.si_envelope_load_error = f"invalid SI autonomy configuration: {type(exc).__name__}"
+
+        self.si_task_envelopes = (
+            dict(si_task_envelopes) if isinstance(si_task_envelopes, dict)
+            else dict(env_tasks or {})
+        )
+        self.si_cycle_envelope = si_cycle_envelope if isinstance(si_cycle_envelope, dict) else env_cycle
+        self.si_reasoning_plan_document = (
+            si_reasoning_plan if isinstance(si_reasoning_plan, dict) else env_plan
+        )
+        self.si_evidence_inventory = list(
+            si_evidence_inventory if isinstance(si_evidence_inventory, list)
+            else (env_evidence or [])
+        )
+        self.si_objective = si_objective or os.getenv(
+            "SI_OBJECTIVE",
+            "Run zero-spend, low-risk, read-only observation and score only supplied prospect records. "
+            "Do not contact people, change external systems, purchase, deploy, or mutate business data.",
+        )
         self._validated_si_plan = None
         self.supervisor = Supervisor(log_path=audit_log_path)
         self.state_machine = LaunchStateMachine()
         self.protocol_guardian = ProtocolGuardian()
+
+    def _build_repository_evidence_inventory(self) -> list[dict[str, Any]]:
+        """Hash the exact low-risk read-only source files used by the autonomous plan."""
+        root = Path(__file__).resolve().parents[1]
+        registry_path = root / "workflows" / "registry.yaml"
+        candidates = [registry_path]
+        for workflow in load_registry().values():
+            if workflow.si_action_class != "read_only" or workflow.risk_class != "low":
+                continue
+            handler_path = root / "workflows" / (workflow.handler.replace(".", "/") + ".py")
+            candidates.append(handler_path)
+
+        now = datetime.now(timezone.utc).isoformat()
+        records: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for path in candidates:
+            try:
+                raw = path.read_bytes()
+                relative = path.relative_to(root.parent).as_posix()
+                digest = hashlib.sha256(raw).hexdigest()
+            except (OSError, ValueError):
+                continue
+            if relative in seen:
+                continue
+            seen.add(relative)
+            records.append({
+                "evidence_id": f"repo-source:{relative}:{digest[:16]}",
+                "evidence_type": "source_record",
+                "evidence_class": "repository_source_state",
+                "source": relative,
+                "captured_at": now,
+                "sha256": f"sha256:{digest}",
+                "source_independent": False,
+            })
+        return records
 
     # ── The Autonomous Loop ──────────────────────────────────────────────────
 
