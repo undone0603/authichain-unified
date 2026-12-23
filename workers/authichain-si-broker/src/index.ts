@@ -324,8 +324,8 @@ async function revoke(request: Request, env: Env): Promise<Response> {
       !record.reason.trim() || !validRecentIssuedTime(record.issued_at, Date.now()) ||
       typeof record.revocation_jti !== "string" || !record.revocation_jti) return fail("REVOCATION_RECORD_INVALID");
   const inserted = await env.SI_DB.prepare(
-    "INSERT OR IGNORE INTO si_revocations (jti, subject, kind, revoked_at, reason, revoked_by, evidence_ref) VALUES (?, ?, ?, ?, ?, ?, ?)"
-  ).bind(record.target_jti, String(record.target_subject || "unknown"), record.kind,
+    "INSERT OR IGNORE INTO si_revocations (jti, revocation_id, subject, kind, revoked_at, reason, revoked_by, evidence_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(record.target_jti, record.revocation_jti, String(record.target_subject || "unknown"), record.kind,
     new Date().toISOString(), record.reason, record.sub, typeof record.evidence_ref === "string" ? record.evidence_ref : null).run();
   if (inserted.meta?.changes !== 1) return fail("REVOCATION_ALREADY_EXISTS", 409);
   return json({ revoked: true, target_jti: record.target_jti, kind: record.kind });
