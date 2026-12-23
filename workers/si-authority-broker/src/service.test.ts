@@ -200,3 +200,24 @@ test("rechecks revocation at dispatch redemption, not only at authorization",asy
   await assert.rejects(()=>consumeDispatchRequest(consume,f.cfg,f.store),/durable broker receipt/);
   assert.equal(f.store.dispatches.size,0);
 });
+
+test("rejects owner and AgentZ sharing the same cryptographic root",async()=>{
+  const f=await fixture();
+  const ownerIdentity=f.request.task_envelope.requesting_principal;
+  f.cfg.agentSubject=ownerIdentity.subject;f.cfg.agentIssuer=ownerIdentity.issuer;
+  f.cfg.agentKeyId=f.cfg.ownerKeyId;f.cfg.agentPublicKey=f.cfg.ownerPublicKey;
+  f.request.agent_identity=ownerIdentity;f.request.task_envelope.executing_agent=ownerIdentity;
+  f.request.task_envelope.delegation.chain=[];
+  f.request.agent_signature=await signEd25519(f.ownerPrivate,requestSignablePayload(f.request));
+  f.request.task_envelope.owner_signature={algorithm:"Ed25519",key_id:f.cfg.ownerKeyId,
+    signature:await signEd25519(f.ownerPrivate,ownerSignableEnvelope(f.request.task_envelope)),
+    signed_at:f.request.task_envelope.issued_at};
+  f.request.agent_signature=await signEd25519(f.ownerPrivate,requestSignablePayload(f.request));
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/cryptographically distinct/);
+});
+test("rejects broker signing key reused as an execution key",async()=>{
+  const f=await fixture();
+  f.cfg.brokerKeyId=f.cfg.agentKeyId;f.cfg.brokerPublicKey=f.cfg.agentPublicKey;
+  f.cfg.brokerPrivateKey=f.request.agent_signature;
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store));
+});
