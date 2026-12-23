@@ -30,11 +30,11 @@ To test another HTTPS endpoint, supply `--mcp-url`, `--card-url`, or `--a2a-url`
 ## Raw evidence contract
 
 Each exchange writes:
-- `request.bin`: exact request body bytes (empty for GET);
-- `response.bin`: exact response body bytes;
+- `request.bin`: exact application request-body bytes submitted by the Node Fetch client (empty for GET);
+- `response.bin`: exact application response-body bytes exposed by the Fetch API after HTTP content decoding;
 - `exchange.json`: method, URL, redacted request/response headers, status, byte counts, SHA-256 digests, UTC timestamps, duration, and transport errors.
 
-The manifest records every captured artifact's byte length and SHA-256. `manifest.sha256` fingerprints the manifest itself. MCP `tools/list` raw bytes are retained; per-tool hashes include both the complete tool definition and its `inputSchema`. The canonicalization profile is AuthiChain's explicitly versioned recursive object-key ordering, not a claim of RFC 8785 conformance.
+The manifest records every captured artifact's byte length and SHA-256. `manifest.sha256` fingerprints the manifest itself. Header maps are the Fetch API's normalized header view with sensitive names redacted; this is not a packet capture or byte-for-byte HTTP header/TLS transcript. Fetch may decode content encodings, so the preserved response body is the exact decoded application body returned by the runtime, not compressed wire bytes. MCP `tools/list` raw bytes are retained; per-tool hashes include both the complete tool definition and its `inputSchema`. The canonicalization profile is AuthiChain's explicitly versioned recursive object-key ordering, not a claim of RFC 8785 conformance.
 
 A response body can contain sensitive data. Review and redact only a copy before public submission; retain the original privately. If redaction changes bytes, record the original private digest, redaction method, and redacted artifact digest separately. Never publish credentials, cookies, payment headers, customer information, or private prompts.
 
