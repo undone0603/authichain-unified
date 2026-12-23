@@ -65,7 +65,10 @@ def owner_signable_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
     """Return the exact canonical payload covered by the owner's signature."""
     payload = dict(envelope)
     payload.pop("owner_signature", None)
-    return payload
+    return {
+        "domain_separator": "authichain-si-task-envelope/1",
+        "envelope": payload,
+    }
 
 
 def sign_task_envelope(
@@ -85,7 +88,7 @@ def sign_task_envelope(
     result = dict(envelope)
     result.pop("owner_signature", None)
     signed = (signed_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    signature = key.sign(canonical_json(result))
+    signature = key.sign(canonical_json(owner_signable_envelope(result)))
     result["owner_signature"] = {
         "algorithm": "Ed25519",
         "key_id": key_id,
