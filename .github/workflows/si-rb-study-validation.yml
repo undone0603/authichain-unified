@@ -24,7 +24,7 @@ concurrency:
 jobs:
   validate:
     name: Python syntax and unit tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Checkout exact revision
