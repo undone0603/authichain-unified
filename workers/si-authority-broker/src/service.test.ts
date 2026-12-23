@@ -154,6 +154,7 @@ test("requires and consumes a signed dispatch ID exactly once",async()=>{
     agent_identity:f.request.agent_identity,issued_at:new Date().toISOString(),
     expires_at:new Date(Math.min(Date.parse(authorized.decision.expires_at),Date.now()+20000)).toISOString(),
     task_id:authorized.decision.task_id,action:f.request.action,
+    task_id:authorized.decision.task_id,action:f.request.action,
     decision:authorized.decision,decision_signature:authorized.signature,
   };
   consume.agent_signature=await signEd25519(f.agentPrivate,dispatchConsumeSignablePayload(consume));
