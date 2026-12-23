@@ -39,6 +39,7 @@ Authorization and evidence appraisal are separate decisions. A valid plan does n
 - `SI_CYCLE_ENVELOPE_JSON` and `SI_TASK_ENVELOPES_JSON`: allow owner-signed standing read scopes to be loaded into the AgentZ container so routine low-risk cycles do not require a new founder signature each run. Invalid JSON fails closed.
 - Workflow classifications: `launch_observe` and `launch_score_prospects` are low-risk read-only. `launch_protocol_gate`, `launch_production_gate`, and `launch_beta_gate` are read-only but retain high/critical risk and therefore require appraisal for live execution. The prospect scorer accepts supplied prospect records and no longer depends on the paid prospect-discovery workflow. Other workflows remain unclassified or in their existing higher-risk class.
 - Protocol and production readiness handlers no longer inject synthetic passing inputs into their specialist assessments; they report the actual gate checks.
+- Governor specialists now mark missing telemetry as `indeterminate`, not healthy; pilot/revenue gates and launch-score dimensions label unavailable business metrics instead of treating missing data as zero.
 
 ## Legacy execution boundaries
 
