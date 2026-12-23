@@ -6,6 +6,8 @@
 
 Physical product identity, provenance, QRON, EU DPP, GovChain, and StrainChain remain important vertical applications of the shared trust model—not the whole category.
 
+> **Governing update:** The legacy product and payment-rail notes below remain reference material for existing capabilities. The current category, commercial wedge, AgentZ operating rules, and evidence gates are defined in [`docs/strategy/AUTONOMOUS_TRUST_ECONOMY.md`](../strategy/AUTONOMOUS_TRUST_ECONOMY.md). Do not interpret historical autonomous-payment language as authority for unattended purchases or work without written scope and settled payment.
+
 Canonical public brief: `https://authichain.com/authentic-agentic-economy`.
 Wallets, chains, tokens, rails: [`docs/strategy/WEB3_IDENTITY.md`](../strategy/WEB3_IDENTITY.md).
 Live agent economics: [`docs/strategy/AGENT_TOKENOMICS_x402.md`](../strategy/AGENT_TOKENOMICS_x402.md).
