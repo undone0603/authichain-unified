@@ -95,6 +95,25 @@ class ProtocolGuardian:
     def assess(self, ctx: Optional[dict] = None) -> SpecialistResult:
         result = SpecialistResult(role=self.ROLE)
         ctx = ctx or {}
+        if ctx.get("protocol_violations"):
+            result.healthy = False
+            result.evidence_status = "observed"
+            result.veto = True
+            result.veto_reason = "Protocol integrity violations detected — all protocol changes blocked"
+            result.findings.append(f"{len(ctx['protocol_violations'])} protocol violations")
+            result.metrics["violations"] = len(ctx["protocol_violations"])
+            return result
+        for key, label in (("protocol_schema_pass", "Schema conformance tests failing"),
+                           ("protocol_signature_pass", "Signature verification failing on fixtures")):
+            if key in ctx and ctx[key] is False:
+                result.healthy = False
+                result.evidence_status = "observed"
+                result.findings.append(label)
+                result.recommended_actions.append({
+                    "workflow_id": "launch_protocol_gate",
+                    "reason": label,
+                })
+                return result
         if not _require_evidence(result, ctx, ["protocol_schema_pass","protocol_signature_pass","protocol_violations"]):
             return result
 
@@ -150,6 +169,24 @@ class LaunchBuilder:
     def assess(self, ctx: Optional[dict] = None) -> SpecialistResult:
         result = SpecialistResult(role=self.ROLE)
         ctx = ctx or {}
+        if ctx.get("failing_tests") is not None and ctx.get("failing_tests", 0) > 0:
+            result.healthy = False
+            result.evidence_status = "observed"
+            result.findings.append(f"{ctx['failing_tests']} failing tests")
+            result.recommended_actions.append({
+                "workflow_id": "launch_production_gate",
+                "reason": f"fix {ctx['failing_tests']} failing tests",
+            })
+            return result
+        if ctx.get("ci_failing") is True:
+            result.healthy = False
+            result.evidence_status = "observed"
+            result.findings.append("CI is failing")
+            result.recommended_actions.append({
+                "workflow_id": "launch_production_gate",
+                "reason": "fix CI failures",
+            })
+            return result
         if not _require_evidence(result, ctx, ["open_github_issues","failing_tests","ci_failing"]):
             return result
 
