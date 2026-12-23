@@ -9,14 +9,14 @@ interface Env {
   SI_APPRAISER_SUBJECT?:string;SI_APPRAISER_KEY_ID?:string;SI_APPRAISER_PUBLIC_KEY?:string;
   SI_BROKER_KEY_ID?:string;SI_BROKER_PUBLIC_KEY?:string;SI_BROKER_PRIVATE_KEY?:string;SI_AUDIENCE?:string;
 }
-function config(env:Env):BrokerConfig {
+function config(env:Env,requireAppraiser=true):BrokerConfig {
   const vals:Record<string,string|undefined>={SI_OWNER_SUBJECT:env.SI_OWNER_SUBJECT,SI_OWNER_ISSUER:env.SI_OWNER_ISSUER,
     SI_OWNER_KEY_ID:env.SI_OWNER_KEY_ID,SI_OWNER_PUBLIC_KEY:env.SI_OWNER_PUBLIC_KEY,
     SI_AGENT_SUBJECT:env.SI_AGENT_SUBJECT,SI_AGENT_ISSUER:env.SI_AGENT_ISSUER,SI_AGENT_KEY_ID:env.SI_AGENT_KEY_ID,
     SI_AGENT_PUBLIC_KEY:env.SI_AGENT_PUBLIC_KEY,SI_APPRAISER_SUBJECT:env.SI_APPRAISER_SUBJECT,
     SI_APPRAISER_KEY_ID:env.SI_APPRAISER_KEY_ID,SI_APPRAISER_PUBLIC_KEY:env.SI_APPRAISER_PUBLIC_KEY,
     SI_BROKER_KEY_ID:env.SI_BROKER_KEY_ID,SI_BROKER_PUBLIC_KEY:env.SI_BROKER_PUBLIC_KEY,SI_BROKER_PRIVATE_KEY:env.SI_BROKER_PRIVATE_KEY,SI_AUDIENCE:env.SI_AUDIENCE};
-  const missing=Object.entries(vals).filter(([,v])=>!v).map(([k])=>k);
+  const missing=Object.entries(vals).filter(([k,v])=>!v&&(requireAppraiser||!k.startsWith("SI_APPRAISER_"))).map(([k])=>k);
   if(missing.length) throw new Error("broker trust configuration incomplete: "+missing.join(", "));
   return {audience:env.SI_AUDIENCE!,ownerSubject:env.SI_OWNER_SUBJECT!,ownerIssuer:env.SI_OWNER_ISSUER!,
     ownerKeyId:env.SI_OWNER_KEY_ID!,ownerPublicKey:env.SI_OWNER_PUBLIC_KEY!,
@@ -39,7 +39,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
     const raw=await request.text();
     if(new TextEncoder().encode(raw).length>65536) return json({error:"request_too_large"},413);
     let body:unknown;try { body=parseJsonPreservingNumbers(raw); } catch { return json({error:"invalid_json"},400); }
-    const cfg=config(env),store=new PostgresAuthorityStore(env.HYPERDRIVE);
+    const cfg=config(env,route==="/v1/authorize"),store=new PostgresAuthorityStore(env.HYPERDRIVE);
     if(route==="/v1/dispatch/consume") return json(await consumeDispatchRequest(body,cfg,store));
     if(route==="/v1/delegations/revoke") return json(await recordDelegationRevocation(body,cfg,store));
     return json(await authorizeRequest(body,cfg,store));
