@@ -76,7 +76,7 @@ A separate Worker package now exists at `workers/si-authority-broker/`:
 - The database adapter uses `pg` 8.16.3 over a future Hyperdrive binding. The Worker intentionally has no Hyperdrive ID or secrets configured; without the binding it returns HTTP 503.
 - Migration `20261223003100_si_remote_broker_least_privilege.sql` defines the `NOLOGIN` broker role, insert-only nonce/receipt/dispatch ledgers, read/insert RLS policies, service-role revocation, and append-only triggers. It is source-only and has not been applied.
 - Isolated Node tests cover signed read authorization, request/task tampering, expiry, revocation, concurrent replay, DB outage, write appraisal HOLD, global zero-spend, read-mode side-effect rejection, one-use dispatch redemption, and signed revocation. They have not yet been executed in this environment.
-- Multi-hop delegation is deliberately rejected because the current envelope schema does not carry independently signed per-link grants.
+- Multi-hop delegation is deliberately rejected because the current envelope schema does not carry independently signed per-link grants. High/critical read-only risk classification is also not yet bound into the v1 request schema; those actions remain HOLD until an owner-bound risk class and appraisal requirement are added.
 
 The Worker is not yet a production authority: no AgentZ remote client or common dispatch adapter has been integrated, and no route has been activated through it.
 
