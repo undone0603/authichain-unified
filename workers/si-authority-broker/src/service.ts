@@ -117,13 +117,13 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
   for(const permittedAction of task.permitted_actions) validateAction(permittedAction);
   const permitted=(task.permitted_actions as unknown[]).filter(x=>isObject(x)&&x.operation===operation&&x.target===target&&x.mode===mode);
   if(permitted.length!==1) throw new BrokerDenied("action must match exactly one owner-permitted action");
-  const standingReadScope=isObject(task.metadata)&&task.metadata.standing_plan_scope===true&&mode==="read";
+  const standingReadScope=isObject(task.metadata)&&task.metadata.standing_plan_scope===true&&task.metadata.risk_level==="low"&&mode==="read";
   if(isObject(permitted[0])&&(permitted[0].request_digest!==undefined||a.request_digest!==undefined)&&
     !(standingReadScope&&permitted[0].request_digest===undefined)&&
     (!digest(permitted[0].request_digest)||permitted[0].request_digest!==a.request_digest))
     throw new BrokerDenied("action request digest differs from owner-permitted action");
   const high=mode==="write"||mode==="execute",payment=paymentAction(operation,req.payment===true);
-  const appraisalRequired=high||payment||isObject(task.si_appraisal);
+  const appraisalRequired=high||payment||isObject(task.si_appraisal)||((mode==="read"||mode==="analyze")&&!standingReadScope);
   if(typeof req.payment!=="boolean"||typeof req.estimated_cost_usd!=="number"||
     !Number.isFinite(req.estimated_cost_usd)||req.estimated_cost_usd<0||
     req.estimated_cost_usd>Number(task.spend_limit_usd))
@@ -171,7 +171,9 @@ export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:Author
     const approval=task.human_approval as Record<string,unknown>;
     const scopes=Array.isArray(approval.approval_scope)?approval.approval_scope:[];
     const required=payment?"payment":mode==="write"?"data_mutation":"other";
-    if(!req.approval_reference||approval.required!==true||approval.approval_reference!==req.approval_reference||!scopes.includes(required))
+    const explicitApprovalRequired=high||payment||(isObject(task.metadata)&&task.metadata.require_human_approval===true);
+    if(explicitApprovalRequired&&(!req.approval_reference||approval.required!==true||
+      approval.approval_reference!==req.approval_reference||!scopes.includes(required)))
       throw new BrokerDenied("explicit scoped human approval required");
   }
   const delegation=isObject(task.delegation)?task.delegation:{};
