@@ -1,0 +1,161 @@
+import {
+  actionDigest, appraisalSignablePayload, BrokerConfig, BrokerDecision, BrokerDenied,
+  BrokerRequest, canonicalJson, ed25519Fingerprint, importEd25519Private, importEd25519Public,
+  isObject, ownerSignableEnvelope, parseTime, POLICY_VERSION, PROTOCOL_VERSION,
+  requestSignablePayload, sha256, signEd25519, verifyEd25519,
+} from "./protocol";
+
+export type ReceiptInput = {
+  requestId:string; taskId:string; delegationJti:string; nonceDigest:string;
+  operation:string; target:string; mode:string; actionDigest:string;
+  decision:"ALLOW"|"DENY"; reason:string; policyVersion:string; evaluatedAt:string;
+  expiresAt:string; dispatchId:string|null; agentSubject:string;
+};
+export interface AuthorityStore {
+  consumeAndRecord(input:ReceiptInput, revocationJtis:string[]):Promise<
+    {status:"recorded"|"revoked"|"replay";receiptId:string;receiptDigest:string}
+  >;
+}
+function str(v:unknown,n:string,max=2048):string {
+  if(typeof v!=="string"||v.length<1||v.length>max) throw new BrokerDenied(n+" missing or invalid");
+  return v;
+}
+function digest(v:unknown):v is string { return typeof v==="string"&&/^sha256:[a-fA-F0-9]{64}$/.test(v); }
+function identity(v:unknown,p:{subject:string;issuer:string;audience:string;key_id:string}):boolean {
+  return isObject(v)&&v.subject===p.subject&&v.issuer===p.issuer&&v.audience===p.audience&&v.key_id===p.key_id;
+}
+function schema(task:Record<string,unknown>):void {
+  const req=["schema_version","task_id","objective","domain","requesting_principal","executing_agent",
+    "issued_at","expires_at","permitted_actions","spend_limit_usd","payment_authorized",
+    "human_approval","evidence_requirements","output_contract"];
+  if(task.schema_version!=="1.0.0"||req.some(k=>!(k in task))) throw new BrokerDenied("task envelope schema incomplete");
+  if(typeof task.task_id!=="string"||task.task_id.length<8||task.task_id.length>128||
+    !Array.isArray(task.permitted_actions)||!task.permitted_actions.length||
+    !Array.isArray(task.evidence_requirements)||!task.evidence_requirements.length||
+    !isObject(task.human_approval)||!isObject(task.output_contract)||
+    typeof task.spend_limit_usd!=="number"||!Number.isFinite(task.spend_limit_usd)||
+    task.spend_limit_usd<0||typeof task.payment_authorized!=="boolean") throw new BrokerDenied("task envelope required fields invalid");
+  if(parseTime(task.expires_at)<=parseTime(task.issued_at)) throw new BrokerDenied("task expiry must follow issue time");
+}
+function paymentAction(op:string,payment:boolean):boolean {
+  return payment||["payment","charge","transfer","purchase","refund"].some(x=>op.toLowerCase().includes(x));
+}
+export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:AuthorityStore,now=Date.now()):
+  Promise<{decision:BrokerDecision;signature:string;keyId:string}> {
+  if(!isObject(raw)||new TextEncoder().encode(canonicalJson(raw)).length>65536)
+    throw new BrokerDenied("request must be a JSON object no larger than 64 KiB",400);
+  const req=raw as unknown as BrokerRequest;
+  if(req.protocol_version!==PROTOCOL_VERSION||req.audience!=="authichain-si-broker")
+    throw new BrokerDenied("protocol version or broker audience mismatch");
+  const requestId=str(req.request_id,"request_id",128);
+  if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/.test(requestId)) throw new BrokerDenied("request_id format invalid");
+  const reqIssued=parseTime(req.issued_at),reqExpires=parseTime(req.expires_at);
+  if(reqIssued>now+30000||reqExpires<=now||reqExpires<=reqIssued||reqExpires-reqIssued>120000)
+    throw new BrokerDenied("request expired, future-dated, or exceeds 120-second window");
+  const task=req.task_envelope;
+  if(!isObject(task)) throw new BrokerDenied("task envelope missing");
+  schema(task);
+  if(parseTime(task.issued_at)>now||parseTime(task.expires_at)<=now) throw new BrokerDenied("task envelope not currently valid");
+  const agentPin={subject:cfg.agentSubject,issuer:cfg.agentIssuer,audience:cfg.audience,key_id:cfg.agentKeyId};
+  if(!identity(req.agent_identity,agentPin)||!identity(task.executing_agent,agentPin))
+    throw new BrokerDenied("AgentZ identity is not the pinned execution principal");
+  const [agentKey,ownerKey,appraiserKey,brokerKey]=await Promise.all([
+    importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.ownerPublicKey),
+    importEd25519Public(cfg.appraiserPublicKey),importEd25519Private(cfg.brokerPrivateKey),
+  ]);
+  if(await ed25519Fingerprint(cfg.ownerPublicKey)!==cfg.ownerFingerprintPin||
+    cfg.ownerFingerprintPin!=="SHA256:EtU+0KFzTQ9hL1Sty5tsVcNAFm3I58x5yPquQrlPjHg")
+    throw new BrokerDenied("owner key does not match pinned fingerprint",503);
+  if(cfg.appraiserKeyId===cfg.ownerKeyId||cfg.appraiserKeyId===cfg.agentKeyId||
+    cfg.appraiserSubject===cfg.ownerSubject||cfg.appraiserSubject===cfg.agentSubject||
+    cfg.appraiserPublicKey===cfg.ownerPublicKey||cfg.appraiserPublicKey===cfg.agentPublicKey)
+    throw new BrokerDenied("appraiser trust root is not independent",503);
+  if(!await verifyEd25519(agentKey,requestSignablePayload(raw),req.agent_signature))
+    throw new BrokerDenied("AgentZ request signature invalid");
+  const ownerProof=task.owner_signature;
+  if(!isObject(ownerProof)||ownerProof.algorithm!=="Ed25519"||ownerProof.key_id!==cfg.ownerKeyId||
+    !identity(task.requesting_principal,{subject:cfg.ownerSubject,issuer:cfg.ownerIssuer,audience:cfg.audience,key_id:cfg.ownerKeyId})||
+    parseTime(ownerProof.signed_at)<parseTime(task.issued_at)||parseTime(ownerProof.signed_at)>=parseTime(task.expires_at)||
+    !await verifyEd25519(ownerKey,ownerSignableEnvelope(task),String(ownerProof.signature??"")))
+    throw new BrokerDenied("owner task signature invalid");
+  const a=req.action;
+  if(!isObject(a)) throw new BrokerDenied("action missing");
+  const operation=str(a.operation,"action.operation",256),target=str(a.target,"action.target",2048),mode=str(a.mode,"action.mode",32);
+  if(!["read","analyze","write","execute","orchestrate"].includes(mode)) throw new BrokerDenied("unsupported action mode");
+  const aDigest=await actionDigest({operation,target,mode,request_digest:typeof a.request_digest==="string"?a.request_digest:undefined});
+  const permitted=(task.permitted_actions as unknown[]).filter(x=>isObject(x)&&x.operation===operation&&x.target===target&&x.mode===mode);
+  if(permitted.length!==1) throw new BrokerDenied("action must match exactly one owner-permitted action");
+  const high=mode==="write"||mode==="execute",payment=paymentAction(operation,req.payment===true);
+  if(typeof req.estimated_cost_usd!=="number"||!Number.isFinite(req.estimated_cost_usd)||
+    req.estimated_cost_usd<0||req.estimated_cost_usd>Number(task.spend_limit_usd))
+    throw new BrokerDenied("requested spend exceeds owner-signed limit");
+  if(payment&&(task.payment_authorized!==true||req.estimated_cost_usd<=0)) throw new BrokerDenied("payment is not explicitly authorized");
+  if(mode==="orchestrate"&&(!isObject(task.delegation)||task.delegation.orchestration_allowed!==true||
+    operation!=="agentz.launch_governor.orchestrate"||target!=="launch_governor"||
+    req.estimated_cost_usd!==0||payment||task.payment_authorized===true||
+    (task.human_approval as Record<string,unknown>).required===true))
+    throw new BrokerDenied("orchestration restricted to delegated zero-spend coordination");
+  const replay=task.replay_guard;
+  if(!isObject(replay)||replay.single_use!==true||typeof replay.jti!=="string"||replay.jti.length<8||
+    !((typeof replay.nonce==="string"&&replay.nonce.length>=16)||
+      (typeof replay.idempotency_key==="string"&&replay.idempotency_key.length>=8)))
+    throw new BrokerDenied("single-use replay guard with nonce required");
+  if(high||payment) {
+    if(!digest(a.request_digest)||!digest(replay.request_digest)||a.request_digest!==replay.request_digest||
+      !isObject(permitted[0])||permitted[0].request_digest!==a.request_digest)
+      throw new BrokerDenied("consequential action request digest mismatch");
+    const appraisal=task.si_appraisal;
+    if(!isObject(appraisal)||appraisal.key_id!==cfg.appraiserKeyId||appraisal.appraiser_subject!==cfg.appraiserSubject||
+      appraisal.task_id!==task.task_id||appraisal.operation!==operation||appraisal.target!==target||
+      appraisal.mode!==mode||appraisal.request_digest!==a.request_digest||
+      appraisal.plan_digest!==task.reasoning_plan_digest||appraisal.verdict!=="APPROVED"||
+      !Array.isArray(appraisal.evidence_refs)||!appraisal.evidence_refs.length)
+      throw new BrokerDenied("independent appraisal does not bind exact action");
+    const appraised=parseTime(appraisal.appraised_at);
+    if(appraised<parseTime(task.issued_at)||appraised>=parseTime(task.expires_at)||
+      !await verifyEd25519(appraiserKey,appraisalSignablePayload(appraisal),String(appraisal.signature??"")))
+      throw new BrokerDenied("independent appraisal signature or validity window invalid");
+    const approval=task.human_approval as Record<string,unknown>;
+    const scopes=Array.isArray(approval.approval_scope)?approval.approval_scope:[];
+    const required=payment?"payment":mode==="write"?"data_mutation":"other";
+    if(!req.approval_reference||approval.required!==true||approval.approval_reference!==req.approval_reference||!scopes.includes(required))
+      throw new BrokerDenied("explicit scoped human approval required");
+  }
+  const delegation=isObject(task.delegation)?task.delegation:{};
+  const chain=Array.isArray(delegation.chain)?delegation.chain:[];
+  if(chain.length>16||(chain.length>1&&delegation.redelegation_allowed!==true)) throw new BrokerDenied("delegation chain invalid");
+  let expected:unknown=task.requesting_principal;
+  const revoked:string[]=[];
+  const scope=operation+"|"+target+"|"+mode;
+  for(const item of chain) {
+    if(!isObject(item)||!identity(item.delegator,expected as {subject:string;issuer:string;audience:string;key_id:string})||
+      !isObject(item.delegate)||!Array.isArray(item.scope)||!item.scope.includes(scope)||
+      parseTime(item.expires_at)<=now||typeof item.jti!=="string"||item.jti.length<8||item.jti.length>128)
+      throw new BrokerDenied("delegation expired, discontinuous, or outside exact scope");
+    revoked.push(item.jti); expected=item.delegate;
+  }
+  if(req.agent_identity.subject!==(expected as Record<string,unknown>)?.subject)
+    throw new BrokerDenied("delegation chain does not terminate at pinned AgentZ");
+  if(!chain.length&&req.agent_identity.subject!==(task.requesting_principal as Record<string,unknown>)?.subject)
+    throw new BrokerDenied("delegation chain required for cross-principal execution");
+  const nonceDigest=await sha256(canonicalJson({task_id:task.task_id,jti:replay.jti,
+    nonce:replay.nonce??replay.idempotency_key,action_digest:aDigest}));
+  const delegationJti=chain.length?String((chain[chain.length-1] as Record<string,unknown>).jti):String(replay.jti);
+  const evaluated=new Date(now).toISOString(),expiry=new Date(Math.min(reqExpires,parseTime(task.expires_at),now+30000)).toISOString();
+  const dispatchId=crypto.randomUUID();
+  const stored=await store.consumeAndRecord({
+    requestId,taskId:String(task.task_id),delegationJti,nonceDigest,operation,target,mode,
+    actionDigest:aDigest,decision:"ALLOW",reason:"all authority checks passed",policyVersion:POLICY_VERSION,
+    evaluatedAt:evaluated,expiresAt:expiry,dispatchId,agentSubject:cfg.agentSubject,
+  },revoked);
+  if(stored.status==="revoked") throw new BrokerDenied("delegation revoked; no dispatch authorization issued");
+  if(stored.status==="replay") throw new BrokerDenied("replayed task/action nonce rejected");
+  const decision:BrokerDecision={
+    protocol_version:PROTOCOL_VERSION,request_id:requestId,task_id:String(task.task_id),
+    delegation_jti:delegationJti,nonce_digest:nonceDigest,operation,target,mode,action_digest:aDigest,
+    decision_id:crypto.randomUUID(),decision:"ALLOW",reason:"all authority checks passed",
+    policy_version:POLICY_VERSION,evaluated_at:evaluated,expires_at:expiry,dispatch_id:dispatchId,
+    receipt_id:stored.receiptId,receipt_digest:stored.receiptDigest,
+  };
+  return {decision,signature:await signEd25519(brokerKey,{domain_separator:"authichain-si-broker-decision/1",decision}),keyId:cfg.brokerKeyId};
+}
