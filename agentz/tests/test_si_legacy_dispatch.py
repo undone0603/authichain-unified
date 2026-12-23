@@ -150,3 +150,61 @@ def test_live_governor_requires_precomputed_evidence_ready_plan_before_observati
     assert cycle.veto_exercised is True
     assert "precomputed SI reasoning plan is required" in cycle.actions_blocked[0]["reason"]
     assert not (tmp_path / "audit.jsonl").exists()
+
+
+def test_brokered_handler_is_never_retried_under_single_use_authority(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from agentz.core.runner import _execute_core
+    from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
+
+    calls = []
+    def handler(ctx):
+        calls.append("called")
+        raise RuntimeError("simulated partial side effect")
+
+    workflow = Workflow(
+        id="single-use-retry-test", title="single use", priority="low",
+        blocks_revenue=False, handler="test_handler", type="task",
+        estimated_minutes=1, max_retries=5,
+    )
+    monkeypatch.setattr("agentz.core.runner.live_dispatch_denial", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "agentz.core.runner.importlib.import_module",
+        lambda _name: SimpleNamespace(run=handler),
+    )
+    result = _execute_core(
+        workflow, Mode.AUTO, verbose=False,
+        audit_log_path=tmp_path / "audit.jsonl",
+        _si_broker_token=_BROKER_EXECUTION_TOKEN,
+    )
+    assert result.status == "failed"
+    assert calls == ["called"]
+
+
+def test_brokered_handler_does_not_emit_unbrokered_notifications(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from agentz.core.runner import _execute_core
+    from agentz.core.si_kernel import _BROKER_EXECUTION_TOKEN
+
+    notifications = []
+    workflow = Workflow(
+        id="no-notification-bypass-test", title="no notification", priority="low",
+        blocks_revenue=False, handler="test_handler", type="task",
+        estimated_minutes=1, notifications={"webhook": "https://example.test/hook"},
+    )
+    monkeypatch.setattr("agentz.core.runner.live_dispatch_denial", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "agentz.core.runner.importlib.import_module",
+        lambda _name: SimpleNamespace(run=lambda _ctx: "ok"),
+    )
+    monkeypatch.setattr(
+        "agentz.core.runner._trigger_notifications",
+        lambda *args, **kwargs: notifications.append((args, kwargs)),
+    )
+    result = _execute_core(
+        workflow, Mode.AUTO, verbose=False,
+        audit_log_path=tmp_path / "audit.jsonl",
+        _si_broker_token=_BROKER_EXECUTION_TOKEN,
+    )
+    assert result.status == "ok"
+    assert notifications == []
