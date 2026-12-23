@@ -51,7 +51,7 @@ export function parseJsonPreservingNumbers(source:string):unknown {
   const value=(parent?:object,key?:string):unknown=>{
     ws(); const ch=source[i];
     if(ch==="{") {
-      i++; const obj:Record<string,unknown>={}; numericLexemes.set(obj,new Map()); ws();
+      i++; const obj:Record<string,unknown>=Object.create(null); numericLexemes.set(obj,new Map()); ws();
       if(source[i]==="}") {i++;return obj;}
       while(i<source.length) {
         ws(); if(source[i]!=='"') throw new Error("invalid JSON object key");
@@ -96,7 +96,7 @@ export function canonicalJson(value:unknown):string {
     if(typeof v==="number") {
       if(!Number.isFinite(v)) throw new Error("non-finite number");
       const raw=parent&&key!==undefined?numericLexemes.get(parent)?.get(key):undefined;
-      return raw??JSON.stringify(v);
+      return raw!==undefined&&Number(raw)===v?raw:JSON.stringify(v);
     }
     if(Array.isArray(v)) return "["+v.map((x,i)=>emit(x,v,String(i))).join(",")+"]";
     if(typeof v==="object") {
@@ -178,7 +178,7 @@ export function appraisalSignablePayload(a: JsonObject): JsonObject {
   return {...x,domain_separator:"authichain-si-appraisal/1"};
 }
 export function dispatchConsumeSignablePayload(r: JsonObject): JsonObject {
-  const x={...r}; delete x.agent_signature;
+  const x={...r}; copyNumericLexemes(r,x); delete x.agent_signature;
   return {domain_separator:"authichain-si-dispatch-consume/1",request:x};
 }
 export function requestSignablePayload(r: JsonObject): JsonObject {
