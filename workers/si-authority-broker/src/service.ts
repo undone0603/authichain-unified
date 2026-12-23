@@ -43,9 +43,10 @@ function paymentAction(op:string,payment:boolean):boolean {
   return payment||["payment","charge","transfer","purchase","refund"].some(x=>op.toLowerCase().includes(x));
 }
 function sideEffectOperation(op:string):boolean {
-  return ["create","update","delete","write","execute","send","post","publish","dispatch","purchase",
+  return ["create","update","delete","write","execute","send","message","email","post","publish","dispatch","purchase",
     "payment","transfer","redeem","settle","submit","issue","revoke","credential","notary","approve",
-    "authorize","launch","mutate"].some(token=>op.toLowerCase().includes(token));
+    "authorize","launch","mutate","browser.click","browser.submit","form","contract","sign","anchor",
+    "mint","burn","reward","social","github.dispatch","pr.create","run"].some(token=>op.toLowerCase().includes(token));
 }
 export async function authorizeRequest(raw:unknown,cfg:BrokerConfig,store:AuthorityStore,now=Date.now()):
   Promise<{decision:BrokerDecision;signature:string;keyId:string}> {
