@@ -222,10 +222,17 @@ class LaunchGovernor:
                 estimated_cost_usd=0.0,
                 approval_reference=approval.get("approval_reference"),
                 request_digest=request_digest,
-                evidence=[{
-                    "kind": "governor_child_task_envelopes",
-                    "workflow_ids": sorted(child_task_digests),
-                }],
+                evidence=[
+                    {
+                        "kind": "si_reasoning_plan",
+                        "plan_digest": plan.plan_digest,
+                        "authority": "none",
+                    },
+                    {
+                        "kind": "governor_child_task_envelopes",
+                        "workflow_ids": sorted(child_task_digests),
+                    },
+                ],
             )
             return GovernorCycle(**cycle_data)
         except AuthorizationDenied as exc:
