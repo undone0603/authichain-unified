@@ -372,7 +372,10 @@ def execute(
     started = time.time()
     started_iso = datetime.now(timezone.utc).isoformat()
     handler_parameters = dict(parameters or {})
-    for reserved in ("si_task_envelope", "mode", "live", "goal"):
+    for reserved in (
+        "si_task_envelope", "si_reasoning_plan", "si_evidence_inventory",
+        "si_step_id", "completed_step_receipts", "mode", "live", "goal",
+    ):
         handler_parameters.pop(reserved, None)
 
     def held(reason: str) -> RunResult:
