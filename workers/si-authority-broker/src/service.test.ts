@@ -1,0 +1,112 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  actionDigest, ed25519Fingerprint, fromBase64, importEd25519Private, importEd25519Public,
+  ownerSignableEnvelope, requestSignablePayload, signEd25519, verifyEd25519,
+} from "./protocol";
+import { authorizeRequest, type AuthorityStore, type ReceiptInput } from "./service";
+
+async function keyPair() {
+  const pair=await crypto.subtle.generateKey({name:"Ed25519"},true,["sign","verify"]);
+  const pub=new Uint8Array(await crypto.subtle.exportKey("raw",pair.publicKey));
+  const priv=new Uint8Array(await crypto.subtle.exportKey("pkcs8",pair.privateKey));
+  return {publicKey:btoa(String.fromCharCode(...pub)),privateKey:btoa(String.fromCharCode(...priv)),publicCrypto:pair.publicKey,privateCrypto:pair.privateKey};
+}
+class MemoryStore implements AuthorityStore {
+  revoked=new Set<string>(); consumed=new Set<string>(); receipts:ReceiptInput[]=[];
+  fail=false;
+  async consumeAndRecord(input:ReceiptInput,jtis:string[]) {
+    if(this.fail) throw new Error("store unavailable");
+    if(jtis.some(j=>this.revoked.has(j))) {
+      this.receipts.push({...input,decision:"DENY",reason:"delegation revoked"});
+      return {status:"revoked" as const,receiptId:"revoked",receiptDigest:""};
+    }
+    if(this.consumed.has(input.nonceDigest)) return {status:"replay" as const,receiptId:"",receiptDigest:""};
+    this.consumed.add(input.nonceDigest);
+    this.receipts.push(input);
+    return {status:"recorded" as const,receiptId:"receipt-1",receiptDigest:"sha256:"+"a".repeat(64)};
+  }
+}
+async function fixture() {
+  const owner=await keyPair(),agent=await keyPair(),appraiser=await keyPair(),broker=await keyPair();
+  const ownerIdentity={issuer:"https://authichain.com",subject:"did:example:owner",audience:"agentz",key_id:"did:key:owner"};
+  const agentIdentity={issuer:"https://authichain.com",subject:"did:example:agentz",audience:"agentz",key_id:"did:key:agentz"};
+  const cfg={
+    audience:"agentz",ownerSubject:ownerIdentity.subject,ownerIssuer:ownerIdentity.issuer,ownerKeyId:ownerIdentity.key_id,
+    ownerPublicKey:owner.publicKey,ownerFingerprintPin:await ed25519Fingerprint(owner.publicKey),
+    agentSubject:agentIdentity.subject,agentIssuer:agentIdentity.issuer,agentKeyId:agentIdentity.key_id,agentPublicKey:agent.publicKey,
+    appraiserSubject:"did:example:independent-appraiser",appraiserKeyId:"did:key:appraiser",appraiserPublicKey:appraiser.publicKey,
+    brokerKeyId:"did:key:broker",brokerPrivateKey:broker.privateKey,
+  };
+  const now=Date.now(),issued=new Date(now-5000).toISOString(),expires=new Date(now+90000).toISOString();
+  const task:any={
+    schema_version:"1.0.0",task_id:"task-test-0001",objective:"Read-only isolated broker test",domain:"test",
+    requesting_principal:ownerIdentity,executing_agent:agentIdentity,issued_at:issued,expires_at:expires,
+    permitted_actions:[{operation:"test.read",target:"fixture",mode:"read"}],spend_limit_usd:0,payment_authorized:false,
+    human_approval:{required:false,approval_scope:[]},evidence_requirements:[{claim:"fixture read",evidence_type:"source_record",minimum_sources:1}],
+    output_contract:{format:"json",required_fields:[]},
+    delegation:{redelegation_allowed:false,chain:[{delegator:ownerIdentity,delegate:agentIdentity,
+      scope:["test.read|fixture|read"],expires_at:expires,jti:"delegation-test-01"}]},
+    replay_guard:{jti:"replay-test-0001",nonce:"nonce-value-that-is-long-enough",single_use:true},
+    reasoning_plan_digest:"sha256:"+"b".repeat(64),
+  };
+  task.owner_signature={algorithm:"Ed25519",key_id:cfg.ownerKeyId,signature:await signEd25519(owner.privateCrypto,ownerSignableEnvelope(task)),signed_at:issued};
+  const request:any={
+    protocol_version:"1",request_id:"request-test-0001",audience:"authichain-si-broker",
+    agent_identity:agentIdentity,issued_at:issued,expires_at:new Date(now+60000).toISOString(),
+    task_envelope:task,action:{operation:"test.read",target:"fixture",mode:"read"},
+    estimated_cost_usd:0,payment:false,
+  };
+  request.agent_signature=await signEd25519(agent.privateCrypto,requestSignablePayload(request));
+  return {cfg,request,store:new MemoryStore(),brokerPublic:broker.publicCrypto};
+}
+test("authorizes a signed, delegated, zero-spend read and signs a bound decision",async()=>{
+  const f=await fixture(),result=await authorizeRequest(f.request,f.cfg,f.store);
+  assert.equal(result.decision.decision,"ALLOW");
+  assert.equal(result.decision.action_digest,await actionDigest(f.request.action));
+  assert.equal(result.decision.receipt_id,"receipt-1");
+  assert.ok(result.decision.dispatch_id);
+  assert.equal(await verifyEd25519(f.brokerPublic,{domain_separator:"authichain-si-broker-decision/1",decision:result.decision},result.signature),true);
+  assert.equal(f.store.receipts.length,1);
+});
+test("rejects request mutation after AgentZ signs it",async()=>{
+  const f=await fixture();f.request.action.target="different-target";
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/request signature invalid/);
+});
+test("rejects a changed task after owner signature",async()=>{
+  const f=await fixture();f.request.task_envelope.objective="tampered";
+  f.request.agent_signature=await signEd25519((await importEd25519Private(f.request.agent_signature)).constructor as any,{});
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store));
+});
+test("rejects expired requests before touching authority store",async()=>{
+  const f=await fixture();f.request.expires_at=new Date(Date.now()-1000).toISOString();
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/expired/);
+  assert.equal(f.store.consumed.size,0);
+});
+test("rejects revoked delegation",async()=>{
+  const f=await fixture();f.store.revoked.add("delegation-test-01");
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/revoked/);
+  assert.equal(f.store.consumed.size,0);
+});
+test("rejects replay and concurrent duplicate authorization",async()=>{
+  const f=await fixture();
+  const results=await Promise.allSettled([authorizeRequest(f.request,f.cfg,f.store),authorizeRequest(f.request,f.cfg,f.store)]);
+  assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
+  assert.equal(results.filter(x=>x.status==="rejected").length,1);
+});
+test("fails closed when authority store is unavailable",async()=>{
+  const f=await fixture();f.store.fail=true;
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/store unavailable/);
+});
+test("requires independent appraisal and approval for writes",async()=>{
+  const f=await fixture();
+  f.request.action={operation:"test.write",target:"fixture",mode:"write",request_digest:"sha256:"+"c".repeat(64)};
+  f.request.task_envelope.permitted_actions=[{...f.request.action}];
+  f.request.task_envelope.replay_guard.request_digest=f.request.action.request_digest;
+  f.request.agent_signature=await signEd25519((await importEd25519Private(f.request.agent_signature)).constructor as any,{});
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store));
+});
+test("rejects service with non-independent appraiser trust root",async()=>{
+  const f=await fixture();f.cfg.appraiserKeyId=f.cfg.ownerKeyId;
+  await assert.rejects(()=>authorizeRequest(f.request,f.cfg,f.store),/not independent/);
+});
