@@ -90,6 +90,16 @@ import {
   supabaseFreeTierStore,
   type FreeTierStore,
 } from "../../../src/lib/x402-free-tier";
+import {
+  IDEMPOTENCY_HEADER,
+  isDryRun,
+  problemResponse,
+  toProblemResponse,
+  withIdempotency,
+  withRateLimitHeaders,
+  type IdempotencyStore,
+} from "./agent-readiness";
+import { enrichOpenApiForAgents } from "./openapi-agent-readiness";
 
 export type X402Env = X402EnvVars &
   SealLookupEnv & {
@@ -107,6 +117,8 @@ export type X402Options = {
   now?: Date;
   fetchImpl?: typeof fetch;
   replayStore?: ReplayStore | null;
+  /** Idempotency-Key answer cache; defaults to X402_REPLAY_KV (scoped). */
+  idempotencyStore?: IdempotencyStore | null;
 };
 
 const JSON_HEADERS = {
@@ -359,10 +371,18 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   const doc = await x402OpenApiDocument(healthEnv(env));
   // CD-23: POST /api/x402/receipt ($0.01) lives in x402-receipt.ts.
-  return json(200, {
-    ...doc,
-    paths: { ...doc.paths, ...receiptOpenApiPaths() },
-  });
+  // Agent-readiness: problem+json errors, Idempotency-Key, dry_run,
+  // RateLimit headers, x402 security schemes and examples.
+  return json(
+    200,
+    enrichOpenApiForAgents(
+      {
+        ...doc,
+        paths: { ...doc.paths, ...receiptOpenApiPaths() },
+      },
+      { freeDailyCalls: x402FreeCallsHealth(env).limit }
+    )
+  );
 }
 
 async function rateLimitsResponse(env?: X402Env): Promise<Response> {
@@ -616,6 +636,60 @@ function unpaidQuote(request: Request, env?: X402Env): Response {
   return json(402, required.v2, required.headers);
 }
 
+/**
+ * POST ...?dry_run=true: validate the body and quote the price. Never reads
+ * the registry, never claims a free call, never settles (a payment proof on
+ * the request is ignored and not consumed).
+ */
+async function dryRunVerify(
+  request: Request,
+  env?: X402Env
+): Promise<Response> {
+  hydrateX402(env);
+  const payTo = (env?.X402_PAY_TO || process.env.X402_PAY_TO || "").trim();
+  const url = new URL(request.url);
+  url.searchParams.delete("dry_run");
+  const resource = url.toString();
+  const tierReq = resolveTierRequest(
+    resource,
+    x402PriceUsd(env?.X402_PRICE_USD)
+  );
+  if (!tierReq.ok) return json(tierReq.status, tierReq.body);
+  if (!payTo) {
+    return json(503, {
+      error: "payments_not_configured",
+      status: "not_configured",
+      health: "/api/x402/health",
+    });
+  }
+  const raw = coerceSealBody(parseJsonObject(await request.clone().text()));
+  const refusal = unpaidSealRefusal(raw);
+  if (refusal) return json(refusal.status, refusal.body);
+  const parsed = parseSealRequest(raw);
+  const required = buildPaymentRequired({
+    resource,
+    priceUsd: tierReq.priceUsd,
+    payTo,
+    description: X402_RESOURCE_DESCRIPTION,
+  });
+  const proofAttached = Boolean(
+    readPaymentProofHeader(name => request.headers.get(name))
+  );
+  return json(200, {
+    dryRun: true,
+    charged: false,
+    settled: false,
+    registryRead: false,
+    tier: tierReq.tier,
+    priceUsd: tierReq.priceUsd,
+    sealId: parsed.ok ? parsed.sealId : null,
+    sealIdValid: parsed.ok,
+    paymentProofIgnored: proofAttached,
+    accepts: required.v2.accepts,
+    next: "Send the same request without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE.",
+  });
+}
+
 async function agentVerify(
   request: Request,
   env?: X402Env,
@@ -698,9 +772,47 @@ async function agentVerify(
   return json(503, X402_REGISTRY_NOT_BOUND);
 }
 
+/**
+ * Routes the x402 paths, then applies the agent-readiness rails: RFC 9457
+ * problem+json for non-402 errors, a 500 problem instead of an uncaught
+ * throw, and RateLimit headers for the free verify allowance.
+ */
 export async function tryHandleX402(
   request: Request,
   env: X402Env = {},
+  verifyApp?: X402VerifyBinding,
+  opts?: X402Options
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (!isX402Path(url.pathname)) return null;
+  let res: Response | null;
+  try {
+    res = await routeX402(request, env, verifyApp, opts);
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        evt: "x402_route_error",
+        path: url.pathname,
+        message: err instanceof Error ? err.message : String(err),
+      })
+    );
+    res = problemResponse(500, { error: "internal_error" });
+  }
+  if (!res) return null;
+  res = await toProblemResponse(res);
+  if (isPaidPath(url.pathname)) {
+    const tierReq = resolveTierRequest(url.toString(), 0.05);
+    const free = x402FreeCallsHealth(env);
+    if (tierReq.ok && tierReq.tier === "verify" && free.armed) {
+      res = withRateLimitHeaders(res, free.limit, opts?.now);
+    }
+  }
+  return res;
+}
+
+async function routeX402(
+  request: Request,
+  env: X402Env,
   verifyApp?: X402VerifyBinding,
   opts?: X402Options
 ): Promise<Response | null> {
@@ -802,6 +914,21 @@ export async function tryHandleX402(
   }
 
   if (request.method === "POST" && isPaidPath(url.pathname)) {
+    if (isDryRun(url)) return dryRunVerify(request, env);
+    const idempotencyKey = request.headers.get(IDEMPOTENCY_HEADER);
+    if (idempotencyKey !== null) {
+      const store =
+        opts && "idempotencyStore" in opts
+          ? (opts.idempotencyStore ?? null)
+          : scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com");
+      return withIdempotency(
+        request,
+        idempotencyKey,
+        store,
+        readPaymentProofHeader(name => request.headers.get(name)),
+        () => agentVerify(request, env, verifyApp, opts)
+      );
+    }
     return agentVerify(request, env, verifyApp, opts);
   }
 

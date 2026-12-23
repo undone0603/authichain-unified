@@ -403,7 +403,13 @@ describe("tryHandleX402", () => {
     });
     const result = await tryHandleX402(request);
     expect(result?.status).toBe(413);
-    expect(await result!.json()).toEqual({ error: "a2a_request_too_large" });
+    expect(result!.headers.get("content-type")).toBe(
+      "application/problem+json"
+    );
+    expect(await result!.json()).toMatchObject({
+      status: 413,
+      error: "a2a_request_too_large",
+    });
   });
 
   it("enforces byte limits even without Content-Length", async () => {
@@ -420,7 +426,13 @@ describe("tryHandleX402", () => {
     request.headers.delete("content-length");
     const result = await tryHandleX402(request);
     expect(result?.status).toBe(413);
-    expect(await result!.json()).toEqual({ error: "a2a_request_too_large" });
+    expect(result!.headers.get("content-type")).toBe(
+      "application/problem+json"
+    );
+    expect(await result!.json()).toMatchObject({
+      status: 413,
+      error: "a2a_request_too_large",
+    });
   });
 
   it("GET /.well-known/lumi-monitor.txt is the Watch-trial domain proof", async () => {
@@ -692,8 +704,16 @@ describe("tryHandleX402", () => {
   it("POST /api/x402 is 503 payments_not_configured when payTo is missing", async () => {
     const res = await tryHandleX402(req("/api/x402", { method: "POST" }));
     expect(res!.status).toBe(503);
-    const body = (await res!.json()) as { status: string };
-    expect(body.status).toBe("not_configured");
+    // RFC 9457: `status` is the HTTP status; the route's own word is `state`.
+    expect(res!.headers.get("content-type")).toBe("application/problem+json");
+    const body = (await res!.json()) as {
+      status: number;
+      state: string;
+      error: string;
+    };
+    expect(body.status).toBe(503);
+    expect(body.state).toBe("not_configured");
+    expect(body.error).toBe("payments_not_configured");
   });
 
   it("POST /api/v1/agent-verify returns HTTP 402 when unpaid", async () => {
