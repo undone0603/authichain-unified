@@ -238,7 +238,7 @@ class SupabaseAuditRecorder(AuditRecorder):
         try:
             chain = self.client.rpc("verify_agent_action_receipts").execute()
             if getattr(chain, "data", None):
-                return False
+                raise RuntimeError("existing AuthiChain receipt chain contains integrity failures")
             response = (
                 self.client.table("agent_action_receipts")
                 .insert(row)
