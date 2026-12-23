@@ -230,7 +230,7 @@ def test_indeterminate_plan_cannot_execute(tmp_path):
 def test_hold_plan_cannot_execute(tmp_path):
     plan = SIReasoner(lambda prompt: "not json").plan("Review data")
     broker, identity, task = make_broker(tmp_path)
-    with pytest.raises(ReasoningPlanError, match="HOLD plan"):
+    with pytest.raises(ReasoningPlanError, match="HOLD/INDETERMINATE plans cannot execute"):
         SIExecutionAdapter(broker, identity).execute_step(
             plan, "step.fetch.001", task, lambda: pytest.fail("must not run")
         )
