@@ -358,6 +358,9 @@ def execute(
     audit_log_path: Path = DEFAULT_AUDIT_LOG,
     parameters: dict[str, Any] | None = None,
     task_envelope: dict[str, Any] | None = None,
+    si_reasoning_plan: Any = None,
+    si_step_id: str | None = None,
+    completed_step_receipts: list[dict[str, Any]] | None = None,
 ) -> RunResult:
     """Dispatch dry-runs locally; every live workflow is wrapped by SI broker."""
     if mode == Mode.DRY_RUN:
@@ -386,6 +389,17 @@ def execute(
 
     if not isinstance(task_envelope, dict):
         return held("owner-signed task envelope is required; no legacy dispatch occurred")
+    if si_reasoning_plan is None or not isinstance(si_step_id, str):
+        return held("validated SI reasoning plan and exact step_id are required")
+    if getattr(si_reasoning_plan, "gate_status", None) != "READY_FOR_AUTHICHAIN_APPRAISAL":
+        return held("SI reasoning plan is not evidence-ready for independent appraisal")
+    plan_steps = [
+        step for step in getattr(si_reasoning_plan, "steps", ())
+        if step.get("step_id") == si_step_id
+    ]
+    if len(plan_steps) != 1:
+        return held("SI reasoning plan step is missing or ambiguous")
+    plan_step = plan_steps[0]
 
     action_class = getattr(wf, "si_action_class", "unclassified")
     action_contracts = {
@@ -397,6 +411,13 @@ def execute(
     if action_class not in action_contracts:
         return held("workflow has no reviewed si_action_class; live dispatch remains disabled")
     operation, broker_mode, payment_action = action_contracts[action_class]
+    if (
+        plan_step.get("operation") != operation
+        or plan_step.get("target") != wf.id
+        or plan_step.get("mode") != broker_mode
+        or plan_step.get("risk_level") != getattr(wf, "risk_class", "unknown")
+    ):
+        return held("SI plan step does not match the reviewed workflow action contract")
     estimated_cost = 0.0
     if payment_action:
         raw_cost = handler_parameters.get("estimated_cost_usd")
@@ -410,42 +431,53 @@ def execute(
     from agentz.core.si_kernel import (
         _BROKER_EXECUTION_TOKEN,
         AuthorizationDenied,
-        sha256_digest,
     )
     from agentz.core.si_runtime import (
         SIProductionRuntimeUnavailable,
         get_production_runtime,
     )
+    from agentz.core.si_reasoner import ReasoningPlanError
     try:
         runtime = get_production_runtime()
         request_payload = {
             "workflow_id": wf.id,
             "handler": wf.handler,
-            "mode": mode.value,
+            "requested_mode": mode.value,
             "si_action_class": action_class,
             "parameters": handler_parameters,
+            "plan_digest": si_reasoning_plan.plan_digest,
+            "step_id": si_step_id,
+            "evidence_refs": list(plan_step.get("evidence_refs", [])),
         }
-        request_digest = sha256_digest(request_payload)
         approval = task_envelope.get("human_approval", {})
-        def dispatch():
+
+        def dispatch(canonical_payload=None):
             # The signed owner envelope is the human approval. Avoid a
             # second terminal prompt inside a non-interactive API/container.
+            params = (
+                canonical_payload.get("parameters", handler_parameters)
+                if isinstance(canonical_payload, dict)
+                else handler_parameters
+            )
             return asdict(_execute_core(
                 wf, Mode.AUTO, verbose=verbose, audit_log_path=audit_log_path,
-                parameters=handler_parameters,
+                parameters=params,
                 _si_broker_token=_BROKER_EXECUTION_TOKEN,
             ))
 
-        result_data, decision, receipt = runtime.execute(
+        result_data, decision, receipt = runtime.execute_reasoning_step(
+            si_reasoning_plan,
+            si_step_id,
             task_envelope,
-            operation=operation,
-            target=wf.id,
-            mode=broker_mode,
-            action=dispatch,
-            estimated_cost_usd=estimated_cost,
-            payment=payment_action,
+            dispatch,
+            request_payload=request_payload,
             approval_reference=approval.get("approval_reference"),
-            request_digest=request_digest,
+            estimated_cost_usd=estimated_cost,
+            completed_step_receipts=completed_step_receipts or [],
+            appraisal_evidence=(
+                [task_envelope["si_appraisal"]]
+                if isinstance(task_envelope.get("si_appraisal"), dict) else []
+            ),
             evidence=[{
                 "kind": "workflow_registry_entry",
                 "workflow_id": wf.id,
@@ -453,9 +485,21 @@ def execute(
                 "risk_class": getattr(wf, "risk_class", "unknown"),
             }],
         )
+        receipt_ref = next(
+            (item for item in receipt.evidence if item.get("kind") == "authichain_hash_chained_receipt"),
+            {},
+        )
+        result_data.update({
+            "si_receipt_id": receipt_ref.get("receipt_id"),
+            "si_receipt_digest": receipt.receipt_digest,
+            "si_plan_digest": si_reasoning_plan.plan_digest,
+            "si_step_id": si_step_id,
+        })
         return RunResult(**result_data)
     except AuthorizationDenied as exc:
         return held("; ".join(exc.decision.reasons))
+    except ReasoningPlanError as exc:
+        return held(str(exc))
     except SIProductionRuntimeUnavailable as exc:
         return held(str(exc))
     except Exception as exc:
