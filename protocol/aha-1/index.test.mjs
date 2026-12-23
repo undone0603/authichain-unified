@@ -38,11 +38,15 @@ test("both parties must sign the exact same agreement", () => {
 test("authorization enforces allowlist, expiry, call limit, revocation and attenuation", () => {
   const parent = { grantId: "p", agreementDigest: "d", actor: "agent-b", target: "service-a", tools: ["lookup", "read"], expiresAt: now + 100, maxCalls: 5 };
   const child = { ...parent, grantId: "c", parentGrantId: "p", tools: ["lookup"], expiresAt: now + 50, maxCalls: 2 };
+  const parentSigned = issueGrant(parent, alice);
   const signed = issueGrant(child, alice);
-  assert.equal(verifyGrant({ signedGrant: signed, issuer: alice, parentGrant: parent, now, actor: "agent-b", target: "service-a", tool: "lookup" }), true);
-  assert.throws(() => verifyGrant({ signedGrant: signed, issuer: alice, parentGrant: parent, now, actor: "agent-b", target: "service-a", tool: "read" }), /not authorized/);
-  assert.throws(() => verifyGrant({ signedGrant: signed, issuer: alice, parentGrant: parent, revoked: new Set(["c"]), now, actor: "agent-b", target: "service-a", tool: "lookup" }), /revoked/);
-  assert.throws(() => verifyGrant({ signedGrant: issueGrant({ ...child, tools: ["lookup", "admin"] }, alice), issuer: alice, parentGrant: parent, now, actor: "agent-b", target: "service-a", tool: "admin" }), /expands tool scope/);
+  const context = { issuer: alice, parentGrantSigned: parentSigned, parentIssuer: alice, now, actor: "agent-b", target: "service-a" };
+  assert.equal(verifyGrant({ ...context, signedGrant: signed, tool: "lookup" }), true);
+  assert.throws(() => verifyGrant({ ...context, signedGrant: signed, tool: "read" }), /not authorized/);
+  assert.throws(() => verifyGrant({ ...context, signedGrant: signed, revoked: new Set(["c"]), tool: "lookup" }), /revoked/);
+  assert.throws(() => verifyGrant({ ...context, signedGrant: issueGrant({ ...child, tools: ["lookup", "admin"] }, alice), tool: "admin" }), /expands tool scope/);
+  const tamperedParent = { ...parentSigned, grant: { ...parent, tools: ["admin"] } };
+  assert.throws(() => verifyGrant({ ...context, parentGrantSigned: tamperedParent, signedGrant: signed, tool: "lookup" }), /parent grant digest mismatch/);
 });
 
 test("execution evidence is signed and independently checkable", () => {
