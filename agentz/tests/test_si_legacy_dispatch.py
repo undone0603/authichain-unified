@@ -208,3 +208,22 @@ def test_brokered_handler_does_not_emit_unbrokered_notifications(tmp_path, monke
     )
     assert result.status == "ok"
     assert notifications == []
+
+
+def test_only_reviewed_read_only_workflows_are_live_classified():
+    from agentz.core.runner import load_registry
+
+    registry = load_registry()
+    expected = {"launch_observe", "launch_bottleneck", "launch_score_prospects"}
+    classified = {
+        workflow_id
+        for workflow_id, workflow in registry.items()
+        if workflow.si_action_class != "unclassified"
+    }
+    assert classified == expected
+    for workflow_id in expected:
+        workflow = registry[workflow_id]
+        assert workflow.si_action_class == "read_only"
+        assert workflow.risk_class == "low"
+        assert workflow.financial_limit_usd <= 1
+        assert workflow.requires_human_approval is False
