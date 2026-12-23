@@ -71,13 +71,13 @@ def analyze_domain(rows, domain, prereg, seed):
     alpha=float(prereg["alpha"])
     # Two-sided 95% interval; one-sided lower bounds used for tier criteria.
     ci=[percentile(boot,alpha/2),percentile(boot,1-alpha/2)]
-    lower_one=percentile(boot,alpha)
+    lower_one=percentile(boot,alpha/2)
     failures=sum(r["critical_failure"] for r in rows if r["domain"]==domain)
     nrows=sum(1 for r in rows if r["domain"]==domain)
     return {"domain":domain,"status":"ANALYZED","n_human":len(h),"n_system":len(s),
       "human_mean":statistics.mean(hm),"system_mean":statistics.mean(sm),"difference_system_minus_human":observed,
       "bootstrap_ci_95_two_sided":ci,"one_sided_lower_bound":lower_one,
-      "critical_failures":failures,"trial_rows":nrows,
+      "critical_failures":failures,"invalid_trials":sum(1 for r in rows if r["domain"]==domain and r["valid"]==0),"trial_rows":nrows,
       "human_unit_scores":hm,"system_unit_scores":sm}
 
 def main():
