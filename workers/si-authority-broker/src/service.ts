@@ -203,10 +203,13 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   const agentPin={subject:cfg.agentSubject,issuer:cfg.agentIssuer,audience:cfg.audience,key_id:cfg.agentKeyId};
   if(!identity(req.agent_identity,agentPin)||!isObject(req.decision))
     throw new BrokerDenied("dispatch consume AgentZ identity or decision missing");
-  const [agentKey,brokerPublic,brokerPrivate]=await Promise.all([
+  const [agentKey,brokerPublic,brokerPrivate,agentPrints,ownerPrints,brokerPrints]=await Promise.all([
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.brokerPublicKey),
-    importEd25519Private(cfg.brokerPrivateKey)]);
+    importEd25519Private(cfg.brokerPrivateKey),ed25519Fingerprints(cfg.agentPublicKey),
+    ed25519Fingerprints(cfg.ownerPublicKey),ed25519Fingerprints(cfg.brokerPublicKey)]);
   if(ed25519DidKey(cfg.agentPublicKey)!==cfg.agentKeyId||ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
+    cfg.brokerKeyId===cfg.agentKeyId||cfg.brokerKeyId===cfg.ownerKeyId||
+    brokerPrints.some(x=>agentPrints.includes(x)||ownerPrints.includes(x))||
     !await verifyEd25519(brokerPublic,{domain_separator:"authichain-si-broker-key-pair-check/1"},
       await signEd25519(brokerPrivate,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
     throw new BrokerDenied("broker signing key does not match pinned public key",503);
@@ -249,10 +252,17 @@ export async function recordDelegationRevocation(raw:unknown,cfg:BrokerConfig,st
   if(jti.length<8) throw new BrokerDenied("delegation JTI is too short");
   const revokedAt=parseTime(event.revoked_at);
   if(revokedAt>now+30000) throw new BrokerDenied("revocation timestamp is future-dated");
-  const ownerKey=await importEd25519Public(cfg.ownerPublicKey);
-  if(!(await ed25519Fingerprints(cfg.ownerPublicKey)).includes(cfg.ownerFingerprintPin)||
-    ed25519DidKey(cfg.ownerPublicKey)!==cfg.ownerKeyId)
+  const [ownerKey,brokerPrivate,brokerPublic,ownerPrints,agentPrints,brokerPrints]=await Promise.all([
+    importEd25519Public(cfg.ownerPublicKey),importEd25519Private(cfg.brokerPrivateKey),
+    importEd25519Public(cfg.brokerPublicKey),ed25519Fingerprints(cfg.ownerPublicKey),
+    ed25519Fingerprints(cfg.agentPublicKey),ed25519Fingerprints(cfg.brokerPublicKey)]);
+  if(!ownerPrints.includes(cfg.ownerFingerprintPin)||ed25519DidKey(cfg.ownerPublicKey)!==cfg.ownerKeyId)
     throw new BrokerDenied("owner revocation key is not pinned",503);
+  if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||cfg.brokerKeyId===cfg.ownerKeyId||
+    cfg.brokerKeyId===cfg.agentKeyId||brokerPrints.some(x=>ownerPrints.includes(x)||agentPrints.includes(x))||
+    !await verifyEd25519(brokerPublic,{domain_separator:"authichain-si-broker-key-pair-check/1"},
+      await signEd25519(brokerPrivate,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
+    throw new BrokerDenied("broker signing key is not independent or does not match its public key",503);
   const signable={domain_separator:"authichain-si-delegation-revocation/1",
     delegation_jti:jti,owner_subject:cfg.ownerSubject,reason,revoked_at:String(event.revoked_at)};
   if(!await verifyEd25519(ownerKey,signable,String(event.signature??"")))
@@ -264,10 +274,5 @@ export async function recordDelegationRevocation(raw:unknown,cfg:BrokerConfig,st
   if(status==="exists") throw new BrokerDenied("delegation already revoked",409);
   const ack:RevocationAck={delegation_jti:jti,owner_subject:cfg.ownerSubject,owner_key_id:cfg.ownerKeyId,
     revoked_at:String(event.revoked_at),revocation_digest:revocationDigest,recorded_at:new Date(now).toISOString()};
-  const [privateKey,publicKey]=await Promise.all([importEd25519Private(cfg.brokerPrivateKey),importEd25519Public(cfg.brokerPublicKey)]);
-  if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
-    !await verifyEd25519(publicKey,{domain_separator:"authichain-si-broker-key-pair-check/1"},
-      await signEd25519(privateKey,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
-    throw new BrokerDenied("broker signing key does not match pinned public key",503);
-  return {ack,signature:await signEd25519(privateKey,{domain_separator:"authichain-si-revocation-ack/1",ack}),keyId:cfg.brokerKeyId};
+  return {ack,signature:await signEd25519(brokerPrivate,{domain_separator:"authichain-si-revocation-ack/1",ack}),keyId:cfg.brokerKeyId};
 }
