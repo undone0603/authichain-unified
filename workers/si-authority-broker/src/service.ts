@@ -200,8 +200,10 @@ export async function consumeDispatchRequest(raw:unknown,cfg:BrokerConfig,store:
   const [agentKey,brokerPublic,brokerPrivate]=await Promise.all([
     importEd25519Public(cfg.agentPublicKey),importEd25519Public(cfg.brokerPublicKey),
     importEd25519Private(cfg.brokerPrivateKey)]);
-  if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId)
-    throw new BrokerDenied("broker public key identifier mismatch",503);
+  if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
+    !await verifyEd25519(brokerPublic,{domain_separator:"authichain-si-broker-key-pair-check/1"},
+      await signEd25519(brokerPrivate,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
+    throw new BrokerDenied("broker signing key does not match pinned public key",503);
   const decision=req.decision as unknown as BrokerDecision;
   if(decision.protocol_version!==PROTOCOL_VERSION||decision.decision!=="ALLOW"||
     typeof decision.dispatch_id!=="string"||!decision.dispatch_id||
@@ -253,6 +255,10 @@ export async function recordDelegationRevocation(raw:unknown,cfg:BrokerConfig,st
   if(status==="exists") throw new BrokerDenied("delegation already revoked",409);
   const ack:RevocationAck={delegation_jti:jti,owner_subject:cfg.ownerSubject,owner_key_id:cfg.ownerKeyId,
     revoked_at:String(event.revoked_at),revocation_digest:revocationDigest,recorded_at:new Date(now).toISOString()};
-  const privateKey=await importEd25519Private(cfg.brokerPrivateKey);
+  const [privateKey,publicKey]=await Promise.all([importEd25519Private(cfg.brokerPrivateKey),importEd25519Public(cfg.brokerPublicKey)]);
+  if(ed25519DidKey(cfg.brokerPublicKey)!==cfg.brokerKeyId||
+    !await verifyEd25519(publicKey,{domain_separator:"authichain-si-broker-key-pair-check/1"},
+      await signEd25519(privateKey,{domain_separator:"authichain-si-broker-key-pair-check/1"})))
+    throw new BrokerDenied("broker signing key does not match pinned public key",503);
   return {ack,signature:await signEd25519(privateKey,{domain_separator:"authichain-si-revocation-ack/1",ack}),keyId:cfg.brokerKeyId};
 }
