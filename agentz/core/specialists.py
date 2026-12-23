@@ -47,7 +47,8 @@ class SpecialistResult:
     metrics: dict[str, Any] = field(default_factory=dict)
 
     def summary(self) -> str:
-        lines = [f"[{self.role}] {'HEALTHY' if self.healthy else 'ISSUES'}"]
+        status = "INDETERMINATE" if self.evidence_status == "indeterminate" else ("HEALTHY" if self.healthy else "ISSUES")
+        lines = [f"[{self.role}] {status}"]
         if self.veto:
             lines.append(f"  VETO: {self.veto_reason}")
         for f in self.findings:
