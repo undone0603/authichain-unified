@@ -79,19 +79,22 @@ class SalesAuthorityJournalTests(unittest.TestCase):
         self.assertEqual(payload["evidence_refs"], ["evidence:lead:1"])
         self.assertFalse(payload["execution_performed"])
         self.assertFalse(payload["adapter_invoked"])
-        self.assertEqual(evaluate(self.db, "EP-AUTH")["integrity"], "VALID")
+        report = evaluate(self.db, "EP-AUTH")
+        self.assertEqual(report["integrity"], "VALID")
+        self.assertEqual(report["authorization_evaluation_count"], 1)
+        self.assertEqual(report["authorization_evaluations"][0]["action"], "send_message")
 
     def test_verification_callback_failure_is_review_and_persisted(self):
         policy = dict(self.live_policy)
         policy["enabled"] = True
         policy["activation"] = {
             "activation_reference": "activation:1", "activated_by": "owner",
-            "activated_at": "2026-12-24T00:00:00Z",
+            "activated_at": "2026-12-22T00:00:00Z",
             "independent_review_reference": "review:1"
         }
         policy["owner_authorization"] = {
             "authorization_id": "AUTH-1", "authorized_by": "owner",
-            "approved_at": "2026-12-24T00:00:00Z", "expires_at": "2027-01-01T00:00:00Z",
+            "approved_at": "2026-12-22T00:00:00Z", "expires_at": "2027-01-01T00:00:00Z",
             "signature_ref": "sig:1", "verification_key_ref": "key:1",
             "revocation_check_ref": "rev:1"
         }
