@@ -49,3 +49,13 @@ def test_adapter_rejects_change_set_digest_mismatch():
     request["change_set"]["status"] = "closed"
     with pytest.raises(ValueError, match="does not match"):
         build_rpc_arguments(request)
+
+
+def test_adapter_direct_call_is_disabled():
+    from scripts.evidence_provenance.supabase_authority_record_adapter import (
+        SupabaseAuthorityRecordAdapter,
+    )
+
+    adapter = SupabaseAuthorityRecordAdapter(client=object())
+    with pytest.raises(RuntimeError, match="LIVE_EXECUTION_DISABLED"):
+        adapter.apply_validated_change(_request())
