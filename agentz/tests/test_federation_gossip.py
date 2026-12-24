@@ -215,3 +215,43 @@ def test_http_routes_503_until_configured_then_serve_signed_exchange():
         assert routes.status()["held"] == 1
     finally:
         routes.set_node(None)
+
+
+def test_state_is_persisted_and_shared_across_node_instances(tmp_path):
+    key_a = Ed25519PrivateKey.generate()
+    key_b = Ed25519PrivateKey.generate()
+    members = [did_key_of(key_a), did_key_of(key_b)]
+    clock = Clock()
+
+    cli_pub = Node(key_a, members, state_dir=tmp_path, clock=clock)
+    api_node = Node(key_a, members, state_dir=tmp_path, clock=clock)
+    peer = Node(key_b, members, clock=clock)
+
+    env = cli_pub.publish("status.update", {"from": "cli"})
+    assert [e["seq"] for e in api_node.messages()] == [env["seq"]]
+    assert api_node.vector() == {cli_pub.did: 1}
+
+    cli_round = Node(key_a, members, state_dir=tmp_path, clock=clock)
+    post, urls = fake_post([cli_round, peer])
+    report = gossip_round(cli_round, [urls[1]], post, fanout=1)
+    assert report[0]["pushed"] == 1
+    assert peer.vector() == {cli_pub.did: 1}
+
+
+def test_lagging_receiver_advances_past_pruned_history():
+    (a, b), _ = mesh(2, retention=500)
+    a.publish("log", {"k": 1})
+    post, urls = fake_post([a, b])
+    gossip_round(b, [urls[0]], post, fanout=1)
+    assert b.vector()[a.did] == 1
+
+    for k in range(2, 602):
+        a.publish("log", {"k": k})
+    assert a._floor[a.did] == 101
+
+    gossip_round(b, [urls[0]], post, fanout=1)
+    assert b.vector()[a.did] == 101 + MAX_BATCH
+    gossip_round(b, [urls[0]], post, fanout=1)
+    assert b.vector()[a.did] == 101 + 2 * MAX_BATCH
+    gossip_round(b, [urls[0]], post, fanout=1)
+    assert b.vector()[a.did] == 601
