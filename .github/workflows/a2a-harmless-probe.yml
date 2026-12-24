@@ -21,7 +21,7 @@ concurrency:
 jobs:
   probe:
     name: One explicitly selected harmless A2A inquiry
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Check out the reviewed branch
