@@ -215,6 +215,12 @@ These are normative design/verification tests for future implementation. They ar
 
 | ID | Scenario | Required result / evidence |
 | --- | --- | --- |
+| PORT-INTENT-01 | A valid authenticated intent is presented to two supported protocol adapters | Both adapters resolve the same canonical intent ID/version and enforce equivalent principal, audience, action, and limit constraints; protocol-specific wrappers do not change its meaning. |
+| PORT-INTENT-02 | Intent is altered, signed by an untrusted key, or presented by an unauthorized delegate | Reject before side effects; identify the failed signature, trust-chain, delegation, or scope check. |
+| PORT-INTENT-03 | A relying party receives an intent without access to the originating agent platform | It can validate the portable signature/proof and issuer metadata using documented trust material, or receives explicit HOLD/UNKNOWN when required trust material is unavailable. |
+| PORT-EVIDENCE-01 | An independent verifier receives an evidence bundle without access to the producer's database or runtime | It can validate hashes, signatures, intent binding, protocol semantics, and task correlation from the exported bundle alone, or returns a precise HOLD/UNKNOWN reason for missing evidence. |
+| PORT-EVIDENCE-02 | Producer reports success but the independent verifier cannot reproduce or validate the claim | No PASS; report the exact unverified claim and missing evidence. |
+| PORT-EVIDENCE-03 | Payment succeeds but the execution evidence is absent or fails verification | Payment status remains separately recorded; execution/fulfillment verification is FAIL or HOLD and must not be represented as successful completion. |
 | EXT-IDENT-01 | Agent presents an unknown, revoked, expired, or mismatched identity/key | Deny execution; emit a reason-coded decision; preserve the identity and registry evidence used. |
 | EXT-IDENT-02 | Two agents share a hosting platform but have distinct agent identifiers | Keep agent identity distinct; do not count shared hosting as independent platform diversity. |
 | EXT-INTENT-01 | No authenticated intent or approval exists | Default-deny; no payment credential/voucher request or external action. |
