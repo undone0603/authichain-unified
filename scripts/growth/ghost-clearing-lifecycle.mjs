@@ -74,13 +74,22 @@ export class JsonFileLedger {
   }
 
   getRecord(id) {
+    if (!Object.hasOwn(this.state.records, id)) return null;
     const value = this.state.records[id];
     return value ? structuredClone(value) : null;
   }
 
   setRecord(id, value) {
+    const hadPrevious = Object.hasOwn(this.state.records, id);
+    const previous = hadPrevious ? this.state.records[id] : undefined;
     this.state.records[id] = structuredClone(value);
-    this.persist();
+    try {
+      this.persist();
+    } catch (error) {
+      if (hadPrevious) this.state.records[id] = previous;
+      else delete this.state.records[id];
+      throw error;
+    }
   }
 
   consumeNonce(fingerprint, nonce, expiresAt, now) {
