@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import worker from "./worker.mjs";
 
 const token="unit-dispatch-secret";
@@ -9,6 +10,7 @@ const memoryKV = () => {
   async put(key,value){data.set(key,value);},
   async get(key){return data.get(key)??null;},
   async list({prefix=""}={}){return {keys:[...data.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name}))};},
+  data,
  };
 };
 const env={
@@ -209,4 +211,51 @@ test("trust resolver fails closed when trust store is unavailable or record malf
  const base=sampleAnchor();
  assert.equal((await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:{get:async()=>{throw Error("offline");}}},{issuer:base.issuer,keyId:base.key_id})).reason,"trust_store_unavailable");
  assert.equal((await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:{get:async()=>"not-json"}},{issuer:base.issuer,keyId:base.key_id})).reason,"invalid_trust_record");
+});
+
+
+test("acceptance artifact preserves exact JSON-RPC wire payloads, timestamps, IDs, hashes and trust snapshot",async()=>{
+ const evidenceStore=memoryKV();
+ const trustStore=memoryKV();
+ const acceptanceEnv={AUTHICHAIN_NEGOTIATION_EVIDENCE:evidenceStore,AUTHICHAIN_TRUST_STORE:trustStore};
+ const rawResponse=JSON.stringify(upstreamEnvelope());
+ const result=await requestAuthichainQuote(async(url,options)=>{
+  assert.equal(url,"https://authichain.com/mcp");
+  assert.equal(options.headers.authorization,undefined);
+  return new Response(rawResponse,{status:200,headers:{"content-type":"application/json"}});
+ },acceptanceEnv);
+ assert.equal(result.ok,true);
+ assert.equal(result.raw_jsonrpc_response,rawResponse);
+ const requestObject=JSON.parse(result.raw_jsonrpc_request);
+ const responseObject=JSON.parse(result.raw_jsonrpc_response);
+ assert.equal(requestObject.id,result.request_id);
+ assert.equal(responseObject.id,result.response_id);
+ assert.equal(result.request_id,result.response_id);
+ assert.ok(!Number.isNaN(Date.parse(result.request_started_at)));
+ assert.ok(!Number.isNaN(Date.parse(result.response_received_at)));
+ assert.equal(result.request_sha256,createHash("sha256").update(result.raw_jsonrpc_request).digest("hex"));
+ assert.equal(result.response_sha256,createHash("sha256").update(result.raw_jsonrpc_response).digest("hex"));
+ assert.match(result.trust_configuration_version,/^sha256:[a-f0-9]{64}$/);
+ assert.equal(result.trust_configuration_status,"HOLD_EMPTY_TRUST_STORE");
+ assert.equal(result.cryptographic_verification_status,"HOLD_NO_AUTHENTICATED_ISSUER_KEY");
+ const stored=await evidenceStore.get(result.evidence_artifact.key);
+ assert.ok(stored);
+ const record=JSON.parse(stored);
+ assert.equal(record.raw_jsonrpc_request,result.raw_jsonrpc_request);
+ assert.equal(record.raw_jsonrpc_response,result.raw_jsonrpc_response);
+ assert.equal(record.request_sha256,result.request_sha256);
+ assert.equal(record.response_sha256,result.response_sha256);
+ assert.equal(record.trust_configuration_version,result.trust_configuration_version);
+ assert.equal(record.request_id,result.request_id);
+ assert.equal(record.response_id,result.response_id);
+ assert.equal(record.negotiation_status,"PASS_QUOTE_ONLY");
+ assert.equal(JSON.stringify(result).includes("unit-dispatch-secret"),false);
+ assert.equal(JSON.stringify(result).includes("different-mcp-secret"),false);
+});
+
+test("acceptance run fails closed when raw evidence cannot be persisted",async()=>{
+ const noEvidenceEnv={AUTHICHAIN_TRUST_STORE:memoryKV()};
+ const result=await requestAuthichainQuote(async()=>new Response(JSON.stringify(upstreamEnvelope()),{status:200}),noEvidenceEnv);
+ assert.equal(result.ok,false);
+ assert.equal(result.error,"evidence_persistence_failed");
 });
