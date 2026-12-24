@@ -250,6 +250,60 @@ def cmd_openclaw(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """Discover an external MCP server or call one exact allowlisted tool."""
+    from agentz.integrations.mcp_client import (
+        MCPClientError,
+        call_mcp_tool,
+        discover_mcp_server,
+    )
+
+    try:
+        if args.mcp_action == "discover":
+            result = discover_mcp_server(args.server_card_url)
+        elif args.mcp_action == "call":
+            try:
+                arguments = json.loads(args.arguments)
+            except json.JSONDecodeError as exc:
+                print(json.dumps({"ok": False, "error": "invalid_arguments_json", "message": str(exc)}, indent=2))
+                return 2
+            if not isinstance(arguments, dict):
+                print(json.dumps({"ok": False, "error": "invalid_arguments_json", "message": "arguments must be a JSON object"}, indent=2))
+                return 2
+            result = call_mcp_tool(
+                args.server_card_url,
+                args.tool,
+                arguments,
+                confirm_external_tool_call=args.call,
+                confirmation=args.confirmation or "",
+            )
+        else:
+            return 2
+    except MCPClientError as exc:
+        print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)}, indent=2))
+        return 1
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("ok") else 1
+
+
+def cmd_a2a(args: argparse.Namespace) -> int:
+    """Guarded A2A Agent Card discovery or one explicitly confirmed message."""
+    from agentz.integrations.a2a_client import cli_probe, cli_send
+
+    if args.a2a_action == "probe":
+        return cli_probe(args)
+    if args.a2a_action == "send":
+        return cli_send(args)
+    return 2
+
+
+def cmd_ard_search(args: argparse.Namespace) -> int:
+    """Search preconfigured public ARD finders; never invoke returned agents/tools."""
+    from agentz.integrations.ard_discovery import cli_search
+
+    return cli_search(args)
+
+
 def cmd_tinyfish(args: argparse.Namespace) -> int:
     """Run one read-only TinyFish MCP operation through AgentZ."""
     from agentz.integrations.tinyfish_mcp import cli_action
@@ -369,6 +423,72 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write run results to a JSON file",
     )
 
+    mcp = sub.add_parser(
+        "mcp",
+        help="Discover external MCP servers and invoke exact allowlisted tools",
+    )
+    mcp_sub = mcp.add_subparsers(dest="mcp_action", required=True)
+    mcp_discover = mcp_sub.add_parser(
+        "discover", help="Fetch an MCP Server Card, initialize, and list tools (no tools/call)",
+    )
+    mcp_discover.add_argument("server_card_url", help="Canonical HTTPS URL from a verified catalog entry")
+    mcp_call = mcp_sub.add_parser(
+        "call", help="Call one currently advertised and exact allowlisted MCP tool",
+    )
+    mcp_call.add_argument("server_card_url", help="Canonical HTTPS URL from a verified catalog entry")
+    mcp_call.add_argument("--tool", required=True, help="Exact tool name from the fresh tools/list response")
+    mcp_call.add_argument("--arguments", required=True, help="JSON object conforming to the live inputSchema")
+    mcp_call.add_argument(
+        "--call", action="store_true",
+        help="Confirm this one call when the live tool is not demonstrably read-only",
+    )
+    mcp_call.add_argument(
+        "--confirmation", default=None,
+        help="Must equal CALL_ONE_MCP_TOOL for a non-read-only call",
+    )
+
+    a2a = sub.add_parser(
+        "a2a",
+        help="Discover and communicate with a verified A2A agent (send requires one-message confirmation)",
+    )
+    a2a_sub = a2a.add_subparsers(dest="a2a_action", required=True)
+    a2a_probe = a2a_sub.add_parser(
+        "probe", help="Fetch and validate a public Agent Card; does not execute a skill",
+    )
+    a2a_probe.add_argument("agent_base_url", help="Canonical HTTPS origin only")
+    a2a_send = a2a_sub.add_parser(
+        "send", help="Send exactly one message to an advertised and allowlisted A2A skill",
+    )
+    a2a_send.add_argument("agent_base_url", help="Canonical HTTPS origin only")
+    a2a_send.add_argument("--skill-id", required=True, help="Exact skill ID advertised by the current Agent Card")
+    a2a_send.add_argument("--message", required=True, help="Exact message text (max 4000 characters)")
+    a2a_send.add_argument(
+        "--send", action="store_true",
+        help="Confirm this one external message; host and host:skill allowlists are also required",
+    )
+    a2a_send.add_argument(
+        "--confirmation", default=None,
+        help="Must equal SEND_ONE_A2A_MESSAGE for this one send",
+    )
+
+    ard = sub.add_parser(
+        "ard",
+        help="Search public ARD finders (read-only discovery; no endpoint invocation)",
+    )
+    ard_sub = ard.add_subparsers(dest="ard_action", required=True)
+    ard_search = ard_sub.add_parser("search", help="Search allowlisted external ARD finders")
+    ard_search.add_argument("query", help="Natural-language capability query")
+    ard_search.add_argument(
+        "--providers", nargs="+", choices=["huggingface"],
+        default=None, help="Finder set (default: all configured public finders)",
+    )
+    ard_search.add_argument(
+        "--page-size", type=int, default=5, help="Results requested per finder (1–10)",
+    )
+    ard_search.add_argument(
+        "--json-out", default=None, metavar="FILE", help="Write the complete evidence report to a JSON file",
+    )
+
     tf = sub.add_parser(
         "tinyfish",
         help="Read-only TinyFish MCP research (search/fetch only; no browser actions)",
@@ -473,6 +593,13 @@ def main(argv: list[str] | None = None) -> int:
         if not args.all and not args.workflow_id:
             parser.error("run requires a workflow id or --all")
         return cmd_run(args)
+    if args.command == "mcp":
+        return cmd_mcp(args)
+    if args.command == "a2a":
+        return cmd_a2a(args)
+    if args.command == "ard":
+        if args.ard_action == "search":
+            return cmd_ard_search(args)
     if args.command == "tinyfish":
         return cmd_tinyfish(args)
     if args.command == "openclaw":
