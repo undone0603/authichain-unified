@@ -48,6 +48,8 @@ def load_input(path: Path, label: str) -> dict[str, Any]:
 def compare(baseline: dict[str, Any], shadow: dict[str, Any]) -> dict[str, Any]:
     if baseline["case_id"] != shadow["case_id"]:
         raise ValueError("baseline and shadow case_id values differ")
+    if baseline["run_id"] == shadow["run_id"]:
+        raise ValueError("baseline and shadow run_id values must differ")
     fields = ("decision", "evidence_manifest_sha256", "provenance_register_sha256", "findings")
     differences = {
         field: {"baseline": baseline.get(field), "shadow": shadow.get(field)}
