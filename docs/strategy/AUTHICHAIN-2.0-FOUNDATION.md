@@ -1,5 +1,10 @@
 # AuthiChain 2.0 — Product and A2A Interoperability Foundation
 
+
+## MCP negotiation and tooling
+
+The provider-neutral MCP negotiation sequence, proposed capability-exchange profile, peer agenda, tooling boundaries, and independent-adoption scorecard are maintained in [`MCP-NEGOTIATION-AND-TOOLING-STRATEGY.md`](./MCP-NEGOTIATION-AND-TOOLING-STRATEGY.md). The existing production `negotiate` call remains quote-only; the proposed intent/evidence capability-exchange mode is not yet implemented.
+
 **Status:** proposal / implementation roadmap. This document does not assert production readiness, independent acceptance, or a completed protocol upgrade.
 
 ## 1. Product definition
