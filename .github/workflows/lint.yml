@@ -24,7 +24,7 @@ concurrency:
 # Self-hosted ARM64 runner cannot run this tooling yet (PM ruling Oct 24).
 # Flip to 'false' once the runner is verified; the skip step warns visibly.
 env:
-  SKIP_HARDHAT_ON_SELF_HOSTED: "true"
+  SKIP_HARDHAT_ON_SELF_HOSTED: "false"
 
 # Least privilege (self-hosted CI move). Jobs that need more set it per job.
 permissions:
@@ -33,7 +33,7 @@ jobs:
   lint:
     # Same-repo jobs use the authichain-ops ARM64 runners. Fork PR stays on
     # ubuntu-24.04 so untrusted code never lands on the self-hosted machine.
-    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -104,7 +104,7 @@ jobs:
 
   test:
     needs: lint
-    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"

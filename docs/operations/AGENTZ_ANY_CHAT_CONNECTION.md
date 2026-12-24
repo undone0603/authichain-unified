@@ -13,6 +13,7 @@ The endpoint is a POST-based JSON-RPC MCP server, not the customer-facing eight-
 
 Current AgentZ tools (from `agentz/cloudflare-mcp/worker.mjs`):
 - `agentz_readiness` — capability indicators;
+- `authichain_negotiate` — fixed, no-argument, zero-budget `verify_record` / `quote_only` request to the public AuthiChain MCP endpoint; read-only and fail-closed. See [AgentZ → AuthiChain negotiation](AGENTZ_AUTHICHAIN_NEGOTIATION.md);
 - `agentz_memory_recent` — recent observations;
 - `agentz_enqueue_probe` — bounded public GitHub URL probe, an authenticated side effect that queues a task.
 
