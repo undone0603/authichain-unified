@@ -125,13 +125,14 @@ def main() -> int:
         payload = {
             "jsonrpc": "2.0",
             "id": rpc_id,
-            "method": "message/send",
+            "method": "SendMessage",
             "params": {
                 "message": {
                     "messageId": message_id,
                     "role": "user",
                     "parts": [{"kind": "text", "text": INQUIRY}],
-                }
+                },
+                "configuration": {"returnImmediately": True},
             },
         }
         request_raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -172,7 +173,7 @@ def main() -> int:
         try:
             response_obj = json.loads(response_raw.decode("utf-8"))
             result = response_obj.get("result", {}) if isinstance(response_obj, dict) else {}
-            task_id = result.get("id") if isinstance(result, dict) else None
+            task_id = result.get("id") if isinstance(result, dict) and result.get("kind") == "task" else None
             if task_id is None and isinstance(result, dict) and isinstance(result.get("task"), dict):
                 task_id = result["task"].get("id")
         except Exception as exc:
