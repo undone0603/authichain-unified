@@ -34,8 +34,8 @@ async function equalSecret(a,b){
 }
 function parseUpstreamMcpBody(body, contentType) {
   if (contentType.includes("text/event-stream")) {
-    const messages = body.split(/\\r?\\n\\r?\\n/).flatMap(event => {
-      const data = event.split(/\\r?\\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).join("\\n");
+    const messages = body.split(/\r?\n\r?\n/).flatMap(event => {
+      const data = event.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).join("\n");
       if (!data || data === "[DONE]") return [];
       try { return [JSON.parse(data)]; } catch { return []; }
     });
