@@ -120,3 +120,108 @@ AuthiChain 2.0 must not be described as production-ready until all applicable ga
 3. Identify a free, authorized POST execution route; if none is available, keep the live-exchange gate explicitly blocked rather than fabricate evidence.
 4. Complete a read-only product/runtime inventory and map current MCP, A2A, authorization, verification, and settlement surfaces to this architecture.
 5. Publish a bounded, evidence-backed pilot only after the product and external verification gates are satisfied.
+
+
+## 8. External agentic-commerce benchmarks: Mastercard and American Express
+
+This section records a requirements benchmark, not a partnership, certification, integration, or claim of equivalence. Public product descriptions can change; re-check the linked specifications before implementation.
+
+### 8.1 Mastercard Agent Pay / Agent Connect
+
+Mastercard's published Agent Pay trust framework describes five pillars: **identity, intent, controls, trusted execution, and intelligence**. Its Agent Pay materials describe registered agents, network-tokenized credentials, verifiable intent and consent. Agent Connect adds merchant/catalog discovery and commerce orchestration. Mastercard's Agent Pay for Machines materials describe bounded machine payments, including budgets/limits and digitally signed payment vouchers in its early-access model.
+
+AuthiChain alignment requirements:
+
+1. **Agent identity and provenance**
+   - Maintain a stable agent identifier, verified operator/controller relationship, key provenance, registration status, descriptor version history, and revocation state.
+   - Bind each execution evidence bundle to the agent identity and the identity-verification method/version.
+   - Treat a public Agent Card or domain association as a discovery signal, not proof of operator identity by itself.
+
+2. **Verifiable intent and consent**
+   - Represent the authorizing principal, intended action/product/service, merchant or recipient constraints, maximum amount/currency, quantity or other material limits, expiry, delegation chain, and approval event in a canonical intent object.
+   - Preserve the human-authenticated approval evidence and a stable intent identifier.
+   - Bind any payment credential or voucher to the authorized intent and reject changed merchant, amount, scope, or expired intent unless a fresh authorization is obtained.
+
+3. **Policy controls**
+   - Enforce default-deny, least privilege, amount and merchant limits, expiry, replay prevention, idempotency, and explicit approval thresholds.
+   - Record the policy version and decision inputs/outputs for each attempted action.
+   - Fail closed on missing, invalid, conflicting, or unverifiable policy/intent evidence.
+
+4. **Trusted execution and evidence**
+   - Preserve raw protocol exchanges, task lifecycle, timestamps, correlation identifiers, agent/runtime provenance, and content hashes.
+   - Distinguish an authenticated agent from an authorized action, an accepted payment authorization, a completed task, and correct fulfillment.
+   - Support independent validation of signatures, hashes, protocol semantics, authorization decisions, and fulfillment evidence.
+
+5. **Risk intelligence and dispute support**
+   - Define auditable risk signals and escalation reasons; do not silently convert opaque scores into authorization.
+   - Preserve relevant cart/order context, amendments, cancellations, delivery/fulfillment evidence, and dispute-relevant records subject to data minimization.
+   - Provide an explainable decision record and evidence export; avoid retaining sensitive payment credentials or unnecessary personal data.
+
+6. **Bounded machine settlement**
+   - Specify an adapter boundary for x402 or signed-voucher flows with explicit issuer, payee, network, currency, budget, expiry, nonce/replay controls, and redemption/settlement state.
+   - Keep payment authorization, voucher issuance, redemption, and final settlement as separate evidence states.
+   - Require explicit owner approval before enabling a live payment adapter. This roadmap does not implement or enable one.
+
+### 8.2 American Express Agentic Commerce Experiences (ACE)
+
+American Express announced its ACE Developer Kit on April 14, 2026. Its published service model includes Agent Registration, Account Enablement, Intent Intelligence, Payment Credentials, and Cart Context. Amex stated that Agent Registration and Cart Context were still under development at announcement; its public ACE page subsequently described Account Enablement, Intent Intelligence, and Payment Credentials specifications as available from April 14, 2026, while Agent Registration and Cart Context remained under development. Amex also announced an intended Amex Agent Purchase Protection commitment for eligible registered-agent purchases, subject to terms; this roadmap must not represent that protection as generally available or applicable to AuthiChain.
+
+On October 13, 2026, Amex published its Intent Intelligence framework. The public description includes capturing customer instructions and constraints (such as merchant and maximum budget), customer authentication/approval, an Intent ID, a Proof of Intent Token, and scoping a digital payment credential to the authorized intent. The intent reference is designed to remain usable as a control across the transaction lifecycle and to support authorization, fraud prevention, and dispute resolution.
+
+AuthiChain alignment requirements:
+
+1. **Principal-to-agent-to-instrument relationship:** model the human/principal, registered agent, delegated authority, and payment-instrument reference as distinct identities. Never store raw card credentials in AuthiChain evidence.
+2. **Intent lifecycle:** support create, authenticate/approve, amend, expire, revoke, and consume states. Persist an immutable version history and stable intent identifier; an amendment must not silently overwrite the prior approved intent.
+3. **Proof-of-intent binding:** support an opaque external proof/token reference and issuer/verifier metadata without assuming access to proprietary Amex credentials or APIs. Verify that the proof's scope matches the proposed action before proceeding.
+4. **Credential scope:** require payment credentials to be purpose-, merchant-, amount-, currency-, and time-bounded where the provider supports those controls. Record only safe references and validation outcomes, never secret credential material.
+5. **Cart/order context:** preserve a privacy-minimized snapshot or digest of material cart attributes used in authorization (merchant, line-item identifiers/descriptions where permitted, quantity, total, tax/shipping, currency, and material changes). Revalidate material changes against intent.
+6. **Dispute and customer support evidence:** produce a chronological, exportable record connecting approved intent, agent identity, policy decision, cart/order context, execution, authorization result, fulfillment, and any amendment/reversal.
+7. **Protection boundary:** record the applicable issuer/network protection program and its terms/version only when independently confirmed for the specific transaction. Do not imply that AuthiChain grants, extends, or substitutes for issuer protection.
+
+### 8.3 Shared requirements and AuthiChain's intended boundary
+
+The common benchmark is not simply “agent identity plus tokenized payment.” Both networks emphasize a verified agent, authenticated customer intent, bounded controls, tokenized credentials, and transaction context. AuthiChain's proposed role is the protocol-neutral evidence and independent-verification layer across agent identity, delegated intent, MCP/A2A execution, fulfillment, and payment evidence. Network/issuer registration, payment credential issuance, authorization decisions, fraud models, cardholder protection, and settlement remain the responsibility of the relevant payment provider unless a separately documented and authorized integration establishes otherwise.
+
+No Mastercard or American Express integration, certification, partner status, access to private developer specifications, or live payment capability is asserted by this document.
+
+### 8.4 Documentation acceptance tests
+
+These are normative design/verification tests for future implementation. They are not claimed as implemented or passed by this documentation change.
+
+| ID | Scenario | Required result / evidence |
+| --- | --- | --- |
+| EXT-IDENT-01 | Agent presents an unknown, revoked, expired, or mismatched identity/key | Deny execution; emit a reason-coded decision; preserve the identity and registry evidence used. |
+| EXT-IDENT-02 | Two agents share a hosting platform but have distinct agent identifiers | Keep agent identity distinct; do not count shared hosting as independent platform diversity. |
+| EXT-INTENT-01 | No authenticated intent or approval exists | Default-deny; no payment credential/voucher request or external action. |
+| EXT-INTENT-02 | Merchant, payee, item, amount, currency, or scope exceeds approved intent | Reject before execution/payment; record expected versus observed attributes without exposing secrets. |
+| EXT-INTENT-03 | Intent is expired, revoked, replayed, or superseded | Reject; prove nonce/idempotency and version checks; preserve prior intent history. |
+| EXT-INTENT-04 | Intent is amended after approval | Require a new authenticated approval; retain both versions and their relationship. |
+| EXT-POLICY-01 | Policy is missing, ambiguous, or unavailable | Fail closed with HOLD/FAIL and no external side effect. |
+| EXT-PAY-01 | Token/voucher is used with wrong merchant, amount, currency, audience, expiry, or nonce | Reject before redemption; retain only safe token references and verification result. |
+| EXT-CART-01 | Cart total or material line item changes after intent approval | Re-evaluate against intent; require reapproval when outside authorized bounds. |
+| EXT-EVID-01 | Evidence bundle is modified, incomplete, or has a mismatched digest | Independent verifier detects tampering/incompleteness and refuses PASS. |
+| EXT-EXEC-01 | Payment authorization succeeds but fulfillment fails or is unproven | Report payment and fulfillment as separate states; do not label the order successfully fulfilled. |
+| EXT-DISPUTE-01 | Reviewer requests an audit of an agent-driven purchase | Export a chronological, privacy-minimized chain linking principal approval, agent, intent, policy, cart, execution, payment, and fulfillment evidence. |
+| EXT-PRIV-01 | Evidence capture encounters raw card data, access tokens, or other secrets | Redact or reject capture; verify secrets are absent from stored artifacts and logs. |
+| EXT-PROTECT-01 | An issuer protection program is mentioned but eligibility/terms are not verified | Mark protection status UNKNOWN; do not claim coverage or imply AuthiChain provides it. |
+| EXT-INTEROP-01 | Provider-specific proof or token cannot be independently validated by AuthiChain | Preserve opaque reference and provider response; mark verification HOLD/UNKNOWN rather than inventing validation. |
+
+**Acceptance rule:** each test must have deterministic positive and negative fixtures, a documented expected decision, and evidence assertions. A test passing against a mock proves only the implementation's behavior under that fixture; it does not prove issuer/network acceptance, production availability, partner certification, or independent real-world interoperability.
+
+### 8.5 Source references
+
+- Mastercard, Agent Pay: https://www.mastercard.com/global/en/business/industry-segment/merchants/agentic-commerce/agent-pay.html
+- Mastercard, Agent Connect: https://www.mastercard.com/global/en/business/industry-segment/merchants/agentic-commerce/agent-connect.html
+- Mastercard, Agent Pay for Machines announcement: https://www.mastercard.com/news/press/2026/october/mastercard-agent-pay-for-machines/
+- Mastercard, Agent Pay Acceptance Framework (2025): https://www.mastercard.com/news/media/agent-pay-acceptance-framework/
+- American Express, ACE Developer Kit announcement (April 14, 2026): https://www.americanexpress.com/en-us/newsroom/technology-innovation/american-express-debuts-agentic-commerce-experiences-ace-devel/
+- American Express, ACE overview and service availability: https://www.americanexpress.com/en-us/company/agentic-commerce/
+- American Express, Intent Intelligence Framework (October 13, 2026): https://www.americanexpress.com/en-us/newsroom/technology-innovation/intent-intelligence-framework-agentic-commerce/
+
+## 9. Immediate next actions
+
+1. Review the existing `feat/a2a-post-probe` implementation and add protocol-conformant task retrieval plus per-exchange evidence.
+2. Add deterministic tests and obtain CI results on the exact proposed commit.
+3. Identify a free, authorized POST execution route; if none is available, keep the live-exchange gate explicitly blocked rather than fabricate evidence.
+4. Complete a read-only product/runtime inventory and map current MCP, A2A, authorization, verification, and settlement surfaces to this architecture.
+5. Publish a bounded, evidence-backed pilot only after the product and external verification gates are satisfied.
