@@ -47,3 +47,33 @@ The append command rejects duplicate event IDs and validates the complete candid
 - Existing attestation verification remains the cryptographic and issuer/lifecycle decision layer.
 - AgentZ may collect and prepare records, but must not self-certify independent appraisal or external acceptance.
 - Storage/API/DB integration is intentionally deferred until schema ownership, tenant isolation, access control, retention, and migration reconciliation are approved. No production migration is introduced by this package.
+
+
+## Shadow pilot (offline, non-authoritative)
+
+The shadow runner compares an existing baseline output with a separately produced shadow output. It is deliberately offline: it does not call AuthiChain endpoints, update a record, change a live verdict, or promote evidence.
+
+Prepare two JSON inputs using `authichain.shadow-pilot-input.v1`:
+
+```json
+{
+  "schema": "authichain.shadow-pilot-input.v1",
+  "run_id": "baseline-2026-001",
+  "case_id": "CASE-001",
+  "decision": "HOLD",
+  "evidence_manifest_sha256": null,
+  "provenance_register_sha256": null,
+  "findings": ["primary source not acquired"]
+}
+```
+
+Run:
+
+```bash
+python3 scripts/evidence_provenance/shadow_pilot.py \
+  --baseline pilot/baseline.json \
+  --shadow pilot/shadow.json \
+  --output pilot/shadow-comparison.json
+```
+
+The report is always marked `SHADOW_ONLY`, includes all differences, and hard-codes `live_decision_changed: false` and `promotion: PROHIBITED_BY_SHADOW_RUNNER`. Differences require human review; agreement is not independent acceptance. Use the exact same case ID and record both input hashes. Keep baseline and shadow captures immutable and separate. Have a reviewer who did not prepare the shadow run inspect the raw inputs, output, and differences before any separate promotion decision. No pilot is authorized to alter a production verdict.
