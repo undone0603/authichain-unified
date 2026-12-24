@@ -159,3 +159,37 @@ python3 -m unittest skills/authichain-dpp-evidence-audit/tests/test_live_authori
 ```
 
 These tests are committed but must not be described as passing until executed in CI or an independent environment.
+
+
+## Authorization journaling and adapter contracts (disabled)
+
+`sales_authority_journal.py` connects the live-authority gate to the existing SQLite sales-episode journal. Use `record_authorization_evaluation(...)` to evaluate one proposed action and append an `authorization_evaluated` event to the same per-episode SHA-256 event chain. The event stores:
+- action and verdict (`DENIED`, `INDEPENDENT_REVIEW_REQUIRED`, or `PERMIT_CANDIDATE_NOT_EXECUTABLE`);
+- digest of the exact intent and digest of the live-authority policy;
+- the episode's original shadow-policy digest and owner authorization reference;
+- evidence references, validation errors, and missing independent controls;
+- explicit `execution_performed: false`, `adapter_invoked: false`, and no adapter receipt.
+
+The episode `evaluate` report now includes `authorization_evaluation_count` and a compact `authorization_evaluations` list, so authorization outcomes are visible alongside the agent's stage decisions and covered by the same journal integrity verification. `authorization_event_summary(...)` retrieves the complete persisted authorization-event payloads. Message bodies and signed contract contents are not copied into the authorization event; their content digests and evidence references are recorded instead.
+
+### Four future adapter interfaces
+
+The module defines Python Protocol contracts only:
+- `MessageAdapter.send(MessageSendRequest) -> AdapterReceipt`
+- `PaymentAdapter.accept_reconciled_payment(PaymentAcceptanceRequest) -> AdapterReceipt`
+- `BindingTermsAdapter.accept_signed_terms(BindingTermsAcceptanceRequest) -> AdapterReceipt`
+- `ProductionRecordAdapter.apply_validated_change(ProductionRecordWriteRequest) -> AdapterReceipt`
+
+Every request is tied to an episode, policy digest, idempotency key, and evidence references. A future adapter receipt must provide adapter identity/version, idempotency key, external receipt reference, and request/response digests; record writers additionally return before/after digests and rollback receipt evidence. Payment is reconciliation of an externally issued provider receipt, not treating a checkout session as settled. Contract acceptance records already signed and verified terms; it does not manufacture a signature. Production writes are constrained to validated, allowlisted changes with a tested rollback plan.
+
+**Hard stop:** `ADAPTER_EXECUTION_ENABLED = False`; `assert_live_execution_disabled()` always raises. There is no dispatcher, adapter implementation, network client, payment processor client, contract-signing client, CRM client, or production database writer in this module. A permit candidate is a journaled appraisal result, not an execution credential.
+
+No future implementation may enable an adapter until each adapter has a separately reviewed least-privilege implementation, independent verification of owner authorization and revocation, independent appraisal of each exact intent, counterparty/record allowlists, replay/idempotency tests, provider receipt reconciliation, legal authority/signature verification, production rollback tests, and a separately approved release. Enabling an adapter, merging, deploying, or performing a real-world action is outside this change.
+
+Test with:
+
+```bash
+python3 -m unittest skills/authichain-dpp-evidence-audit/tests/test_sales_authority_journal.py
+```
+
+Tests are committed but remain unverified until executed successfully in CI or an independent environment.
