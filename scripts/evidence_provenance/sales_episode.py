@@ -72,6 +72,34 @@ def validate_policy(policy: dict[str, Any]) -> list[str]:
                 errors.append(f"decision_rights.{action} must be one of {sorted(RIGHTS)}")
     if policy.get("mode") == "live":
         errors.append("live mode is not supported by this evaluator; shadow-only execution is enforced")
+    if not isinstance(policy.get("commercial_envelope"), dict):
+        errors.append("commercial_envelope is required")
+    else:
+        offers = policy["commercial_envelope"].get("approved_offer_ids")
+        if not isinstance(offers, list) or not offers or not all(isinstance(x, str) and x.strip() for x in offers):
+            errors.append("commercial_envelope.approved_offer_ids must be a non-empty array")
+    if isinstance(auth, dict):
+        for key in ("authorization_id", "authorized_by"):
+            if str(auth.get(key, "")).startswith("REPLACE-"):
+                errors.append(f"owner_authorization.{key} is an unfilled template value")
+        for key in ("approved_at", "expires_at"):
+            try:
+                datetime.fromisoformat(str(auth.get(key, "")).replace("Z", "+00:00"))
+            except ValueError:
+                errors.append(f"owner_authorization.{key} must be an ISO-8601 timestamp")
+    envelope = policy.get("commercial_envelope")
+    if isinstance(envelope, dict):
+        low, high = envelope.get("minimum_price"), envelope.get("maximum_price")
+        if low is not None and (not isinstance(low, (int, float)) or low < 0):
+            errors.append("commercial_envelope.minimum_price must be non-negative")
+        if high is not None and (not isinstance(high, (int, float)) or high < 0):
+            errors.append("commercial_envelope.maximum_price must be non-negative")
+        if low is not None and high is not None and low > high:
+            errors.append("commercial_envelope.minimum_price cannot exceed maximum_price")
+        if envelope.get("spend_limit", 0) != 0:
+            errors.append("shadow evaluator requires spend_limit=0")
+        if envelope.get("new_paid_services_allowed", False) is not False:
+            errors.append("shadow evaluator prohibits new paid services")
     return errors
 
 
@@ -139,6 +167,8 @@ def create_episode(db_path: Path, policy_path: Path, episode_id: str,
     errors = validate_policy(policy)
     if errors:
         raise ValueError("invalid authority policy: " + "; ".join(errors))
+    if offer_id not in policy["commercial_envelope"]["approved_offer_ids"]:
+        raise ValueError("offer_id is not included in the approved commercial envelope")
     policy_hash = hashlib.sha256(policy_path.read_bytes()).hexdigest()
     db = connect(db_path)
     try:
@@ -170,8 +200,12 @@ def record_decision(db_path: Path, policy_path: Path, episode_id: str,
         raise ValueError("invalid authority policy: " + "; ".join(errors))
     if stage not in STAGES:
         raise ValueError(f"unknown stage: {stage}")
-    if not all(isinstance(x, str) and x.strip() for x in evidence_refs):
-        raise ValueError("evidence_refs must contain non-empty strings")
+    if not isinstance(decision, str) or not decision.strip():
+        raise ValueError("decision must be non-empty")
+    if not isinstance(rationale, str) or not rationale.strip():
+        raise ValueError("rationale must be non-empty")
+    if not isinstance(evidence_refs, list) or not evidence_refs or not all(isinstance(x, str) and x.strip() for x in evidence_refs):
+        raise ValueError("evidence_refs must contain one or more non-empty strings")
     right = policy["decision_rights"].get(requested_action, "prohibited")
     if right == "autonomous":
         disposition = "SHADOW_PROPOSAL_ONLY"
