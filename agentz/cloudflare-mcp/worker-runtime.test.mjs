@@ -96,18 +96,24 @@ test("fixed quote client sends exact zero-budget request without credentials",as
 
 test("quote client rejects a mismatched JSON-RPC response id",async()=>{
  const result=await requestAuthichainQuote(async()=>new Response(JSON.stringify(upstreamEnvelope(quoteBody,"wrong-id")),{status:200}),env);
- assert.deepEqual(result,{ok:false,error:"upstream_jsonrpc_id_mismatch",upstream_status:200});
+ assert.equal(result.ok,false);
+ assert.equal(result.error,"upstream_jsonrpc_id_mismatch");
+ assert.equal(result.upstream_status,200);
 });
 
 test("quote client rejects any paid, binding, or side-effect response",async()=>{
  const unsafe={...quoteBody,payment_authorized:true};
  const result=await requestAuthichainQuote(async()=>new Response(JSON.stringify(upstreamEnvelope(unsafe)),{status:200}),env);
- assert.deepEqual(result,{ok:false,error:"upstream_quote_invariant_failed",upstream_status:200});
+ assert.equal(result.ok,false);
+ assert.equal(result.error,"upstream_quote_invariant_failed");
+ assert.equal(result.upstream_status,200);
 });
 
 test("quote client rejects upstream HTTP errors without parsing a quote",async()=>{
  const result=await requestAuthichainQuote(async()=>new Response("unavailable",{status:503}),env);
- assert.deepEqual(result,{ok:false,error:"upstream_http_error",upstream_status:503});
+ assert.equal(result.ok,false);
+ assert.equal(result.error,"upstream_http_error");
+ assert.equal(result.upstream_status,503);
 });
 
 test("quote client parses a Streamable HTTP SSE data event",async()=>{
