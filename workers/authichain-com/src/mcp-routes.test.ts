@@ -101,6 +101,7 @@ describe("mcp discovery", () => {
       "dpp_readiness_check",
       "scan_living_qr",
       "negotiate",
+      "verify_historical_wallet_screenshot",
     ]) {
       expect(tools.get(name)?.annotations?.readOnlyHint, name).toBe(true);
       expect(tools.get(name)?.annotations?.destructiveHint, name).toBe(false);
@@ -109,13 +110,14 @@ describe("mcp discovery", () => {
     expect(tools.get("verify")?.annotations?.destructiveHint).toBe(true);
     expect(tools.get("verify")?.description).toMatch(/paid|x402/i);
     expect(tools.get("verify_record")?.description).toContain("published JWS");
+    expect(tools.get("verify_historical_wallet_screenshot")?.description).toMatch(/OCR fidelity is NOT independently verified/);
     expect(tools.get("verify_attestation")?.description).toContain("published");
     expect(tools.get("get_pricing")?.description).toMatch(
       /never starts a checkout|without charging/
     );
   });
 
-  it("GET discovery and initialize distinguish ten free tools from paid x402 verification", async () => {
+  it("GET discovery and initialize distinguish eleven free tools from paid x402 verification", async () => {
     const response = await tryHandleMcp(req("/mcp"));
     expect(response?.status).toBe(200);
     const discovery = (await response!.json()) as {
@@ -135,6 +137,7 @@ describe("mcp discovery", () => {
       "discover_services",
       "quote_service",
       "negotiate",
+      "verify_historical_wallet_screenshot",
     ]);
     expect(discovery.pricing.freeTools).not.toContain("verify");
     expect(discovery.pricing.humanCheckout.first_engagement_dpp).toMatchObject({
@@ -171,6 +174,35 @@ describe("mcp discovery", () => {
       "separately authorized payment"
     );
     expect(initialized.result.instructions).toContain("Free verification:");
+  });
+
+
+  it("exposes screenshot verification as a read-only MCP tool and rejects invalid image bytes before RPC", async () => {
+    const response = await tryHandleMcp(
+      req("/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 733,
+          method: "tools/call",
+          params: {
+            name: "verify_historical_wallet_screenshot",
+            arguments: { screenshot_base64: btoa("not-image"), ocr_text: "0x" + "a".repeat(64) },
+          },
+        }),
+      })
+    );
+    expect(response?.status).toBe(200);
+    const body = (await response!.json()) as {
+      result: { isError?: boolean; structuredContent?: { verdict?: string; error?: string } };
+    };
+    expect(body.result.isError).toBe(true);
+    expect(body.result.structuredContent).toMatchObject({
+      verdict: "UNVERIFIED",
+      read_only: true,
+    });
+    expect(body.result.structuredContent?.error).toMatch(/not a PNG or JPEG/);
   });
 
   it("recognizes agent MCP paths and ignores checkout", () => {
@@ -286,6 +318,7 @@ describe("mcp discovery", () => {
         "verify",
         "query_provenance",
         "verify_attestation",
+        "verify_historical_wallet_screenshot",
       ])
     );
 
