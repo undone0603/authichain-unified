@@ -2,9 +2,17 @@
   "name": "authichain-agentz-mcp-edge",
   "main": "worker.mjs",
   "compatibility_date": "2026-11-01",
-  "workers_dev": true
-  // Intentionally NO AGENTZ_DB binding until a dedicated AgentZ D1 is provisioned.
-  // Do not attach authichain-staging-db or a production verification database.
-  // Deployment is blocked by the offline binding preflight until a reviewed
-  // dedicated database UUID, initial migration and rollback plan exist.
+  "workers_dev": true,
+  "kv_namespaces": [
+    {
+      "binding": "AUTHICHAIN_TRUST_STORE",
+      "id": "1b545ef648ba45959a54e747896650b3"
+    }
+  ]
+  // This dedicated KV namespace stores public issuer verification anchors only.
+  // It is separate from AGENTZ_MCP_TOKEN and AGENTZ_DISPATCH_TOKEN secrets.
+  // It is intentionally empty until an issuer key is independently authenticated
+  // and pinned with provenance; unknown keys must fail closed.
+  // No AGENTZ_DB binding: do not attach authichain-staging-db or production DB.
+  // Deployment remains blocked pending explicit approval and binding preflight.
 }
