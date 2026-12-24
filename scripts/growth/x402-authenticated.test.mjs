@@ -234,3 +234,28 @@ test('ghost-clearing rejects wrong buyers, replayed nonces, tampering, and revok
     200,
   );
 });
+test('JsonFileLedger ignores prototype keys and rolls back failed persist', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'ghost-ledger-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const ledger = new JsonFileLedger(join(directory, 'ledger.json'));
+
+  // Prototype-inherited keys must return null instead of crashing structuredClone.
+  assert.equal(ledger.getRecord('toString'), null);
+  assert.equal(ledger.getRecord('constructor'), null);
+  assert.equal(ledger.getRecord('valueOf'), null);
+
+  // Save a baseline record, then simulate a persist failure on both insert and overwrite.
+  ledger.setRecord('rec-1', { state: 'created', seq: 1 });
+  const originalPersist = ledger.persist;
+  ledger.persist = () => { throw new Error('disk_full'); };
+
+  assert.throws(() => ledger.setRecord('rec-new', { state: 'draft', seq: 2 }), /disk_full/);
+  assert.equal(ledger.getRecord('rec-new'), null);
+
+  assert.throws(() => ledger.setRecord('rec-1', { state: 'corrupted', seq: 99 }), /disk_full/);
+  assert.deepEqual(ledger.getRecord('rec-1'), { state: 'created', seq: 1 });
+
+  ledger.persist = originalPersist;
+  ledger.setRecord('rec-1', { state: 'updated', seq: 2 });
+  assert.deepEqual(ledger.getRecord('rec-1'), { state: 'updated', seq: 2 });
+});
