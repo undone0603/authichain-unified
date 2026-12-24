@@ -132,3 +132,59 @@ Rules:
 ## Source register
 
 See `SOURCE_REGISTER.json` for persistent identifiers, repository/call-number metadata, source class, claims supported, limitations, and capture/integrity status. The digital collection pages are research references only; no archival bytes or original images have been copied into this repository change.
+
+
+## Archival access and acquisition status (updated 2026-12-23)
+
+### Repository contact and access route
+
+Rauner Special Collections Library identifies the original manuscript as **Stef Mss-90: Errol Lorne Knight papers on his diary** and states that the original manuscript and undigitized correspondence about attempts to decipher the mutilated text may be examined by request. The related digitized dispute correspondence is catalogued in **Stefansson Mss-98, Box 9, Folders 14 and 18**.
+
+- Reference desk: `rauner.reference@dartmouth.edu`
+- Telephone: `+1-603-646-0538`
+- Physical repository: Rauner Special Collections Library, 6065 Webster Hall, Hanover, NH 03755.
+- Research support: https://www.library.dartmouth.edu/rauner/research-support
+- Visit/request process: https://www.library.dartmouth.edu/rauner/visit
+
+Rauner's research-support page states that researchers may request up to **200 color PDF research scans at no charge**. Eligibility, item restrictions, scan scope, and whether the two original volumes and all loose pages can be included must be confirmed by staff. No charge is authorized. If staff quote a fee or require paid reproduction, pause and request a no-cost alternative; do not accept a charge.
+
+For onsite examination, Dartmouth instructs researchers to locate items in Library Search or Archives & Manuscripts Search and submit a special-collections request. Staff typically retrieve materials after the researcher arrives onsite. No onsite visit is booked or claimed in this case.
+
+### Request scope to send to Rauner
+
+1. Confirm the complete current physical extent of Stef Mss-90, including both original diary volumes, all removed/returned loose pages, envelopes/wrappers, inserts, and any associated conservation documentation.
+2. Identify and provide available research scans (preferably color PDF at archival resolution) of every page of both volumes, including covers, endpapers, blank/reverse pages where marked, and all loose pages in their current physical order. Include folder/item identifiers and scan sequence.
+3. Identify and digitize the undigitized correspondence concerning the attempts by the Fogg Art Museum and FBI to decipher the altered passages, including any examination notes, reports, correspondence, image copies, and conservation records.
+4. Confirm whether a photostat or photographic copy made after Stefansson's reported December 7, 1923 recovery survives, its custodian, date, extent, and relation to current digital images.
+5. Locate the actual typed transcript enclosed with the February 8, 1924 letter to Alma Galle, and any copies sent to the other expedition families. Request a scan of the complete transcript and its original cover letter/enclosures.
+6. Identify and scan the February 1924 returned loose-page bundle, any envelope or wrapper, covering letter, receipt, and any family correspondence documenting receipt.
+7. Confirm whether Noice's original letter/manuscript reportedly sent to John I. Knight on March 29, 1924 is present in the collection or another repository.
+8. Provide the applicable rights/reuse conditions and metadata for each scan. Research scans are for personal research use; publication/reuse permissions may be separate.
+
+### Digitized correspondence already located
+
+The following items are publicly viewable as Dartmouth transcriptions and are linked in `SOURCE_REGISTER.json`. They are not substitutes for scans of original paper items:
+
+- October 23, 1923 Stefansson-to-John Knight letter: https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-14-033-diplomatic.html
+- November 23, 1923 John Knight-to-Noice letter copy: https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-14-104-diplomatic.html
+- December 3, 1923 John Knight-to-Stefansson letter: https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-14-114-diplomatic.html
+- December 7, 1923 Stefansson-to-John Knight telegram: https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-14-096-diplomatic.html
+- December 10, 1923 Stefansson-to-John Knight letter: https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-14-117-diplomatic.html
+- December 11, 1923 Stefansson-to-John Knight letter: https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-14-123-diplomatic.html
+- February 8, 1924 Wilcox-to-Alma Galle letter enclosing the typed copy: https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-18-028-diplomatic.html
+
+Dartmouth's digital collection terms state that the pages may be freely searched and displayed for non-commercial use, but subsequent print or electronic distribution requires permission. Do not republish the manuscript text/images in this repository. Keep links and source metadata.
+
+### Acquisition state
+
+- Original two volumes received: **NO**
+- Returned loose pages received: **NO**
+- Undigitized decipherment correspondence received: **NO**
+- Photostat/photographic copy received: **NO**
+- Typed transcript/enclosures received as files: **NO**
+- Publicly accessible digital correspondence links catalogued: **YES**
+- Request email sent: **NO**
+- Scan fee authorized: **NO**
+- Overall: **REQUEST PREPARED / AWAITING ARCHIVAL RESPONSE / HOLD**
+
+Do not mark the acquisition gate complete until Rauner supplies the requested materials or confirms which items do not survive / cannot be provided. On receipt, preserve original filenames, repository metadata, transfer correspondence, page sequence, file sizes, SHA-256 digests, and capture timestamps before OCR, image enhancement, or transcription.
