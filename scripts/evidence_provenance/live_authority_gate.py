@@ -117,6 +117,9 @@ def validate_policy(policy: dict[str, Any]) -> list[str]:
 
 def _action_errors(action: str, intent: dict[str, Any], policy: dict[str, Any]) -> list[str]:
     errors: list[str] = []
+    approved_offer_id = policy.get("commercial_envelope", {}).get("offer_id")
+    if not isinstance(intent.get("offer_id"), str) or intent.get("offer_id") != approved_offer_id:
+        errors.append("intent offer_id must exactly match the approved commercial envelope")
     if action == "send_message":
         for key in ("recipient_ref", "channel", "content_sha256", "opt_out_check_ref", "message_policy_ref"):
             if not isinstance(intent.get(key), str) or not intent[key].strip():
