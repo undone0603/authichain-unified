@@ -203,7 +203,7 @@ def main() -> int:
             parse_error = str(exc)
             response_kind = "INVALID_JSONRPC"
 
-        protocol_valid = response_id_matches and response_kind in ("TASK", "MESSAGE", "UNCLASSIFIED_RESULT")
+        protocol_valid = response_id_matches and response_kind in ("TASK", "MESSAGE")
         metadata.update({
             "response_received_at": utc_now(),
             "http_status": status,
@@ -231,6 +231,7 @@ def main() -> int:
                 "params": {"id": task_id, "historyLength": 1},
             }
             get_task_raw = json.dumps(get_task_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            get_task_request_started_at = utc_now()
             (out / "get-task.request.raw.json").write_bytes(get_task_raw)
             (out / "get-task.request.headers.json").write_text(json.dumps(header_evidence, indent=2) + "\n", encoding="utf-8")
             get_task_req = urllib.request.Request(endpoint, data=get_task_raw, headers=headers, method="POST")
@@ -248,6 +249,7 @@ def main() -> int:
             (out / "get-task.response.raw.bin").write_bytes(get_task_response_raw)
             (out / "get-task.response.headers.json").write_text(json.dumps(get_task_response_headers, indent=2) + "\n", encoding="utf-8")
             get_task_state = None
+            get_task_returned_id = None
             get_task_id_matches = False
             get_task_parse_error = None
             try:
@@ -255,22 +257,27 @@ def main() -> int:
                 get_task_id_matches = isinstance(get_task_obj, dict) and get_task_obj.get("jsonrpc") == "2.0" and get_task_obj.get("id") == get_task_id
                 get_task_result = get_task_obj.get("result") if isinstance(get_task_obj, dict) else None
                 if isinstance(get_task_result, dict) and isinstance(get_task_result.get("status"), dict):
+                    get_task_returned_id = get_task_result.get("id")
                     get_task_state = get_task_result["status"].get("state")
             except Exception as exc:
                 get_task_parse_error = str(exc)
             metadata["get_task"] = {
                 "request_id": get_task_id,
+                "request_started_at": get_task_request_started_at,
                 "request_sha256": sha256(get_task_raw),
                 "request_bytes": len(get_task_raw),
                 "http_status": get_task_status,
+                "response_received_at": utc_now(),
                 "response_sha256": sha256(get_task_response_raw),
                 "response_bytes": len(get_task_response_raw),
                 "elapsed_ms": get_task_elapsed_ms,
                 "response_jsonrpc_id_matches": get_task_id_matches,
                 "task_id": task_id,
+                "returned_task_id": get_task_returned_id,
+                "task_id_matches": get_task_returned_id == task_id,
                 "task_state": get_task_state,
                 "parse_error": get_task_parse_error,
-                "result": "GET_TASK_OBSERVED" if 200 <= get_task_status < 300 and get_task_id_matches and get_task_state else "GET_TASK_UNVERIFIED",
+                "result": "GET_TASK_OBSERVED" if 200 <= get_task_status < 300 and get_task_id_matches and get_task_returned_id == task_id and get_task_state else "GET_TASK_UNVERIFIED",
             }
             metadata["evidence_files"].extend([
                 "get-task.request.raw.json", "get-task.request.headers.json",
