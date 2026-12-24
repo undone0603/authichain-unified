@@ -36,12 +36,8 @@ CREATE INDEX IF NOT EXISTS authichain_authority_record_events_record_idx
 ALTER TABLE public.authichain_authority_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.authichain_authority_record_events ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON public.authichain_authority_records FROM anon, authenticated;
-REVOKE ALL ON public.authichain_authority_record_events FROM anon, authenticated;
-REVOKE ALL ON FUNCTION public.apply_authichain_authority_record_change(
-    text, text, text, text, text, text, text, text, text, text, jsonb
-) FROM PUBLIC;
-
+REVOKE ALL ON public.authichain_authority_records FROM anon, authenticated, service_role;
+REVOKE ALL ON public.authichain_authority_record_events FROM anon, authenticated, service_role;
 CREATE OR REPLACE FUNCTION public.apply_authichain_authority_record_change(
     p_episode_id text,
     p_record_ref text,
@@ -116,6 +112,7 @@ BEGIN
             'before_sha256', v_existing.before_sha256,
             'after_sha256', v_existing.after_sha256,
             'request_sha256', v_existing.request_sha256,
+            'created_at', v_existing.created_at,
             'idempotent_replay', true
         );
     END IF;
@@ -162,10 +159,15 @@ BEGIN
         'before_sha256', v_event.before_sha256,
         'after_sha256', v_event.after_sha256,
         'request_sha256', v_event.request_sha256,
+        'created_at', v_event.created_at,
         'idempotent_replay', false
     );
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.apply_authichain_authority_record_change(
+    text, text, text, text, text, text, text, text, text, text, jsonb
+) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.apply_authichain_authority_record_change(
     text, text, text, text, text, text, text, text, text, text, jsonb
