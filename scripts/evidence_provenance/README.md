@@ -134,3 +134,28 @@ python3 scripts/evidence_provenance/sales_episode.py observe \\
 ```
 
 For a price-bearing decision, pass `--proposed-price`; values outside the policy floor/ceiling are downgraded to restricted. The episode's offer ID must be listed in `approved_offer_ids`.
+
+
+## Live commercial authority gate (architecture only)
+
+`live_authority_gate.py` adds a fail-closed policy gate for four future side-effect classes: external messages, payment acceptance/reconciliation, binding-term acceptance, and production-record writes. It is deliberately separate from the shadow evaluator.
+
+The inactive template is `scripts/evidence_provenance/live-commercial-authority.template.json`. It starts with `enabled: false`, all four action rights set to `restricted`, empty counterparty/channel/record-type allowlists, a fixed USD 250 price envelope, zero spend, and no permission to add paid services. It is not active owner authorization.
+
+Before a separately reviewed policy could be activated, it must contain:
+- An attributable owner authorization with a signature reference, verification-key reference, effective/expiry timestamps, and revocation-check reference.
+- A distinct activation record and independent policy-review reference.
+- Explicit per-action rights and allowlists for counterparties, message channels, and production record types.
+- The approved offer and scope digest; the initial envelope is exactly USD 250 and spend remains zero.
+
+Each intent is checked for action-specific evidence and safety controls. Messages require recipient, allowlisted channel, content digest, and opt-out/suppression evidence. Payment acceptance requires a provider receipt and an independent reconciliation result; a checkout session is not settlement. Binding terms require legal-entity and representative-authority evidence, exact terms digest, attributable signature evidence, and an exact match to the approved scope and price. Production writes require an allowlisted record type, change-set and preimage digests, validated event, idempotency key, and rollback plan plus rollback-test reference.
+
+The gate requires three independent callbacks: cryptographic owner-authorization verification, a positive current revocation check, and independent appraisal of the exact action intent. Missing callbacks fail closed. The result is only `PERMIT_CANDIDATE_NOT_EXECUTABLE`; it is not a bearer token and cannot trigger an action. There are no messaging, payment, contract-signing, CRM, or production-write adapters or dispatch functions in this change. A future integration must persist the candidate and evidence in the episode journal, implement least-privilege adapters separately, and pass independent security/replay/idempotency/rollback review before any live enablement.
+
+Test the gate with:
+
+```bash
+python3 -m unittest skills/authichain-dpp-evidence-audit/tests/test_live_authority_gate.py
+```
+
+These tests are committed but must not be described as passing until executed in CI or an independent environment.
