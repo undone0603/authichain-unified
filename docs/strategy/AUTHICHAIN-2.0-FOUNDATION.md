@@ -4,27 +4,48 @@
 
 ## 1. Product definition
 
-AuthiChain 2.0 is the trust and evidence layer for autonomous software interactions. It should let an organization answer, with verifiable records:
+AuthiChain 2.0 is the **authenticated portable-intent and independently verifiable execution-evidence layer** for autonomous software interactions. Its primary differentiation is not another payment rail. It is the trust boundary that lets a principal authorize an agent in a portable, bounded form, then lets a party independent of the executing agent verify what was actually attempted, what happened, and whether the result satisfied that authorization.
 
-1. **Who is the agent?** Resolve its identity and inspect the provenance and integrity of its Agent Card and advertised capabilities.
-2. **What may it do?** Evaluate explicit, scoped authorization before an operation is attempted.
-3. **What happened?** Preserve the exact request, response, timestamps, correlation identifiers, task lifecycle, and cryptographic digests.
-4. **Can the result be trusted?** Verify signatures, policy decisions, evidence integrity, and provenance independently of the component that produced the result.
-5. **What may settle?** Bind any payment or commercial settlement to an authorized scope and a verifiable execution result; never infer payment or acceptance from a successful transport response.
+The product should let an organization answer, with verifiable records:
 
-The product is not a generic agent marketplace, an unrestricted autonomous executor, or a claim that a transport-level response proves the underlying work was correct.
+1. **Who is acting, for whom?** Resolve agent identity, operator/principal binding, key provenance, and the provenance and integrity of its Agent Card and advertised capabilities.
+2. **What was authorized?** Capture authenticated, portable intent: principal, agent/delegate, permitted action, target/merchant, scope, constraints, budget/currency where relevant, expiry, nonce, delegation chain, and approval evidence.
+3. **Was the action within that intent?** Verify the proposed execution against the approved intent and policy before allowing an external side effect; fail closed on missing, invalid, expired, replayed, or out-of-scope authorization.
+4. **What actually happened?** Preserve raw protocol exchanges, timestamps, correlation identifiers, task lifecycle, runtime provenance, and cryptographic digests as a tamper-evident evidence bundle.
+5. **Can an independent party verify it?** Validate intent signatures and scope, evidence integrity, protocol semantics, execution outcome, and fulfillment claims without trusting the producing agent or adapter.
+6. **What may settle?** Treat payment as an optional downstream adapter. Where used, bind payment authorization and settlement records to the approved intent and independently verifiable execution evidence; never infer fulfillment, correctness, or buyer acceptance from a payment or transport response.
+
+The core product is the portable intent record, the policy decision, and the independently verifiable execution evidence connecting them. Payment authorization, credential issuance, tokenization, payment-network risk decisions, and settlement belong to payment providers. AuthiChain is not a generic agent marketplace, an unrestricted autonomous executor, or a replacement payment network.
 
 ## 2. Product architecture
 
-Keep the trust model consistent across MCP, A2A, HTTP APIs, and vertical applications:
+Keep the trust model consistent across MCP, A2A, HTTP APIs, and vertical applications. The architecture is organized around two first-class artifacts—**Portable Intent** and **Execution Evidence**—with identity, policy, and independent verification binding them together:
 
-- **Identity and discovery:** canonical Agent Cards, versioned descriptors, domain and key provenance, and explicit protocol/interface negotiation.
-- **Authorization:** policy evaluation with least privilege, audience and scope binding, expiry, replay controls, and explicit human approval for sensitive operations.
-- **Execution boundary:** adapters for MCP and A2A that enforce the same authorization and evidence rules; default to read-only or harmless operations.
-- **Evidence ledger:** append-only event records that preserve raw exchanges, normalized interpretation, timestamps, correlation/task IDs, source/runtime identity, and SHA-256 digests.
-- **Verification:** independent verification of signatures, hashes, policy decisions, and protocol conformance; producer self-tests remain distinct from independent acceptance.
-- **Settlement:** optional x402 / Stripe / other settlement adapters gated by an authorized commercial scope, verified execution evidence, and reconciled payment records.
-- **Operator control:** clear HOLD / PASS / FAIL / UNKNOWN states, reviewable evidence bundles, and explicit approval gates for irreversible or externally consequential actions.
+- **Agent identity and provenance:** canonical Agent Cards, stable agent identifiers, operator/principal binding, versioned descriptors, domain and key provenance, registration/revocation state, and explicit protocol/interface negotiation.
+- **Portable Intent:** a canonical, signed, versioned authorization object that can travel across agent platforms and execution protocols. It binds principal, agent/delegate, permitted action, audience/target, constraints, amount/currency or budget where relevant, expiry, nonce, delegation, and authenticated approval evidence. Provider-specific proof tokens may be referenced opaquely; proprietary credentials are not assumed.
+- **Policy decision point:** verify the intent signature, issuer/trust chain, freshness, audience, scope, limits, revocation, and replay/idempotency controls. Produce a reason-coded decision tied to the exact intent version and policy version. Default deny.
+- **Execution boundary:** MCP and A2A adapters enforce the same authorization decision before side effects and bind every invocation and task update to the intent ID/version.
+- **Execution Evidence:** append-only, tamper-evident event records preserving raw exchanges, normalized interpretation, timestamps, correlation/task IDs, source/runtime identity, policy decision, and cryptographic digests. Preserve raw evidence alongside derived claims.
+- **Independent verification:** a separately operable verifier validates signatures, intent-to-action scope, hashes, protocol semantics, task lifecycle, and fulfillment evidence without trusting the producing agent or adapter. Producer self-tests remain distinct from independent acceptance.
+- **Optional settlement adapters:** x402 / Stripe / other payment integrations are downstream and replaceable. They consume an already authorized intent and reference independently verifiable execution evidence; they do not define AuthiChain's core product or substitute for execution/fulfillment verification.
+- **Operator control:** clear HOLD / PASS / FAIL / UNKNOWN states, reviewable portable evidence bundles, and explicit approval gates for irreversible or externally consequential actions.
+
+## 2.1 Strategic differentiation and product boundary
+
+**AuthiChain's category:** portable authorization plus independent execution assurance for autonomous software.
+
+The product's core transaction is not a payment. It is:
+
+1. A principal authenticates and approves a bounded intent.
+2. The intent is bound to an identified agent/delegate and can be presented across supported agent platforms and protocols.
+3. A policy decision validates the exact action against that intent before execution.
+4. MCP/A2A execution produces a tamper-evident evidence trail linked to the intent.
+5. An independent verifier checks whether the observed execution and result conform to the authorized intent.
+6. A relying party receives a portable verification record. Payment, if any, remains an optional provider-owned process that can reference this record.
+
+**Non-goals:** issuing payment credentials, operating a card network, replacing issuer/acquirer authorization, creating a proprietary wallet as the central product, or claiming that tokenization alone proves an agent acted within intent or fulfilled the requested work.
+
+**Differentiation test:** if all payment adapters were removed, AuthiChain must still deliver its primary value: a portable authenticated intent, enforceable policy decision, complete execution evidence, and independently verifiable result. If those capabilities depend on a specific payment provider, the architecture has failed this product principle.
 
 ## 3. A2A interoperability capability track
 
@@ -74,21 +95,25 @@ The current main-branch README describes AuthiChain's physical-world verificatio
 - Obtain real POST evidence from at least two endpoints; separately identify platform diversity.
 - Output: reproducible evidence bundles with independent review. No claim of interoperability acceptance until an external verifier reproduces the result.
 
-### Phase 2 — Unified authorization and evidence
-- Make MCP and A2A adapters use the same policy decision contract and evidence envelope.
-- Ensure deny-by-default behavior for unapproved actions and prevent secrets from entering evidence artifacts.
-- Add replay, expiry, correlation, and tamper-detection tests.
-- Output: test-backed adapter parity and a reviewable security boundary.
+### Phase 2 — Portable intent and execution evidence
+- Define a canonical, signed, versioned Portable Intent schema with principal/agent binding, delegation, audience, action scope, limits, expiry, nonce, and approval evidence.
+- Define an interoperable evidence envelope that binds each MCP/A2A invocation, task transition, policy decision, and result to the exact intent ID/version.
+- Make adapters enforce the same intent verification and policy decision contract before any side effect.
+- Ensure deny-by-default behavior and prevent secrets from entering evidence artifacts.
+- Add replay, expiry, revocation, scope-drift, correlation, and tamper-detection tests.
+- Output: portable intent and evidence schemas, test-backed adapter parity, and a reviewable security boundary.
 
 ### Phase 3 — Independent verification and operator workflow
-- Provide a verifier that can validate evidence without trusting the producing adapter.
+- Provide a separately operable verifier that can validate the intent signature and authority chain, exact authorized scope, evidence integrity, protocol semantics, task lifecycle, and fulfillment claims without trusting the producing adapter.
 - Define stable PASS / FAIL / HOLD / UNKNOWN semantics and preserve raw evidence alongside derived conclusions.
+- Make the portable verification receipt usable by a relying party that did not operate the agent or execution adapter.
 - Output: independently reproducible verification report and documented limitations.
 
-### Phase 4 — Commercially bounded settlement
-- Bind a paid verification or execution to a named buyer, written scope, explicit authorization, settled payment, delivery, and buyer acceptance.
+### Phase 4 — Optional payment and commercial reconciliation
+- Treat payment rails as replaceable integrations, not the product's strategic center.
+- Where a buyer workflow requires payment, bind provider authorization, voucher/token references, redemption, and settlement records to the same Portable Intent and independently verifiable Execution Evidence.
 - Keep settlement adapters disabled unless the exact payment path and authority are approved.
-- Output: reconciled payment and acceptance evidence. Outreach, contract signature, spending, and binding commitments remain separately authorized.
+- Output: reconciled payment evidence alongside, but distinct from, intent authorization, execution verification, delivery, and buyer acceptance. Outreach, contract signature, spending, and binding commitments remain separately authorized.
 
 ## 5. Release gates
 
