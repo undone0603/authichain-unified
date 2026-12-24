@@ -51,10 +51,6 @@ function parseScreenshot(value: unknown): Uint8Array {
   return bytes;
 }
 
-function addressTopic(address: string): string {
-  return "0x" + address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
-}
-
 function addressFromTopic(topic: string): string {
   return "0x" + topic.slice(-40).toLowerCase();
 }
