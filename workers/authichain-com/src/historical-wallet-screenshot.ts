@@ -152,6 +152,7 @@ export async function inspectHistoricalWalletScreenshot(
         addressFromTopic(log.topics[1]) === payer
       ) : [];
       const checks = {
+        receipt_transaction_hash_matches: String(receipt.transactionHash ?? "").toLowerCase() === txHash.toLowerCase(),
         receipt_status_success: receipt.status === "0x1",
         block_hash_matches: Boolean(block?.hash) && block.hash === receipt.blockHash,
         block_is_confirmed: confirmations >= 1,
@@ -160,7 +161,8 @@ export async function inspectHistoricalWalletScreenshot(
         expected_payer_matches: expectedPayer ? payer === String(expectedPayer).toLowerCase() : null,
       };
       const payerMatches = checks.expected_payer_matches !== false;
-      const proven = checks.receipt_status_success && checks.block_hash_matches &&
+      const proven = checks.receipt_transaction_hash_matches && checks.receipt_status_success &&
+        checks.block_hash_matches &&
         checks.block_is_confirmed && checks.exactly_one_usdc_transfer_to_recipient && checks.payer_authorization_used && payerMatches;
       const mismatch = receipt.status !== "0x1" || transfers.length !== 1 ||
         (expectedPayer !== undefined && payer !== String(expectedPayer).toLowerCase());
