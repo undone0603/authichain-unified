@@ -90,9 +90,28 @@ import {
   type IdempotencyStore,
 } from "./agent-readiness";
 import { enrichOpenApiForAgents } from "./openapi-agent-readiness";
+import {
+  DRIFT_WITNESS_DESCRIPTION,
+  DRIFT_WITNESS_TAGS,
+  driftWitnessDiscovery,
+  isWitnessReceiptPath,
+  paidWitnessHook,
+  parseWitnessRequest,
+  witnessDryRun,
+  witnessReceiptResponse,
+  WITNESS_ISSUER,
+  type WitnessEnv,
+  type WitnessOptions,
+} from "./drift-witness";
+import {
+  applyDriftWitnessAgentCard,
+  applyDriftWitnessOpenApi,
+  applyDriftWitnessCatalog,
+} from "./drift-witness-discovery";
 
 export type X402Env = X402EnvVars &
-  SealLookupEnv & {
+  SealLookupEnv &
+  WitnessEnv & {
     X402_FREE_DAILY_CALLS?: string;
     X402_FREE_IP_SALT?: string;
     /** [vars] in wrangler.toml; edge router derives the same via paidVerifyPath. */
@@ -109,7 +128,28 @@ export type X402Options = {
   replayStore?: ReplayStore | null;
   /** Idempotency-Key answer cache; defaults to X402_REPLAY_KV (scoped). */
   idempotencyStore?: IdempotencyStore | null;
+  /** Drift Witness seams: store, target fetch, DNS, signer, clock, ids. */
+  witness?: WitnessOptions;
 };
+
+/**
+ * authichain-com's 402 discovery. The verify tier advertises the Drift
+ * Witness body ({"url": ...}); ping and evidence keep the seal listing
+ * because they do not take a witness body. Price/payTo/asset unchanged.
+ */
+function discoveryFor(tier: string): {
+  description: string;
+  discovery?: ReturnType<typeof driftWitnessDiscovery>;
+  tags?: readonly string[];
+} {
+  return tier === "verify"
+    ? {
+        description: DRIFT_WITNESS_DESCRIPTION,
+        discovery: driftWitnessDiscovery(),
+        tags: DRIFT_WITNESS_TAGS,
+      }
+    : { description: X402_RESOURCE_DESCRIPTION };
+}
 
 const JSON_HEADERS = {
   "Cache-Control": "private, no-store",
@@ -180,6 +220,7 @@ export function isX402Path(pathname: string): boolean {
     p === "/api/x402/listing" ||
     p === "/api/x402/growth" ||
     p === "/api/v1/agent-verify" ||
+    isWitnessReceiptPath(p) ||
     p === "/.well-known/x402" ||
     p === "/.well-known/x402.json" ||
     p === "/.well-known/agent-card.json" ||
@@ -316,7 +357,7 @@ async function catalogResponse(
   includeInstructions = false
 ): Promise<Response> {
   hydrateX402(env);
-  const catalog = await x402Catalog(healthEnv(env));
+  const catalog = applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)));
   return json(
     200,
     includeInstructions
@@ -339,7 +380,10 @@ async function growthResponse(env?: X402Env): Promise<Response> {
 
 async function agentCardResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402AgentCard(healthEnv(env)));
+  return json(
+    200,
+    applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
+  );
 }
 
 async function openApiResponse(env?: X402Env): Promise<Response> {
@@ -350,12 +394,14 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
   // RateLimit headers, x402 security schemes and examples.
   return json(
     200,
-    enrichOpenApiForAgents(
-      {
-        ...doc,
-        paths: { ...doc.paths, ...receiptOpenApiPaths() },
-      },
-      { freeDailyCalls: x402FreeCallsHealth(env).limit }
+    applyDriftWitnessOpenApi(
+      enrichOpenApiForAgents(
+        {
+          ...doc,
+          paths: { ...doc.paths, ...receiptOpenApiPaths() },
+        },
+        { freeDailyCalls: x402FreeCallsHealth(env).limit }
+      )
     )
   );
 }
@@ -472,7 +518,7 @@ function unpaidQuote(request: Request, env?: X402Env): Response {
     resource,
     priceUsd,
     payTo,
-    description: X402_RESOURCE_DESCRIPTION,
+    ...discoveryFor(tierReq.tier),
   });
   return json(402, required.v2, required.headers);
 }
@@ -484,7 +530,8 @@ function unpaidQuote(request: Request, env?: X402Env): Response {
  */
 async function dryRunVerify(
   request: Request,
-  env?: X402Env
+  env?: X402Env,
+  opts?: X402Options
 ): Promise<Response> {
   hydrateX402(env);
   const payTo = (env?.X402_PAY_TO || process.env.X402_PAY_TO || "").trim();
@@ -511,11 +558,36 @@ async function dryRunVerify(
     resource,
     priceUsd: tierReq.priceUsd,
     payTo,
-    description: X402_RESOURCE_DESCRIPTION,
+    ...discoveryFor(tierReq.tier),
   });
   const proofAttached = Boolean(
     readPaymentProofHeader(name => request.headers.get(name))
   );
+  const witness =
+    tierReq.tier === "verify"
+      ? parseWitnessRequest(raw)
+      : { kind: "none" as const };
+  if (witness.kind !== "none") {
+    // Drift Witness dry run. url: validation only (SSRF + DNS checks, never
+    // fetched; the paid call fetches). sha256: previews what WOULD be
+    // recorded. Nothing persisted, signed or settled.
+    const preview = await witnessDryRun(witness, env, opts?.witness);
+    if (preview.status !== 200) return json(preview.status, preview.body);
+    return json(200, {
+      dryRun: true,
+      charged: false,
+      settled: false,
+      registryRead: false,
+      tier: tierReq.tier,
+      priceUsd: tierReq.priceUsd,
+      sealId: null,
+      sealIdValid: false,
+      paymentProofIgnored: proofAttached,
+      ...preview.body,
+      accepts: required.v2.accepts,
+      next: "Send the same request without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE to fetch (url mode), record the observation and get a signed receipt.",
+    });
+  }
   return json(200, {
     dryRun: true,
     charged: false,
@@ -552,11 +624,12 @@ async function agentVerify(
     });
   }
 
+  const listing = discoveryFor(tierReq.tier);
   const required = buildPaymentRequired({
     resource,
     priceUsd,
     payTo,
-    description: X402_RESOURCE_DESCRIPTION,
+    ...listing,
   });
   const proofHeader = readPaymentProofHeader(name => request.headers.get(name));
   const proof = parsePaymentHeader(proofHeader);
@@ -577,6 +650,10 @@ async function agentVerify(
   }
 
   const bodyText = await request.text();
+  const witnessReq =
+    tierReq.tier === "verify"
+      ? parseWitnessRequest(coerceSealBody(parseJsonObject(bodyText)))
+      : { kind: "none" as const };
   const decision = await resolvePaidSealVerify({
     hasVerifyApp: Boolean(verifyApp),
     proofHeader,
@@ -586,9 +663,19 @@ async function agentVerify(
     tier: tierReq.tier,
     verifyPriceUsd: verifyUsd,
     payTo,
-    description: X402_RESOURCE_DESCRIPTION,
+    ...listing,
     env,
     fetchImpl: opts?.fetchImpl,
+    ...(witnessReq.kind === "none"
+      ? {}
+      : {
+          witness: paidWitnessHook(
+            witnessReq,
+            env,
+            opts?.witness,
+            WITNESS_ISSUER
+          ),
+        }),
     replayStore:
       opts?.replayStore ??
       scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
@@ -659,6 +746,11 @@ async function routeX402(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (!isX402Path(url.pathname)) return null;
+
+  // Drift Witness receipts: free, public lookup (GET/HEAD only).
+  if (isWitnessReceiptPath(normalizePath(url.pathname))) {
+    return witnessReceiptResponse(request, env, opts?.witness);
+  }
 
   if (isLumiMonitorPath(url.pathname)) {
     if (request.method === "GET" || request.method === "HEAD") {
@@ -743,7 +835,7 @@ async function routeX402(
   }
 
   if (request.method === "POST" && isPaidPath(url.pathname)) {
-    if (isDryRun(url)) return dryRunVerify(request, env);
+    if (isDryRun(url)) return dryRunVerify(request, env, opts);
     const idempotencyKey = request.headers.get(IDEMPOTENCY_HEADER);
     if (idempotencyKey !== null) {
       const store =
