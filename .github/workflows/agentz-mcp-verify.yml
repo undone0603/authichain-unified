@@ -30,12 +30,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Restore full tree after sparse checkout
-        if: runner.environment == 'self-hosted'
-        run: |
-          git sparse-checkout disable
-          git reset --hard HEAD
-          test -f package.json
       - name: Create venv and install test dependencies
         timeout-minutes: 15
         run: |
