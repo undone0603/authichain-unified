@@ -90,16 +90,19 @@ def validate_policy(policy: dict[str, Any]) -> list[str]:
     envelope = policy.get("commercial_envelope")
     if isinstance(envelope, dict):
         low, high = envelope.get("minimum_price"), envelope.get("maximum_price")
-        if low is not None and (not isinstance(low, (int, float)) or low < 0):
+        if not isinstance(low, (int, float)) or low < 0:
             errors.append("commercial_envelope.minimum_price must be non-negative")
-        if high is not None and (not isinstance(high, (int, float)) or high < 0):
+        if not isinstance(high, (int, float)) or high < 0:
             errors.append("commercial_envelope.maximum_price must be non-negative")
-        if low is not None and high is not None and low > high:
+        if isinstance(low, (int, float)) and isinstance(high, (int, float)) and low > high:
             errors.append("commercial_envelope.minimum_price cannot exceed maximum_price")
-        if envelope.get("spend_limit", 0) != 0:
+        if envelope.get("spend_limit") != 0:
             errors.append("shadow evaluator requires spend_limit=0")
-        if envelope.get("new_paid_services_allowed", False) is not False:
+        if envelope.get("new_paid_services_allowed") is not False:
             errors.append("shadow evaluator prohibits new paid services")
+        for key in ("currency", "scope_reference"):
+            if not isinstance(envelope.get(key), str) or not envelope[key].strip() or envelope[key].startswith("REPLACE-"):
+                errors.append(f"commercial_envelope.{key} must be completed")
     return errors
 
 
