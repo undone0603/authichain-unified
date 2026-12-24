@@ -46,3 +46,24 @@ All upstream interactions in these tests are mocked. The tests make no productio
 This proves only that AgentZ can act as a separately authenticated MCP client and obtain a constrained non-binding quote. It does **not** establish an independent issuer trust store, cryptographic Portable Intent validation, actor-signed execution evidence, independent execution verification, peer acceptance, or third-party organizational independence.
 
 No Worker deployment, secret change, D1 write, payment, or external outreach is part of this change. A successful CI run validates the source and mocks only; the live call remains a separate operational acceptance step after an approved deployment and authenticated AgentZ invocation.
+
+## Independent issuer trust store
+
+A dedicated Cloudflare KV namespace named `authichain-agentz-independent-trust-store` has been provisioned for public issuer verification anchors. The Worker binding is `AUTHICHAIN_TRUST_STORE`; it is not a Worker secret and is not the MCP or dispatch access-token store. The namespace is currently empty.
+
+The read-only resolver in `agentz/cloudflare-mcp/trust-store.mjs` accepts records under:
+
+```text
+authichain:issuer:<URL-encoded-issuer>:key:<URL-encoded-key-id>
+```
+
+Each record must be version 1 and include the exact issuer and key ID, algorithm, active/revoked status, public JWK, and provenance. Private JWK parameters are rejected. Only verification key operations are accepted. Unknown, revoked, expired, malformed, or unavailable trust records fail closed.
+
+**No issuer key has been pinned yet.** Do not populate the namespace from an unverified source or infer an issuer key from an application secret. Before adding a key, independently authenticate its publication, issuer identity, key ID, algorithm, validity period, and revocation procedure; retain the source and review evidence in provenance. The current change supplies the separate store and resolver, not a completed cryptographic signature verifier.
+
+## Current operational state
+
+- The Cloudflare workers.dev subdomain for `authichain-agentz-mcp-edge` is already enabled; preview URLs remain disabled.
+- The dedicated trust-store namespace exists and currently contains zero issuer-key records.
+- The branch config binds the namespace to `AUTHICHAIN_TRUST_STORE`.
+- No Worker deployment or secret modification has occurred.
