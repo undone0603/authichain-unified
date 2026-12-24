@@ -806,7 +806,9 @@ describe("x402Catalog", () => {
     expect(catalog.humanCheckout.dppFirstEngagementPaymentLink).toBe(
       "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l"
     );
-    expect(catalog.humanCheckout.dppFirstEngagementMaxCompletedSessions).toBe(1);
+    expect(catalog.humanCheckout.dppFirstEngagementMaxCompletedSessions).toBe(
+      1
+    );
     expect(catalog.humanCheckout).not.toHaveProperty("farmPaymentLink");
     expect(catalog.humanCheckout.starterPaymentLink).toBe(
       planPaymentLink("starter")
@@ -907,7 +909,9 @@ describe("x402AgentCard", () => {
     );
     const cardText = JSON.stringify(card);
     expect(cardText).not.toContain("is law from");
-    expect(cardText).toContain("battery passport required from 18 February 2027");
+    expect(cardText).toContain(
+      "battery passport required from 18 February 2027"
+    );
     const paid = card.skills.find(s => s.id === "paid-evidence-check");
     expect(paid?.description).toContain(
       "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
