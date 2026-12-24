@@ -7,7 +7,6 @@ Authorization results are appended to the existing sales-episode event chain.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
@@ -103,17 +102,6 @@ class ProductionRecordAdapter(Protocol):
     def apply_validated_change(self, request: ProductionRecordWriteRequest) -> AdapterReceipt: ...
 
 
-@dataclass(frozen=True)
-class AuthorizationJournalResult:
-    episode_id: str
-    event_id: str
-    event_hash: str
-    action: str
-    verdict: str
-    execution_performed: bool = False
-    adapter_invoked: bool = False
-
-
 def assert_live_execution_disabled() -> None:
     """Hard stop used by any future composition root until separate release work."""
     if not ADAPTER_EXECUTION_ENABLED:
@@ -170,6 +158,8 @@ def record_authorization_evaluation(
     policy_sha256 = live_authority_gate.sha256(policy)
     intent_sha256 = live_authority_gate.sha256({"action": action, "intent": intent})
     verdict = evaluation.get("verdict", live_authority_gate.VERDICT_DENY)
+    owner_auth = policy.get("owner_authorization")
+    authorization_id = owner_auth.get("authorization_id") if isinstance(owner_auth, dict) else None
     payload = {
         "action": action,
         "verdict": verdict,
@@ -177,7 +167,7 @@ def record_authorization_evaluation(
         "rationale": "Fail-closed evaluation; result is not an execution token.",
         "intent_sha256": intent_sha256,
         "live_authority_policy_sha256": policy_sha256,
-        "authorization_id": policy.get("owner_authorization", {}).get("authorization_id"),
+        "authorization_id": authorization_id,
         "evidence_refs": intent.get("evidence_refs", []),
         "errors": evaluation.get("errors", []),
         "missing_controls": evaluation.get("missing_controls", []),
