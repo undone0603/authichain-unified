@@ -3,7 +3,19 @@ import assert from "node:assert/strict";
 import worker from "./worker.mjs";
 
 const token="unit-dispatch-secret";
-const env={AGENTZ_DISPATCH_TOKEN:token,AGENTZ_MCP_TOKEN:"different-mcp-secret"};
+const memoryKV = () => {
+ const data=new Map();
+ return {
+  async put(key,value){data.set(key,value);},
+  async get(key){return data.get(key)??null;},
+  async list({prefix=""}={}){return {keys:[...data.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name}))};},
+ };
+};
+const env={
+ AGENTZ_DISPATCH_TOKEN:token,AGENTZ_MCP_TOKEN:"different-mcp-secret",
+ AUTHICHAIN_TRUST_STORE:memoryKV(),
+ AUTHICHAIN_NEGOTIATION_EVIDENCE:memoryKV(),
+};
 const request=(path,auth,header="authichain-automation")=>new Request("https://agentz.internal"+path,{method:"POST",headers:{"authorization":auth?"Bearer "+auth:"","x-agentz-dispatch":header}});
 test("internal dispatch rejects missing token",async()=>{
  assert.equal((await worker.fetch(request("/internal/cron"),env)).status,401);
@@ -65,7 +77,7 @@ test("fixed quote client sends exact zero-budget request without credentials",as
  const result=await requestAuthichainQuote(async(url,options)=>{
   seen={url,options,body:JSON.parse(options.body)};
   return new Response(JSON.stringify(upstreamEnvelope()),{status:200,headers:{"content-type":"application/json"}});
- });
+ },env);
  assert.equal(seen.url,"https://authichain.com/mcp");
  assert.equal(seen.options.method,"POST");
  assert.equal(seen.options.redirect,"error");
@@ -81,24 +93,24 @@ test("fixed quote client sends exact zero-budget request without credentials",as
 });
 
 test("quote client rejects a mismatched JSON-RPC response id",async()=>{
- const result=await requestAuthichainQuote(async()=>new Response(JSON.stringify(upstreamEnvelope(quoteBody,"wrong-id")),{status:200}));
+ const result=await requestAuthichainQuote(async()=>new Response(JSON.stringify(upstreamEnvelope(quoteBody,"wrong-id")),{status:200}),env);
  assert.deepEqual(result,{ok:false,error:"upstream_jsonrpc_id_mismatch",upstream_status:200});
 });
 
 test("quote client rejects any paid, binding, or side-effect response",async()=>{
  const unsafe={...quoteBody,payment_authorized:true};
- const result=await requestAuthichainQuote(async()=>new Response(JSON.stringify(upstreamEnvelope(unsafe)),{status:200}));
+ const result=await requestAuthichainQuote(async()=>new Response(JSON.stringify(upstreamEnvelope(unsafe)),{status:200}),env);
  assert.deepEqual(result,{ok:false,error:"upstream_quote_invariant_failed",upstream_status:200});
 });
 
 test("quote client rejects upstream HTTP errors without parsing a quote",async()=>{
- const result=await requestAuthichainQuote(async()=>new Response("unavailable",{status:503}));
+ const result=await requestAuthichainQuote(async()=>new Response("unavailable",{status:503}),env);
  assert.deepEqual(result,{ok:false,error:"upstream_http_error",upstream_status:503});
 });
 
 test("quote client parses a Streamable HTTP SSE data event",async()=>{
  const body="event: message\ndata: "+JSON.stringify(upstreamEnvelope())+"\n\n";
- const result=await requestAuthichainQuote(async()=>new Response(body,{status:200,headers:{"content-type":"text/event-stream"}}));
+ const result=await requestAuthichainQuote(async()=>new Response(body,{status:200,headers:{"content-type":"text/event-stream"}}),env);
  assert.equal(result.ok,true);
  assert.equal(result.quote.status,"non_binding_quote");
 });
