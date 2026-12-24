@@ -183,7 +183,7 @@ def append_event(register_path: Path, event_path: Path) -> dict[str, Any]:
     register_path = register_path.resolve(strict=True)
     fd, temp_name = tempfile.mkstemp(prefix=".provenance-register-", dir=str(register_path.parent))
     try:
-        with open(fd, "w", encoding="utf-8", newline="\n", closefd=True) as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(candidate, handle, ensure_ascii=False, indent=2, sort_keys=True)
             handle.write("\n")
             handle.flush()
