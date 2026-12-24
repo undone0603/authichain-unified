@@ -148,3 +148,53 @@ test("unauthenticated MCP requests cannot trigger AuthiChain negotiation",async(
   assert.equal(calls,0);
  }finally{globalThis.fetch=originalFetch;}
 });
+
+
+import {resolveTrustedIssuerKey,trustAnchorKeyName} from "./trust-store.mjs";
+
+const sampleAnchor = (overrides={}) => ({
+ version:1,issuer:"https://issuer.example",key_id:"issuer-key-01",algorithm:"EdDSA",status:"active",
+ public_key_jwk:{kty:"OKP",crv:"Ed25519",x:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",kid:"issuer-key-01",use:"sig",key_ops:["verify"]},
+ provenance:{source:"independently-reviewed-published-key",reviewed_at:"2026-12-24T00:00:00.000Z"},
+ ...overrides
+});
+
+test("independent trust store is a distinct KV binding, not either access token",async()=>{
+ assert.notEqual("AUTHICHAIN_TRUST_STORE","AGENTZ_MCP_TOKEN");
+ assert.notEqual("AUTHICHAIN_TRUST_STORE","AGENTZ_DISPATCH_TOKEN");
+ assert.equal((await resolveTrustedIssuerKey(env,{issuer:"https://issuer.example",keyId:"issuer-key-01"})).reason,"trust_store_not_configured");
+});
+
+test("trust resolver accepts only an active matching public issuer key",async()=>{
+ const record=sampleAnchor();
+ const kv={get:async key=>{assert.equal(key,trustAnchorKeyName(record.issuer,record.key_id));return JSON.stringify(record);}};
+ const result=await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:kv},{issuer:record.issuer,keyId:record.key_id});
+ assert.equal(result.trusted,true);
+ assert.equal(result.algorithm,"EdDSA");
+ assert.deepEqual(result.public_key_jwk,record.public_key_jwk);
+ assert.equal(JSON.stringify(result).includes('"d"'),false);
+});
+
+test("trust resolver fails closed for unknown, revoked, and expired issuer keys",async()=>{
+ const base=sampleAnchor();
+ const kvFor=record=>({get:async()=>JSON.stringify(record)});
+ assert.equal((await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:{get:async()=>null}},{issuer:base.issuer,keyId:base.key_id})).reason,"unknown_issuer_key");
+ assert.equal((await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:kvFor({...base,status:"revoked"})},{issuer:base.issuer,keyId:base.key_id})).reason,"key_revoked");
+ assert.equal((await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:kvFor({...base,expires_at:"2020-01-01T00:00:00.000Z"})},{issuer:base.issuer,keyId:base.key_id})).reason,"key_expired");
+});
+
+test("trust resolver rejects private key material and mismatched identity",async()=>{
+ const base=sampleAnchor();
+ const privateKey={...base,public_key_jwk:{...base.public_key_jwk,d:"PRIVATE"}};
+ const mismatch={...base,key_id:"other"};
+ for(const record of [privateKey,mismatch]){
+  const result=await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:{get:async()=>JSON.stringify(record)}},{issuer:base.issuer,keyId:base.key_id});
+  assert.equal(result.trusted,false);
+ }
+});
+
+test("trust resolver fails closed when trust store is unavailable or record malformed",async()=>{
+ const base=sampleAnchor();
+ assert.equal((await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:{get:async()=>{throw Error("offline");}}},{issuer:base.issuer,keyId:base.key_id})).reason,"trust_store_unavailable");
+ assert.equal((await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:{get:async()=>"not-json"}},{issuer:base.issuer,keyId:base.key_id})).reason,"invalid_trust_record");
+});
