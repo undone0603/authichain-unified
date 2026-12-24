@@ -23,6 +23,11 @@ class SalesEpisodeTests(unittest.TestCase):
             "decision_rights": {
                 "choose_offer": "autonomous", "send_message": "restricted",
                 "sign_contract": "prohibited"
+            },
+            "commercial_envelope": {
+                "approved_offer_ids": ["offer:250"], "minimum_price": 250,
+                "maximum_price": 250, "spend_limit": 0,
+                "new_paid_services_allowed": False
             }
         }), encoding="utf-8")
 
