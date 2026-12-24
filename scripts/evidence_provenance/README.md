@@ -121,3 +121,16 @@ python3 scripts/evidence_provenance/sales_episode.py verify \\
 ```
 
 The journal stores ordered events, decision rationales, evidence references, alternatives, authority disposition, policy hash, and event hash chaining. SQLite triggers reject event updates/deletes. Hash chaining detects alteration but is not external tamper-proof custody. Independent appraisal remains required. The evaluator does not send email/SMS, update CRM, schedule meetings, issue payment requests, accept contracts, mark payments settled, spend funds, or fulfill work. It has no production integration or promotion command.
+
+
+Record an observed buyer reply, payment receipt, or fulfillment artifact as an evidence-linked observation (this records an observation; it does not send a message or reconcile payment):
+
+```bash
+python3 scripts/evidence_provenance/sales_episode.py observe \\
+  --db pilot/sales-episodes.sqlite --episode-id MCC-250-001 \\
+  --stage communicate --actor agentz --type buyer_reply_received \\
+  --details pilot/buyer-reply-summary.json \\
+  --evidence-ref evidence:captured-message-001
+```
+
+For a price-bearing decision, pass `--proposed-price`; values outside the policy floor/ceiling are downgraded to restricted. The episode's offer ID must be listed in `approved_offer_ids`.
