@@ -73,8 +73,11 @@ BEGIN
        OR p_validated_event_ref IS NULL OR length(trim(p_validated_event_ref)) = 0
        OR p_rollback_plan_ref IS NULL OR length(trim(p_rollback_plan_ref)) = 0
        OR p_rollback_test_ref IS NULL OR length(trim(p_rollback_test_ref)) = 0
-       OR p_evidence_refs IS NULL OR jsonb_typeof(p_evidence_refs) <> 'array' OR jsonb_array_length(p_evidence_refs) = 0 THEN
+       OR p_evidence_refs IS NULL OR jsonb_typeof(p_evidence_refs) <> 'array' THEN
         RAISE EXCEPTION 'required authority-record fields are missing';
+    END IF;
+    IF jsonb_array_length(p_evidence_refs) = 0 THEN
+        RAISE EXCEPTION 'one or more evidence references are required';
     END IF;
     IF p_change_set_canonical IS NULL OR p_change_set_sha256 IS NULL
        OR p_preimage_sha256 IS NULL OR p_change_set_sha256 !~ '^[0-9a-f]{64}$'
