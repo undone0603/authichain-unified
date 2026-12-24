@@ -1,4 +1,5 @@
 import { withMcpOrigin } from "./mcp-origin";
+import { inspectHistoricalWalletScreenshot } from "./historical-wallet-screenshot";
 /**
  * Live /mcp and /api/mcp 404 today — landing 404s /mcp, APP_WORKER 404s
  * /api/mcp. Agents that probe those paths never see a pay rail.
@@ -117,7 +118,7 @@ const MODERN_HEADERS = { "MCP-Protocol-Version": MODERN_PROTOCOL_VERSION };
  * mcp-routes.test.ts asserts the two match, so the next bump has to touch
  * both or CI fails.
  */
-export const SERVER_VERSION = "1.4.1";
+export const SERVER_VERSION = "1.4.2";
 
 const SERVER_INSTRUCTIONS =
   "Free verification: verify_attestation fetches a published v0.1 JWS and checks issuer trust, signature, lifecycle and expiry; verify_record checks the separate reference protocol. Agent Store: discover_services and quote_service are read-only and non-binding; a budget ceiling is not payment authorization. Paid verification: verify is an x402 seal-registry tool requiring separately authorized payment. query_provenance is registration-only. No tool proves physical authenticity. dpp_readiness_check is informational EU Digital Product Passport readiness scoring, not legal advice.";
@@ -159,6 +160,46 @@ export function dppPaidOption(inScope: boolean): {
 }
 
 export const TOOLS = [
+  {
+    name: "verify_historical_wallet_screenshot",
+    description:
+      "Free, read-only historical wallet screenshot check. Supply original PNG/JPEG bytes as base64 and OCR text extracted by the calling client. AuthiChain hashes the image, extracts transaction hashes from the supplied OCR text, and independently checks Base mainnet receipts, canonical block hashes, native USDC Transfer logs to the expected recipient, and the payer's EIP-3009 AuthorizationUsed log. OCR fidelity is NOT independently verified; screenshot hash is an integrity identifier, not proof that the supplied OCR matches the pixels. No keys, signing, payments, wallet access, or writes. Base mainnet only.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        screenshot_base64: {
+          type: "string",
+          maxLength: 6990608,
+          description: "PNG/JPEG file bytes encoded as base64, optionally data:image/png;base64,... or data:image/jpeg;base64,...; maximum decoded size 5 MiB.",
+        },
+        ocr_text: {
+          type: "string",
+          maxLength: 100000,
+          description: "Text extracted from this screenshot by the calling MCP client. Caller-supplied and not independently attested by AuthiChain.",
+        },
+        network: {
+          type: "string",
+          enum: ["base"],
+          description: "Base mainnet only (eip155:8453). Defaults to base.",
+        },
+        expected_recipient: {
+          type: "string",
+          description: "Optional EVM recipient to check. Defaults to the published AuthiChain x402 payTo address.",
+        },
+        expected_payer: {
+          type: "string",
+          description: "Optional EVM payer address to match against the USDC Transfer event.",
+        },
+      },
+      required: ["screenshot_base64", "ocr_text"],
+    },
+  },
   {
     name: "get_pricing",
     description:
@@ -804,6 +845,7 @@ export function mcpPricingDiscovery(env?: X402Env) {
       "discover_services",
       "quote_service",
       "negotiate",
+      "verify_historical_wallet_screenshot",
     ],
     humanCheckout: stripe,
   };
@@ -1735,6 +1777,27 @@ async function handleRpc(
       arguments?: Record<string, unknown>;
     };
     const name = params.name ?? "";
+    if (name === "verify_historical_wallet_screenshot") {
+      try {
+        const result = await inspectHistoricalWalletScreenshot(params.arguments ?? {});
+        return rpcResult(id, {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+          structuredContent: result,
+          ...(result.verdict === "ONCHAIN_VERIFIED" ? {} : { isError: true }),
+        });
+      } catch (error) {
+        const result = {
+          verdict: "UNVERIFIED",
+          error: error instanceof Error ? error.message : "historical screenshot verification failed",
+          read_only: true,
+        };
+        return rpcResult(id, {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+          structuredContent: result,
+          isError: true,
+        });
+      }
+    }
     if (name === "discover_services") {
       const catalog = buildAgentStoreCatalog(await x402Catalog(healthEnv(env)));
       return rpcResult(id, {
