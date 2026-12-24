@@ -132,11 +132,16 @@ class Node:
         self._floor: Dict[str, int] = {}     # seqs <= floor were pruned or predate us
         self._nonces: Dict[str, float] = {}  # request replay cache
         self.equivocations: List[Dict[str, Any]] = []
+        self._state_mtime_ns: Optional[int] = None
         self._own_seq = self._load_seq()
+        self._load_state()
 
     # -- own sequence survives restarts so peers never see a reused seq
     def _seq_file(self) -> Optional[Path]:
         return self._state_dir / "own_seq.json" if self._state_dir else None
+
+    def _state_file(self) -> Optional[Path]:
+        return self._state_dir / "state.json" if self._state_dir else None
 
     def _load_seq(self) -> int:
         path = self._seq_file()
@@ -155,23 +160,65 @@ class Node:
         tmp.write_text(json.dumps({"did": self.did, "seq": self._own_seq}), encoding="utf-8")
         os.replace(tmp, path)
 
+    def _load_state(self) -> None:
+        path = self._state_file()
+        if not path or not path.is_file():
+            return
+        mtime_ns = path.stat().st_mtime_ns
+        if mtime_ns == self._state_mtime_ns:
+            return
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("did") != self.did:
+            return
+        self._held = {
+            origin: {int(seq): env for seq, env in (items or {}).items()}
+            for origin, items in (data.get("held") or {}).items()
+            if origin in self.members
+        }
+        self._floor = {
+            origin: int(seq)
+            for origin, seq in (data.get("floor") or {}).items()
+            if origin in self.members
+        }
+        self._own_seq = max(self._own_seq, int(data.get("own_seq", 0)))
+        self._state_mtime_ns = mtime_ns
+
+    def _save_state(self) -> None:
+        path = self._state_file()
+        if not path:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        payload = {
+            "did": self.did,
+            "own_seq": self._own_seq,
+            "held": {o: {str(s): e for s, e in h.items()} for o, h in self._held.items()},
+            "floor": self._floor,
+        }
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(tmp, path)
+        self._state_mtime_ns = path.stat().st_mtime_ns
+
     # -- publishing
     def publish(self, topic: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         if not TOPIC.match(topic or ""):
             raise FederationError("bad_topic")
         if not isinstance(payload, dict) or len(canonical(payload)) > MAX_PAYLOAD_BYTES:
             raise FederationError("bad_payload")
+        self._load_state()
         self._own_seq += 1
         self._save_seq()
         body = {"v": VERSION, "origin": self.did, "seq": self._own_seq,
                 "ts": _iso(self._clock()), "topic": topic, "payload": payload}
         envelope = {**body, "sig": _b64(self._key.sign(canonical(body)))}
         self._store(envelope)
+        self._save_state()
         return envelope
 
     # -- state
     def vector(self) -> Dict[str, int]:
         """origin -> highest seq such that every seq above the floor up to it is held."""
+        self._load_state()
         out = {}
         for origin, held in self._held.items():
             n = self._floor.get(origin, 0)
@@ -180,7 +227,13 @@ class Node:
             out[origin] = n
         return out
 
+    def floors(self) -> Dict[str, int]:
+        """Copy of per-origin retention floors (seqs <= floor are no longer held)."""
+        self._load_state()
+        return dict(self._floor)
+
     def messages(self, topic: Optional[str] = None) -> List[Dict[str, Any]]:
+        self._load_state()
         msgs = [e for held in self._held.values() for e in held.values()]
         if topic:
             msgs = [e for e in msgs if e["topic"] == topic]
@@ -188,6 +241,7 @@ class Node:
 
     def missing_for(self, vector: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Envelopes a peer with this vector lacks, oldest first, capped at MAX_BATCH."""
+        self._load_state()
         out = []
         for origin, held in self._held.items():
             have = vector.get(origin, 0) if isinstance(vector.get(origin, 0), int) else 0
@@ -224,7 +278,9 @@ class Node:
                 del held[old]
                 self._floor[origin] = max(self._floor.get(origin, 0), old)
 
-    def ingest(self, envelopes: Any) -> Dict[str, Any]:
+    def ingest(self, envelopes: Any, *, sender_floor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        self._load_state()
+        state_changed = False
         result: Dict[str, Any] = {"accepted": 0, "duplicate": 0, "rejected": []}
         if not isinstance(envelopes, list):
             result["rejected"].append({"reason": "bad_batch"})
@@ -236,10 +292,21 @@ class Node:
             except FederationError as exc:
                 result["rejected"].append({"reason": exc.reason,
                                            "origin": raw.get("origin") if isinstance(raw, dict) else None})
+        if isinstance(sender_floor, dict):
+            for origin, fval in sender_floor.items():
+                if (
+                    origin in self.members
+                    and isinstance(fval, int)
+                    and not isinstance(fval, bool)
+                    and fval > self._floor.get(origin, 0)
+                ):
+                    self._floor[origin] = fval
+                    state_changed = True
         # A late joiner adopts the oldest seq it is first offered as its history start.
         for origin in {e["origin"] for e in checked}:
             if origin not in self._held and origin not in self._floor:
                 self._floor[origin] = min(e["seq"] for e in checked if e["origin"] == origin) - 1
+                state_changed = True
         for env in checked:
             origin, seq = env["origin"], env["seq"]
             existing = self._held.get(origin, {}).get(seq)
@@ -255,7 +322,10 @@ class Node:
                 result["duplicate"] += 1
                 continue
             self._store(env)
+            state_changed = True
             result["accepted"] += 1
+        if state_changed:
+            self._save_state()
         return result
 
     # -- authenticated requests between members
@@ -290,7 +360,7 @@ class Node:
         vector = req["body"].get("vector") if isinstance(req.get("body"), dict) else None
         if not isinstance(vector, dict):
             raise FederationError("bad_request")
-        return {"from": self.did, "vector": self.vector(), "envelopes": self.missing_for(vector)}
+        return {"from": self.did, "vector": self.vector(), "floor": self.floors(), "envelopes": self.missing_for(vector)}
 
     def handle_push(self, req: Any) -> Dict[str, Any]:
         self.verify_request(req, "push")
@@ -312,7 +382,7 @@ def gossip_round(node: Node, peers: List[str], post: Post, *, fanout: int = 2,
         entry: Dict[str, Any] = {"peer": peer}
         try:
             resp = post(peer, "/federation/exchange", node.sign_request("exchange", {"vector": node.vector()}))
-            pulled = node.ingest(resp.get("envelopes", []))
+            pulled = node.ingest(resp.get("envelopes", []), sender_floor=resp.get("floor"))
             mine = node.missing_for(resp.get("vector") or {})
             pushed = post(peer, "/federation/push", node.sign_request("push", {"envelopes": mine})) if mine else {}
             entry.update(pulled=pulled["accepted"], rejected=len(pulled["rejected"]),
