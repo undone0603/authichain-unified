@@ -1,3 +1,5 @@
+CREATE SCHEMA IF NOT EXISTS extensions;
+
 -- Dedicated, narrowly scoped AuthiChain authority-record surface.
 -- This is not a generic table writer: only sales_authority_record documents
 -- can be created or replaced through the audited RPC below.
@@ -53,7 +55,7 @@ CREATE OR REPLACE FUNCTION public.apply_authichain_authority_record_change(
 ) RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, extensions
+SET search_path = pg_catalog, extensions
 AS $$
 DECLARE
     v_payload jsonb;
