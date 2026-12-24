@@ -181,83 +181,197 @@
       ],
       "capture_status": "DIGITAL_TRANSCRIPTION_REFERENCED_NOT_HASHED",
       "sha256": null
+    },
+    {
+      "source_id": "SRC-1923-11-24-FLINT-LETTER",
+      "title": "Letter from Alex Flint to Vilhjalmur Stefansson, 24 November 1923",
+      "creator": "Alexander Flint",
+      "date": "1923-11-24",
+      "repository": "Rauner Special Collections Library, Dartmouth College",
+      "call_number": "Stefansson Mss-98, Box 9, Folder 14",
+      "persistent_identifier": "ark:/83024/d4gh9bh64",
+      "url": "https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-14-091-diplomatic.html",
+      "source_class": "CONTEMPORARY_CORRESPONDENCE",
+      "claims_supported": [
+        "Adds a contemporaneous correspondence item in the diary-dispute chronology; content must be read in full before assigning a custody or alteration proposition."
+      ],
+      "limitations": [
+        "Digital transcription is publicly viewable; original item not physically examined here."
+      ],
+      "capture_status": "PUBLIC_TRANSCRIPTION_LINKED_NOT_CAPTURED",
+      "sha256": null
+    },
+    {
+      "source_id": "SRC-1923-12-03-JOHN-KNIGHT-LETTER",
+      "title": "Letter from John I. Knight to Vilhjalmur Stefansson, 3 December 1923",
+      "creator": "John Irvine Knight",
+      "date": "1923-12-03",
+      "repository": "Rauner Special Collections Library, Dartmouth College",
+      "call_number": "Stefansson Mss-98, Box 9, Folder 14",
+      "persistent_identifier": "ark:/83024/d4h98zm78",
+      "url": "https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-14-114-diplomatic.html",
+      "source_class": "CONTEMPORARY_CORRESPONDENCE_FAMILY",
+      "claims_supported": [
+        "A digitized letter in the same folder, to be compared against the October and November correspondence and the December 7 telegram."
+      ],
+      "limitations": [
+        "Read full item and inspect original before treating as evidence of a physical transfer."
+      ],
+      "capture_status": "PUBLIC_TRANSCRIPTION_LINKED_NOT_CAPTURED",
+      "sha256": null
+    },
+    {
+      "source_id": "SRC-1923-12-11-STEPHANSSON-LETTER",
+      "title": "Letter from Vilhjalmur Stefansson to John I. Knight, 11 December 1923",
+      "creator": "Vilhjalmur Stefansson",
+      "date": "1923-12-11",
+      "repository": "Rauner Special Collections Library, Dartmouth College",
+      "call_number": "Stefansson Mss-98, Box 9, Folder 14",
+      "persistent_identifier": "ark:/83024/d4bn9x973",
+      "url": "https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-14-123-diplomatic.html",
+      "source_class": "CONTEMPORARY_CORRESPONDENCE_INTERESTED_PARTY",
+      "claims_supported": [
+        "Follow-up letter after Stefansson reports receiving and reading Knight's diary; compare with his December 10 letter and the typed copy."
+      ],
+      "limitations": [
+        "Interested participant's account; not a receipt or independent forensic report."
+      ],
+      "capture_status": "PUBLIC_TRANSCRIPTION_LINKED_NOT_CAPTURED",
+      "sha256": null
+    },
+    {
+      "source_id": "SRC-1924-02-08-WILCOX-TO-GALLE",
+      "title": "Letter from Olive Rathbun Wilcox to Alma Galle enclosing typed copy of Knight's diary, 8 February 1924",
+      "creator": "Olive Rathbun Wilcox, secretary to Stefansson",
+      "date": "1924-02-08",
+      "repository": "Rauner Special Collections Library, Dartmouth College",
+      "call_number": "Stefansson Mss-98, Box 9, Folder 18",
+      "persistent_identifier": "ark:/83024/d45h7c227",
+      "url": "https://collections.dartmouth.edu/archive/text/stefansson-wrangel-tei/diplomatic/stefansson-wrangel-09-18-028-diplomatic.html",
+      "source_class": "CONTEMPORARY_CORRESPONDENCE_AND_DERIVATIVE_COPY_COVER_LETTER",
+      "claims_supported": [
+        "Confirms a typewritten copy was enclosed for Alma Galle with John I. Knight's permission.",
+        "The letter calls it a full copy of the diary as received by Stefansson and explicitly says omissions and erasures were present before Noice turned it over to Stefansson."
+      ],
+      "limitations": [
+        "The typed diary itself is not attached to the web transcription; request the actual enclosure and copies sent to other families.",
+        "The statement assigning omissions and erasures to Noice is the secretary's assertion, not an independent forensic attribution."
+      ],
+      "capture_status": "PUBLIC_TRANSCRIPTION_LINKED_NOT_CAPTURED",
+      "sha256": null
     }
   ],
   "custody_events": [
     {
       "event_id": "CUST-1923-08-20-REPORTED-RESCUE",
       "date": "1923-08-20",
-      "artifact_ids": ["A-KNIGHT-V1", "A-KNIGHT-V2", "A-BLACKJACK-DIARY"],
+      "artifact_ids": [
+        "A-KNIGHT-V1",
+        "A-KNIGHT-V2",
+        "A-BLACKJACK-DIARY"
+      ],
       "from_custodian": "Ada Blackjack / custody immediately before rescue (exact handover not established)",
       "to_custodian": "Harold Noice (reported)",
       "event_type": "REPORTED_POSSESSION_AFTER_RESCUE",
-      "basis_source_ids": ["SRC-DARTMOUTH-KNIGHT-DIARY"],
+      "basis_source_ids": [
+        "SRC-DARTMOUTH-KNIGHT-DIARY"
+      ],
       "verification_status": "COLLECTION_DESCRIPTION_ONLY",
       "limitations": "No signed inventory or transfer receipt located in this research pass."
     },
     {
       "event_id": "CUST-1923-10-23-NO-SURRENDER",
       "date": "1923-10-23",
-      "artifact_ids": ["A-KNIGHT-V1", "A-KNIGHT-V2"],
+      "artifact_ids": [
+        "A-KNIGHT-V1",
+        "A-KNIGHT-V2"
+      ],
       "from_custodian": "Harold Noice",
       "to_custodian": "Not yet transferred to Stefansson as of this letter",
       "event_type": "NON_SURRENDER_REPORTED",
-      "basis_source_ids": ["SRC-1923-10-23-STEPHANSSON-LETTER"],
+      "basis_source_ids": [
+        "SRC-1923-10-23-STEPHANSSON-LETTER"
+      ],
       "verification_status": "CONTEMPORARY_INTERESTED_PARTY_STATEMENT",
       "limitations": "Stefansson's statement; no direct Noice response or independent receipt in this item."
     },
     {
       "event_id": "CUST-1923-11-23-RETURN-REQUEST",
       "date": "1923-11-23",
-      "artifact_ids": ["A-KNIGHT-V1", "A-KNIGHT-V2"],
+      "artifact_ids": [
+        "A-KNIGHT-V1",
+        "A-KNIGHT-V2"
+      ],
       "from_custodian": "Harold Noice",
       "to_custodian": "John I. Knight (requested recipient)",
       "event_type": "RETURN_REQUESTED_NOT_TRANSFER",
-      "basis_source_ids": ["SRC-1923-11-23-JOHN-KNIGHT-LETTER"],
+      "basis_source_ids": [
+        "SRC-1923-11-23-JOHN-KNIGHT-LETTER"
+      ],
       "verification_status": "CONTEMPORARY_LETTER_COPY",
       "limitations": "Request is documented; transfer did not occur by virtue of this letter."
     },
     {
       "event_id": "CUST-1923-12-07-RECOVERY-REPORTED",
       "date": "1923-12-07",
-      "artifact_ids": ["A-KNIGHT-V1", "A-KNIGHT-V2"],
+      "artifact_ids": [
+        "A-KNIGHT-V1",
+        "A-KNIGHT-V2"
+      ],
       "from_custodian": "Harold Noice (implied prior custodian)",
       "to_custodian": "Vilhjalmur Stefansson (reported recipient)",
       "event_type": "RECOVERY_REPORTED_BY_RECIPIENT",
-      "basis_source_ids": ["SRC-1923-12-07-STEPHANSSON-TELEGRAM"],
+      "basis_source_ids": [
+        "SRC-1923-12-07-STEPHANSSON-TELEGRAM"
+      ],
       "verification_status": "CONTEMPORARY_TELEGRAM",
       "limitations": "Exact physical transfer mechanics and timestamp unknown."
     },
     {
       "event_id": "CUST-1923-12-10-RECEIPT-REPORTED",
       "date": "1923-12-10",
-      "artifact_ids": ["A-KNIGHT-V1", "A-KNIGHT-V2"],
+      "artifact_ids": [
+        "A-KNIGHT-V1",
+        "A-KNIGHT-V2"
+      ],
       "from_custodian": "Unknown immediate transferor",
       "to_custodian": "Vilhjalmur Stefansson",
       "event_type": "RECEIPT_REPORTED",
-      "basis_source_ids": ["SRC-1923-12-10-STEPHANSSON-LETTER"],
+      "basis_source_ids": [
+        "SRC-1923-12-10-STEPHANSSON-LETTER"
+      ],
       "verification_status": "CONTEMPORARY_RECIPIENT_STATEMENT",
       "limitations": "The letter says both diaries were received but supplies no transfer receipt or physical inventory."
     },
     {
       "event_id": "CUST-1924-02-RELEASED-PAGES-REPORTED",
       "date": "1924-02",
-      "artifact_ids": ["A-LOOSE-PAGES"],
+      "artifact_ids": [
+        "A-LOOSE-PAGES"
+      ],
       "from_custodian": "Harold Noice (as reported)",
       "to_custodian": "John I. Knight (as reported)",
       "event_type": "RETURN_OF_REMOVED_PAGES_REPORTED",
-      "basis_source_ids": ["SRC-1924-APPENDIX-IV-DRAFT"],
+      "basis_source_ids": [
+        "SRC-1924-APPENDIX-IV-DRAFT"
+      ],
       "verification_status": "RETROSPECTIVE_PARTICIPANT_ACCOUNT",
       "limitations": "Locate envelope, original pages, covering correspondence, and family receipt; page count and condition not independently confirmed."
     },
     {
       "event_id": "CUST-CURRENT-DARTMOUTH-CATALOG",
       "date": null,
-      "artifact_ids": ["A-KNIGHT-V1", "A-KNIGHT-V2", "A-LOOSE-PAGES"],
+      "artifact_ids": [
+        "A-KNIGHT-V1",
+        "A-KNIGHT-V2",
+        "A-LOOSE-PAGES"
+      ],
       "from_custodian": "Historical private custody (details incomplete)",
       "to_custodian": "Rauner Special Collections Library, Dartmouth College (catalogued collection)",
       "event_type": "CURRENT_REPOSITORY_CATALOGUED",
-      "basis_source_ids": ["SRC-DARTMOUTH-KNIGHT-DIARY"],
+      "basis_source_ids": [
+        "SRC-DARTMOUTH-KNIGHT-DIARY"
+      ],
       "verification_status": "ARCHIVAL_CATALOG_DESCRIPTION",
       "limitations": "Do not infer accession date, complete page inventory, or current physical association without archivist confirmation."
     }
@@ -270,5 +384,19 @@
     "Photostat and typed-copy chain not fully established.",
     "No direct Noice statement on alterations captured in this register.",
     "Ada Blackjack diary custody and ownership must remain a separate artifact record."
-  ]
+  ],
+  "access_and_digitization": {
+    "repository_contact": "rauner.reference@dartmouth.edu",
+    "phone": "+1-603-646-0538",
+    "original_manuscript_request": "Stef Mss-90: Errol Lorne Knight papers on his diary",
+    "related_correspondence": "Stefansson Mss-98, Box 9, Folders 14 and 18",
+    "research_scan_policy": "Rauner Research Support states up to 200 color PDF research scans may be requested at no charge. Confirm eligibility, item restrictions, and scan scope with staff before request.",
+    "onsite_request_process": "Request items through Dartmouth Library Search or Archives & Manuscripts Search; staff generally retrieve materials after researcher arrives onsite.",
+    "status": "NO_REQUEST_SENT_NO_SCAN_RECEIVED",
+    "sources": [
+      "https://www.library.dartmouth.edu/rauner/research-support",
+      "https://www.library.dartmouth.edu/rauner/visit",
+      "https://www.library.dartmouth.edu/about-us/policies/rauner-photocopies-digital-images"
+    ]
+  }
 }
