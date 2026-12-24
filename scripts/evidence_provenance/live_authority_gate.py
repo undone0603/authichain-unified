@@ -50,8 +50,18 @@ def validate_policy(policy: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     if policy.get("schema") != SCHEMA:
         errors.append(f"schema must equal {SCHEMA}")
-    if policy.get("enabled") is not False:
-        errors.append("template must remain disabled until a separately reviewed activation")
+    enabled = policy.get("enabled")
+    if not isinstance(enabled, bool):
+        errors.append("enabled must be a boolean")
+    if enabled is True:
+        activation = policy.get("activation")
+        if not isinstance(activation, dict):
+            errors.append("enabled policy requires a separately reviewed activation object")
+        else:
+            for key in ("activation_reference", "activated_by", "activated_at", "independent_review_reference"):
+                value = activation.get(key)
+                if not isinstance(value, str) or not value.strip() or value.startswith("REPLACE-"):
+                    errors.append(f"activation.{key} must be completed")
     auth = policy.get("owner_authorization")
     required_auth = (
         "authorization_id", "authorized_by", "approved_at", "expires_at",
@@ -167,6 +177,8 @@ def authorize_intent(
     errors = validate_policy(policy)
     if errors:
         return {"verdict": VERDICT_DENY, "errors": errors, "execution_performed": False}
+    if policy.get("enabled") is not True:
+        return {"verdict": VERDICT_DENY, "errors": ["live authority policy is disabled"], "execution_performed": False}
     if action not in ACTIONS:
         return {"verdict": VERDICT_DENY, "errors": ["unknown action"], "execution_performed": False}
     if policy["decision_rights"].get(action) != "autonomous":
