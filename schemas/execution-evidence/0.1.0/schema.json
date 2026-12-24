@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://authichain.com/schemas/execution-evidence/0.1.0/schema.json",
   "title": "AuthiChain Execution Evidence Envelope",
-  "description": "Portable evidence bundle binding observed execution events to one exact Portable Intent. Hashes provide integrity checks, not proof of truth; signatures and independent verification are separate requirements.",
+  "description": "Portable evidence bundle binding observed execution events to one exact Portable Intent. Every event requires an actor signature; hashes alone do not authenticate evidence. Independent verification remains a separate requirement.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -132,7 +132,8 @@
         "intentId",
         "intentDigest",
         "result",
-        "eventDigest"
+        "eventDigest",
+        "signature"
       ],
       "properties": {
         "eventId": {
