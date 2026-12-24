@@ -80,6 +80,7 @@ class ProductionRecordWriteRequest(TypedDict):
     idempotency_key: str
     policy_sha256: str
     evidence_refs: list[str]
+    change_set: dict[str, Any]
 
 
 class MessageAdapter(Protocol):
@@ -103,14 +104,12 @@ class ProductionRecordAdapter(Protocol):
 
 
 def assert_live_execution_disabled() -> None:
-    """Hard stop used by any future composition root until separate release work."""
+    """Fail closed unless a separately reviewed release changes this code flag."""
     if not ADAPTER_EXECUTION_ENABLED:
         raise RuntimeError(
-            "LIVE_EXECUTION_DISABLED: adapter contracts are interface-only; "
-            "independent verification and a separately approved release are required"
+            "LIVE_EXECUTION_DISABLED: independent verification and a separately "
+            "approved release are required"
         )
-    # Deliberately no enabled implementation in this module.
-    raise RuntimeError("No adapter dispatcher is implemented in this module")
 
 
 def record_authorization_evaluation(
@@ -266,5 +265,100 @@ def authorization_event_summary(db_path: Path, episode_id: str) -> list[dict[str
             }
             for row in rows
         ]
+    finally:
+        db.close()
+
+
+def append_dispatch_event(
+    db_path: Path,
+    episode_id: str,
+    stage: str,
+    actor: str,
+    idempotency_key: str,
+    intent_sha256: str,
+    decision: str,
+    details: dict[str, Any],
+) -> dict[str, Any]:
+    """Append a dispatcher decision to the same per-episode hash chain."""
+    if stage not in STAGES:
+        raise ValueError(f"stage must be one of {sorted(STAGES)}")
+    if not isinstance(actor, str) or not actor.strip():
+        raise ValueError("actor must be non-empty")
+    if not isinstance(decision, str) or not decision.strip():
+        raise ValueError("decision must be non-empty")
+    if not isinstance(intent_sha256, str) or len(intent_sha256) != 64:
+        raise ValueError("intent_sha256 must be a SHA-256 digest")
+
+    db = connect(db_path)
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        episode = db.execute(
+            "SELECT status FROM episodes WHERE episode_id=?", (episode_id,)
+        ).fetchone()
+        if episode is None:
+            raise ValueError(f"unknown episode_id: {episode_id}")
+        if episode["status"] != "active":
+            raise ValueError(f"episode is not active: {episode['status']}")
+
+        if isinstance(idempotency_key, str) and idempotency_key.strip():
+            rows = db.execute(
+                """SELECT event_id,event_hash,payload_json
+                   FROM episode_events
+                   WHERE episode_id=? AND event_type='dispatch_decided'
+                   ORDER BY seq""",
+                (episode_id,),
+            ).fetchall()
+            for row in rows:
+                prior = json.loads(row["payload_json"])
+                if prior.get("idempotency_key") == idempotency_key:
+                    if prior.get("intent_sha256") != intent_sha256:
+                        payload = {
+                            "decision": "IDEMPOTENCY_CONFLICT_DENIED",
+                            "idempotency_key": idempotency_key,
+                            "intent_sha256": intent_sha256,
+                            "prior_intent_sha256": prior.get("intent_sha256"),
+                            "execution_performed": False,
+                            "adapter_invoked": False,
+                        }
+                        event = append_event(
+                            db, episode_id, "dispatch_decided", stage, actor, payload
+                        )
+                        db.commit()
+                        return {
+                            "event_id": event["event_id"],
+                            "event_hash": event["event_hash"],
+                            "decision": payload["decision"],
+                            "idempotency_conflict": True,
+                        }
+                    if prior.get("decision") == decision:
+                        db.commit()
+                        return {
+                            "event_id": row["event_id"],
+                            "event_hash": row["event_hash"],
+                            "decision": decision,
+                            "idempotent_replay": True,
+                        }
+
+        payload = {
+            "decision": decision,
+            "idempotency_key": idempotency_key,
+            "intent_sha256": intent_sha256,
+            "details": details,
+            "execution_performed": decision == "DISPATCH_COMPLETED",
+            "adapter_invoked": bool(details.get("adapter_invoked", False)),
+        }
+        event = append_event(
+            db, episode_id, "dispatch_decided", stage, actor, payload
+        )
+        db.commit()
+        return {
+            "event_id": event["event_id"],
+            "event_hash": event["event_hash"],
+            "decision": decision,
+            "idempotent_replay": False,
+        }
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
