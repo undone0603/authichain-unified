@@ -24,7 +24,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 
 const {
@@ -238,6 +238,7 @@ export class BoundedActionQueue {
 
     const activeStates = new Set([
       "queued",
+      "blocked",
       "authorized",
       "running",
       "awaiting_external_result",
@@ -456,7 +457,12 @@ function validatePrivateTemporaryPaths(ledgerPath, receiptPath) {
   }
 
   const tempRoot = realpathSync(tmpdir());
-  const parent = realpathSync(dirname(ledger));
+  const rawParent = dirname(ledger);
+  const rawParentStat = lstatSync(rawParent);
+  if (rawParentStat.isSymbolicLink() || !rawParentStat.isDirectory()) {
+    throw new Error("task_execution_paths_must_be_under_private_temp_directory");
+  }
+  const parent = realpathSync(rawParent);
   const relativeParent = relative(tempRoot, parent);
   if (
     !relativeParent ||
@@ -467,12 +473,18 @@ function validatePrivateTemporaryPaths(ledgerPath, receiptPath) {
     throw new Error("task_execution_paths_must_be_under_private_temp_directory");
   }
   const parentStat = statSync(parent);
-  if (!parentStat.isDirectory() || (parentStat.mode & 0o077) !== 0) {
+  if (
+    !parentStat.isDirectory() ||
+    (parentStat.mode & 0o077) !== 0 ||
+    (typeof process.getuid === "function" && parentStat.uid !== process.getuid())
+  ) {
     throw new Error("task_execution_temp_directory_must_be_mode_0700");
   }
-  rejectLinkedArtifactPath(ledger);
-  rejectLinkedArtifactPath(receipt);
-  return { ledgerPath: ledger, receiptPath: receipt };
+  const safeLedger = join(parent, basename(ledger));
+  const safeReceipt = join(parent, basename(receipt));
+  rejectLinkedArtifactPath(safeLedger);
+  rejectLinkedArtifactPath(safeReceipt);
+  return { ledgerPath: safeLedger, receiptPath: safeReceipt };
 }
 
 function persistReceiptAtomically(receiptPath, bundle) {
