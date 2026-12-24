@@ -49,7 +49,7 @@ For each event:
 2. Canonicalize the remaining event JSON using RFC 8785 JCS.
 3. Compute SHA-256 over the resulting UTF-8 bytes; encode as `sha256:` followed by 64 lowercase hexadecimal characters.
 4. Set `eventDigest` to that value.
-5. If an event signature is present, sign the raw 32-byte SHA-256 digest using the declared algorithm and key, and encode the signature as base64url without padding.
+5. Every event MUST include a signature. Sign the raw 32-byte SHA-256 digest using the declared algorithm and the key controlled by the event actor; encode the signature as base64url without padding. A missing signature, untrusted key, revoked key, or actor/key identity mismatch MUST produce FAIL or HOLD according to whether the contradiction is established or trust data is unavailable. Unsigned events are not conformant.
 
 Payload references MUST carry a digest and byte length. A verifier that can access the referenced bytes MUST recompute and compare the digest and length. A URI alone is not proof that a payload is authentic or available. Sensitive values MUST be redacted or excluded before capture; a redacted payload digest proves only the captured redacted bytes.
 
@@ -60,7 +60,7 @@ Payload references MUST carry a digest and byte length. A verifier that can acce
 - `HOLD`: required evidence or a required external trust decision is missing or unavailable.
 - `UNKNOWN`: available evidence cannot establish the claim either way.
 
-A payment authorization or settlement event MUST NOT by itself produce an execution or fulfillment PASS. Payment, execution, fulfillment, and buyer acceptance are distinct states. A producer's own conclusion is an assertion; an independent verifier must recompute the checks and identify its verification profile/version.
+A payment authorization or settlement event MUST NOT by itself produce an execution or fulfillment PASS. Payment, execution, fulfillment, and buyer acceptance are distinct states. A producer's own conclusion is an assertion, never independent verification. A PASS is acceptable only when a verifier distinct from the producer independently recomputes the checks, identifies its verification profile/version, and supplies a separately authenticated verification report. A producer-authored PASS, or a verifier identity that resolves to the producer, MUST be treated as UNKNOWN/FAIL rather than independent acceptance.
 
 ## 3. Required cross-field checks
 
@@ -72,7 +72,7 @@ Schema-valid data is not automatically authorized or trustworthy. Verifiers MUST
 4. Requested audience, action, target, parameters, resources, amount, currency, and effect are within intent constraints.
 5. Delegation chain is complete, time-valid, and does not exceed the delegator's authority.
 6. Nonce has not been consumed; maxCalls and idempotency constraints are enforced atomically by the authority responsible for consumption.
-7. Each event binds to the exact intent digest; event sequence and hash chain are continuous.
+7. Each event binds to the exact intent digest; event sequence and hash chain are continuous; every event has a valid actor-bound signature. The event signature authenticates the event digest; the hash chain alone is not an authenticity mechanism.
 8. Policy decision precedes any event with external side effects and is ALLOW for the exact action and intent version.
 9. Payload bytes, protocol identifiers, task transitions, and outcome claims are checked against the selected verification profile.
 10. Fulfillment is independently evidenced; it is not inferred from HTTP success, task completion, payment authorization, or a producer summary.
@@ -93,7 +93,8 @@ Before implementation is declared conformant, add deterministic fixtures and tes
 - invalid signature, unknown/revoked key, and unsupported algorithm;
 - expired, not-yet-valid, wrong-audience, replayed nonce, and exhausted maxCalls;
 - altered action/target/parameters and out-of-scope delegation;
-- valid evidence chain and broken/reordered/gapped chain;
+- valid signed evidence chain; missing/invalid event signature; actor/key mismatch; broken/reordered/gapped chain;
+- producer-authored PASS without a distinct independently authenticated verifier report must not pass;
 - altered payload bytes, wrong byte length, missing external payload, and secret redaction;
 - task success without fulfillment evidence;
 - payment success with failed or unverified execution;
