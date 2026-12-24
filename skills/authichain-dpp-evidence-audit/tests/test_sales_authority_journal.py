@@ -84,6 +84,47 @@ class SalesAuthorityJournalTests(unittest.TestCase):
         self.assertEqual(report["authorization_evaluation_count"], 1)
         self.assertEqual(report["authorization_evaluations"][0]["action"], "send_message")
 
+    def test_same_intent_idempotent_replay_returns_original_journal_event(self):
+        intent = {
+            "offer_id": "offer:250",
+            "counterparty_ref": "buyer:1", "recipient_ref": "contact:1",
+            "channel": "email", "content_sha256": "b" * 64,
+            "opt_out_check_ref": "suppression:1", "message_policy_ref": "message-policy:1",
+            "idempotency_key": "msg:replay-1", "evidence_refs": ["evidence:lead:1"]
+        }
+        first = record_authorization_evaluation(
+            self.db, "EP-AUTH", "communicate", "agentz", "send_message",
+            intent, self.live_policy
+        )
+        second = record_authorization_evaluation(
+            self.db, "EP-AUTH", "communicate", "agentz", "send_message",
+            intent, self.live_policy
+        )
+        self.assertEqual(first["event_id"], second["event_id"])
+        self.assertTrue(second["idempotent_replay"])
+        self.assertEqual(len(authorization_event_summary(self.db, "EP-AUTH")), 1)
+
+    def test_reused_idempotency_key_with_changed_intent_is_denied(self):
+        first_intent = {
+            "offer_id": "offer:250",
+            "counterparty_ref": "buyer:1", "recipient_ref": "contact:1",
+            "channel": "email", "content_sha256": "b" * 64,
+            "opt_out_check_ref": "suppression:1", "message_policy_ref": "message-policy:1",
+            "idempotency_key": "msg:conflict-1", "evidence_refs": ["evidence:lead:1"]
+        }
+        second_intent = dict(first_intent, content_sha256="c" * 64)
+        record_authorization_evaluation(
+            self.db, "EP-AUTH", "communicate", "agentz", "send_message",
+            first_intent, self.live_policy
+        )
+        result = record_authorization_evaluation(
+            self.db, "EP-AUTH", "communicate", "agentz", "send_message",
+            second_intent, self.live_policy
+        )
+        self.assertEqual(result["verdict"], "DENIED")
+        self.assertFalse(result["execution_performed"])
+        self.assertTrue(any("different intent" in error for error in authorization_event_summary(self.db, "EP-AUTH")[-1]["payload"]["errors"]))
+
     def test_verification_callback_failure_is_review_and_persisted(self):
         policy = dict(self.live_policy)
         policy["enabled"] = True
