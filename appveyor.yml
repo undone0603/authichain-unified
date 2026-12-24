@@ -1,0 +1,21 @@
+image: Ubuntu2404
+clone_depth: 1
+branches:
+  only:
+    - feat/agentz-authichain-zero-budget-negotiate
+
+build: off
+test: off
+
+build_script:
+  - sh: node scripts/ci/appveyor-agentz-verify.mjs
+
+artifacts:
+  - path: ci-evidence
+    name: agentz-independent-ci-evidence
+
+on_finish:
+  - sh: |
+      if [ -f ci-evidence/SHA256SUMS ]; then
+        sha256sum ci-evidence/SHA256SUMS
+      fi
