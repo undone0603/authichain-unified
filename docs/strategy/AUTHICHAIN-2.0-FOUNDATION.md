@@ -50,6 +50,17 @@ The standards target is the released **A2A 1.0** specification. “A2A 2.0” in
 - The prototype has not been runtime-tested in this environment. No real A2A POST has been transmitted, and no remote task ID or response hash has been established.
 - The immediate engineering work is to validate the client, add task lifecycle retrieval and per-exchange evidence, and run it from a free, authorized environment with outbound HTTPS. Do not represent GET discovery as an A2A conversation.
 
+### Existing repository assets to reuse
+
+The repository already contains useful A2A acceptance groundwork that this roadmap extends rather than replaces:
+
+- `docs/agent-adoption/A2A-INDEPENDENT-ACCEPTANCE.md` — offline acceptance matrix separating discovery, protocol exchange, task semantics, security, and independent adoption. Its stated review date and source baseline are historical; refresh them before relying on it as current evidence.
+- `scripts/alliances/a2a-card-evidence-audit.mjs` and `scripts/alliances/a2a-card-evidence-audit.test.mjs` — descriptor-only card checks with negative cases; these do not establish live task acceptance.
+- `scripts/alliances/a2a-card-offline-audit.mjs` — local raw-card hash and shape audit; explicitly not official schema/TCK conformance or live transport.
+- `scripts/a2a_post_probe.py` on `feat/a2a-post-probe` — opt-in POST client under review in draft PR #2976.
+
+The current main-branch README describes AuthiChain's physical-world verification core. The 2.0 program should connect that same trust model to autonomous software interactions without weakening the original identity, attestation, and independent-verification boundaries.
+
 ## 4. Delivery phases and acceptance gates
 
 ### Phase 0 — Baseline and inventory
