@@ -1,0 +1,3 @@
+health curl_exit=0
+catalog curl_exit=0
+agent-verify curl_exit=0

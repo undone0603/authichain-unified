@@ -1,0 +1,9 @@
+DNS lookup for authichain.com
+2026-12-24T01:24:06Z
+104.21.60.86    STREAM authichain.com
+104.21.60.86    DGRAM  
+104.21.60.86    RAW    
+172.67.194.252  STREAM 
+172.67.194.252  DGRAM  
+172.67.194.252  RAW    
+getent_exit=0

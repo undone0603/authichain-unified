@@ -1,0 +1,16 @@
+http_code=200
+remote_ip=10.61.83.121
+remote_port=8003
+local_ip=172.16.6.141
+http_version=2
+ssl_verify_result=0
+time_namelookup=0.006419
+time_connect=0.008140
+time_appconnect=0.067256
+time_starttransfer=0.198120
+time_total=0.199608
+size_download=9344
+url_effective=https://authichain.com/api/x402/catalog
+redirect_url=
+curl_exit=0
+UTC end: 2026-12-24T01:24:07Z

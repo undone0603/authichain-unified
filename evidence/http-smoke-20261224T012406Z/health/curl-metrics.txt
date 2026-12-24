@@ -1,0 +1,16 @@
+http_code=200
+remote_ip=10.61.123.94
+remote_port=8003
+local_ip=172.16.6.141
+http_version=2
+ssl_verify_result=0
+time_namelookup=0.007598
+time_connect=0.010259
+time_appconnect=0.065914
+time_starttransfer=0.409296
+time_total=0.410379
+size_download=13686
+url_effective=https://authichain.com/api/x402/health
+redirect_url=
+curl_exit=0
+UTC end: 2026-12-24T01:24:07Z

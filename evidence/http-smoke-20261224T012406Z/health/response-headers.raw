@@ -1,0 +1,15 @@
+HTTP/1.1 200 Connection Established
+
+HTTP/2 200 
+date: Thu, 24 Dec 2026 01:24:08 GMT
+content-type: application/json; charset=utf-8
+content-length: 13686
+cache-control: private, no-store
+cdn-cache-control: no-store
+speculation-rules: "/cdn-cgi/speculation"
+report-to: {"group":"cf-nel","max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=uxcdM0HspHiKLsj7i8VKOgEULIH2zTGJmErw4nHKLeO2HFTSuRqQcXkjngUXc7LAmjlksNz%2Fx7zKrTS3qgyPXcdVotWYMSh14VcMYhmzqYFC2Gq5hdjYnhNkWmcYgqrwvQ%3D%3D"}]}
+nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}
+server: cloudflare
+cf-ray: a6ebcdfe2c92054d-PDX
+alt-svc: h3=":443"; ma=86400
+

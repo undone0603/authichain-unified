@@ -1,0 +1,5 @@
+Endpoint: https://authichain.com/api/v1/agent-verify
+UTC start: 2026-12-24T01:24:07Z
+Method: GET
+Redirects: disabled
+Credentials: none

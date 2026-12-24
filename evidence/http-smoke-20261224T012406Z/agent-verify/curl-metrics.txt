@@ -1,0 +1,16 @@
+http_code=402
+remote_ip=10.61.60.31
+remote_port=8003
+local_ip=172.16.6.141
+http_version=2
+ssl_verify_result=0
+time_namelookup=0.009105
+time_connect=0.013685
+time_appconnect=0.056373
+time_starttransfer=0.075270
+time_total=0.076938
+size_download=5530
+url_effective=https://authichain.com/api/v1/agent-verify
+redirect_url=
+curl_exit=0
+UTC end: 2026-12-24T01:24:07Z

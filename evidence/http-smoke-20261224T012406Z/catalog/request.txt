@@ -1,0 +1,5 @@
+Endpoint: https://authichain.com/api/x402/catalog
+UTC start: 2026-12-24T01:24:07Z
+Method: GET
+Redirects: disabled
+Credentials: none
