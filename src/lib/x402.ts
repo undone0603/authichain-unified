@@ -1324,7 +1324,10 @@ export async function x402Catalog(
       free("/api/x402/health", "Public rail health (no secrets)"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents and MCP"),
       free("/.well-known/x402.json", "Well-known catalog document"),
-      free("/.well-known/x402", "Well-known catalog document (same body as /.well-known/x402.json)"),
+      free(
+        "/.well-known/x402",
+        "Well-known catalog document (same body as /.well-known/x402.json)"
+      ),
       free("/openapi.json", "OpenAPI 3.1 with x-payment-info for x402scan"),
       paid(
         "/api/x402",
@@ -1352,7 +1355,8 @@ export async function x402Catalog(
       dppFirstEngagementUsd: dppFirstEngagementOffer().price_usd,
       dppFirstEngagementPriceId: DPP_INTRO_PRICE_ID,
       dppFirstEngagementPaymentLink: DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
-      dppFirstEngagementMaxCompletedSessions: DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
+      dppFirstEngagementMaxCompletedSessions:
+        DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
       starterPaymentLink: planPaymentLink("starter"),
       creatorPaymentLink: planPaymentLink("creator"),
       offers: openCatalogOffers(),

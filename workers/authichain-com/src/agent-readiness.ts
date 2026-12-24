@@ -227,6 +227,23 @@ export const PROBLEM_CODES: Record<string, ProblemCode> = {
     detail:
       "The host could not be checked against private address ranges, so it was not fetched. No payment was taken.",
   },
+  case_input_invalid: {
+    status: 400,
+    title: "Case Manifest input is not valid",
+    detail:
+      "The body must be JSON with files[{name, sha256}] and optional events and claims; field says which value failed. No payment was taken.",
+  },
+  case_body_too_large: {
+    status: 413,
+    title: "Case Manifest body too large",
+    detail: "The JSON body is over 256 KB. No payment was taken.",
+  },
+  case_limits_exceeded: {
+    status: 413,
+    title: "Case Manifest limits exceeded",
+    detail:
+      "At most 200 files, 500 events, 200 claims and 50 file references per item. No payment was taken.",
+  },
   receipt_signing_not_configured: {
     status: 503,
     title: "Receipt signing not configured",
