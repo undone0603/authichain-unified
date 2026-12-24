@@ -50,6 +50,8 @@ def build_rpc_arguments(request: ProductionRecordWriteRequest) -> dict[str, Any]
         raise ValueError("evidence_refs are required")
     return {
         "p_episode_id": request["episode_id"],
+        "p_authorization_event_ref": request["authorization_event_ref"],
+        "p_policy_sha256": request["policy_sha256"],
         "p_record_ref": request["record_ref"],
         "p_record_type": request["record_type"],
         "p_change_set_canonical": canonical,
