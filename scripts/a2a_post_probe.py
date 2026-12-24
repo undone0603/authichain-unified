@@ -189,14 +189,24 @@ def main() -> int:
                 response_kind = "JSONRPC_ERROR"
             elif isinstance(response_obj.get("result"), dict):
                 result = response_obj["result"]
-                if isinstance(result.get("id"), str) and isinstance(result.get("status"), dict):
-                    task_id = result["id"]
-                    task_state = result["status"].get("state")
+                # A2A 1.0 SendMessageResponse is a one-of wrapper:
+                # exactly one of "task" or "message" is present.
+                has_task = isinstance(result.get("task"), dict)
+                has_message = isinstance(result.get("message"), dict)
+                if has_task == has_message:
+                    raise ValueError("SendMessage result must contain exactly one of task or message")
+                if has_task:
+                    task = result["task"]
+                    if not isinstance(task.get("id"), str) or not isinstance(task.get("status"), dict):
+                        raise ValueError("Task result is missing id or status")
+                    task_id = task["id"]
+                    task_state = task["status"].get("state")
                     response_kind = "TASK"
-                elif isinstance(result.get("messageId"), str):
-                    response_kind = "MESSAGE"
                 else:
-                    response_kind = "UNCLASSIFIED_RESULT"
+                    message = result["message"]
+                    if not isinstance(message.get("messageId"), str):
+                        raise ValueError("Message result is missing messageId")
+                    response_kind = "MESSAGE"
             else:
                 raise ValueError("JSON-RPC response has neither object result nor error")
         except Exception as exc:
@@ -285,7 +295,7 @@ def main() -> int:
             ])
         write_json(out / "metadata.json", metadata)
         print(json.dumps(metadata, indent=2))
-        return 0 if 200 <= status < 300 else 2
+        return 0 if 200 <= status < 300 and protocol_valid else (2 if not 200 <= status < 300 else 3)
 
     except Exception as exc:
         metadata.update({"completed_at": utc_now(), "result": "ABORTED", "error": str(exc)})
