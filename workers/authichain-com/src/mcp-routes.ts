@@ -121,7 +121,7 @@ const MODERN_HEADERS = { "MCP-Protocol-Version": MODERN_PROTOCOL_VERSION };
 export const SERVER_VERSION = "1.4.2";
 
 const SERVER_INSTRUCTIONS =
-  "Free verification: verify_attestation fetches a published v0.1 JWS and checks issuer trust, signature, lifecycle and expiry; verify_record checks the separate reference protocol. Agent Store: discover_services and quote_service are read-only and non-binding; a budget ceiling is not payment authorization. Paid verification: verify is an x402 seal-registry tool requiring separately authorized payment. query_provenance is registration-only. No tool proves physical authenticity. dpp_readiness_check is informational EU Digital Product Passport readiness scoring, not legal advice.";
+  "Free verification: verify_attestation fetches a published v0.1 JWS and checks issuer trust, signature, lifecycle and expiry; verify_record checks the separate reference protocol. verify_historical_wallet_screenshot accepts PNG/JPEG bytes plus caller-supplied OCR text and independently checks extracted transaction hashes against Base receipts; it does not certify OCR fidelity. Agent Store: discover_services and quote_service are read-only and non-binding; a budget ceiling is not payment authorization. Paid verification: verify is an x402 seal-registry tool requiring separately authorized payment. query_provenance is registration-only. No tool proves physical authenticity. dpp_readiness_check is informational EU Digital Product Passport readiness scoring, not legal advice.";
 
 const JSON_HEADERS = {
   "Cache-Control": "private, no-store",
