@@ -44,68 +44,156 @@ function parseUpstreamMcpBody(body, contentType) {
   }
   try { return JSON.parse(body); } catch { throw Error("upstream_invalid_json"); }
 }
-/** Calls only the fixed public quote endpoint. The fetch parameter exists for deterministic tests. */
-export async function requestAuthichainQuote(httpFetch = fetch) {
-  let response;
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function trustConfigurationSnapshot(env) {
+  const store = env?.AUTHICHAIN_TRUST_STORE;
+  if (!store || typeof store.list !== "function" || typeof store.get !== "function") {
+    return { version: "unavailable", record_count: null, status: "HOLD_TRUST_STORE_UNAVAILABLE" };
+  }
   try {
-    response = await httpFetch(AUTHICHAIN_MCP_URL, {
+    const listed = await store.list({ prefix: "authichain:issuer:", limit: 1000 });
+    const entries = [];
+    for (const item of (listed.keys || []).sort((a, b) => a.name.localeCompare(b.name))) {
+      const value = await store.get(item.name);
+      entries.push({ name: item.name, value_sha256: await sha256Hex(value ?? "") });
+    }
+    const canonical = JSON.stringify(entries);
+    return {
+      version: "sha256:" + await sha256Hex(canonical),
+      record_count: entries.length,
+      status: entries.length === 0 ? "HOLD_EMPTY_TRUST_STORE" : "HOLD_TRUST_ANCHORS_NOT_INDEPENDENTLY_AUTHENTICATED",
+    };
+  } catch {
+    return { version: "unavailable", record_count: null, status: "HOLD_TRUST_STORE_UNAVAILABLE" };
+  }
+}
+async function persistNegotiationEvidence(env, record) {
+  const store = env?.AUTHICHAIN_NEGOTIATION_EVIDENCE;
+  if (!store || typeof store.put !== "function" || typeof store.get !== "function") {
+    throw Error("evidence_store_not_configured");
+  }
+  const serialized = JSON.stringify(record);
+  const key = "authichain-negotiation/" + record.request_started_at.replace(/[^0-9TZ]/g, "-") + "-" + crypto.randomUUID();
+  await store.put(key, serialized, { metadata: { schema: "authichain-agentz-negotiation-evidence/1", request_id: record.request_id } });
+  const readBack = await store.get(key);
+  if (readBack !== serialized) throw Error("evidence_store_readback_mismatch");
+  return { key, sha256: await sha256Hex(serialized), bytes: new TextEncoder().encode(serialized).length };
+}
+/** Calls only the fixed public quote endpoint and preserves exact wire payloads. */
+export async function requestAuthichainQuote(httpFetch = fetch, env = {}) {
+  const requestStartedAt = new Date().toISOString();
+  const rawRequest = JSON.stringify(AUTHICHAIN_QUOTE_REQUEST);
+  const requestSha256 = await sha256Hex(rawRequest);
+  const trust = await trustConfigurationSnapshot(env);
+  let rawResponse = null;
+  let responseReceivedAt = null;
+  let responseSha256 = null;
+  let upstreamStatus = null;
+  let responseId = null;
+  let parsed = null;
+  let error = null;
+  try {
+    const response = await httpFetch(AUTHICHAIN_MCP_URL, {
       method: "POST",
       headers: { "content-type": "application/json", "accept": "application/json, text/event-stream" },
-      body: JSON.stringify(AUTHICHAIN_QUOTE_REQUEST),
+      body: rawRequest,
       redirect: "error",
       signal: AbortSignal.timeout(8000),
     });
+    upstreamStatus = response.status;
+    rawResponse = await response.text();
+    responseReceivedAt = new Date().toISOString();
+    responseSha256 = await sha256Hex(rawResponse);
+    if (!response.ok) {
+      error = "upstream_http_error";
+    } else {
+      try {
+        parsed = parseUpstreamMcpBody(rawResponse, response.headers.get("content-type") || "");
+        responseId = parsed?.id ?? null;
+      } catch (e) { error = e.message; }
+    }
   } catch {
-    return { ok: false, error: "upstream_unreachable" };
+    responseReceivedAt = new Date().toISOString();
+    error = "upstream_unreachable";
   }
-  if (!response.ok) return { ok: false, error: "upstream_http_error", upstream_status: response.status };
-  let envelope;
+
+  let quote = null;
+  if (!error && (parsed?.jsonrpc !== "2.0" || parsed.id !== AUTHICHAIN_QUOTE_REQUEST.id)) error = "upstream_jsonrpc_id_mismatch";
+  if (!error && (parsed.error || parsed.result?.isError === true)) error = "upstream_tool_error";
+  if (!error) {
+    const text = parsed.result?.content?.find(item => item?.type === "text")?.text;
+    try { quote = JSON.parse(text || ""); } catch { error = "upstream_quote_unparseable"; }
+  }
+  if (!error) {
+    const safeQuote =
+      quote?.status === "non_binding_quote" &&
+      quote?.service === "verify_record" &&
+      quote?.mode === "quote_only" &&
+      quote?.price_usd === 0 &&
+      quote?.price_status === "free" &&
+      quote?.binding === false &&
+      quote?.accepted === false &&
+      quote?.payment_authorized === false &&
+      quote?.settled === false &&
+      quote?.side_effects === false;
+    if (!safeQuote) error = "upstream_quote_invariant_failed";
+  }
+
+  const record = {
+    schema: "authichain-agentz-negotiation-evidence/1",
+    request_started_at: requestStartedAt,
+    response_received_at: responseReceivedAt,
+    request_id: AUTHICHAIN_QUOTE_REQUEST.id,
+    response_id: responseId,
+    request_sha256: requestSha256,
+    response_sha256: responseSha256,
+    raw_jsonrpc_request: rawRequest,
+    raw_jsonrpc_response: rawResponse,
+    upstream_status: upstreamStatus,
+    negotiation_status: error ? "FAIL" : "PASS_QUOTE_ONLY",
+    cryptographic_verification_status: "HOLD_NO_AUTHENTICATED_ISSUER_KEY",
+    trust_configuration_version: trust.version,
+    trust_configuration_record_count: trust.record_count,
+    trust_configuration_status: trust.status,
+  };
+  let evidence;
   try {
-    envelope = parseUpstreamMcpBody(await response.text(), response.headers.get("content-type") || "");
-  } catch (error) {
-    return { ok: false, error: error.message };
+    evidence = await persistNegotiationEvidence(env, record);
+  } catch {
+    return {
+      ok: false, error: "evidence_persistence_failed",
+      request_id: record.request_id, request_sha256: requestSha256,
+      response_id: responseId, response_sha256: responseSha256,
+      trust_configuration_version: trust.version,
+      trust_configuration_status: trust.status,
+    };
   }
-  if (envelope?.jsonrpc !== "2.0" || envelope.id !== AUTHICHAIN_QUOTE_REQUEST.id) {
-    return { ok: false, error: "upstream_jsonrpc_id_mismatch", upstream_status: response.status };
-  }
-  if (envelope.error || envelope.result?.isError === true) {
-    return { ok: false, error: "upstream_tool_error", upstream_status: response.status };
-  }
-  const text = envelope.result?.content?.find(item => item?.type === "text")?.text;
-  let quote;
-  try { quote = JSON.parse(text || ""); } catch {
-    return { ok: false, error: "upstream_quote_unparseable", upstream_status: response.status };
-  }
-  const safeQuote =
-    quote?.status === "non_binding_quote" &&
-    quote?.service === "verify_record" &&
-    quote?.mode === "quote_only" &&
-    quote?.price_usd === 0 &&
-    quote?.price_status === "free" &&
-    quote?.binding === false &&
-    quote?.accepted === false &&
-    quote?.payment_authorized === false &&
-    quote?.settled === false &&
-    quote?.side_effects === false;
-  if (!safeQuote) return { ok: false, error: "upstream_quote_invariant_failed", upstream_status: response.status };
   return {
-    ok: true,
-    upstream_status: response.status,
-    response_id: envelope.id,
-    quote: {
-      status: quote.status,
-      service: quote.service,
-      mode: quote.mode,
-      currency: quote.currency,
-      price_usd: quote.price_usd,
-      price_status: quote.price_status,
-      binding: quote.binding,
-      accepted: quote.accepted,
-      payment_authorized: quote.payment_authorized,
-      settled: quote.settled,
-      side_effects: quote.side_effects,
-      next_action: quote.next_action,
-    },
+    ok: !error,
+    ...(error ? { error } : {}),
+    upstream_status: upstreamStatus,
+    request_started_at: requestStartedAt,
+    response_received_at: responseReceivedAt,
+    request_id: record.request_id,
+    response_id: responseId,
+    request_sha256: requestSha256,
+    response_sha256: responseSha256,
+    raw_jsonrpc_request: rawRequest,
+    raw_jsonrpc_response: rawResponse,
+    trust_configuration_version: trust.version,
+    trust_configuration_record_count: trust.record_count,
+    trust_configuration_status: trust.status,
+    cryptographic_verification_status: record.cryptographic_verification_status,
+    evidence_artifact: evidence,
+    quote: quote ? {
+      status: quote.status, service: quote.service, mode: quote.mode, currency: quote.currency,
+      price_usd: quote.price_usd, price_status: quote.price_status, binding: quote.binding,
+      accepted: quote.accepted, payment_authorized: quote.payment_authorized,
+      settled: quote.settled, side_effects: quote.side_effects, next_action: quote.next_action,
+    } : null,
   };
 }
 export default {
@@ -136,7 +224,7 @@ export default {
   if(name==="authichain_negotiate"){
    const args=call.params?.arguments;
    if(args!==undefined&&(!args||typeof args!=="object"||Array.isArray(args)||Object.keys(args).length!==0))return error(-32602,"authichain_negotiate accepts no arguments");
-   const outcome=await requestAuthichainQuote();
+   const outcome=await requestAuthichainQuote(fetch,env);
    return result({isError:!outcome.ok,content:[{type:"text",text:JSON.stringify(outcome)}]});
   }
   if(name==="agentz_enqueue_probe"||name==="agentz_memory_recent"){
