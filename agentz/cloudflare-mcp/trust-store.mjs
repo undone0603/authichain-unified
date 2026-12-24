@@ -48,7 +48,8 @@ export async function resolveTrustedIssuerKey(env, { issuer, keyId, now = Date.n
   if (record.not_before && instant < record.not_before) return { trusted: false, reason: "key_not_yet_valid" };
   if (record.expires_at && instant >= record.expires_at) return { trusted: false, reason: "key_expired" };
   return {
-    trusted: true,
+    trusted: false,
+    reason: "trust_anchor_provenance_not_cryptographically_authenticated",
     issuer: record.issuer,
     key_id: record.key_id,
     algorithm: record.algorithm,
