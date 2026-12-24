@@ -45,7 +45,7 @@ export function renderLlmsTxt(): string {
     "- Returns an Ed25519-signed observation receipt: sha256, observedAt, firstSeenAt, lastSeenAt, observationCount, changedSinceLastObservation (null on first sight), previousSha256, contentFirstSeenAt, settlement",
     "- Keyed by normalized URL (or hash) across every caller, so a repeat call answers whether a doc, API, terms page, price list, model card or package file changed since anyone last checked",
     "- Unknowns, always: content_truth_not_assessed, publisher_identity_not_authenticated, single_vantage_point",
-    '- Free preview: POST https://authichain.com/api/v1/agent-verify?dry_run=true {"url":"https://example.com/"} (nothing recorded, signed or charged)',
+    '- Free check: POST https://authichain.com/api/v1/agent-verify?dry_run=true {"url":"https://example.com/"} validates only (https, port 443, public hosts via DNS); the URL is not fetched until the paid call. Nothing recorded, signed or charged',
     "- Free receipt lookup: GET https://authichain.com/api/v1/agent-verify/receipt/{id}; verify the JWS against https://authichain.com/.well-known/jwks.json",
     '- {"sealId":"<uuid>"} still returns the seal registry baseline, unchanged',
     "",

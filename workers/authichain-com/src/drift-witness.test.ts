@@ -1,9 +1,11 @@
+// @vitest-environment node
 import { createHash } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { tryHandleX402, type X402Options } from "./x402-routes";
 import {
   checkTargetUrl,
   d1WitnessStore,
+  DRIFT_WITNESS_DESCRIPTION,
   fetchForWitness,
   isBlockedHost,
   memoryWitnessStore,
@@ -718,12 +720,38 @@ describe("Drift Witness paid observations", () => {
 // ------------------------------------------------------------- dry run
 
 describe("Drift Witness dry_run", () => {
-  it("is free, previews the observation, and persists nothing", async () => {
+  type DryRunBody = {
+    dryRun: boolean;
+    charged: boolean;
+    settled: boolean;
+    persisted: boolean;
+    signed: boolean;
+    validated?: boolean;
+    fetched?: boolean;
+    fetchDeferred?: string;
+    paymentProofIgnored: boolean;
+    wouldRecord: Record<string, unknown> & {
+      sha256: string | null;
+      fetch: unknown;
+      subject: Record<string, unknown>;
+      observationCount?: number;
+      changedSinceLastObservation?: boolean | null;
+      previousSha256?: string | null;
+    };
+    accepts: Array<{ amount: string }>;
+  };
+
+  it("url mode is validation only: free, never fetches the URL, persists nothing", async () => {
     const target = site("pricing v1");
+    const resolved: string[] = [];
     const h = harness(target);
+    h.opts.witness!.resolveHost = async host => {
+      resolved.push(host);
+      return [PUBLIC_IP];
+    };
     const res = await tryHandleX402(
       post(
-        { url: "https://example.com/pricing" },
+        { url: "https://Example.com/pricing#frag", label: "pricing" },
         { query: "?dry_run=true", paid: true }
       ),
       h.env,
@@ -731,38 +759,39 @@ describe("Drift Witness dry_run", () => {
       h.opts
     );
     expect(res!.status).toBe(200);
-    const body = (await res!.json()) as {
-      dryRun: boolean;
-      charged: boolean;
-      settled: boolean;
-      persisted: boolean;
-      signed: boolean;
-      paymentProofIgnored: boolean;
-      wouldRecord: Observation;
-      accepts: Array<{ amount: string }>;
-    };
+    const body = (await res!.json()) as DryRunBody;
     expect(body).toMatchObject({
       dryRun: true,
       charged: false,
       settled: false,
       persisted: false,
       signed: false,
+      validated: true,
+      fetched: false,
       paymentProofIgnored: true,
     });
-    expect(body.wouldRecord.sha256).toBe(sha("pricing v1"));
-    expect(body.wouldRecord.observationCount).toBe(1);
-    expect(body.wouldRecord.changedSinceLastObservation).toBeNull();
+    expect(body.fetchDeferred).toMatch(/paid call/);
+    expect(body.wouldRecord.subject).toEqual({
+      kind: "url",
+      url: "https://example.com/pricing",
+      label: "pricing",
+    });
+    expect(body.wouldRecord.sha256).toBeNull();
+    expect(body.wouldRecord.fetch).toBeNull();
+    expect(body.wouldRecord).not.toHaveProperty("observationCount");
     expect(body.accepts[0].amount).toBe("50000");
+    // The target was never contacted; only the DNS check ran.
+    expect(target.state.hits).toEqual([]);
+    expect(resolved).toEqual(["example.com"]);
     expect(res!.headers.get("PAYMENT-RESPONSE")).toBeNull();
     expect(h.replay.m.size).toBe(0);
     expect(h.store.receipts.size).toBe(0);
-    expect(
-      (await h.store.read("url:https://example.com/pricing", sha("pricing v1")))
-        .subject
-    ).toBeNull();
     expect(h.sb.calls).toEqual([]);
+  });
 
-    // After one real observation, a dry run previews the change without recording it.
+  it("url mode never fetches, even after a paid observation, and leaks no prior state", async () => {
+    const target = site("pricing v1");
+    const h = harness(target);
     const paid = await tryHandleX402(
       post({ url: "https://example.com/pricing" }, { paid: true }),
       h.env,
@@ -770,23 +799,66 @@ describe("Drift Witness dry_run", () => {
       h.opts
     );
     expect(paid!.status).toBe(200);
+    const hitsAfterPaid = target.state.hits.length;
+    expect(hitsAfterPaid).toBe(1);
     target.state.body = "pricing v2";
-    const again = await tryHandleX402(
-      post({ url: "https://example.com/pricing" }, { query: "?dry_run=true" }),
-      h.env,
-      undefined,
-      h.opts
-    );
-    const preview = ((await again!.json()) as { wouldRecord: Observation })
-      .wouldRecord;
-    expect(preview.observationCount).toBe(2);
-    expect(preview.changedSinceLastObservation).toBe(true);
-    expect(preview.previousSha256).toBe(sha("pricing v1"));
+    for (let i = 0; i < 5; i++) {
+      const again = await tryHandleX402(
+        post(
+          { url: "https://example.com/pricing" },
+          { query: "?dry_run=true" }
+        ),
+        h.env,
+        undefined,
+        h.opts
+      );
+      expect(again!.status).toBe(200);
+      const body = (await again!.json()) as DryRunBody;
+      expect(body.fetched).toBe(false);
+      expect(body.wouldRecord.sha256).toBeNull();
+      expect(body.wouldRecord).not.toHaveProperty("previousSha256");
+    }
+    expect(target.state.hits.length).toBe(hitsAfterPaid);
     const state = await h.store.read(
       "url:https://example.com/pricing",
       sha("pricing v1")
     );
     expect(state.subject!.observationCount).toBe(1);
+    expect(h.store.receipts.size).toBe(1);
+  });
+
+  it("sha256 mode previews the observation without recording it", async () => {
+    const target = site("unused");
+    const h = harness(target);
+    const first = await tryHandleX402(
+      post({ sha256: sha("doc v1") }, { query: "?dry_run=true" }),
+      h.env,
+      undefined,
+      h.opts
+    );
+    expect(first!.status).toBe(200);
+    const fb = (await first!.json()) as DryRunBody;
+    expect(fb.wouldRecord.sha256).toBe(sha("doc v1"));
+    expect(fb.wouldRecord.observationCount).toBe(1);
+    expect(fb.wouldRecord.changedSinceLastObservation).toBeNull();
+    expect(fb.persisted).toBe(false);
+    const paid = await tryHandleX402(
+      post({ sha256: sha("doc v1") }, { paid: true }),
+      h.env,
+      undefined,
+      h.opts
+    );
+    expect(paid!.status).toBe(200);
+    const again = await tryHandleX402(
+      post({ sha256: sha("doc v1") }, { query: "?dry_run=true" }),
+      h.env,
+      undefined,
+      h.opts
+    );
+    const ab = (await again!.json()) as DryRunBody;
+    expect(ab.wouldRecord.observationCount).toBe(2);
+    expect(ab.wouldRecord.changedSinceLastObservation).toBe(false);
+    expect(target.state.hits).toEqual([]);
     expect(h.store.receipts.size).toBe(1);
   });
 
@@ -802,6 +874,45 @@ describe("Drift Witness dry_run", () => {
     expect(((await res!.json()) as { error: string }).error).toBe(
       "url_host_not_allowed"
     );
+  });
+
+  it("refuses a host that resolves to a private address, without fetching", async () => {
+    const target = site("x");
+    const h = harness(target);
+    h.opts.witness!.resolveHost = async () => ["10.0.0.7"];
+    const res = await tryHandleX402(
+      post(
+        { url: "https://internal.example.com/" },
+        { query: "?dry_run=true" }
+      ),
+      h.env,
+      undefined,
+      h.opts
+    );
+    expect(res!.status).toBe(400);
+    expect(((await res!.json()) as { error: string }).error).toBe(
+      "url_host_not_allowed"
+    );
+    expect(target.state.hits).toEqual([]);
+  });
+
+  it("fails closed with 503 when DNS cannot be checked, without fetching", async () => {
+    const target = site("x");
+    const h = harness(target);
+    h.opts.witness!.resolveHost = async () => {
+      throw new Error("doh down");
+    };
+    const res = await tryHandleX402(
+      post({ url: "https://example.com/" }, { query: "?dry_run=true" }),
+      h.env,
+      undefined,
+      h.opts
+    );
+    expect(res!.status).toBe(503);
+    expect(((await res!.json()) as { error: string }).error).toBe(
+      "witness_dns_unavailable"
+    );
+    expect(target.state.hits).toEqual([]);
   });
 });
 
@@ -924,6 +1035,63 @@ describe("Drift Witness discovery", () => {
     const skill = card.skills.find(s => s.id === "drift-witness");
     expect(skill?.examples?.[0]).toContain('{"url":"https://example.com/"}');
     expect(card.skills.some(s => s.id === "paid-evidence-check")).toBe(true);
+  });
+
+  it("the x402 catalog and /.well-known/x402 describe url/sha256 mode like the 402 listing", async () => {
+    process.env.X402_PAY_TO = PAY_TO;
+    const unpaid = await tryHandleX402(post({}), {
+      X402_PAY_TO: PAY_TO,
+      X402_NETWORK: "base",
+    });
+    expect(unpaid!.status).toBe(402);
+    const listing = (await unpaid!.json()) as {
+      resource: { description: string; tags: string[] };
+      accepts: Array<{ amount: string; payTo: string }>;
+    };
+    expect(listing.resource.description).toBe(DRIFT_WITNESS_DESCRIPTION);
+    for (const path of [
+      "/api/x402/catalog",
+      "/.well-known/x402",
+      "/.well-known/x402.json",
+    ]) {
+      const res = await tryHandleX402(
+        new Request(`https://authichain.com${path}`),
+        { X402_PAY_TO: PAY_TO, X402_NETWORK: "base" }
+      );
+      expect(res!.status, path).toBe(200);
+      const cat = (await res!.json()) as {
+        endpoints: Array<{
+          method: string;
+          path: string;
+          paid: boolean;
+          description: string;
+          tags?: string[];
+          priceAtomic: string | null;
+          accepts?: Array<{ amount: string; payTo: string }>;
+          bodyModes?: Record<string, { example: Record<string, string> }>;
+          dryRun?: string;
+        }>;
+      };
+      for (const p of ["/api/v1/agent-verify", "/api/x402"]) {
+        const e = cat.endpoints.find(x => x.method === "POST" && x.path === p)!;
+        expect(e.description.startsWith(DRIFT_WITNESS_DESCRIPTION), p).toBe(
+          true
+        );
+        expect(e.tags).toEqual(listing.resource.tags);
+        expect(e.bodyModes!.url.example).toEqual({
+          url: "https://example.com/",
+        });
+        expect(e.bodyModes!.sha256.example.sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(e.dryRun).toMatch(/never fetched/);
+        // Price and payTo stay those of the 402 listing.
+        expect(e.priceAtomic).toBe(listing.accepts[0].amount);
+        expect(e.accepts![0].payTo).toBe(listing.accepts[0].payTo);
+      }
+      const receipt = cat.endpoints.find(
+        x => x.path === "/api/v1/agent-verify/receipt/{id}"
+      );
+      expect(receipt).toMatchObject({ method: "GET", paid: false });
+    }
   });
 });
 

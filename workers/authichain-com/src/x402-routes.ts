@@ -106,6 +106,7 @@ import {
 import {
   applyDriftWitnessAgentCard,
   applyDriftWitnessOpenApi,
+  applyDriftWitnessCatalog,
 } from "./drift-witness-discovery";
 
 export type X402Env = X402EnvVars &
@@ -356,7 +357,7 @@ async function catalogResponse(
   includeInstructions = false
 ): Promise<Response> {
   hydrateX402(env);
-  const catalog = await x402Catalog(healthEnv(env));
+  const catalog = applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)));
   return json(
     200,
     includeInstructions
@@ -567,8 +568,9 @@ async function dryRunVerify(
       ? parseWitnessRequest(raw)
       : { kind: "none" as const };
   if (witness.kind !== "none") {
-    // Drift Witness dry run: validate, fetch and hash, read the prior state,
-    // and return what WOULD be recorded. Nothing persisted, signed or settled.
+    // Drift Witness dry run. url: validation only (SSRF + DNS checks, never
+    // fetched; the paid call fetches). sha256: previews what WOULD be
+    // recorded. Nothing persisted, signed or settled.
     const preview = await witnessDryRun(witness, env, opts?.witness);
     if (preview.status !== 200) return json(preview.status, preview.body);
     return json(200, {
@@ -583,7 +585,7 @@ async function dryRunVerify(
       paymentProofIgnored: proofAttached,
       ...preview.body,
       accepts: required.v2.accepts,
-      next: "Send the same request without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE to record the observation and get a signed receipt.",
+      next: "Send the same request without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE to fetch (url mode), record the observation and get a signed receipt.",
     });
   }
   return json(200, {

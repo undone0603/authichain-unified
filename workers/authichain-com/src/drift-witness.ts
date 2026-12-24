@@ -973,10 +973,18 @@ function fetchBlock(
   };
 }
 
+export const WITNESS_DRY_RUN_URL_NOTE =
+  "dry_run never fetches a url: it checks the URL (https, port 443, no credentials) and that its host resolves only to public addresses. The fetch and sha256 happen on the paid call, which re-checks every redirect; the hash, observationCount and change status are known only then.";
+
 /**
- * Free ?dry_run=true for a witness body: validate, fetch and hash, read the
- * prior state, and return what WOULD be recorded. Nothing is persisted,
- * signed or settled.
+ * Free ?dry_run=true for a witness body.
+ *
+ * url: validation only. Parse, SSRF checks, and the DNS check against
+ * private ranges; the URL itself is never fetched, so dry_run cannot be used
+ * as a free, unmetered server-side fetcher. The paid call fetches.
+ *
+ * sha256: no fetch is involved, so the preview reads the prior state and
+ * returns what WOULD be recorded. Nothing is persisted, signed or settled.
  */
 export async function witnessDryRun(
   req: WitnessRequest,
@@ -987,6 +995,35 @@ export async function witnessDryRun(
   if (req.kind === "invalid") return req.refusal;
   const store = witnessStoreFor(env, opts);
   if (!store) return storeUnavailable();
+  if (req.kind === "url") {
+    const dns = await hostRefusal(
+      new URL(req.url),
+      opts?.resolveHost ?? dohResolver()
+    );
+    if (dns) return dns;
+    return {
+      status: 200,
+      body: {
+        validated: true,
+        fetched: false,
+        wouldRecord: {
+          type: WITNESS_TYPE,
+          version: WITNESS_VERSION,
+          subject: {
+            kind: "url",
+            url: req.url,
+            ...(req.label ? { label: req.label } : {}),
+          },
+          sha256: null,
+          fetch: null,
+          unknowns: [...WITNESS_UNKNOWNS],
+        },
+        fetchDeferred: WITNESS_DRY_RUN_URL_NOTE,
+        persisted: false,
+        signed: false,
+      },
+    };
+  }
   const seen = await observe(req, opts);
   if (!seen.ok) return seen.refusal;
   const o = seen.observed;

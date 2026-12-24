@@ -1,11 +1,13 @@
 /**
- * Drift Witness in authichain-com's discovery documents: /openapi.json and
- * the A2A agent card. Applied on top of the shared x402 documents so the
+ * Drift Witness in authichain-com's discovery documents: /openapi.json, the
+ * A2A agent card and the x402 catalog (/api/x402/catalog, /.well-known/x402,
+ * /.well-known/x402.json). Applied on top of the shared x402 documents so the
  * other workers that share src/lib/x402.ts are unchanged. Everything here
  * is implemented in drift-witness.ts and x402-routes.ts.
  */
 import {
   DRIFT_WITNESS_DESCRIPTION,
+  DRIFT_WITNESS_TAGS,
   driftWitnessOutputExample,
   WITNESS_EXAMPLE_URL,
   WITNESS_MAX_LABEL_LENGTH,
@@ -343,7 +345,7 @@ export function applyDriftWitnessOpenApi(doc: Json): Json {
   };
   const info = { ...((doc.info as Json) ?? {}) };
   info.description =
-    `Drift Witness: POST /api/v1/agent-verify with {"url":"${WITNESS_EXAMPLE_URL}"} or {"sha256":"<64 hex>"} returns a signed observation receipt (firstSeenAt, lastSeenAt, observationCount, changedSinceLastObservation, previousSha256); dry_run=true previews it free; GET ${WITNESS_RECEIPT_PREFIX}{id} is free. ${String(info.description ?? "")}`.trim();
+    `Drift Witness: POST /api/v1/agent-verify with {"url":"${WITNESS_EXAMPLE_URL}"} or {"sha256":"<64 hex>"} returns a signed observation receipt (firstSeenAt, lastSeenAt, observationCount, changedSinceLastObservation, previousSha256); dry_run=true validates it free (a url is checked, never fetched; the fetch happens on the paid call); GET ${WITNESS_RECEIPT_PREFIX}{id} is free. ${String(info.description ?? "")}`.trim();
   return { ...doc, info, paths, components };
 }
 
@@ -370,7 +372,7 @@ export function applyDriftWitnessAgentCard<T extends AgentCardLike>(
     tags: ["drift", "change-detection", "monitoring", "evidence", "x402"],
     examples: [
       `POST https://authichain.com/api/v1/agent-verify {"url":"${WITNESS_EXAMPLE_URL}"} with an X-PAYMENT header`,
-      `POST https://authichain.com/api/v1/agent-verify?dry_run=true {"url":"${WITNESS_EXAMPLE_URL}"} (free preview, nothing recorded)`,
+      `POST https://authichain.com/api/v1/agent-verify?dry_run=true {"url":"${WITNESS_EXAMPLE_URL}"} (free validation only: SSRF and DNS checks, the URL is not fetched, nothing recorded)`,
       `POST https://authichain.com/api/v1/agent-verify {"sha256":"${EXAMPLE_HASH}"} with an X-PAYMENT header`,
       "GET https://authichain.com/api/v1/agent-verify/receipt/{id} (free; verify the JWS at https://authichain.com/.well-known/jwks.json)",
     ],
@@ -383,4 +385,58 @@ export function applyDriftWitnessAgentCard<T extends AgentCardLike>(
     description: `${DRIFT_WITNESS_DESCRIPTION} ${card.description}`,
     skills: out,
   };
+}
+
+type CatalogEndpointLike = {
+  method: string;
+  path: string;
+  paid: boolean;
+  description: string;
+  answersPaidCalls?: boolean;
+  tags?: string[];
+  [k: string]: unknown;
+};
+
+/**
+ * Adds Drift Witness to the x402 catalog served at /api/x402/catalog,
+ * /.well-known/x402 and /.well-known/x402.json. The POST /api/x402 and
+ * /api/v1/agent-verify entries carry the same description and tags as the
+ * verify-tier 402 listing, plus the body modes; the free receipt lookup is
+ * listed. Price, payTo and accepts are untouched.
+ */
+export function applyDriftWitnessCatalog<
+  T extends { endpoints: CatalogEndpointLike[] },
+>(catalog: T): T {
+  const endpoints = catalog.endpoints.map(e => {
+    if (e.method !== "POST" || !PAID_PATHS.includes(e.path)) return e;
+    const sealNote =
+      e.answersPaidCalls === false
+        ? " The sealId mode is not answering yet: a paid sealId call is refused with 503 registry_not_bound before settlement, so no payment is taken. url and sha256 observations are answered."
+        : "";
+    return {
+      ...e,
+      description: `${DRIFT_WITNESS_DESCRIPTION}${sealNote}`,
+      tags: [...DRIFT_WITNESS_TAGS],
+      bodyModes: {
+        url: { example: { url: WITNESS_EXAMPLE_URL } },
+        sha256: { example: { sha256: EXAMPLE_HASH } },
+        sealId: { example: { sealId: "<seal uuid>" } },
+      },
+      dryRun:
+        "?dry_run=true is free: url mode is validation only (SSRF and DNS checks, never fetched); sha256 mode previews the observation. Nothing is recorded, signed or settled.",
+    };
+  });
+  const receiptPath = `${WITNESS_RECEIPT_PREFIX}{id}`;
+  if (!endpoints.some(e => e.path === receiptPath)) {
+    endpoints.push({
+      method: "GET",
+      path: receiptPath,
+      paid: false,
+      description:
+        "Drift Witness receipt lookup (free). Verify the JWS against https://authichain.com/.well-known/jwks.json.",
+      priceUsd: null,
+      priceAtomic: null,
+    });
+  }
+  return { ...catalog, endpoints };
 }
