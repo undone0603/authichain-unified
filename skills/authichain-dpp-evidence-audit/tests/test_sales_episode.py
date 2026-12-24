@@ -25,8 +25,9 @@ class SalesEpisodeTests(unittest.TestCase):
                 "sign_contract": "prohibited"
             },
             "commercial_envelope": {
-                "approved_offer_ids": ["offer:250"], "minimum_price": 250,
-                "maximum_price": 250, "spend_limit": 0,
+                "approved_offer_ids": ["offer:250"], "currency": "USD",
+                "minimum_price": 250, "maximum_price": 250,
+                "scope_reference": "scope:250", "spend_limit": 0,
                 "new_paid_services_allowed": False
             }
         }), encoding="utf-8")
