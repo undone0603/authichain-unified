@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -9,6 +9,9 @@ const evidenceDir = path.join(root, "ci-evidence");
 const logsDir = path.join(evidenceDir, "logs");
 mkdirSync(logsDir, { recursive: true });
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+const gitHeadResult = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
+const gitHead = gitHeadResult.status === 0 ? gitHeadResult.stdout.trim() : null;
+const triggerSha = process.env.APPVEYOR_REPO_COMMIT ?? null;
 const runner = {
   provider: "AppVeyor",
   build_id: process.env.APPVEYOR_BUILD_ID ?? null,
@@ -22,11 +25,14 @@ const runner = {
   architecture: os.arch(),
   os_release: os.release(),
   node: process.version,
-  commit_sha: process.env.APPVEYOR_REPO_COMMIT ?? process.env.GITHUB_SHA ?? null,
-  branch: process.env.APPVEYOR_REPO_BRANCH ?? process.env.GITHUB_REF_NAME ?? null,
+  commit_sha: gitHead,
+  trigger_commit_sha: triggerSha,
+  commit_matches_trigger: Boolean(gitHead && triggerSha && gitHead === triggerSha),
+  branch: process.env.APPVEYOR_REPO_BRANCH ?? null,
   repository: process.env.APPVEYOR_REPO_NAME ?? null,
 };
 const commands = [
+  { name: "commit-identity", command: 'test -n "$APPVEYOR_REPO_COMMIT" && test "$(git rev-parse HEAD)" = "$APPVEYOR_REPO_COMMIT" && git rev-parse HEAD' },
   { name: "runtime-node", command: "node --version" },
   { name: "runtime-python", command: "python3 --version" },
   { name: "python-venv", command: "python3 -m venv .venv" },
@@ -53,26 +59,28 @@ const commands = [
 const steps = [];
 for (const item of commands) {
   const started = new Date().toISOString();
-  const result = spawnSync("bash", ["-lc", item.command], {
-    cwd: root, env: process.env, encoding: null, maxBuffer: 64 * 1024 * 1024,
-  });
-  const stdout = result.stdout ?? Buffer.alloc(0);
-  const stderr = result.stderr ?? Buffer.alloc(0);
-  const output = Buffer.concat([stdout, stderr]);
   const filename = item.name + ".log";
   const logPath = path.join(logsDir, filename);
-  writeFileSync(logPath, output);
+  const fd = openSync(logPath, "w");
+  const result = spawnSync("bash", ["-lc", item.command], {
+    cwd: root, env: process.env, stdio: ["ignore", fd, fd],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  closeSync(fd);
+  const output = readFileSync(logPath);
+  if (result.error) writeFileSync(logPath, Buffer.concat([output, Buffer.from("\nSPAWN_ERROR: " + result.error.message + "\n")]));
+  const finalOutput = readFileSync(logPath);
   const exitCode = result.error ? 127 : (result.status ?? 1);
   const entry = {
     name: item.name, command: item.command, started_at: started,
     finished_at: new Date().toISOString(), exit_code: exitCode,
     signal: result.signal ?? null, log: "logs/" + filename,
-    log_sha256: sha256(output), log_bytes: output.length,
+    log_sha256: sha256(finalOutput), log_bytes: finalOutput.length,
     spawn_error: result.error?.message ?? null,
   };
   steps.push(entry);
   console.log("STEP " + item.name + " exit_code=" + exitCode + " log_sha256=" + entry.log_sha256);
-  if (output.length) console.log(output.toString("utf8").split("\n").slice(-12).join("\n"));
+  if (finalOutput.length) console.log(finalOutput.toString("utf8").split("\n").slice(-12).join("\n"));
 }
 const manifest = {
   schema: "authichain-independent-ci-evidence/1",
