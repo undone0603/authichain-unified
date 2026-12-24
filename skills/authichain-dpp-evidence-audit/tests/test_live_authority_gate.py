@@ -77,6 +77,7 @@ class LiveAuthorityGateTests(unittest.TestCase):
 
     def test_payment_requires_independent_reconciliation(self):
         intent = {
+            "offer_id": "authichain-mcp-a2a-250",
             "counterparty_ref": "buyer:verified-1", "payment_provider_ref": "provider:acct",
             "provider_receipt_ref": "receipt:1", "reconciliation_ref": "recon:1",
             "amount": 250, "currency": "USD", "reconciliation_status": "checkout_created",
@@ -88,6 +89,7 @@ class LiveAuthorityGateTests(unittest.TestCase):
 
     def test_binding_terms_must_match_scope_digest(self):
         intent = {
+            "offer_id": "authichain-mcp-a2a-250",
             "counterparty_ref": "buyer:verified-1", "legal_entity_ref": "entity:1",
             "representative_authority_ref": "authority:1", "terms_sha256": "b" * 64,
             "signature_evidence_ref": "signature:1", "scope_sha256": "c" * 64,
@@ -100,6 +102,7 @@ class LiveAuthorityGateTests(unittest.TestCase):
 
     def test_production_write_requires_allowlisted_type_and_rollback(self):
         intent = {
+            "offer_id": "authichain-mcp-a2a-250",
             "record_ref": "record:1", "record_type": "customer_master",
             "change_set_sha256": "d" * 64, "preimage_sha256": "e" * 64,
             "idempotency_key": "write:1", "rollback_plan_ref": "rollback:1",
@@ -112,6 +115,7 @@ class LiveAuthorityGateTests(unittest.TestCase):
 
     def message_intent(self):
         return {
+            "offer_id": "authichain-mcp-a2a-250",
             "counterparty_ref": "buyer:verified-1", "recipient_ref": "contact:1",
             "channel": "email", "content_sha256": "f" * 64,
             "opt_out_check_ref": "suppression-check:1", "message_policy_ref": "message-policy:1",
