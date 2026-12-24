@@ -80,6 +80,7 @@ def main() -> int:
     parser.add_argument("--out", default="evidence/a2a-probes", help="Evidence output directory")
     parser.add_argument("--timeout", type=float, default=20.0)
     parser.add_argument("--send", action="store_true", help="Actually POST one harmless inquiry; otherwise discovery-only")
+    parser.add_argument("--get-task", action="store_true", help="After a Task response, issue one read-only GetTask request")
     args = parser.parse_args()
 
     started = utc_now()
@@ -130,7 +131,7 @@ def main() -> int:
                 "message": {
                     "messageId": message_id,
                     "role": "user",
-                    "parts": [{"kind": "text", "text": INQUIRY}],
+                    "parts": [{"text": INQUIRY}],
                 },
                 "configuration": {"returnImmediately": True},
             },
@@ -152,7 +153,7 @@ def main() -> int:
         header_evidence = dict(headers)
         if "Authorization" in header_evidence:
             header_evidence["Authorization"] = "Bearer [REDACTED]"
-        (out / "request.headers.json").write_text(json.dumps(header_evidence, indent=2) + "\\n", encoding="utf-8")
+        (out / "request.headers.json").write_text(json.dumps(header_evidence, indent=2) + "\n", encoding="utf-8")
         req = urllib.request.Request(endpoint, data=request_raw, headers=headers, method="POST")
         before = time.monotonic()
         try:
@@ -169,16 +170,40 @@ def main() -> int:
         (out / "response.raw.bin").write_bytes(response_raw)
         (out / "response.headers.json").write_text(json.dumps(response_headers, indent=2) + "\n", encoding="utf-8")
         task_id = None
+        task_state = None
         parse_error = None
+        response_id_matches = False
+        jsonrpc_error = None
+        response_kind = "UNKNOWN_RESULT"
         try:
             response_obj = json.loads(response_raw.decode("utf-8"))
-            result = response_obj.get("result", {}) if isinstance(response_obj, dict) else {}
-            task_id = result.get("id") if isinstance(result, dict) and result.get("kind") == "task" else None
-            if task_id is None and isinstance(result, dict) and isinstance(result.get("task"), dict):
-                task_id = result["task"].get("id")
+            if not isinstance(response_obj, dict) or response_obj.get("jsonrpc") != "2.0":
+                raise ValueError("Response is not a JSON-RPC 2.0 object")
+            response_id_matches = response_obj.get("id") == rpc_id
+            if "error" in response_obj:
+                err = response_obj["error"]
+                jsonrpc_error = {
+                    "code": err.get("code") if isinstance(err, dict) else None,
+                    "message": err.get("message") if isinstance(err, dict) else "Malformed JSON-RPC error",
+                }
+                response_kind = "JSONRPC_ERROR"
+            elif isinstance(response_obj.get("result"), dict):
+                result = response_obj["result"]
+                if isinstance(result.get("id"), str) and isinstance(result.get("status"), dict):
+                    task_id = result["id"]
+                    task_state = result["status"].get("state")
+                    response_kind = "TASK"
+                elif isinstance(result.get("messageId"), str):
+                    response_kind = "MESSAGE"
+                else:
+                    response_kind = "UNCLASSIFIED_RESULT"
+            else:
+                raise ValueError("JSON-RPC response has neither object result nor error")
         except Exception as exc:
             parse_error = str(exc)
+            response_kind = "INVALID_JSONRPC"
 
+        protocol_valid = response_id_matches and response_kind in ("TASK", "MESSAGE", "UNCLASSIFIED_RESULT")
         metadata.update({
             "response_received_at": utc_now(),
             "http_status": status,
@@ -186,11 +211,71 @@ def main() -> int:
             "response_sha256": sha256(response_raw),
             "response_bytes": len(response_raw),
             "elapsed_ms": elapsed_ms,
+            "response_jsonrpc_id_matches": response_id_matches,
+            "response_kind": response_kind,
             "task_id": task_id,
+            "task_state": task_state,
+            "jsonrpc_error": jsonrpc_error,
             "response_parse_error": parse_error,
-            "result": "POST_COMPLETED" if 200 <= status < 300 else "POST_HTTP_ERROR",
+            "protocol_valid": protocol_valid,
+            "result": "POST_COMPLETED" if 200 <= status < 300 and protocol_valid else ("POST_HTTP_ERROR" if not 200 <= status < 300 else "POST_PROTOCOL_ERROR"),
             "evidence_files": ["agent-card.raw.json", "request.raw.json", "request.headers.json", "response.raw.bin", "response.headers.json", "metadata.json"],
         })
+
+        if args.get_task and task_id and 200 <= status < 300 and protocol_valid:
+            get_task_id = str(uuid.uuid4())
+            get_task_payload = {
+                "jsonrpc": "2.0",
+                "id": get_task_id,
+                "method": "GetTask",
+                "params": {"id": task_id, "historyLength": 1},
+            }
+            get_task_raw = json.dumps(get_task_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            (out / "get-task.request.raw.json").write_bytes(get_task_raw)
+            (out / "get-task.request.headers.json").write_text(json.dumps(header_evidence, indent=2) + "\n", encoding="utf-8")
+            get_task_req = urllib.request.Request(endpoint, data=get_task_raw, headers=headers, method="POST")
+            get_task_before = time.monotonic()
+            try:
+                with urllib.request.urlopen(get_task_req, timeout=args.timeout, context=ssl.create_default_context()) as get_task_response:
+                    get_task_response_raw = get_task_response.read()
+                    get_task_response_headers = dict(get_task_response.headers.items())
+                    get_task_status = get_task_response.status
+            except urllib.error.HTTPError as exc:
+                get_task_response_raw = exc.read()
+                get_task_response_headers = dict(exc.headers.items()) if exc.headers else {}
+                get_task_status = exc.code
+            get_task_elapsed_ms = round((time.monotonic() - get_task_before) * 1000, 3)
+            (out / "get-task.response.raw.bin").write_bytes(get_task_response_raw)
+            (out / "get-task.response.headers.json").write_text(json.dumps(get_task_response_headers, indent=2) + "\n", encoding="utf-8")
+            get_task_state = None
+            get_task_id_matches = False
+            get_task_parse_error = None
+            try:
+                get_task_obj = json.loads(get_task_response_raw.decode("utf-8"))
+                get_task_id_matches = isinstance(get_task_obj, dict) and get_task_obj.get("jsonrpc") == "2.0" and get_task_obj.get("id") == get_task_id
+                get_task_result = get_task_obj.get("result") if isinstance(get_task_obj, dict) else None
+                if isinstance(get_task_result, dict) and isinstance(get_task_result.get("status"), dict):
+                    get_task_state = get_task_result["status"].get("state")
+            except Exception as exc:
+                get_task_parse_error = str(exc)
+            metadata["get_task"] = {
+                "request_id": get_task_id,
+                "request_sha256": sha256(get_task_raw),
+                "request_bytes": len(get_task_raw),
+                "http_status": get_task_status,
+                "response_sha256": sha256(get_task_response_raw),
+                "response_bytes": len(get_task_response_raw),
+                "elapsed_ms": get_task_elapsed_ms,
+                "response_jsonrpc_id_matches": get_task_id_matches,
+                "task_id": task_id,
+                "task_state": get_task_state,
+                "parse_error": get_task_parse_error,
+                "result": "GET_TASK_OBSERVED" if 200 <= get_task_status < 300 and get_task_id_matches and get_task_state else "GET_TASK_UNVERIFIED",
+            }
+            metadata["evidence_files"].extend([
+                "get-task.request.raw.json", "get-task.request.headers.json",
+                "get-task.response.raw.bin", "get-task.response.headers.json",
+            ])
         write_json(out / "metadata.json", metadata)
         print(json.dumps(metadata, indent=2))
         return 0 if 200 <= status < 300 else 2
