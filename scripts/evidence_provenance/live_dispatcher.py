@@ -184,7 +184,9 @@ def dispatch_production_record_change(
              "adapter_invoked": False},
     )
     try:
-        receipt = (adapter or SupabaseAuthorityRecordAdapter.from_environment()).apply_validated_change(request)
+        dispatch_request = dict(request)
+        dispatch_request["authorization_event_ref"] = str(evaluation.get("event_id", ""))
+        receipt = (adapter or SupabaseAuthorityRecordAdapter.from_environment()).apply_validated_change(dispatch_request)
     except Exception as exc:
         failed = append_dispatch_event(
             db_path, episode_id, stage, actor, idempotency_key, intent_sha256,
