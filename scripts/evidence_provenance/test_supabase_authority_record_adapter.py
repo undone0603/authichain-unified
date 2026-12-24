@@ -15,6 +15,7 @@ def _request():
     canonical = '{"buyer_ref":"evidence:buyer-1","status":"qualified"}'
     return {
         "episode_id": "episode-1",
+        "authorization_event_ref": "authorization-event-1",
         "record_ref": "sales:episode-1",
         "record_type": "sales_authority_record",
         "change_set": payload,
