@@ -212,6 +212,35 @@ def record_decision(db_path: Path, policy_path: Path, episode_id: str,
         db.close()
 
 
+def record_observation(db_path: Path, episode_id: str, stage: str, actor: str,
+                      observation_type: str, details: dict[str, Any],
+                      evidence_refs: list[str]) -> dict[str, Any]:
+    if not observation_type.strip():
+        raise ValueError("observation_type must be non-empty")
+    if not evidence_refs or not all(isinstance(x, str) and x.strip() for x in evidence_refs):
+        raise ValueError("observations require one or more non-empty evidence references")
+    db = connect(db_path)
+    try:
+        with db:
+            episode = db.execute("SELECT status FROM episodes WHERE episode_id=?",
+                                 (episode_id,)).fetchone()
+            if episode is None:
+                raise ValueError(f"unknown episode_id: {episode_id}")
+            if episode["status"] != "active":
+                raise ValueError(f"episode is not active: {episode['status']}")
+            event = append_event(db, episode_id, "observation", stage, actor, {
+                "observation_type": observation_type,
+                "details": details,
+                "evidence_refs": evidence_refs,
+                "execution_performed": False,
+            })
+        return {"episode_id": episode_id, "event_id": event["event_id"],
+                "event_hash": event["event_hash"], "status": "RECORDED_SHADOW_OBSERVATION",
+                "execution_performed": False}
+    finally:
+        db.close()
+
+
 def evaluate(db_path: Path, episode_id: str) -> dict[str, Any]:
     db = connect(db_path)
     try:
@@ -290,6 +319,14 @@ def main() -> int:
     decide.add_argument("--evidence-ref", action="append", default=[])
     decide.add_argument("--action", required=True)
     decide.add_argument("--alternative", action="append", default=[])
+    observe = sub.add_parser("observe")
+    observe.add_argument("--db", type=Path, required=True)
+    observe.add_argument("--episode-id", required=True)
+    observe.add_argument("--stage", required=True, choices=sorted(STAGES))
+    observe.add_argument("--actor", required=True)
+    observe.add_argument("--type", required=True)
+    observe.add_argument("--details", type=Path, required=True)
+    observe.add_argument("--evidence-ref", action="append", required=True)
     report = sub.add_parser("evaluate")
     report.add_argument("--db", type=Path, required=True)
     report.add_argument("--episode-id", required=True)
