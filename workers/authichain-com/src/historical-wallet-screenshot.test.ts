@@ -21,7 +21,7 @@ function rpcFetch(overrides: Record<string, unknown> = {}) {
     const defaults: Record<string, unknown> = {
       eth_chainId: "0x2105",
       eth_getTransactionReceipt: {
-        status: "0x1", blockNumber: "0x64", blockHash: BLOCK_HASH,
+        status: "0x1", transactionHash: TX, blockNumber: "0x64", blockHash: BLOCK_HASH,
         logs: [
           { address: HISTORICAL_USDC, topics: [HISTORICAL_TRANSFER_TOPIC, topic(PAYER), topic(HISTORICAL_AUTHICHAIN_PAY_TO)], data: "0x4c4b40" },
           { address: HISTORICAL_USDC, topics: [HISTORICAL_AUTHORIZATION_USED_TOPIC, topic(PAYER), "0x" + "c".repeat(64)], data: "0x" },
@@ -86,7 +86,7 @@ describe("historical wallet screenshot verifier", () => {
   it("keeps a receipt without a matching payment as MISMATCH", async () => {
     const fetch = rpcFetch({
       eth_getTransactionReceipt: {
-        status: "0x1", blockNumber: "0x64", blockHash: BLOCK_HASH, logs: [],
+        status: "0x1", transactionHash: TX, blockNumber: "0x64", blockHash: BLOCK_HASH, logs: [],
       },
     });
     const result = await inspectHistoricalWalletScreenshot(
