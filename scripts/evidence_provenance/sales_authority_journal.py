@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Protocol, TypedDict
+from typing import Any, NotRequired, Protocol, TypedDict
 
 from scripts.evidence_provenance import live_authority_gate
 from scripts.evidence_provenance.sales_episode import STAGES, append_event, connect
@@ -80,7 +80,7 @@ class ProductionRecordWriteRequest(TypedDict):
     policy_sha256: str
     evidence_refs: list[str]
     change_set: dict[str, Any]
-    authorization_event_ref: str
+    authorization_event_ref: NotRequired[str]
 
 
 class MessageAdapter(Protocol):
