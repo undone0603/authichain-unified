@@ -26,6 +26,11 @@ class ShadowPilotTests(unittest.TestCase):
         self.assertEqual(result["promotion"], "PROHIBITED_BY_SHADOW_RUNNER")
         self.assertEqual(result["independent_review"], "REQUIRED")
 
+    def test_same_run_id_rejected(self):
+        same = {**self.shadow, "run_id": self.base["run_id"]}
+        with self.assertRaisesRegex(ValueError, "run_id values must differ"):
+            compare(self.base, same)
+
     def test_case_mismatch_rejected(self):
         other = {**self.shadow, "case_id": "OTHER"}
         with self.assertRaisesRegex(ValueError, "case_id"):
