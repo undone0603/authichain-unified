@@ -1429,7 +1429,7 @@ export async function x402AgentCard(
   const accepts = paid.find(e => e.accepts && e.accepts.length > 0)?.accepts;
   return {
     name: "AuthiChain",
-    description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
+    description: `AuthiChain is trust and economic coordination infrastructure for autonomous software. ${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it is not a registered-seal result.`,
     url: "https://authichain.com/api/a2a",
     version: "1.3.3",
     documentationUrl: "https://authichain.com/x402",

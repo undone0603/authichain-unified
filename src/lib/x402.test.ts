@@ -900,10 +900,13 @@ describe("x402AgentCard", () => {
     expect(card.name).toBe("AuthiChain");
     expect(card.description.toLowerCase()).toContain("evidence");
     expect(card.description).toContain(
+      "AuthiChain is trust and economic coordination infrastructure for autonomous software."
+    );
+    expect(card.description).toContain(
       "A valid signature is not real-world truth"
     );
     expect(card.description).toContain(
-      "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
+      "The public demo seal is still a placeholder, so a call that uses it is not a registered-seal result."
     );
     const cardText = JSON.stringify(card);
     expect(cardText).not.toContain("is law from");

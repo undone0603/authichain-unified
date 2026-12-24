@@ -1,20 +1,22 @@
 # AuthiChain Unified
 
-**The canonical implementation of AuthiChain's physical-world trust layer.**
+**The canonical implementation of AuthiChain's trust and economic coordination layer for autonomous software.**
 
-AuthiChain turns a physical product or asset into a verifiable digital identity: a standards-aware identifier resolves to a signed claim, policy and provenance data are evaluated, and an independent verifier returns an auditable result.
+AuthiChain connects autonomous agents, applications, organizations, and human operators through verifiable identity, explicit authorization, evidence-backed interactions, interoperable interfaces, execution accountability, and accountable economic exchange. Physical-world product identity and provenance remain important vertical applications of the shared trust model.
 
 This repository is the canonical build/deploy surface for:
 
-- **AuthiChain** — verification, attestations, product identity, API and billing
+- **AuthiChain** — trust infrastructure, verification, attestations, identity, evidence, API and economic coordination
 - **QRON** — beautiful, programmable verification experiences and QR studio
 - **GovChain** — government/contractor trust workflows and seals
 - **StrainChain** — provenance and product verification for regulated physical goods
-- **AgentZ / MCP** — agentic orchestration and machine-facing access to the same trust primitives
+- **AgentZ / MCP / A2A** — autonomous execution and machine-facing interoperability with explicit trust and authorization boundaries
 
-> **Core thesis:** one verification protocol, many commercial surfaces. The vertical products should not fork the trust model.
+> **Core thesis:** one independently verifiable trust model, many agents, protocols, and commercial surfaces. Autonomous systems may discover and execute work, but authority, evidence, acceptance, and settlement remain explicit and independently checkable.
 
 ## Architecture at a glance
+
+**Interaction lifecycle:** Discover → Authorize → Execute → Verify → Settle. Discovery and quotes are non-binding; authorization is attributable and revocable; execution is bounded; evidence is independently evaluated; settlement is reconciled against authoritative receipts and acceptance criteria.
 
 ```text
                     PHYSICAL WORLD
@@ -73,6 +75,15 @@ A positive status is therefore scoped to the evidence and policy being evaluated
 | Edge/API | `workers/*` | Cloudflare Workers, routing, verification and integrations |
 | Persistence | Supabase/Postgres + D1 | Operational state, attestations, events and application data |
 | Architecture docs | `docs/ESTATE.md`, `docs/NETWORK.md` | System inventory and deployment topology |
+
+## Public machine interfaces
+
+- **AI Catalog:** https://authichain.com/.well-known/ai-catalog.json
+- **ARD manifest:** https://authichain.com/.well-known/ard.json
+- **MCP Server Card:** https://authichain.com/.well-known/mcp/server-card.json
+- **A2A Agent Card:** https://authichain.com/.well-known/agent-card.json
+- **Agent Store:** https://authichain.com/api/agent-store/catalog
+- **MCP endpoint:** https://authichain.com/mcp
 
 ## Public surfaces
 
@@ -170,9 +181,11 @@ If a credential has ever been committed, treat it as compromised until the provi
 
 ## Project principle
 
-AuthiChain is not fundamentally a blockchain UI. The durable product is the **verification layer**: standardized identity → resolution → signed attestation → independent verification → evidence-backed decision.
+AuthiChain is not fundamentally a blockchain UI or another autonomous agent. The durable product is the **trust and economic coordination layer**: discoverable capabilities → attributable authorization → bounded execution → independently evaluated evidence → accountable settlement.
 
-Blockchain anchoring, NFTs, QR art, AI agents and vertical applications can extend that layer; they should not redefine its trust boundary.
+AgentZ performs delegated work; AuthiChain evaluates the evidence and coordinates the trust context. An agent must not certify its own work. Internal progress is not external acceptance; a quote is not authorization; a payment request is not settlement; and a valid signature does not prove claims outside its signed scope.
+
+Blockchain anchoring, product identity, QR experiences, AI agents, and vertical applications can extend that layer; they must not redefine its trust boundary.
 
 ## License
 

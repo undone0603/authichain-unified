@@ -25,18 +25,19 @@ const A2A_ENTRY = {
   url: A2A_CARD_URL,
   version: "1.3.3",
   description:
-    "AuthiChain's A2A agent for evidence verification, provenance evaluation, EU Digital Product Passport readiness, and a human-completed $2.99 first-engagement DPP Workspace checkout.",
-  tags: ["a2a", "evidence", "verification", "provenance", "digital-product-passport", "stripe-checkout"],
+    "AuthiChain's A2A interface for trust and economic coordination across autonomous software. It exposes discovery and bounded evaluation capabilities for verifiable identity, authorization context, evidence, provenance, interoperability, and machine-to-machine commerce. Individual capabilities and limits are stated per interaction; discovery is not acceptance or payment authorization.",
+  tags: ["a2a", "autonomous-software", "trust-infrastructure", "economic-coordination", "evidence", "authorization", "verification", "provenance", "interoperability"],
   capabilities: [
     "dpp-readiness-check",
     "dpp-workspace-first-engagement",
     "paid-evidence-check",
   ],
   representativeQueries: [
+    "Discover AuthiChain's A2A capabilities for signed evidence verification and EU DPP readiness.",
     "Evaluate whether a signed digital evidence record is valid and traceable.",
     "Check EU Digital Product Passport readiness for a product category.",
-    "Find the $2.99 one-time first-engagement DPP Workspace hosted checkout; a human buyer completes Stripe Checkout.",
-    "Ask an independent agent to explain the evidence gaps in a verification result.",
+    "Find the first-engagement DPP Workspace checkout; a human buyer completes Stripe Checkout.",
+    "Ask about evidence gaps in a verification result and the limits of the signed claim.",
   ],
 };
 
@@ -48,9 +49,11 @@ const MCP_ENTRY = {
   url: MCP_ENDPOINT + "/server-card",
   version: SERVER_VERSION,
   description:
-    "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including the human-only $2.99 first-engagement DPP Workspace checkout discovery.",
-  tags: ["mcp", "provenance", "attestation", "verification", "dpp", "stripe-checkout"],
+    "AuthiChain's MCP interface to trust and economic coordination infrastructure for autonomous software. Discover services, inspect provenance, verify signed evidence, evaluate readiness, and obtain non-binding commercial terms. Most discovery tools are read-only; the separate paid verification tool requires buyer-authorized payment under a fresh live HTTP 402 challenge. Discovery never authorizes payment or consequential action.",
+  tags: ["mcp", "autonomous-software", "trust-infrastructure", "economic-coordination", "provenance", "attestation", "verification", "authorization", "interoperability"],
   capabilities: [
+    "discover_services",
+    "quote_service",
     "get_pricing",
     "get_dpp_workspace_checkout",
     "query_provenance",
@@ -61,9 +64,10 @@ const MCP_ENTRY = {
     "negotiate",
   ],
   representativeQueries: [
-    "Find read-only tools for evidence provenance, attestation verification, and DPP readiness.",
+    "Discover AuthiChain's trust infrastructure tools for autonomous software.",
+    "Find read-only tools for evidence provenance, attestation verification, and readiness evaluation.",
     "Check whether a published signed record or attestation is verifiable.",
-    "Get non-binding capability and price information for AuthiChain verification services.",
+    "Get non-binding capability and price information for AuthiChain services.",
   ],
 };
 
@@ -85,7 +89,7 @@ const MCP_SERVER_CARD = {
   name: "com.authichain/authichain",
   title: "AuthiChain MCP Server",
   description:
-    "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including read-only discovery of a one-completion $2.99 first-engagement DPP Workspace Stripe checkout.",
+    "Trust and economic coordination tools for autonomous software: read-only service discovery, provenance lookup, signed-evidence verification, readiness evaluation, and non-binding commercial discovery, plus a separately authorized paid verification tool. Actual tool behavior and limitations are authoritative. Discovery does not authorize purchases or execution.",
   version: SERVER_VERSION,
   websiteUrl: ORIGIN,
   repository: {
@@ -106,8 +110,8 @@ const MCP_SERVER_CARD = {
   ],
 };
 
-const MANIFEST_ETAG = '"authichain-agent-discovery-v2-20261221"';
-const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v1-1.4.1"';
+const MANIFEST_ETAG = '"authichain-agent-discovery-v3-20261223"';
+const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v2-1.4.1"';
 
 function jsonResponse(
   request: Request,

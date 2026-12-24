@@ -342,7 +342,7 @@ def cmd_capabilities(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
         prog="agentz",
-        description="AuthiChain AgentZ — autonomous agent orchestrator",
+        description="AuthiChain AgentZ — autonomous execution for a human-owned, independently verifiable software economy",
     )
     root.add_argument(
         "--lm-url",

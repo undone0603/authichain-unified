@@ -5,45 +5,31 @@ import {
   renderAuthenticAgenticEconomyPage,
 } from "./authentic-agentic-economy-page";
 
-describe("authentic agentic economy page", () => {
+describe("autonomous software trust positioning page", () => {
   it("recognizes only the canonical path", () => {
-    expect(isAuthenticAgenticEconomyPath("/authentic-agentic-economy")).toBe(
-      true
-    );
-    expect(isAuthenticAgenticEconomyPath("/authentic-agentic-economy/")).toBe(
-      true
-    );
+    expect(isAuthenticAgenticEconomyPath("/authentic-agentic-economy")).toBe(true);
+    expect(isAuthenticAgenticEconomyPath("/authentic-agentic-economy/")).toBe(true);
     expect(isAuthenticAgenticEconomyPath("/agentic-economy")).toBe(false);
     expect(isAuthenticAgenticEconomyPath("/x402")).toBe(false);
     expect(isAuthenticAgenticEconomyPath("/")).toBe(false);
   });
 
-  it("renders the positioning phrase and live estate paths", () => {
+  it("renders the trust and economic coordination position with live interfaces", () => {
     const html = renderAuthenticAgenticEconomyPage();
-    expect(html).toContain(
-      "<title>The authentic agentic economy — AuthiChain</title>"
-    );
-    expect(html).toContain("The authentic agentic economy");
-    expect(html).toContain(
-      "Agents can pay. They still need to know if it is real."
-    );
-    expect(html).toContain('name="email"');
-    expect(html).toContain('action="https://authichain.com/checkout/dpp_readiness"');
-    expect(html).not.toContain('href="/api/checkout');
-    expect(html).toContain(
-      'href="https://authichain.com/checkout/dpp_readiness"'
-    );
-    expect(html).toContain('href="/x402"');
-    expect(html).toContain('href="/onboard"');
+    expect(html).toContain("Autonomous software needs verifiable trust.");
+    expect(html).toContain("trust and economic coordination layer for autonomous software");
+    expect(html).toContain("Discover. Authorize. Execute. Verify. Settle.");
+    expect(html).toContain('href="/mcp/install"');
+    expect(html).toContain('href="/.well-known/agent-card.json"');
+    expect(html).toContain('href="/api/agent-store/catalog"');
     expect(html).toContain('href="/pricing"');
-    expect(html).toContain("$0.05");
-    expect(html).toContain("HTTP 402");
-    expect(html).toContain("not Polygon $QRON");
-    expect(html).not.toContain("GET /api/checkout");
+    expect(html).toContain("$250");
+    expect(html).toContain("independently confirmed settled payment");
+    expect(html).toContain("Agent-generated evidence is not independent acceptance.");
+    expect(html).toContain("human action");
+    expect(html).not.toContain('href="/api/checkout');
     expect(html).toContain('<main id="main">');
-    expect(html).toContain(
-      'rel="canonical" href="https://authichain.com/authentic-agentic-economy"'
-    );
+    expect(html).toContain('rel="canonical" href="https://authichain.com/authentic-agentic-economy"');
   });
 
   it("cites public research without claiming AuthiChain authored it", () => {
@@ -58,9 +44,9 @@ describe("authentic agentic economy page", () => {
     expect(html.toLowerCase()).not.toContain("facilitator.payai");
   });
 
-  it("emits Organization slogan JSON-LD", () => {
+  it("emits the new Organization slogan in JSON-LD", () => {
     const html = renderAuthenticAgenticEconomyPage();
-    expect(html).toContain('"slogan":"The authentic agentic economy"');
+    expect(html).toContain('"slogan":"Trust infrastructure for the autonomous software economy"');
     expect(html).toContain('"@type":"Article"');
     expect(html).toContain('"@type":"FAQPage"');
     expect(AUTHENTIC_AGENTIC_ECONOMY.canonicalUrl).toBe(
