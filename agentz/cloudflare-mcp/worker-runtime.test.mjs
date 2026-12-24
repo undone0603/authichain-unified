@@ -30,3 +30,121 @@ test("MCP tool list is authenticated",async()=>{
  assert.ok(payload.result.tools.some(t=>t.name==="agentz_memory_recent"));
  assert.ok(!payload.result.tools.some(t=>t.name==="agentz_public_fetch"));
 });
+
+
+import {requestAuthichainQuote} from "./worker.mjs";
+
+const quoteBody = {
+ status:"non_binding_quote",service:"verify_record",mode:"quote_only",currency:"USD",
+ max_budget_usd:0,price_usd:0,price_status:"free",binding:false,accepted:false,
+ payment_authorized:false,settled:false,side_effects:false,next_action:"call_named_tool_separately"
+};
+const upstreamEnvelope = (quote=quoteBody,id="agentz-authichain-quote-1") => ({
+ jsonrpc:"2.0",id,result:{content:[{type:"text",text:JSON.stringify(quote)}]}
+});
+const mcpRequest = (id,params={}) => new Request("https://agentz.internal/mcp",{
+ method:"POST",headers:{authorization:"Bearer "+env.AGENTZ_MCP_TOKEN,"content-type":"application/json"},
+ body:JSON.stringify({jsonrpc:"2.0",id,method:"tools/call",params})
+});
+
+test("tool catalog exposes only a no-argument fixed AuthiChain quote operation",async()=>{
+ const r=await worker.fetch(new Request("https://agentz.internal/mcp",{
+  method:"POST",headers:{authorization:"Bearer "+env.AGENTZ_MCP_TOKEN},
+  body:JSON.stringify({jsonrpc:"2.0",id:10,method:"tools/list"})
+ }),env);
+ assert.equal(r.status,200);
+ const payload=await r.json();
+ const tool=payload.result.tools.find(t=>t.name==="authichain_negotiate");
+ assert.ok(tool);
+ assert.deepEqual(tool.inputSchema,{type:"object",properties:{},additionalProperties:false});
+ assert.match(tool.description,/zero-budget/i);
+});
+
+test("fixed quote client sends exact zero-budget request without credentials",async()=>{
+ let seen;
+ const result=await requestAuthichainQuote(async(url,options)=>{
+  seen={url,options,body:JSON.parse(options.body)};
+  return new Response(JSON.stringify(upstreamEnvelope()),{status:200,headers:{"content-type":"application/json"}});
+ });
+ assert.equal(seen.url,"https://authichain.com/mcp");
+ assert.equal(seen.options.method,"POST");
+ assert.equal(seen.options.redirect,"error");
+ assert.deepEqual(seen.body,{
+  jsonrpc:"2.0",id:"agentz-authichain-quote-1",method:"tools/call",
+  params:{name:"negotiate",arguments:{service:"verify_record",mode:"quote_only",max_budget_usd:0}}
+ });
+ assert.equal(seen.options.headers.authorization,undefined);
+ assert.equal(result.ok,true);
+ assert.equal(result.quote.price_usd,0);
+ assert.equal(result.quote.payment_authorized,false);
+ assert.equal(result.quote.settled,false);
+});
+
+test("quote client rejects a mismatched JSON-RPC response id",async()=>{
+ const result=await requestAuthichainQuote(async()=>new Response(JSON.stringify(upstreamEnvelope(quoteBody,"wrong-id")),{status:200}));
+ assert.deepEqual(result,{ok:false,error:"upstream_jsonrpc_id_mismatch",upstream_status:200});
+});
+
+test("quote client rejects any paid, binding, or side-effect response",async()=>{
+ const unsafe={...quoteBody,payment_authorized:true};
+ const result=await requestAuthichainQuote(async()=>new Response(JSON.stringify(upstreamEnvelope(unsafe)),{status:200}));
+ assert.deepEqual(result,{ok:false,error:"upstream_quote_invariant_failed",upstream_status:200});
+});
+
+test("quote client rejects upstream HTTP errors without parsing a quote",async()=>{
+ const result=await requestAuthichainQuote(async()=>new Response("unavailable",{status:503}));
+ assert.deepEqual(result,{ok:false,error:"upstream_http_error",upstream_status:503});
+});
+
+test("quote client parses a Streamable HTTP SSE data event",async()=>{
+ const body="event: message\\ndata: "+JSON.stringify(upstreamEnvelope())+"\\n\\n";
+ const result=await requestAuthichainQuote(async()=>new Response(body,{status:200,headers:{"content-type":"text/event-stream"}}));
+ assert.equal(result.ok,true);
+ assert.equal(result.quote.status,"non_binding_quote");
+});
+
+test("MCP tool call invokes exactly one fixed quote and returns its result",async()=>{
+ const originalFetch=globalThis.fetch;
+ let calls=0;
+ globalThis.fetch=async(url,options)=>{
+  calls++;
+  assert.equal(url,"https://authichain.com/mcp");
+  assert.equal(JSON.parse(options.body).params.arguments.max_budget_usd,0);
+  return new Response(JSON.stringify(upstreamEnvelope()),{status:200});
+ };
+ try{
+  const r=await worker.fetch(mcpRequest(11,{name:"authichain_negotiate",arguments:{}}),env);
+  assert.equal(r.status,200);
+  const payload=await r.json();
+  assert.equal(payload.id,11);
+  assert.equal(payload.result.isError,false);
+  assert.equal(JSON.parse(payload.result.content[0].text).quote.price_usd,0);
+  assert.equal(calls,1);
+ }finally{globalThis.fetch=originalFetch;}
+});
+
+test("MCP tool rejects caller-controlled negotiation arguments before network access",async()=>{
+ const originalFetch=globalThis.fetch;
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;throw Error("must not fetch");};
+ try{
+  const r=await worker.fetch(mcpRequest(12,{name:"authichain_negotiate",arguments:{service:"verify",max_budget_usd:100}}),env);
+  assert.equal(r.status,200);
+  const payload=await r.json();
+  assert.equal(payload.error.code,-32602);
+  assert.equal(calls,0);
+ }finally{globalThis.fetch=originalFetch;}
+});
+
+test("unauthenticated MCP requests cannot trigger AuthiChain negotiation",async()=>{
+ const originalFetch=globalThis.fetch;
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;throw Error("must not fetch");};
+ try{
+  const r=await worker.fetch(new Request("https://agentz.internal/mcp",{
+   method:"POST",body:JSON.stringify({jsonrpc:"2.0",id:13,method:"tools/call",params:{name:"authichain_negotiate",arguments:{}}})
+  }),env);
+  assert.equal(r.status,401);
+  assert.equal(calls,0);
+ }finally{globalThis.fetch=originalFetch;}
+});
