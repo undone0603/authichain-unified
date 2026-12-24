@@ -108,6 +108,23 @@ import {
   applyDriftWitnessOpenApi,
   applyDriftWitnessCatalog,
 } from "./drift-witness-discovery";
+import {
+  CASE_MANIFEST_DESCRIPTION,
+  CASE_MANIFEST_LEDGER,
+  CASE_MANIFEST_PATH,
+  CASE_MANIFEST_PRICE_USD,
+  CASE_MANIFEST_TAGS,
+  caseManifestDiscovery,
+  caseManifestDryRun,
+  paidCaseManifestHook,
+  type CaseManifestOptions,
+} from "./case-manifest";
+import {
+  applyCaseManifestAgentCard,
+  applyCaseManifestCatalog,
+  applyCaseManifestListing,
+  applyCaseManifestOpenApi,
+} from "./case-manifest-discovery";
 
 export type X402Env = X402EnvVars &
   SealLookupEnv &
@@ -130,6 +147,8 @@ export type X402Options = {
   idempotencyStore?: IdempotencyStore | null;
   /** Drift Witness seams: store, target fetch, DNS, signer, clock, ids. */
   witness?: WitnessOptions;
+  /** Case Manifest seams: signer, clock, ids. */
+  caseManifest?: CaseManifestOptions;
 };
 
 /**
@@ -220,6 +239,7 @@ export function isX402Path(pathname: string): boolean {
     p === "/api/x402/listing" ||
     p === "/api/x402/growth" ||
     p === "/api/v1/agent-verify" ||
+    p === CASE_MANIFEST_PATH ||
     isWitnessReceiptPath(p) ||
     p === "/.well-known/x402" ||
     p === "/.well-known/x402.json" ||
@@ -357,7 +377,9 @@ async function catalogResponse(
   includeInstructions = false
 ): Promise<Response> {
   hydrateX402(env);
-  const catalog = applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)));
+  const catalog = applyCaseManifestCatalog(
+    applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)))
+  );
   return json(
     200,
     includeInstructions
@@ -369,7 +391,7 @@ async function catalogResponse(
 async function listingResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   const health = await x402HealthReport(healthEnv(env));
-  return json(200, x402ListingPack(health));
+  return json(200, applyCaseManifestListing(x402ListingPack(health)));
 }
 
 async function growthResponse(env?: X402Env): Promise<Response> {
@@ -382,7 +404,9 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   return json(
     200,
-    applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
+    applyCaseManifestAgentCard(
+      applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
+    )
   );
 }
 
@@ -394,13 +418,15 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
   // RateLimit headers, x402 security schemes and examples.
   return json(
     200,
-    applyDriftWitnessOpenApi(
-      enrichOpenApiForAgents(
-        {
-          ...doc,
-          paths: { ...doc.paths, ...receiptOpenApiPaths() },
-        },
-        { freeDailyCalls: x402FreeCallsHealth(env).limit }
+    applyCaseManifestOpenApi(
+      applyDriftWitnessOpenApi(
+        enrichOpenApiForAgents(
+          {
+            ...doc,
+            paths: { ...doc.paths, ...receiptOpenApiPaths() },
+          },
+          { freeDailyCalls: x402FreeCallsHealth(env).limit }
+        )
       )
     )
   );
@@ -700,6 +726,139 @@ async function agentVerify(
   return json(503, X402_REGISTRY_NOT_BOUND);
 }
 
+// ------------------------------------------------------------ Case Manifest
+
+function isCaseManifestPath(pathname: string): boolean {
+  return normalizePath(pathname) === CASE_MANIFEST_PATH;
+}
+
+function caseManifestRequired(request: Request, env?: X402Env) {
+  hydrateX402(env);
+  const payTo = (env?.X402_PAY_TO || process.env.X402_PAY_TO || "").trim();
+  if (!payTo) return null;
+  const url = new URL(request.url);
+  url.searchParams.delete("dry_run");
+  return {
+    payTo,
+    resource: url.toString(),
+    required: buildPaymentRequired({
+      resource: url.toString(),
+      priceUsd: CASE_MANIFEST_PRICE_USD,
+      payTo,
+      description: CASE_MANIFEST_DESCRIPTION,
+      discovery: caseManifestDiscovery(),
+      tags: CASE_MANIFEST_TAGS,
+    }),
+  };
+}
+
+const NOT_CONFIGURED = {
+  error: "payments_not_configured",
+  status: "not_configured",
+  health: "/api/x402/health",
+};
+
+/** Unpaid: the plain 402, whatever the body (probe bodies included). */
+function caseManifestQuote(request: Request, env?: X402Env): Response {
+  const q = caseManifestRequired(request, env);
+  if (!q) return json(503, NOT_CONFIGURED);
+  return json(402, q.required.v2, q.required.headers);
+}
+
+async function caseManifestDry(
+  request: Request,
+  env?: X402Env
+): Promise<Response> {
+  const q = caseManifestRequired(request, env);
+  if (!q) return json(503, NOT_CONFIGURED);
+  const proofAttached = Boolean(
+    readPaymentProofHeader(name => request.headers.get(name))
+  );
+  const preview = caseManifestDryRun(await request.clone().text());
+  if (preview.status !== 200) return json(preview.status, preview.body);
+  return json(200, {
+    dryRun: true,
+    charged: false,
+    settled: false,
+    priceUsd: CASE_MANIFEST_PRICE_USD,
+    paymentProofIgnored: proofAttached,
+    ...preview.body,
+    accepts: q.required.v2.accepts,
+    next: "Send the same request without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE to get the signed manifest.",
+  });
+}
+
+async function caseManifestPaid(
+  request: Request,
+  env?: X402Env,
+  opts?: X402Options
+): Promise<Response> {
+  const q = caseManifestRequired(request, env);
+  if (!q) return json(503, NOT_CONFIGURED);
+  const proofHeader = readPaymentProofHeader(name => request.headers.get(name));
+  const proof = parsePaymentHeader(proofHeader);
+  if (!proof || !proofHeader) {
+    return json(402, q.required.v2, q.required.headers);
+  }
+  const bodyText = await request.text();
+  const decision = await resolvePaidSealVerify({
+    hasVerifyApp: false,
+    proofHeader,
+    bodyText,
+    resource: q.resource,
+    priceUsd: CASE_MANIFEST_PRICE_USD,
+    tier: "verify",
+    verifyPriceUsd: x402PriceUsd(env?.X402_PRICE_USD),
+    payTo: q.payTo,
+    description: CASE_MANIFEST_DESCRIPTION,
+    discovery: caseManifestDiscovery(),
+    tags: CASE_MANIFEST_TAGS,
+    env,
+    fetchImpl: opts?.fetchImpl,
+    witness: paidCaseManifestHook(bodyText, env, opts?.caseManifest),
+    ledgerName: CASE_MANIFEST_LEDGER,
+    replayStore:
+      opts?.replayStore ??
+      scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
+  });
+  if (decision.action === "answer") {
+    return json(decision.status, decision.body, decision.headers);
+  }
+  // A witness-hooked call never forwards; fail closed before settlement.
+  return json(503, { error: "spend_ledger_unavailable", settled: false });
+}
+
+async function routeCaseManifest(
+  request: Request,
+  env: X402Env,
+  opts?: X402Options
+): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method === "HEAD") {
+    const quote = caseManifestQuote(request, env);
+    return new Response(null, { status: quote.status, headers: quote.headers });
+  }
+  if (method === "GET") return caseManifestQuote(request, env);
+  if (method !== "POST") return json(405, { error: "method not allowed" });
+  const url = new URL(request.url);
+  if (isDryRun(url)) return caseManifestDry(request, env);
+  const idempotencyKey = request.headers.get(IDEMPOTENCY_HEADER);
+  if (idempotencyKey !== null) {
+    const store =
+      opts && "idempotencyStore" in opts
+        ? (opts.idempotencyStore ?? null)
+        : scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com");
+    return withIdempotency(
+      request,
+      idempotencyKey,
+      store,
+      readPaymentProofHeader(name => request.headers.get(name)),
+      () => caseManifestPaid(request, env, opts)
+    );
+  }
+  return caseManifestPaid(request, env, opts);
+}
+
 /**
  * Routes the x402 paths, then applies the agent-readiness rails: RFC 9457
  * problem+json for non-402 errors, a 500 problem instead of an uncaught
@@ -746,6 +905,11 @@ async function routeX402(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (!isX402Path(url.pathname)) return null;
+
+  // Case Manifest ($0.50): its own price, discovery and ledger row.
+  if (isCaseManifestPath(url.pathname)) {
+    return routeCaseManifest(request, env, opts);
+  }
 
   // Drift Witness receipts: free, public lookup (GET/HEAD only).
   if (isWitnessReceiptPath(normalizePath(url.pathname))) {
