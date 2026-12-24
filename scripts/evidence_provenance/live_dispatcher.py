@@ -117,6 +117,19 @@ def dispatch_production_record_change(
     policy_sha256 = live_authority_gate.sha256(policy)
     idempotency_key = request.get("idempotency_key", "")
 
+    preflight_errors = []
+    if request.get("episode_id") != episode_id:
+        preflight_errors.append("request episode_id does not match the journal episode")
+    if request.get("policy_sha256") != live_authority_gate.sha256(policy):
+        preflight_errors.append("request policy_sha256 does not match the active policy")
+    if preflight_errors:
+        event = append_dispatch_event(
+            db_path, episode_id, stage, actor, idempotency_key, intent_sha256,
+            "BLOCKED_INTENT_BINDING", {"errors": preflight_errors, "adapter_invoked": False},
+        )
+        return {**evaluation, "dispatch": "BLOCKED_INTENT_BINDING",
+                "adapter_invoked": False, "errors": preflight_errors, "dispatch_event": event}
+
     if evaluation.get("verdict") != live_authority_gate.VERDICT_CANDIDATE:
         event = append_dispatch_event(
             db_path, episode_id, stage, actor, idempotency_key, intent_sha256,
@@ -165,7 +178,10 @@ def dispatch_production_record_change(
     # after the call, the idempotency key is held for manual reconciliation.
     started = append_dispatch_event(
         db_path, episode_id, stage, actor, idempotency_key, intent_sha256,
-        "DISPATCH_STARTED", {"adapter_id": ADAPTER_ID, "adapter_invoked": False},
+        "DISPATCH_STARTED", {"adapter_id": ADAPTER_ID, "adapter_version": ADAPTER_VERSION,
+             "release_reference": execution_release.get("release_reference") if execution_release else None,
+             "independent_review_reference": execution_release.get("independent_review_reference") if execution_release else None,
+             "adapter_invoked": False},
     )
     try:
         receipt = (adapter or SupabaseAuthorityRecordAdapter.from_environment()).apply_validated_change(request)
