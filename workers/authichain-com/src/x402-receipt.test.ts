@@ -1692,8 +1692,15 @@ describe("OpenAPI", () => {
         if (op.operationId) ids.push(op.operationId);
     }
     expect(new Set(ids).size).toBe(ids.length);
-    // No $ref left unresolved.
-    expect(JSON.stringify(item)).not.toContain("$ref");
+    // Every $ref resolves inside this document (errors point at the shared
+    // RFC 9457 Problem schema in components).
+    const refs = JSON.stringify(item).match(/"\$ref":"[^"]+"/g) ?? [];
+    for (const r of refs) {
+      const pointer = r.slice(8, -1).replace(/^#\//, "").split("/");
+      let node: any = spec;
+      for (const seg of pointer) node = node?.[seg];
+      expect(node, r).toBeTruthy();
+    }
   });
 });
 

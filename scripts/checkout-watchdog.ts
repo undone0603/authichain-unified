@@ -46,7 +46,8 @@ export const PRICING_PAGES: PricingPage[] = [
     url: "https://authichain.com/pricing",
     brand: "qron",
   },
-  { origin: "qron", url: "https://qron.space/pricing", brand: "qron" },
+  // qron.space is parked at the registrar (docs/operations/qron-space-restoration.md);
+  // QRON plans sell on authichain.com/pricing until a path-aware cutover lands.
   {
     origin: "strainchain",
     url: "https://strainchain.io/pricing",
