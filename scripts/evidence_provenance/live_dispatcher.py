@@ -183,19 +183,22 @@ def dispatch_production_record_change(
              "independent_review_reference": execution_release.get("independent_review_reference") if execution_release else None,
              "adapter_invoked": False},
     )
+    adapter_call_started = False
     try:
         dispatch_request = dict(request)
         dispatch_request["authorization_event_ref"] = str(evaluation.get("event_id", ""))
-        receipt = (adapter or SupabaseAuthorityRecordAdapter.from_environment()).apply_validated_change(dispatch_request)
+        active_adapter = adapter or SupabaseAuthorityRecordAdapter.from_environment()
+        adapter_call_started = True
+        receipt = active_adapter.apply_validated_change(dispatch_request)
     except Exception as exc:
         failed = append_dispatch_event(
             db_path, episode_id, stage, actor, idempotency_key, intent_sha256,
             "DISPATCH_ERROR_REQUIRES_RECONCILIATION",
-            {"error_type": type(exc).__name__, "adapter_invoked": True,
+            {"error_type": type(exc).__name__, "adapter_invoked": adapter_call_started,
              "start_event_id": started.get("event_id")},
         )
         return {**evaluation, "dispatch": "ERROR_REQUIRES_RECONCILIATION",
-                "adapter_invoked": True, "dispatch_event": failed}
+                "adapter_invoked": adapter_call_started, "dispatch_event": failed}
     completed = append_dispatch_event(
         db_path, episode_id, stage, actor, idempotency_key, intent_sha256,
         "DISPATCH_COMPLETED", {"adapter_receipt": dict(receipt),
