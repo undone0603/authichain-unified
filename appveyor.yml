@@ -5,9 +5,8 @@ branches:
     - feat/agentz-authichain-zero-budget-negotiate
 
 build: off
-test: off
 
-build_script:
+test_script:
   - sh: node scripts/ci/appveyor-agentz-verify.mjs
 
 artifacts:
