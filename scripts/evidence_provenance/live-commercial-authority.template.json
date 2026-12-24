@@ -1,0 +1,59 @@
+{
+  "schema": "authichain.live-commercial-authority.v1",
+  "policy_id": "AUTHICHAIN-MCP-A2A-250-LIVE-AUTHORITY-TEMPLATE",
+  "version": 1,
+  "enabled": false,
+  "owner_authorization": {
+    "authorization_id": "REPLACE-WITH-OWNER-APPROVAL-ID",
+    "authorized_by": "REPLACE-WITH-OWNER-IDENTITY",
+    "approved_at": "REPLACE-WITH-UTC-TIMESTAMP",
+    "expires_at": "REPLACE-WITH-UTC-TIMESTAMP",
+    "signature_ref": "REPLACE-WITH-OWNER-SIGNED-AUTHORIZATION",
+    "verification_key_ref": "REPLACE-WITH-OWNER-VERIFICATION-KEY",
+    "revocation_check_ref": "REPLACE-WITH-REVOCATION-REGISTRY-REFERENCE"
+  },
+  "activation": {
+    "activation_reference": "REPLACE-WITH-SEPARATE-ACTIVATION-APPROVAL",
+    "activated_by": "REPLACE-WITH-OWNER-IDENTITY",
+    "activated_at": "REPLACE-WITH-UTC-TIMESTAMP",
+    "independent_review_reference": "REPLACE-WITH-INDEPENDENT-REVIEW"
+  },
+  "decision_rights": {
+    "send_message": "restricted",
+    "accept_payment": "restricted",
+    "accept_binding_terms": "restricted",
+    "write_production_record": "restricted"
+  },
+  "commercial_envelope": {
+    "offer_id": "REPLACE-WITH-APPROVED-MCP-A2A-250-OFFER-ID",
+    "currency": "USD",
+    "minimum_price": 250,
+    "maximum_price": 250,
+    "scope_reference": "REPLACE-WITH-APPROVED-SCOPE-REFERENCE",
+    "scope_sha256": "REPLACE-WITH-APPROVED-SCOPE-SHA256",
+    "spend_limit": 0,
+    "new_paid_services_allowed": false
+  },
+  "allowed_counterparties": [],
+  "allowed_channels": [],
+  "allowed_production_record_types": [],
+  "controls": {
+    "require_counterparty_allowlist": true,
+    "require_idempotency_key": true,
+    "require_independent_appraisal": true,
+    "require_revocation_check": true,
+    "require_opt_out_suppression": true,
+    "require_payment_reconciliation": true,
+    "require_contract_signature_evidence": true,
+    "require_preimage_and_rollback": true
+  },
+  "policy_notes": [
+    "This is an inactive template, not live authority.",
+    "No action is executable until owner authorization is cryptographically verified, current revocation is checked, and an independent appraiser approves the exact intent.",
+    "Autonomous rights may be granted only by a separately signed, versioned owner policy and must remain inside the approved offer, counterparty, channel, scope, price, and record-type allowlists.",
+    "Payment settlement requires a provider receipt plus independent reconciliation; a checkout session or agent assertion is insufficient.",
+    "Binding terms require verified legal entity, representative authority, exact terms digest, and attributable signature evidence.",
+    "Production writes require allowlisted record type, before-image digest, validated event, idempotency key, and tested rollback plan.",
+    "The gate returns a non-executable permit candidate only. No messaging, payment, contract, CRM, or production adapter is included."
+  ]
+}
