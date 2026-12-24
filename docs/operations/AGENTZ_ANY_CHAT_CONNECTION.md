@@ -12,7 +12,7 @@ https://authichain-agentz-mcp-edge.undone-k.workers.dev/mcp
 The endpoint is a POST-based JSON-RPC MCP server, not the customer-facing eight-tool `https://authichain.com/mcp` (that is a **different server**). Use the AgentZ address only for AgentZ tools. `GET /health` is a public liveness check, **not** readiness for browser execution, CI, or production operations. Avoid guessing a private local-network endpoint.
 
 Current AgentZ tools (from `agentz/cloudflare-mcp/worker.mjs`):
-- `agentz_readiness` — capability indicators;
+- `agentz_readiness` — capability indicators;\n- `authichain_negotiate` — fixed, no-argument, zero-budget `verify_record` / `quote_only` request to the public AuthiChain MCP endpoint; read-only and fail-closed. See [AgentZ → AuthiChain negotiation](AGENTZ_AUTHICHAIN_NEGOTIATION.md);
 - `agentz_memory_recent` — recent observations;
 - `agentz_enqueue_probe` — bounded public GitHub URL probe, an authenticated side effect that queues a task.
 
