@@ -302,6 +302,7 @@ def evaluate(db_path: Path, episode_id: str) -> dict[str, Any]:
                           (episode_id,)).fetchall()
         previous = GENESIS
         decisions = []
+        authorization_evaluations = []
         stages_seen = []
         integrity_errors = []
         for row in rows:
@@ -324,6 +325,18 @@ def evaluate(db_path: Path, episode_id: str) -> dict[str, Any]:
                     "evidence_refs_count": len(payload["evidence_refs"]),
                     "execution_performed": payload["execution_performed"],
                 })
+            elif row["event_type"] == "authorization_evaluated":
+                authorization_evaluations.append({
+                    "stage": row["stage"], "action": payload.get("action"),
+                    "verdict": payload.get("verdict"),
+                    "intent_sha256": payload.get("intent_sha256"),
+                    "live_authority_policy_sha256": payload.get("live_authority_policy_sha256"),
+                    "evidence_refs_count": len(payload.get("evidence_refs", [])),
+                    "errors": payload.get("errors", []),
+                    "missing_controls": payload.get("missing_controls", []),
+                    "execution_performed": payload.get("execution_performed", False),
+                    "adapter_invoked": payload.get("adapter_invoked", False),
+                })
         completed_stages = sorted(set(stages_seen))
         return {
             "schema": "authichain.sales-episode-evaluation.v1",
@@ -331,6 +344,8 @@ def evaluate(db_path: Path, episode_id: str) -> dict[str, Any]:
             "execution_mode": "SHADOW_ONLY", "live_side_effects": False,
             "policy_sha256": episode["policy_sha256"],
             "event_count": len(rows), "decision_count": len(decisions),
+            "authorization_evaluation_count": len(authorization_evaluations),
+            "authorization_evaluations": authorization_evaluations,
             "stages_observed": completed_stages,
             "stages_missing": sorted(STAGES - set(completed_stages)),
             "decisions": decisions, "integrity": "VALID" if not integrity_errors else "INVALID",
