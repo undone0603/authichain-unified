@@ -28,6 +28,7 @@ class AdapterReceipt(TypedDict, total=False):
     before_image_sha256: str
     after_image_sha256: str
     rollback_receipt_ref: str
+    record_version: int
 
 
 class MessageSendRequest(TypedDict):
