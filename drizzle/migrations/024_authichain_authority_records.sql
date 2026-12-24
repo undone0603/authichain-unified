@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS public.authichain_authority_record_events (
     episode_id text NOT NULL,
     authorization_event_ref text NOT NULL,
     policy_sha256 text NOT NULL CHECK (policy_sha256 ~ '^[0-9a-f]{64}$'),
+    record_ref text NOT NULL,
     record_type text NOT NULL CHECK (record_type = 'sales_authority_record'),
     idempotency_key text NOT NULL UNIQUE,
     request_sha256 text NOT NULL CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
