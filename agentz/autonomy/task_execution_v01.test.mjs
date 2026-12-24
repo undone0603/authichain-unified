@@ -718,3 +718,57 @@ test("synthetic task validator rejects duplicate and malformed records before wr
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("BoundedActionQueue counts blocked actions toward one-slot limit", () => {
+  const f = fixture();
+  const root = tempWorkspace();
+  try {
+    const ledgerPath = join(root, "blocked-actions.json");
+    const log = new FileContinuityLog(ledgerPath);
+    const queue = new BoundedActionQueue(log, 1);
+    const first = queue.enqueue({
+      action_id: "synthetic-blocked-slot-1",
+      idempotency_key: "blocked-slot-1",
+      action_type: "inspect",
+      agent: f.agent,
+      correlation_id: "corr-blocked-slot-1",
+      measurement_definition: "blocked action must occupy the single queue slot",
+      secret_required: true,
+    }, f.now);
+    assert.equal(first.action.state, "blocked");
+    assert.throws(() => queue.enqueue({
+      action_id: "synthetic-blocked-slot-2",
+      idempotency_key: "blocked-slot-2",
+      action_type: "inspect",
+      agent: f.agent,
+      correlation_id: "corr-blocked-slot-2",
+      measurement_definition: "second task must be rejected while first is blocked",
+    }, f.now), /queue_capacity_exceeded/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("runSyntheticCycle rejects symlinked parent temp directory", async () => {
+  const f = fixture();
+  const root = tempWorkspace();
+  const linkDir = join(tmpdir(), "task-exec-symlink-" + Math.random().toString(16).slice(2));
+  try {
+    symlinkSync(root, linkDir, "dir");
+    await assert.rejects(runSyntheticCycle({
+      ...f,
+      startedAt: f.now,
+      verifierId: "verifier",
+      executorPrivateKeyPem: f.executor.privateKeyPem,
+      executorPublicKeyPem: f.executor.publicKeyPem,
+      verifierPrivateKeyPem: f.verifier.privateKeyPem,
+      verifierPublicKeyPem: f.verifier.publicKeyPem,
+      ownerPublicKeyPem: f.owner.publicKeyPem,
+      ledgerPath: join(linkDir, "actions.json"),
+      receiptPath: join(linkDir, "receipt.json"),
+    }), /task_execution_paths_must_be_under_private_temp_directory/);
+  } finally {
+    rmSync(linkDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
