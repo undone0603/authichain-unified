@@ -1,0 +1,332 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authichain.com/schemas/execution-evidence/0.1.0/schema.json",
+  "title": "AuthiChain Execution Evidence Envelope",
+  "description": "Portable evidence bundle binding observed execution events to one exact Portable Intent. Hashes provide integrity checks, not proof of truth; signatures and independent verification are separate requirements.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "evidenceId",
+    "intentRef",
+    "producer",
+    "createdAt",
+    "events"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "authichain.execution-evidence/0.1.0"
+    },
+    "evidenceId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "intentRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "intentId",
+        "schemaVersion",
+        "digest"
+      ],
+      "properties": {
+        "intentId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "schemaVersion": {
+          "const": "authichain.portable-intent/0.1.0"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "producer": {
+      "$ref": "#/$defs/identifier"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/event"
+      }
+    },
+    "conclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "verifier"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "HOLD",
+            "UNKNOWN"
+          ]
+        },
+        "verifier": {
+          "$ref": "#/$defs/identifier"
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reportDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "person",
+            "organization",
+            "agent",
+            "service",
+            "key"
+          ]
+        }
+      }
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eventId",
+        "sequence",
+        "eventType",
+        "occurredAt",
+        "actor",
+        "protocol",
+        "intentId",
+        "intentDigest",
+        "result",
+        "eventDigest"
+      ],
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "eventType": {
+          "enum": [
+            "authorization-decision",
+            "request-sent",
+            "response-received",
+            "task-update",
+            "execution-result",
+            "fulfillment-observation",
+            "verification-decision"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "actor": {
+          "$ref": "#/$defs/identifier"
+        },
+        "protocol": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "version"
+          ],
+          "properties": {
+            "name": {
+              "enum": [
+                "MCP",
+                "A2A",
+                "HTTP",
+                "other"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "method": {
+              "type": "string"
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "correlationId": {
+              "type": "string"
+            },
+            "taskId": {
+              "type": "string"
+            }
+          }
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "policyDecision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "policyVersion"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "ALLOW",
+                "DENY",
+                "HOLD"
+              ]
+            },
+            "policyVersion": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reasonCode": {
+              "type": "string"
+            },
+            "decisionDigest": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
+        "payloads": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "digest",
+              "byteLength"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "request",
+                  "response",
+                  "result",
+                  "attachment"
+                ]
+              },
+              "mediaType": {
+                "type": "string"
+              },
+              "digest": {
+                "$ref": "#/$defs/digest"
+              },
+              "byteLength": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "uri": {
+                "type": "string",
+                "format": "uri"
+              },
+              "redacted": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "success",
+                "failure",
+                "partial",
+                "pending",
+                "unknown"
+              ]
+            },
+            "taskState": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "fulfillmentRef": {
+              "type": "string"
+            }
+          }
+        },
+        "previousEventDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "eventDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "signature": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "algorithm",
+            "keyId",
+            "value"
+          ],
+          "properties": {
+            "algorithm": {
+              "enum": [
+                "EdDSA",
+                "ES256"
+              ]
+            },
+            "keyId": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string",
+              "contentEncoding": "base64url"
+            }
+          }
+        }
+      }
+    }
+  }
+}
