@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from scripts.evidence_provenance.sales_episode import (
-    POLICY_SCHEMA, create_episode, evaluate, record_decision, validate_policy,
+    POLICY_SCHEMA, create_episode, evaluate, record_decision, record_observation, validate_policy,
 )
 
 
@@ -65,6 +65,17 @@ class SalesEpisodeTests(unittest.TestCase):
         result = record_decision(self.db, self.policy, "EP-3", "close", "agentz",
                                  "sign", "requested", ["evidence:3"], "sign_contract")
         self.assertEqual(result["disposition"], "DENIED_BY_POLICY")
+
+    def test_observations_are_persisted_without_execution(self):
+        create_episode(self.db, self.policy, "EP-OBS", "prospect:abc", "offer:250", "agentz", {})
+        result = record_observation(self.db, "EP-OBS", "communicate", "agentz",
+                                    "buyer_reply_received", {"summary": "Interested"},
+                                    ["evidence:reply-1"])
+        self.assertEqual(result["status"], "RECORDED_SHADOW_OBSERVATION")
+        self.assertFalse(result["execution_performed"])
+        report = evaluate(self.db, "EP-OBS")
+        self.assertEqual(report["event_count"], 2)
+        self.assertEqual(report["integrity"], "VALID")
 
     def test_policy_change_mid_episode_is_rejected(self):
         create_episode(self.db, self.policy, "EP-4", "prospect:abc", "offer:250", "agentz", {})
