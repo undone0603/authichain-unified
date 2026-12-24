@@ -2,7 +2,7 @@
   "name": "authichain-unified",
   "version": "1.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN docs/project/LICENSE.md",
   "packageManager": "pnpm@10.28.2",
   "engines": {
     "node": ">=22.9.0",
