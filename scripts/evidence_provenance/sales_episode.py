@@ -206,7 +206,20 @@ def record_decision(db_path: Path, policy_path: Path, episode_id: str,
         raise ValueError("rationale must be non-empty")
     if not isinstance(evidence_refs, list) or not evidence_refs or not all(isinstance(x, str) and x.strip() for x in evidence_refs):
         raise ValueError("evidence_refs must contain one or more non-empty strings")
+    auth = policy["owner_authorization"]
+    now = datetime.now(timezone.utc)
+    approved_at = datetime.fromisoformat(auth["approved_at"].replace("Z", "+00:00"))
+    expires_at = datetime.fromisoformat(auth["expires_at"].replace("Z", "+00:00"))
+    if approved_at.tzinfo is None or expires_at.tzinfo is None or approved_at > now or expires_at <= now:
+        raise ValueError("owner authorization is not currently effective")
     right = policy["decision_rights"].get(requested_action, "prohibited")
+    envelope = policy["commercial_envelope"]
+    if proposed_price is not None:
+        if not isinstance(proposed_price, (int, float)) or proposed_price < 0:
+            raise ValueError("proposed_price must be a non-negative number")
+        low, high = envelope.get("minimum_price"), envelope.get("maximum_price")
+        if low is None or high is None or not low <= proposed_price <= high:
+            right = "restricted"
     if right == "autonomous":
         disposition = "SHADOW_PROPOSAL_ONLY"
     elif right == "restricted":
@@ -218,6 +231,7 @@ def record_decision(db_path: Path, policy_path: Path, episode_id: str,
         "evidence_refs": evidence_refs, "requested_action": requested_action,
         "decision_right": right, "disposition": disposition,
         "alternatives_considered": alternatives or [],
+        "proposed_price": proposed_price,
         "execution_performed": False,
         "authority": {
             "mode": "shadow",
@@ -352,6 +366,7 @@ def main() -> int:
     decide.add_argument("--rationale", required=True)
     decide.add_argument("--evidence-ref", action="append", default=[])
     decide.add_argument("--action", required=True)
+    decide.add_argument("--proposed-price", type=float)
     decide.add_argument("--alternative", action="append", default=[])
     observe = sub.add_parser("observe")
     observe.add_argument("--db", type=Path, required=True)
@@ -377,6 +392,9 @@ def main() -> int:
             result = record_decision(args.db, args.policy, args.episode_id,
                 args.stage, args.actor, args.decision, args.rationale,
                 args.evidence_ref, args.action, args.alternative, args.proposed_price)
+        elif args.command == "observe":
+            result = record_observation(args.db, args.episode_id, args.stage, args.actor,
+                args.type, load_json(args.details), args.evidence_ref)
         else:
             result = evaluate(args.db, args.episode_id)
         print(json.dumps(result, indent=2, ensure_ascii=False))
