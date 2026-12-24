@@ -97,7 +97,7 @@ test("quote client rejects upstream HTTP errors without parsing a quote",async()
 });
 
 test("quote client parses a Streamable HTTP SSE data event",async()=>{
- const body="event: message\\ndata: "+JSON.stringify(upstreamEnvelope())+"\\n\\n";
+ const body="event: message\ndata: "+JSON.stringify(upstreamEnvelope())+"\n\n";
  const result=await requestAuthichainQuote(async()=>new Response(body,{status:200,headers:{"content-type":"text/event-stream"}}));
  assert.equal(result.ok,true);
  assert.equal(result.quote.status,"non_binding_quote");
