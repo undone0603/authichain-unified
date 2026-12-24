@@ -163,7 +163,7 @@ def create_episode(db_path: Path, policy_path: Path, episode_id: str,
 def record_decision(db_path: Path, policy_path: Path, episode_id: str,
                     stage: str, actor: str, decision: str, rationale: str,
                     evidence_refs: list[str], requested_action: str,
-                    alternatives: list[str] | None = None) -> dict[str, Any]:
+                    alternatives: list[str] | None = None, proposed_price: float | None = None) -> dict[str, Any]:
     policy = load_json(policy_path)
     errors = validate_policy(policy)
     if errors:
@@ -305,7 +305,7 @@ def main() -> int:
         elif args.command == "decide":
             result = record_decision(args.db, args.policy, args.episode_id,
                 args.stage, args.actor, args.decision, args.rationale,
-                args.evidence_ref, args.action, args.alternative)
+                args.evidence_ref, args.action, args.alternative, args.proposed_price)
         else:
             result = evaluate(args.db, args.episode_id)
         print(json.dumps(result, indent=2, ensure_ascii=False))
