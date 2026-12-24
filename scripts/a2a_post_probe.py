@@ -145,10 +145,13 @@ def main() -> int:
         })
 
         headers = {"Content-Type": "application/json", "Accept": "application/json", "A2A-Version": "1.0", "User-Agent": "AuthiChain-A2A-Probe/0.1"}
-        (out / "request.headers.json").write_text(json.dumps(headers, indent=2) + "\\n", encoding="utf-8")
         token = os.environ.get("A2A_BEARER_TOKEN")
         if token:
             headers["Authorization"] = "Bearer " + token
+        header_evidence = dict(headers)
+        if "Authorization" in header_evidence:
+            header_evidence["Authorization"] = "Bearer [REDACTED]"
+        (out / "request.headers.json").write_text(json.dumps(header_evidence, indent=2) + "\\n", encoding="utf-8")
         req = urllib.request.Request(endpoint, data=request_raw, headers=headers, method="POST")
         before = time.monotonic()
         try:
