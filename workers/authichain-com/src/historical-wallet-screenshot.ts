@@ -163,7 +163,7 @@ export async function inspectHistoricalWalletScreenshot(
       const payerMatches = checks.expected_payer_matches !== false;
       const proven = checks.receipt_status_success && checks.block_hash_matches &&
         checks.exactly_one_usdc_transfer_to_recipient && checks.payer_authorization_used && payerMatches;
-      const mismatch = receipt.status !== "0x1" || transfers.length > 1 ||
+      const mismatch = receipt.status !== "0x1" || transfers.length !== 1 ||
         (expectedPayer !== undefined && payer !== String(expectedPayer).toLowerCase());
       const verdict = proven ? "ONCHAIN_VERIFIED" : mismatch ? "MISMATCH" : "UNVERIFIED";
       const blockNumber = Number.parseInt(receipt.blockNumber, 16);
