@@ -183,7 +183,8 @@ test("trust resolver accepts only an active matching public issuer key",async()=
  const record=sampleAnchor();
  const kv={get:async key=>{assert.equal(key,trustAnchorKeyName(record.issuer,record.key_id));return JSON.stringify(record);}};
  const result=await resolveTrustedIssuerKey({AUTHICHAIN_TRUST_STORE:kv},{issuer:record.issuer,keyId:record.key_id});
- assert.equal(result.trusted,true);
+ assert.equal(result.trusted,false);
+ assert.equal(result.reason,"trust_anchor_provenance_not_cryptographically_authenticated");
  assert.equal(result.algorithm,"EdDSA");
  assert.deepEqual(result.public_key_jwk,record.public_key_jwk);
  assert.equal(JSON.stringify(result).includes('"d"'),false);
