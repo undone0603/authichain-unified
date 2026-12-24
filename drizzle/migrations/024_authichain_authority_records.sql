@@ -100,10 +100,12 @@ BEGIN
         RAISE EXCEPTION 'change-set digest mismatch';
     END IF;
     v_request_sha256 := encode(digest(convert_to(
-        p_episode_id || E'\n' || p_record_ref || E'\n' || p_record_type || E'\n' ||
+        p_episode_id || E'\n' || p_authorization_event_ref || E'\n' ||
+        p_policy_sha256 || E'\n' || p_record_ref || E'\n' || p_record_type || E'\n' ||
         p_change_set_sha256 || E'\n' || p_preimage_sha256 || E'\n' ||
         p_validated_event_ref || E'\n' || p_rollback_plan_ref || E'\n' ||
-        p_rollback_test_ref || E'\n' || p_idempotency_key, 'UTF8'), 'sha256'), 'hex');
+        p_rollback_test_ref || E'\n' || p_idempotency_key || E'\n' ||
+        p_evidence_refs::text, 'UTF8'), 'sha256'), 'hex');
 
     -- Idempotency is checked before the preimage so an exact retry returns
     -- the original receipt; changed intent under the same key is rejected.
