@@ -205,6 +205,7 @@ jobs:
           scripts/ci/*.test.mjs
           scripts/agent-adoption/*.test.mjs
           agentz/reqbin-rest-mcp/test/reqbin-rest.test.mjs
+          agentz/autonomy/task_execution_v01.test.mjs
           scripts/alliances/a2a-card-evidence-audit.test.mjs
           scripts/alliances/peer-subject-binding-fixture.test.mjs
           scripts/growth/x402-authenticated.test.mjs
