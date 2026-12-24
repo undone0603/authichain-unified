@@ -58,6 +58,7 @@ class SalesAuthorityJournalTests(unittest.TestCase):
 
     def test_disabled_policy_evaluation_is_persisted(self):
         intent = {
+            "offer_id": "offer:250",
             "counterparty_ref": "buyer:1", "recipient_ref": "contact:1",
             "channel": "email", "content_sha256": "b" * 64,
             "opt_out_check_ref": "suppression:1", "message_policy_ref": "message-policy:1",
@@ -101,6 +102,7 @@ class SalesAuthorityJournalTests(unittest.TestCase):
         policy["allowed_counterparties"] = ["buyer:1"]
         policy["allowed_channels"] = ["email"]
         intent = {
+            "offer_id": "offer:250",
             "counterparty_ref": "buyer:1", "recipient_ref": "contact:1",
             "channel": "email", "content_sha256": "b" * 64,
             "opt_out_check_ref": "suppression:1", "message_policy_ref": "message-policy:1",
