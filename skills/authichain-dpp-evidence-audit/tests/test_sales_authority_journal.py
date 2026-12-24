@@ -2,7 +2,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from datetime import datetime, timezone
 
 from scripts.evidence_provenance.sales_episode import create_episode, evaluate
 from scripts.evidence_provenance.live_authority_gate import ACTIONS, SCHEMA
@@ -127,7 +126,7 @@ class SalesAuthorityJournalTests(unittest.TestCase):
         from scripts.evidence_provenance.sales_authority_journal import (
             MessageAdapter, PaymentAdapter, BindingTermsAdapter, ProductionRecordAdapter
         )
-        self.assertTrue(all(hasattr(x, "__dict__") for x in (
+        self.assertTrue(all(getattr(x, "_is_protocol", False) for x in (
             MessageAdapter, PaymentAdapter, BindingTermsAdapter, ProductionRecordAdapter
         )))
 
