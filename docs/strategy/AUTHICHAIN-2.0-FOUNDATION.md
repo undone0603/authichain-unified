@@ -210,10 +210,13 @@ These are normative design/verification tests for future implementation. They ar
 
 ### 8.5 Source references
 
-- Mastercard, Agent Pay: https://www.mastercard.com/global/en/business/industry-segment/merchants/agentic-commerce/agent-pay.html
-- Mastercard, Agent Connect: https://www.mastercard.com/global/en/business/industry-segment/merchants/agentic-commerce/agent-connect.html
-- Mastercard, Agent Pay for Machines announcement: https://www.mastercard.com/news/press/2026/october/mastercard-agent-pay-for-machines/
-- Mastercard, Agent Pay Acceptance Framework (2025): https://www.mastercard.com/news/media/agent-pay-acceptance-framework/
+- Mastercard, Agent Pay overview: https://www.mastercard.com/us/en/business/artificial-intelligence/mastercard-agent-pay.html
+- Mastercard, Agent Connect overview: https://www.mastercard.com/global/en/business/artificial-intelligence/mastercard-agent-connect.html
+- Mastercard, Agent Pay for Machines (June 10, 2026): https://www.mastercard.com/us/en/news-and-trends/press/2026/june/mastercard-launches-agent-pay-for-machines.html
+- Mastercard, Agent Pay for Machines Early Access / voucher workflow: https://www.mastercard.com/global/en/news-and-trends/press/2026/october/Mastercard-Agent-Pay-for-Machines-in-action.html
+- Mastercard, Agent Pay Acceptance Framework: https://www.mastercard.com/global/en/news-and-trends/stories/2025/lady-gaga-dance-contest-abracadabra-fan-version/scaling-agentic-commerce-with-trust.html
+- Mastercard, Verifiable Intent: https://www.mastercard.com/us/en/news-and-trends/stories/2026/verifiable-intent.html
+- Mastercard, Trust for Agentic Commerce white paper (five pillars): https://www.mastercard.com/content/dam/mccom/shared/news-and-trends/stories/2026/trust-for-agentic-commerce-white-paper/Trust%20for%20agentic%20commerce%20white%20paper.pdf
 - American Express, ACE Developer Kit announcement (April 14, 2026): https://www.americanexpress.com/en-us/newsroom/technology-innovation/american-express-debuts-agentic-commerce-experiences-ace-devel/
 - American Express, ACE overview and service availability: https://www.americanexpress.com/en-us/company/agentic-commerce/
 - American Express, Intent Intelligence Framework (October 13, 2026): https://www.americanexpress.com/en-us/newsroom/technology-innovation/intent-intelligence-framework-agentic-commerce/
