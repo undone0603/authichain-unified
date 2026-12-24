@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Journal authorization evaluations and define disabled commercial adapter contracts.
+"""Persist authorization and dispatch decisions in the sales-episode event chain.
 
-This module deliberately contains no adapter implementations or dispatcher.
-Authorization results are appended to the existing sales-episode event chain.
+Production execution remains disabled by a code-level release switch.
 """
 from __future__ import annotations
 
@@ -81,6 +80,7 @@ class ProductionRecordWriteRequest(TypedDict):
     policy_sha256: str
     evidence_refs: list[str]
     change_set: dict[str, Any]
+    authorization_event_ref: str
 
 
 class MessageAdapter(Protocol):
