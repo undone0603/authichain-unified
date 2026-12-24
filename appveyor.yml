@@ -4,7 +4,7 @@ image: Ubuntu2204
 
 stack: node 22
 
-clone_depth: 1
+clone_depth: 10
 
 build: off
 
