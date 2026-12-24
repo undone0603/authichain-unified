@@ -19,7 +19,9 @@ CREATE TABLE IF NOT EXISTS public.authichain_authority_record_events (
     event_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     episode_id text NOT NULL,
     authorization_event_ref text NOT NULL,
-    policy_sha256 text NOT NULL CHECK (policy_sha256 ~ '^[0-9a-f]{64}
+    policy_sha256 text NOT NULL CHECK (policy_sha256 ~ '^[0-9a-f]{64}$'),
+    record_type text NOT NULL CHECK (record_type = 'sales_authority_record'),
+    idempotency_key text NOT NULL UNIQUE,
     request_sha256 text NOT NULL CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
     before_sha256 text NOT NULL CHECK (before_sha256 ~ '^[0-9a-f]{64}$'),
     after_sha256 text NOT NULL CHECK (after_sha256 ~ '^[0-9a-f]{64}$'),
