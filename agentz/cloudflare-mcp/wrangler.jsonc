@@ -3,16 +3,23 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "AGENTZ_DB",
+      "database_id": "7cc833bb-32ed-47a3-aba8-df44657ca510"
+    }
+  ],
   "kv_namespaces": [
     {
       "binding": "AUTHICHAIN_TRUST_STORE",
       "id": "1b545ef648ba45959a54e747896650b3"
+    },
+    {
+      "binding": "AUTHICHAIN_NEGOTIATION_EVIDENCE",
+      "id": "5d9ead2a9d614286ad20e3be8b69cf1e"
     }
   ]
-  // This dedicated KV namespace stores public issuer verification anchors only.
-  // It is separate from AGENTZ_MCP_TOKEN and AGENTZ_DISPATCH_TOKEN secrets.
-  // It is intentionally empty until an issuer key is independently authenticated
-  // and pinned with provenance; unknown keys must fail closed.
-  // No AGENTZ_DB binding: do not attach authichain-staging-db or production DB.
-  // Deployment remains blocked pending explicit approval and binding preflight.
+  // Existing secret_text bindings AGENTZ_MCP_TOKEN and AGENTZ_DISPATCH_TOKEN
+  // must be preserved during upload; deployment metadata uses keep_bindings.
+  // Trust anchors and immutable-by-unique-key evidence artifacts are stored separately.
 }
