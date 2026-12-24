@@ -12,7 +12,6 @@ import datetime as dt
 import hashlib
 import json
 import os
-import re
 import ssl
 import sys
 import time
@@ -146,6 +145,7 @@ def main() -> int:
         })
 
         headers = {"Content-Type": "application/json", "Accept": "application/json", "A2A-Version": "1.0", "User-Agent": "AuthiChain-A2A-Probe/0.1"}
+        (out / "request.headers.json").write_text(json.dumps(headers, indent=2) + "\\n", encoding="utf-8")
         token = os.environ.get("A2A_BEARER_TOKEN")
         if token:
             headers["Authorization"] = "Bearer " + token
@@ -185,7 +185,7 @@ def main() -> int:
             "task_id": task_id,
             "response_parse_error": parse_error,
             "result": "POST_COMPLETED" if 200 <= status < 300 else "POST_HTTP_ERROR",
-            "evidence_files": ["agent-card.raw.json", "request.raw.json", "response.raw.bin", "response.headers.json", "metadata.json"],
+            "evidence_files": ["agent-card.raw.json", "request.raw.json", "request.headers.json", "response.raw.bin", "response.headers.json", "metadata.json"],
         })
         write_json(out / "metadata.json", metadata)
         print(json.dumps(metadata, indent=2))
