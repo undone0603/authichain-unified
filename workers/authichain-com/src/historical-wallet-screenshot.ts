@@ -127,7 +127,7 @@ export async function inspectHistoricalWalletScreenshot(
   if (String(chainId).toLowerCase() !== HISTORICAL_BASE_CHAIN_ID) {
     throw new Error(`RPC chain mismatch: expected 8453, received ${String(chainId)}`);
   }
-  const transactions = [];
+  const transactions: Array<{ tx_hash: string; verdict: string; [key: string]: unknown }> = [];
   for (const txHash of hashes) {
     try {
       const receipt = await rpc(fetchImpl, rpcUrl, "eth_getTransactionReceipt", [txHash]);
@@ -137,6 +137,8 @@ export async function inspectHistoricalWalletScreenshot(
       }
       const block = await rpc(fetchImpl, rpcUrl, "eth_getBlockByNumber", [receipt.blockNumber, false]);
       const head = Number.parseInt(await rpc(fetchImpl, rpcUrl, "eth_blockNumber", []), 16);
+      const blockNumber = Number.parseInt(receipt.blockNumber, 16);
+      const confirmations = Number.isFinite(head) ? Math.max(0, head - blockNumber + 1) : 0;
       const tx = await rpc(fetchImpl, rpcUrl, "eth_getTransactionByHash", [txHash]);
       const logs = (receipt.logs ?? []).filter((log: any) =>
         String(log.address).toLowerCase() === HISTORICAL_USDC.toLowerCase()
@@ -156,17 +158,17 @@ export async function inspectHistoricalWalletScreenshot(
       const checks = {
         receipt_status_success: receipt.status === "0x1",
         block_hash_matches: Boolean(block?.hash) && block.hash === receipt.blockHash,
+        block_is_confirmed: confirmations >= 1,
         exactly_one_usdc_transfer_to_recipient: Boolean(transfer),
         payer_authorization_used: auths.length === 1,
         expected_payer_matches: expectedPayer ? payer === String(expectedPayer).toLowerCase() : null,
       };
       const payerMatches = checks.expected_payer_matches !== false;
       const proven = checks.receipt_status_success && checks.block_hash_matches &&
-        checks.exactly_one_usdc_transfer_to_recipient && checks.payer_authorization_used && payerMatches;
+        checks.block_is_confirmed && checks.exactly_one_usdc_transfer_to_recipient && checks.payer_authorization_used && payerMatches;
       const mismatch = receipt.status !== "0x1" || transfers.length !== 1 ||
         (expectedPayer !== undefined && payer !== String(expectedPayer).toLowerCase());
       const verdict = proven ? "ONCHAIN_VERIFIED" : mismatch ? "MISMATCH" : "UNVERIFIED";
-      const blockNumber = Number.parseInt(receipt.blockNumber, 16);
       const amountAtomic = transfer ? BigInt(transfer.data).toString() : null;
       transactions.push({
         tx_hash: txHash,
@@ -175,7 +177,7 @@ export async function inspectHistoricalWalletScreenshot(
         block_number: blockNumber,
         block_hash: receipt.blockHash ?? null,
         block_timestamp: block?.timestamp ? new Date(Number.parseInt(block.timestamp, 16) * 1000).toISOString() : null,
-        confirmations: Number.isFinite(head) ? Math.max(0, head - blockNumber + 1) : null,
+        confirmations,
         usdc_contract: HISTORICAL_USDC,
         recipient,
         payer,
