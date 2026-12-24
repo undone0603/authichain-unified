@@ -119,4 +119,5 @@ class SupabaseAuthorityRecordAdapter:
             "request_sha256": str(data.get("request_sha256", "")),
             "before_image_sha256": str(data.get("before_sha256", "")),
             "after_image_sha256": str(data.get("after_sha256", "")),
+            "record_version": int(data.get("record_version", 0)),
         }
