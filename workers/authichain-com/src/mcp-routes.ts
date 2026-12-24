@@ -1944,7 +1944,7 @@ async function handleRpc(
       content: [
         {
           type: "text",
-          text: "Unknown tool. Use discover_services and quote_service (free, read-only Agent Store discovery/quotes), negotiate (free, non-binding capability quote), verify_attestation, verify_record, get_pricing, dpp_readiness_check, scan_living_qr, query_provenance, or verify (legacy x402).",
+          text: "Unknown tool. Use verify_historical_wallet_screenshot, discover_services, quote_service, negotiate, verify_attestation, verify_record, get_pricing, dpp_readiness_check, scan_living_qr, query_provenance, or verify (legacy x402).",
         },
       ],
       isError: true,
