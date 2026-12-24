@@ -32,6 +32,7 @@ import { tryHandleAgentStore } from "./agent-store";
 import { tryHandleQronRestoreRedirect } from "./qron-restore";
 import { tryHandleX402Receipt } from "./x402-receipt";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
+import { tryHandleTrustScreen } from "./erc8004-trust-screen";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
 import { tryHandleMcp } from "./mcp-routes";
@@ -3222,6 +3223,8 @@ const dppHtml = (now: Date) => `<!DOCTYPE html>
  * failure here is more honest than a silent black hole.
  */
 interface Env {
+  /** "off" disables the free ERC-8004 trust screen and the receipt trust_screen block. */
+  ERC8004_TRUST_SCREEN?: string;
   APP_WORKER?: { fetch: (request: Request) => Promise<Response> };
   /** Next app worker (authichain-app): paid x402 verify is forwarded here. */
   VERIFY_APP?: { fetch: (request: Request) => Promise<Response> };
@@ -3762,6 +3765,11 @@ async function handleAuthichainCom(
     // otherwise proxies to APP_WORKER, whose route table does not own this path.
     const certificateRegistry = await tryHandleCertificateRegistry(request, env);
     if (certificateRegistry) return certificateRegistry;
+    // Free read-only ERC-8004 trust screen on Arc (GET /api/v1/trust-screen).
+    // Public JSON-RPC eth_call only: no keys, no wallet, no writes. Before
+    // APP_PREFIXES so /api/v1/* does not proxy to APP_WORKER.
+    const trustScreen = await tryHandleTrustScreen(request, env);
+    if (trustScreen) return trustScreen;
     // Base Read-Only Evidence API: GET-only, bearer-authenticated, no signing or writes.
     const baseReadApi = await handleBaseReadOnlyApi(request, env);
     if (baseReadApi) return baseReadApi;
