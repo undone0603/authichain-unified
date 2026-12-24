@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.authichain/authichain",
   "title": "AuthiChain",
-  "description": "Provenance lookup, signed-record and attestation checks, EU DPP readiness, x402 seal verification.",
-  "version": "1.4.1",
+  "description": "Provenance lookup, signed-record and attestation checks, historical Base wallet screenshot verification, EU DPP readiness, x402 seal verification.",
+  "version": "1.4.2",
   "websiteUrl": "https://authichain.com",
   "repository": {
     "url": "https://github.com/undone0603/authichain-unified",
