@@ -69,6 +69,13 @@ class LiveAuthorityGateTests(unittest.TestCase):
         self.assertFalse(result["execution_performed"])
         self.assertIn("intent_sha256", result)
 
+    def test_offer_mismatch_is_denied(self):
+        intent = self.message_intent()
+        intent["offer_id"] = "different-offer"
+        result = authorize_intent(self.policy, "send_message", intent, **self.callbacks())
+        self.assertEqual(result["verdict"], VERDICT_DENY)
+        self.assertTrue(any("offer_id" in e for e in result["errors"]))
+
     def test_non_allowlisted_counterparty_is_denied(self):
         intent = self.message_intent()
         intent["counterparty_ref"] = "buyer:unknown"
