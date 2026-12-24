@@ -168,6 +168,7 @@ def record_authorization_evaluation(
         "intent_sha256": intent_sha256,
         "live_authority_policy_sha256": policy_sha256,
         "authorization_id": authorization_id,
+        "idempotency_key": intent.get("idempotency_key"),
         "evidence_refs": intent.get("evidence_refs", []),
         "errors": evaluation.get("errors", []),
         "missing_controls": evaluation.get("missing_controls", []),
@@ -179,28 +180,65 @@ def record_authorization_evaluation(
 
     db = connect(db_path)
     try:
-        with db:
-            episode = db.execute(
-                "SELECT status,policy_sha256 FROM episodes WHERE episode_id=?",
+        db.execute("BEGIN IMMEDIATE")
+        episode = db.execute(
+            "SELECT status,policy_sha256 FROM episodes WHERE episode_id=?",
+            (episode_id,),
+        ).fetchone()
+        if episode is None:
+            raise ValueError(f"unknown episode_id: {episode_id}")
+        if episode["status"] != "active":
+            raise ValueError(f"episode is not active: {episode['status']}")
+        payload["episode_policy_sha256"] = episode["policy_sha256"]
+
+        idempotency_key = payload["idempotency_key"]
+        if isinstance(idempotency_key, str) and idempotency_key.strip():
+            previous_rows = db.execute(
+                """SELECT event_id,event_hash,payload_json
+                   FROM episode_events
+                   WHERE episode_id=? AND event_type='authorization_evaluated'
+                   ORDER BY seq""",
                 (episode_id,),
-            ).fetchone()
-            if episode is None:
-                raise ValueError(f"unknown episode_id: {episode_id}")
-            if episode["status"] != "active":
-                raise ValueError(f"episode is not active: {episode['status']}")
-            payload["episode_policy_sha256"] = episode["policy_sha256"]
-            event = append_event(
-                db, episode_id, "authorization_evaluated", stage, actor, payload
-            )
+            ).fetchall()
+            for previous_row in previous_rows:
+                previous_payload = json.loads(previous_row["payload_json"])
+                if previous_payload.get("idempotency_key") == idempotency_key:
+                    if previous_payload.get("intent_sha256") == intent_sha256:
+                        db.commit()
+                        return {
+                            "episode_id": episode_id,
+                            "event_id": previous_row["event_id"],
+                            "event_hash": previous_row["event_hash"],
+                            "action": action,
+                            "verdict": previous_payload.get("verdict"),
+                            "execution_performed": False,
+                            "adapter_invoked": False,
+                            "idempotent_replay": True,
+                        }
+                    payload["verdict"] = live_authority_gate.VERDICT_DENY
+                    payload["permit_candidate"] = False
+                    payload["errors"] = list(payload["errors"]) + [
+                        "idempotency_key was already used for a different intent"
+                    ]
+                    break
+
+        event = append_event(
+            db, episode_id, "authorization_evaluated", stage, actor, payload
+        )
+        db.commit()
         return {
             "episode_id": episode_id,
             "event_id": event["event_id"],
             "event_hash": event["event_hash"],
             "action": action,
-            "verdict": verdict,
+            "verdict": payload["verdict"],
             "execution_performed": False,
             "adapter_invoked": False,
+            "idempotent_replay": False,
         }
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
