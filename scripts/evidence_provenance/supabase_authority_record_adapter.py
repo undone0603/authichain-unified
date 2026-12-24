@@ -36,6 +36,16 @@ def build_rpc_arguments(request: ProductionRecordWriteRequest) -> dict[str, Any]
     """Validate and prepare exact RPC arguments without contacting production."""
     if request.get("record_type") != ALLOWED_RECORD_TYPE:
         raise ValueError("record_type is not allowlisted")
+    for field in (
+        "episode_id", "authorization_event_ref", "record_ref", "validated_event_ref",
+        "rollback_plan_ref", "rollback_test_ref", "idempotency_key",
+    ):
+        value = request.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field} is required")
+    policy_sha = request.get("policy_sha256")
+    if not isinstance(policy_sha, str) or len(policy_sha) != 64 or any(c not in "0123456789abcdef" for c in policy_sha):
+        raise ValueError("policy_sha256 must be lowercase SHA-256")
     change_set = request.get("change_set")
     if not isinstance(change_set, dict):
         raise ValueError("change_set must be a JSON object")
@@ -46,8 +56,11 @@ def build_rpc_arguments(request: ProductionRecordWriteRequest) -> dict[str, Any]
     preimage = request.get("preimage_sha256")
     if not isinstance(preimage, str) or len(preimage) != 64 or any(c not in "0123456789abcdef" for c in preimage):
         raise ValueError("preimage_sha256 must be lowercase SHA-256")
-    if not isinstance(request.get("evidence_refs"), list) or not request["evidence_refs"]:
-        raise ValueError("evidence_refs are required")
+    evidence_refs = request.get("evidence_refs")
+    if not isinstance(evidence_refs, list) or not evidence_refs or not all(
+        isinstance(item, str) and item.strip() for item in evidence_refs
+    ):
+        raise ValueError("evidence_refs must contain non-empty strings")
     return {
         "p_episode_id": request["episode_id"],
         "p_authorization_event_ref": request["authorization_event_ref"],
