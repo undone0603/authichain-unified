@@ -182,7 +182,7 @@ const sampleAnchor = (overrides={}) => ({
 test("independent trust store is a distinct KV binding, not either access token",async()=>{
  assert.notEqual("AUTHICHAIN_TRUST_STORE","AGENTZ_MCP_TOKEN");
  assert.notEqual("AUTHICHAIN_TRUST_STORE","AGENTZ_DISPATCH_TOKEN");
- assert.equal((await resolveTrustedIssuerKey(env,{issuer:"https://issuer.example",keyId:"issuer-key-01"})).reason,"trust_store_not_configured");
+ assert.equal((await resolveTrustedIssuerKey({},{issuer:"https://issuer.example",keyId:"issuer-key-01"})).reason,"trust_store_not_configured");
 });
 
 test("trust resolver accepts only an active matching public issuer key",async()=>{
