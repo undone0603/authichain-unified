@@ -30,6 +30,16 @@ Keep the trust model consistent across MCP, A2A, HTTP APIs, and vertical applica
 - **Optional settlement adapters:** x402 / Stripe / other payment integrations are downstream and replaceable. They consume an already authorized intent and reference independently verifiable execution evidence; they do not define AuthiChain's core product or substitute for execution/fulfillment verification.
 - **Operator control:** clear HOLD / PASS / FAIL / UNKNOWN states, reviewable portable evidence bundles, and explicit approval gates for irreversible or externally consequential actions.
 
+## 2.2 Initial provider-neutral schema artifacts
+
+The first schema milestone is now represented by experimental v0.1.0 artifacts on this branch:
+
+- `schemas/portable-intent/0.1.0/schema.json` — signed, versioned authorization object.
+- `schemas/execution-evidence/0.1.0/schema.json` — ordered event envelope bound to the exact intent digest.
+- `docs/specs/PORTABLE-INTENT-AND-EXECUTION-EVIDENCE-0.1.0.md` — canonicalization, signing, digest chaining, cross-field verification, privacy, outcome semantics, and conformance requirements.
+
+These are schema and specification artifacts only. They do not implement signature verification, nonce consumption, policy enforcement, adapters, storage, or a production verifier. The schemas use JSON Schema Draft 2020-12; semantic and cryptographic validation remains mandatory outside JSON Schema. Version 0.1.0 is experimental and rejects unknown fields; compatibility, extension rules, and independent multi-implementation conformance remain open gates.
+
 ## 2.1 Strategic differentiation and product boundary
 
 **AuthiChain's category:** portable authorization plus independent execution assurance for autonomous software.
