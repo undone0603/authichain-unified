@@ -67,3 +67,22 @@ Each record must be version 1 and include the exact issuer and key ID, algorithm
 - The dedicated trust-store namespace exists and currently contains zero issuer-key records.
 - The branch config binds the namespace to `AUTHICHAIN_TRUST_STORE`.
 - No Worker deployment or secret modification has occurred.
+
+## Acceptance-run evidence capture
+
+The gateway now preserves the exact outbound JSON-RPC request string and exact upstream response body (JSON or SSE) in a dedicated Cloudflare KV namespace bound as `AUTHICHAIN_NEGOTIATION_EVIDENCE`. It does not put these artifacts in the issuer trust store or in the D1 task database.
+
+Each record includes:
+- UTC request-start and response-received timestamps.
+- Exact raw JSON-RPC request and response strings.
+- Request and response IDs, plus upstream HTTP status.
+- SHA-256 digests computed over the exact UTF-8 request and response strings.
+- A deterministic trust-configuration snapshot version (`sha256:<digest>`) and record count.
+- Separate negotiation and cryptographic-verification statuses.
+- The evidence object key and a SHA-256 digest of the stored record returned by the tool.
+
+The Worker verifies persistence by reading the just-written artifact back and comparing the serialized bytes. If the evidence binding is unavailable or readback differs, the tool returns `evidence_persistence_failed`; it does not report acceptance success.
+
+**Trust status is deliberately HOLD.** The trust namespace is empty today. The recorded snapshot version fingerprints its contents; it does not authenticate the namespace administrator or an issuer key. Even if a syntactically valid public JWK is later added, the resolver currently reports it as untrusted until its provenance is cryptographically authenticated through a separately established trust root. No cryptographic intent/evidence signature verification is claimed by this quote-only acceptance run.
+
+The evidence KV archive uses unique object keys and is separate from access credentials, but KV is not an immutable/WORM ledger. The SHA-256 digests detect accidental or later payload changes when compared with a separately retained copy; they are not a producer signature or proof against an administrator who can rewrite both the object and its digest.
