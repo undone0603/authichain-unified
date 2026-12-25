@@ -34,6 +34,7 @@ import {
   type StripeWebhookDeliveryStatus,
 } from "../../src/lib/stripe-webhook-log";
 import {
+  DPP_INTRO_PRICE_ID,
   DPP_OFFER_KEY,
   planByAmountCents,
   planById,
@@ -339,10 +340,9 @@ function isDppRecoverySession(session: Stripe.Checkout.Session): boolean {
   const meta = session.metadata || {};
   const offer = String(meta.offer || meta.offer_key || "");
   if (meta.plan === "dpp_readiness" || offer === DPP_OFFER_KEY) return true;
-  const dpp = planById("dpp_readiness");
   const linePriceId = checkoutLinePriceId(session);
-  // Amount alone is not used: another one-time plan is also $299.
-  return Boolean(dpp?.stripe_price_id && linePriceId === dpp.stripe_price_id);
+  // Resolve only exact Stripe Price IDs; never infer DPP from amount alone.
+  return planByStripePriceId(linePriceId)?.id === "dpp_readiness";
 }
 
 export function buildCheckoutRecoveryEmail(
@@ -358,7 +358,8 @@ export function buildCheckoutRecoveryEmail(
   if (isDppRecoverySession(session)) {
     const dpp = planById("dpp_readiness");
     const productName = dpp?.name ?? "EU DPP Workspace";
-    const price = dpp?.price ?? 299;
+    const linePriceId = checkoutLinePriceId(session);
+    const price = linePriceId === DPP_INTRO_PRICE_ID ? 2.99 : dpp?.price ?? 299;
     return {
       template: "dpp_readiness",
       subject: `You left something behind — complete your AuthiChain ${productName} checkout`,
@@ -374,20 +375,54 @@ export function buildCheckoutRecoveryEmail(
   };
 }
 
+async function resolveStarterGrowthBuyerEmail(
+  session: Stripe.Checkout.Session
+): Promise<string | null> {
+  const checkoutEmail = checkoutSessionEmail(session);
+  if (checkoutEmail) return checkoutEmail.toLowerCase();
+
+  // Some authenticated Checkout Sessions carry the profile ID in metadata
+  // but no email fields. Resolve the profile's stored email before labelling
+  // founder/non-founder; an unknown email must never default to founder=false.
+  const profileId = session.metadata?.user_id?.trim();
+  if (!profileId) return null;
+
+  const supabase = await getWebhookSupabase();
+  if (!supabase) {
+    throw new Error(
+      "Growth event store unavailable while resolving buyer identity"
+    );
+  }
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("email")
+    .eq("id", profileId)
+    .maybeSingle();
+  if (error) {
+    throw new Error("Growth buyer profile lookup failed: " + error.message);
+  }
+
+  const email = typeof data?.email === "string" ? data.email.trim() : "";
+  return email.includes("@") ? email.toLowerCase() : null;
+}
+
 async function recordStarterGrowthEvent(
   event: "checkout_abandoned" | "purchase_starter_succeeded",
-  session: Stripe.Checkout.Session
+  session: Stripe.Checkout.Session,
+  emailOverride?: string | null
 ): Promise<void> {
   try {
     const supabase = await getWebhookSupabase();
-    if (!supabase) return;
+    if (!supabase) {
+      throw new Error("Growth event store unavailable");
+    }
 
     const { buildGrowthEvent, hashEmail } =
       await import("../../src/lib/growth/emit");
     const payload = await buildGrowthEvent({
       event,
       sku: "starter",
-      email: checkoutSessionEmail(session),
+      email: emailOverride ?? checkoutSessionEmail(session),
     });
     const { error } = await supabase.rpc("growth_record_event_idempotent", {
       p_event: payload.event,
@@ -399,16 +434,11 @@ async function recordStarterGrowthEvent(
       p_idempotency_key: await hashEmail(session.id),
     });
     if (error) {
-      console.warn(
-        `[stripe-webhook] growth event ${event} not recorded:`,
-        error.message
-      );
+      throw new Error(`Growth event ${event} write failed: ${error.message}`);
     }
   } catch (err) {
-    console.warn(
-      `[stripe-webhook] growth event ${event} skipped:`,
-      err instanceof Error ? err.message : String(err)
-    );
+    const failure = err instanceof Error ? err : new Error(String(err));
+    throw markRetryableFulfillment(failure);
   }
 }
 
@@ -1040,11 +1070,16 @@ export async function handleStripeWebhook(
           typeof sub.customer === "string" ? sub.customer : sub.customer?.id;
         const userId = await resolveUserId(stripe, customerId, sub.metadata);
 
-        await db.setSubscriptionStatusByStripeId(
+        const statusUpdated = await db.setSubscriptionStatusByStripeId(
           sub.id,
           "cancelled",
           new Date()
         );
+        if (!statusUpdated) {
+          throw markRetryableFulfillment(
+            new Error("Subscription cancellation matched no local row")
+          );
+        }
 
         await auditSafe(
           "billing_subscription_cancelled",
@@ -1101,6 +1136,18 @@ export async function handleStripeWebhook(
           ? catalogue.id
           : detectPlan(priceId, amountCents, null, invBillingCycle);
 
+        if (subscriptionId) {
+          const statusUpdated = await db.setSubscriptionStatusByStripeId(
+            subscriptionId,
+            "active"
+          );
+          if (!statusUpdated) {
+            throw markRetryableFulfillment(
+              new Error("Paid invoice subscription update matched no local row")
+            );
+          }
+        }
+
         await Promise.all([
           amountUsd > 0
             ? db.recordRevenue({
@@ -1117,9 +1164,6 @@ export async function handleStripeWebhook(
                   plan,
                 },
               })
-            : Promise.resolve(),
-          subscriptionId
-            ? db.setSubscriptionStatusByStripeId(subscriptionId, "active")
             : Promise.resolve(),
           db.logAutomationAudit(
             "billing_invoice_paid",
@@ -1190,18 +1234,26 @@ export async function handleStripeWebhook(
           const localSub =
             await db.getSubscriptionByStripeSubscriptionId(subscriptionId);
           userId = localSub?.userId ?? undefined;
-          await Promise.all([
-            db.setSubscriptionStatusByStripeId(subscriptionId, "past_due"),
-            userId
-              ? db.createSystemNotification(
-                  userId,
-                  "Payment Failed",
-                  "A payment for your AuthiChain subscription failed. Please update your billing details to avoid service interruption.",
-                  "alert",
-                  "/subscriptions"
-                )
-              : Promise.resolve(),
-          ]);
+          const statusUpdated = await db.setSubscriptionStatusByStripeId(
+            subscriptionId,
+            "past_due"
+          );
+          if (!statusUpdated) {
+            throw markRetryableFulfillment(
+              new Error(
+                "Failed-invoice subscription update matched no local row"
+              )
+            );
+          }
+          if (userId) {
+            await db.createSystemNotification(
+              userId,
+              "Payment Failed",
+              "A payment for your AuthiChain subscription failed. Please update your billing details to avoid service interruption.",
+              "alert",
+              "/subscriptions"
+            );
+          }
         }
 
         await auditSafe(
@@ -1283,9 +1335,28 @@ export async function handleStripeWebhook(
             session.amount_total !== null &&
             session.amount_total > 0
           ) {
+            const buyerEmail = await resolveStarterGrowthBuyerEmail(session);
+            if (!buyerEmail) {
+              const hold = await logDelivery("reconciliation_required", {
+                httpStatus: 200,
+                error: "paid_starter_growth_identity_missing",
+              });
+              if (!hold.ok || hold.detail === "base_columns_only") {
+                throw markRetryableFulfillment(
+                  new Error("Could not persist Starter growth identity hold")
+                );
+              }
+              return {
+                received: true,
+                type: event.type,
+                handled: false,
+                reconciliationRequired: true,
+              };
+            }
             await recordStarterGrowthEvent(
               "purchase_starter_succeeded",
-              session
+              session,
+              buyerEmail
             );
           }
         } catch (dppErr) {

@@ -634,9 +634,70 @@ describe("syncContactToHubSpot", () => {
   });
 });
 
-import { NO_OUTBOUND_SOURCE } from "./lead-routes";
+import { BATTERY_GAP_OPTIN_SOURCE, NO_OUTBOUND_SOURCE } from "./lead-routes";
 describe("is-this-real lead source", () => {
   it("is the source the /is-this-real page sends", () => {
     expect(NO_OUTBOUND_SOURCE).toBe("is-this-real");
+  });
+});
+
+describe("Battery Passport gap-map opt-in isolation", () => {
+  it("rejects a battery gap capture without explicit versioned consent", async () => {
+    const res = await post("/api/leads/capture", {
+      email: "buyer@batteryco.example",
+      source: BATTERY_GAP_OPTIN_SOURCE,
+      product_interest: "battery_passport_gap_followup_v2",
+      message: "battery-passport-gap:v1:{}",
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Explicit one-email consent required" });
+    expect(inserts.some(i => i.table === "lead_captures")).toBe(false);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  it("rejects consent-version mismatch between checkbox and summary", async () => {
+    const res = await post("/api/leads/capture", {
+      email: "buyer@batteryco.example",
+      consent: "yes",
+      consent_version: "BP-GAP-FOLLOWUP-v2",
+      source: BATTERY_GAP_OPTIN_SOURCE,
+      product_interest: "battery_passport_gap_followup_v2",
+      message: "battery-passport-gap:v1:{\"category\":\"lmt\",\"statusCounts\":{},\"gapIds\":[],\"consentVersion\":\"BP-GAP-FOLLOWUP-v1\"}",
+    });
+    expect(res.status).toBe(400);
+    expect(inserts.some(i => i.table === "lead_captures")).toBe(false);
+  });
+
+  it("does not claim success if the consent summary column is unavailable", async () => {
+    db.formColumnsMissing = true;
+    const res = await post("/api/leads/capture", {
+      email: "buyer@batteryco.example",
+      consent: "yes",
+      consent_version: "BP-GAP-FOLLOWUP-v2",
+      source: BATTERY_GAP_OPTIN_SOURCE,
+      product_interest: "battery_passport_gap_followup_v2",
+      message: "battery-passport-gap:v1:{\"category\":\"lmt\",\"statusCounts\":{\"user_provided\":0,\"needs_operator\":1,\"not_public\":0,\"not_art77\":0},\"gapIds\":[\"manufacturer_name\"],\"consentVersion\":\"BP-GAP-FOLLOWUP-v2\"}",
+    });
+    expect(res.status).toBe(500);
+    expect(inserts.some(i => i.table === "lead_captures")).toBe(false);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  it("stores the one-email consent without Apollo, CRM, Make or n8n automation", async () => {
+    const res = await post("/api/leads/capture", {
+      email: "buyer@batteryco.example",
+      consent: "yes",
+      consent_version: "BP-GAP-FOLLOWUP-v2",
+      source: BATTERY_GAP_OPTIN_SOURCE,
+      product_interest: "battery_passport_gap_followup_v2",
+      message: "battery-passport-gap:v1:{\"category\":\"lmt\",\"statusCounts\":{\"user_provided\":0,\"needs_operator\":1,\"not_public\":0,\"not_art77\":0},\"gapIds\":[\"manufacturer_name\"],\"consentVersion\":\"BP-GAP-FOLLOWUP-v2\"}",
+    });
+    expect(res.status).toBe(200);
+    const row = inserts.find(i => i.table === "lead_captures")!.row as Record<string, unknown>;
+    expect(row.source).toBe(BATTERY_GAP_OPTIN_SOURCE);
+    expect(row.product_interest).toBe("battery_passport_gap_followup_v2");
+    expect(row.message).toContain("BP-GAP-FOLLOWUP-v2");
+    expect(fetchCalls).toHaveLength(0);
+    expect(upserts).toHaveLength(0);
   });
 });

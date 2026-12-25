@@ -124,14 +124,18 @@ describe("deliverDppCheckoutStarted", () => {
 describe("deliverCheckoutGateEvent", () => {
   it("hands a declared event to the growth recorder", async () => {
     const ctx = waiter();
+    const env = {
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SERVICE_ROLE_KEY: "sb_secret_test_only",
+    };
     deliverCheckoutGateEvent(
-      { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "anon" },
+      env,
       ctx,
       { event: "checkout_dpp_view", sku: "dpp_readiness" }
     );
     await ctx.flush();
     expect(recordGrowthEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ SUPABASE_URL: "https://example.supabase.co" }),
+      expect.objectContaining(env),
       { event: "checkout_dpp_view", sku: "dpp_readiness", email: undefined }
     );
   });

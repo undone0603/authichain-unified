@@ -2,9 +2,9 @@
  * Deliver checkout-gate events on the landing worker.
  *
  * The gate only reports. This file is the sink: declared growth events go
- * through growth_record_event, and a paid-path DPP session records
- * dpp_loop:checkout_started on the existing /api/funnel route. Neither write
- * is awaited on the request that creates the Stripe session.
+ * through the server-only growth_record_event writer, and a paid-path DPP
+ * session records dpp_loop:checkout_started on the existing /api/funnel route.
+ * Neither write is awaited on the request that creates the Stripe session.
  */
 import type { CheckoutGateEvent } from "../../../src/lib/checkout-gate";
 import { FUNNEL_SOURCES } from "../../../src/lib/funnel-record";
@@ -12,7 +12,6 @@ import { recordGrowthEvent } from "../../../worker-app/growth-record";
 
 export type CheckoutGrowthEnv = {
   SUPABASE_URL?: string;
-  SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   APP_WORKER?: { fetch: (request: Request) => Promise<Response> };
 };

@@ -68,7 +68,7 @@ jobs:
 
       - name: Setup pnpm
         timeout-minutes: 15
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -125,21 +125,18 @@ jobs:
         run: |
           export DRY_RUN=${{ steps.mode.outputs.dry_run }}
           PHASE="${{ steps.mode.outputs.phase }}"
-          # Live runs enable dunning unless DUNNING_ENABLED is explicitly "false".
-          # Dry-runs always leave the job gated off inside runDunningEscalation.
-          if [ "$DRY_RUN" = "false" ] && [ "${{ vars.DUNNING_ENABLED }}" != "false" ]; then
+          # Dunning can email existing customers. Require an explicit opt-in
+          # even after the top-level revenue-cycle live gate is satisfied.
+          if [ "$DRY_RUN" = "false" ] && [ "${{ vars.DUNNING_ENABLED }}" = "true" ]; then
             export DUNNING_ENABLED=true
           else
             export DUNNING_ENABLED=false
           fi
           echo "DUNNING_ENABLED=$DUNNING_ENABLED"
 
-          # Standalone closer-proposals live runs execute GENERATE_PROPOSAL
-          # unless vars.CLOSER_EXECUTE=false. phase=all stays enqueue-only.
-          # retry-closer always executes when live (that is the phase purpose).
-          if [ "$DRY_RUN" = "false" ] && { [ "$PHASE" = "closer-proposals" ] || [ "$PHASE" = "retry-closer" ]; } && [ "${{ vars.CLOSER_EXECUTE }}" != "false" ]; then
-            export CLOSER_EXECUTE=true
-          elif [ "${{ vars.CLOSER_EXECUTE }}" = "true" ]; then
+          # Proposal dispatch is its own opt-in; a live workflow dispatch or
+          # phase selection alone must never authorize proposal emails.
+          if [ "$DRY_RUN" = "false" ] && [ "${{ vars.CLOSER_EXECUTE }}" = "true" ]; then
             export CLOSER_EXECUTE=true
           else
             export CLOSER_EXECUTE=false

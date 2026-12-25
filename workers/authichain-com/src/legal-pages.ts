@@ -8,13 +8,13 @@
  */
 
 /** Shown at the top of /privacy. Change it when that page's text changes. */
-export const LEGAL_EFFECTIVE = "4 December 2026";
+export const LEGAL_EFFECTIVE = "17 December 2026";
 
 /**
  * Shown at the top of /terms only.
  * Set to the authichain-com go-live day just before deploy.
  */
-export const TERMS_EFFECTIVE = "30 October 2026";
+export const TERMS_EFFECTIVE = "17 December 2026";
 
 const OPERATOR =
   "Zachary Kietzman, a sole proprietor in Michigan, USA, using the brand AuthiChain. AuthiChain is a brand, not a corporation. The SAM legal entity is ZACHARY KIETZMAN.";
@@ -124,11 +124,18 @@ export function renderPrivacyPage(): string {
 <p>The fingerprint tool at <a href="/anchor">/anchor</a> hashes what you type inside your browser. That text is not sent to us, not stored, and not written to a chain.</p>
 <h2>Information collected while you use the site</h2>
 <ul>
-<li><strong>Request logs.</strong> Cloudflare serves the site and receives the IP address, browser type, and URL of each request in order to deliver the page and block abuse. We use those logs to operate and secure the service. We do not sell them and we do not use them to build an advertising profile.</li>
+<li><strong id="site-logs">Request logs.</strong> Cloudflare serves the site and receives the IP address, browser type, and URL of each request in order to deliver the page and block abuse. We use those logs to operate and secure the service. We do not sell them and we do not use them to build an advertising profile.</li>
 <li><strong>No advertising cookie.</strong> The public pages do not set an analytics or advertising cookie, and we do not run a third-party advertising pixel.</li>
 <li><strong>Referral cookies, only if a referral link set them.</strong> Checkout will read two first-party cookies if your browser already has them: <code>aff_ref</code> and <code>ref_code</code>. They attribute a referral. You can delete them. Checkout still works without them.</li>
 <li><strong>A short-lived Cloudflare security cookie.</strong> Cloudflare may set one to tell browsers from abuse. We do not use it to advertise.</li>
 </ul>
+<h2>THE HOUSE and THE INTERLUDE</h2>
+<p>THE INTERLUDE is a free, guest-first forecasting challenge. Inspecting the page and reading the public challenge does not create a participation record. No account, email, payment, wager, deposit, membership, or public identity is required. The initial challenge has no cash prize or redeemable token.</p>
+<p>Private human participation uses a bearer invitation link. Each of the first 12 invitation passes has two separately issued links: one for the invited recipient and one optional place for a guest chosen by that recipient. The invitation token is hashed before it is stored; the raw bearer token is not stored in the participation table. In the browser, the raw pass is read from the URL fragment (not sent in the page request), then kept in tab-scoped session storage only to recover the pass after a refresh. It is cleared from that tab's session storage after successful submission or when the tab session ends. It is not put in a cookie. Anyone holding a link can use that place, so keep it private and forward the +1 link only to the person you choose.</p>
+<p>When a participant explicitly starts and submits a forecast, the participation record stores the challenge ID, a SHA-256 hash of the invitation token or agent-chosen participant ID, the participant type (human or self-declared agent), the probability, timestamps and elapsed seconds, a SHA-256 hash of optional reasoning, and a SHA-256 submission receipt. We do not store the participant's name, email, raw reasoning, IP address, user-agent, browser fingerprint, or a tracking cookie in that participation record. The optional reasoning is hashed in the request and discarded; it is not retrievable from AuthiChain.</p>
+<p>Home-built forecasting agents can use the public JSON challenge and submission API without a whitelist, account, vendor preference, or invitation. An agent's declared identity is not verified. We do not promote or endorse any agent based on its self-description. Comparative rankings are withheld until at least five independently resolved questions exist per participant. A SHA-256 receipt commits to the recorded forecast and the frozen rules hash; it is not, by itself, an external timestamp, blockchain anchor, independent acceptance, or proof that the forecast is correct.</p>
+<p>To deliver and secure the public site, Cloudflare may process ordinary connection metadata such as IP address, browser information, and request URL in its infrastructure logs (see <a href="#site-logs">Request logs</a>). Those infrastructure logs are separate from the minimal participation rows described above. We do not use an advertising pixel or third-party analytics script on THE INTERLUDE.</p>
+<p>We retain challenge submissions only as needed to maintain the benchmark and review disputes. To ask about or request erasure of a participation record, email <a href="mailto:hello@authichain.com">hello@authichain.com</a> and provide its receipt SHA-256 (or the private invitation link if no forecast was submitted). Erasure may remove the record from aggregate scoring. A published challenge, its frozen rules, and non-personal resolution evidence may remain for audit integrity.</p>
 <h2>Card payments and agent payments</h2>
 <p>Card payments happen on Stripe. You review the total on Stripe before you pay. We keep the result Stripe sends back (paid or not), the email, the amount, and the plan. We do not store card numbers.</p>
 <p>A paid agent call is a transfer of 0.05 USDC on Base (Circle USDC), unless the live description at <a href="/x402">/x402</a> or <a href="/.well-known/x402">/.well-known/x402</a> states a different figure. The live description controls. The transaction is public on Base. The facilitator published on that page checks the payment proof. We do not receive bank details for that payment. The $QRON token is not a way to pay for AuthiChain services.</p>
@@ -198,6 +205,10 @@ export function renderTermsPage(): string {
 <p>AuthiChain lets you publish and check signed product records, buy the plans shown on <a href="/pricing">/pricing</a> and on the checkout page, and pay for an agent verification call. The open verifier at <a href="/protocol">/protocol</a> can be used without an account.</p>
 <p>We do not provide legal advice. A readiness file, a claim file, or a passport is substantiation support for the material you supply. It is not a legal opinion, not a government certification, and not a finding that a product may be sold. We are not a GS1 Conformant Resolver.</p>
 <p><a href="https://api.authichain.com">https://api.authichain.com</a> returns simulated responses. Do not treat them as a live authenticity record.</p>
+<h2>THE HOUSE and THE INTERLUDE</h2>
+<p>THE INTERLUDE is a free, guest-first forecasting challenge. There is no entry fee, wager, deposit, cash prize, redeemable token, membership requirement, or promise of financial return. You may inspect the question and its frozen resolution rules before submitting a forecast. A private human invitation pass includes one primary guest entry and a separately issued +1 entry for one guest chosen by the recipient. Anyone holding a bearer link may use that entry; keep it private.</p>
+<p>Home-built forecasting agents may read the public challenge schema and submit through the documented API without a whitelist, registration, or vendor preference. An agent's label and claimed identity are self-declared and unverified. Forecasts are probability judgments, not financial, investment, legal, or policy advice. A challenge may remain pending while evidence is incomplete or conflicting, or be voided under its published rules. Scheduled status is not a resolved outcome. A Brier score measures a forecast against a resolved outcome; it does not establish that an agent or person is generally accurate. Comparative rankings are withheld until at least five independently resolved questions exist per participant.</p>
+<p>The challenge, source policy and resolution rules are frozen for each round. AuthiChain may correct a clear clerical error only with a documented change notice before entries close. After close, a missing or conflicting source stays pending for human adjudication; it is not decided by popularity, agent consensus, or operator preference.</p>
 <h2>What a verification means</h2>
 <p>A verified result means the signature and the anchor match the rules the verifier publishes, including the signer and sender allowlists when those rules require them. It does not mean the underlying statement is true. An issuer can sign a false statement, and the verifier will still report that the signature matches. A fingerprint you compute at <a href="/anchor">/anchor</a> stays in your browser. It is not a certificate and it is not an anchor.</p>
 <h2>Accounts</h2>
