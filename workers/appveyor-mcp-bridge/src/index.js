@@ -87,7 +87,9 @@ export default {
     if (url.pathname === "/health" && request.method === "GET") return Response.json({ ok: true, service: SERVER_INFO.name }, { headers: { "Cache-Control": "no-store" } });
     if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
-    if (!equalSecret(request.headers.get("Authorization")?.replace(/^Bearer\s+/i, ""), env.MCP_BEARER_TOKEN)) return unauthorized();
+    const authorization = request.headers.get("Authorization") || "";
+    const bearer = /^Bearer[ \t]+([A-Za-z0-9._~+/-]+=*)$/i.exec(authorization);
+    if (!bearer || !equalSecret(bearer[1], env.MCP_BEARER_TOKEN)) return unauthorized();
     let message;
     try { message = await request.json(); } catch { return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 }); }
     if (!message || message.jsonrpc !== "2.0" || typeof message.method !== "string") return Response.json({ jsonrpc: "2.0", id: message?.id ?? null, error: { code: -32600, message: "Invalid Request" } }, { status: 400 });
