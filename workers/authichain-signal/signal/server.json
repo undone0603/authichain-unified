@@ -27,7 +27,19 @@
         "price": "0.01 USDC (10000 atomic) per call",
         "note": "Exact amount is quoted in the live HTTP 402 response; no subscription."
       },
-      "output": "JSON paper-tape snapshot (protocol, mode, sku, txHash, amount, verifiedLedgerHead, signal with tape, rejections, LP, bytecode badge, and chainHead). Paper signal only; not financial advice; no order is placed."
+      "output": "JSON paper-tape snapshot (protocol, mode, sku, txHash, amount, verifiedLedgerHead, signal with tape, rejections, LP, bytecode badge, and chainHead). Paper signal only; not financial advice; no order is placed.",
+      "auth_method": "x402",
+      "cost_hint": "$0.01-$0.10 USDC per call on Base (live amount quoted in HTTP 402)",
+      "source_code_url": "https://github.com/undone0603/authichain-unified",
+      "tags": [
+        "x402",
+        "base",
+        "launchpad",
+        "signal",
+        "mcp"
+      ],
+      "license": "UNLICENSED",
+      "x402_supported": true
     }
   }
 }
