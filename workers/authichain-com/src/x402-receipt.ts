@@ -75,6 +75,7 @@ import {
 } from "../../../src/lib/paid-seal-verify";
 import { stableStringify } from "../../../src/lib/x402-tiers";
 import { EVM_ADDRESS_RE, isPersonalSignBy, keccak256Text } from "./eip191";
+import type { PqSignatureEntry } from "./pq/pq-temper";
 
 export const RECEIPT_PATH = "/api/x402/receipt";
 export const RECEIPT_PRICE_USD = 0.01;
@@ -169,6 +170,13 @@ export type ReceiptOptions = {
   settle?: typeof settlePayment;
   /** Test seam: fetch used for the CDP facilitator call (no live calls in tests). */
   cdpFetch?: typeof fetch;
+  /**
+   * EXPERIMENTAL post-quantum co-signer (src/pq/, Temper). Given the final
+   * compact JWS it returns additive pq_signatures, or null to omit them. The
+   * Ed25519 JWS stays authoritative and is never changed; a throw or null
+   * leaves the receipt exactly as it is without PQ. Unset = no PQ field.
+   */
+  pqCoSign?: (jws: string) => Promise<PqSignatureEntry[] | null>;
 };
 
 const JSON_HEADERS = {
@@ -1747,6 +1755,24 @@ function hydrateSettleEnv(env: ReceiptEnv | undefined): void {
   }
 }
 
+/**
+ * EXPERIMENTAL: additive post-quantum co-signatures over the final JWS.
+ * Runs after settlement and after the Ed25519 signature, so it can never
+ * change the price, the verdict, or the authoritative JWS. Fail-quiet.
+ */
+export async function receiptPqSignatures(
+  jws: string,
+  opts: ReceiptOptions
+): Promise<PqSignatureEntry[] | null> {
+  if (!opts.pqCoSign) return null;
+  try {
+    const entries = await opts.pqCoSign(jws);
+    return Array.isArray(entries) && entries.length > 0 ? entries : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function tryHandleX402Receipt(
   request: Request,
   env: ReceiptEnv = {},
@@ -1955,6 +1981,7 @@ export async function tryHandleX402Receipt(
   });
 
   const jws = await signer.signer.sign(payload);
+  const pqSignatures = await receiptPqSignatures(jws, opts);
   return json(
     200,
     {
@@ -1965,6 +1992,7 @@ export async function tryHandleX402Receipt(
         kid: signer.signer.kid,
         jwks_url: signer.signer.jwksUrl,
         jws,
+        ...(pqSignatures ? { pq_signatures: pqSignatures } : {}),
         payload,
       },
       settlement: {

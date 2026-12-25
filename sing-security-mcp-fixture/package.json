@@ -1,0 +1,14 @@
+{
+  "name": "authichain-synthetic-mcp-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Synthetic MCP server fixture and deterministic evidence capture for independent review. No dependencies, no network.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": { "node": "22.x" },
+  "scripts": {
+    "preflight": "node preflight.mjs",
+    "capture": "node capture.mjs --out evidence/manifest.json",
+    "test": "node --test test/determinism.test.mjs"
+  }
+}

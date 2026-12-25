@@ -58,7 +58,7 @@ export function apisJsonDocument(): Json {
         aid: "authichain-com:agent-verify",
         name: "AuthiChain Agent Verify API",
         description:
-          "POST /api/v1/agent-verify with a seal UUID. Read-only registry check paid per call with x402: ping $0.01, verify $0.05 (default), evidence $0.10, USDC on Base (eip155:8453). Unpaid calls answer HTTP 402 with the price. 3 free verify calls per client IP per UTC day. Idempotency-Key, dry_run=true, RFC 9457 errors and RateLimit headers.",
+          'POST /api/v1/agent-verify with a seal UUID, or with {"url":"https://..."} or {"sha256":"<64 hex>"} (verify tier) for a signed Drift Witness observation receipt (firstSeenAt, observationCount, changedSinceLastObservation; free receipt lookup at /api/v1/agent-verify/receipt/{id}). Paid per call with x402: ping $0.01, verify $0.05 (default), evidence $0.10, USDC on Base (eip155:8453). Unpaid calls answer HTTP 402 with the price. 3 free verify calls per client IP per UTC day. Idempotency-Key, dry_run=true, RFC 9457 errors and RateLimit headers.',
         humanURL: `${ORIGIN}/x402`,
         baseURL: `${ORIGIN}/api/v1/agent-verify`,
         tags: ["Verification", "x402", "Provenance"],

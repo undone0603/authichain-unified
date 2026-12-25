@@ -24,6 +24,9 @@ def _pem(key: Ed25519PrivateKey) -> bytes:
 @pytest.fixture
 def assurance_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(credentials, "_loaded", True)
+    # main's runtime HOLD answers every mutating request with 503 before auth.
+    # Lift it here so these tests reach the assurance routes' own scope checks.
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", False)
     for name in ("AGENT_SECRET", "AGENT_SECRET_READ", "AGENT_SECRET_RUN"):
         monkeypatch.delenv(name, raising=False)
     key = Ed25519PrivateKey.generate()
