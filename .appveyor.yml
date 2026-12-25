@@ -1,0 +1,10 @@
+image: Ubuntu
+version: 1.0.{build}
+clone_depth: 1
+
+build: off
+
+test_script:
+  - bash -lc 'set -euo pipefail; echo "RESULT=APPVEYOR_HOSTED_RUNNER_STEP_EXECUTED"; echo "BUILD_ID=${APPVEYOR_BUILD_ID:-unknown}"; echo "COMMIT_SHA=${APPVEYOR_REPO_COMMIT:-unknown}"; echo "WORKER_IMAGE=${APPVEYOR_BUILD_WORKER_IMAGE:-unknown}"; echo "APPVEYOR_OS=${APPVEYOR_BUILD_WORKER_IMAGE:-unknown}"; uname -a; test -n "${APPVEYOR_BUILD_ID:-}"; test -n "${APPVEYOR_REPO_COMMIT:-}"; echo "ACCEPTANCE=PASS"'
+
+artifacts: []
