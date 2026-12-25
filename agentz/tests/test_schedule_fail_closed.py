@@ -102,7 +102,6 @@ INDEXNOW_MONEY_URLS = (
     "https://strainchain.io/llms.txt",
     "https://strainchain.io/openapi.json",
     "https://qron.space/",
-    "https://qron.space/pricing",
     "https://qron.space/generate",
     "https://qron.space/llms.txt",
     "https://qron.space/openapi.json",

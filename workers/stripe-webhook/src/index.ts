@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { checkoutSessionEmail } from "../../../src/lib/checkout-recovery";
 import {
   CATALOG_GRANT_RPC,
   grantForCheckout,
@@ -17,6 +18,16 @@ export interface Env {
   NTFY_TOPIC?: string;
 }
 
+function supabaseAuthHeaders(env: Env): Record<string, string> {
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not configured");
+  return {
+    apikey: key,
+    // sb_secret_* keys are not JWTs; legacy service_role keys remain JWTs.
+    ...(key.startsWith("sb_secret_") ? {} : { Authorization: `Bearer ${key}` }),
+  };
+}
+
 async function supabaseUpsert(
   env: Env,
   table: string,
@@ -31,8 +42,7 @@ async function supabaseUpsert(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        ...supabaseAuthHeaders(env),
         Prefer: "resolution=merge-duplicates",
       },
       body: JSON.stringify(data),
@@ -56,8 +66,7 @@ async function supabaseSelectOne(
   try {
     const res = await fetch(url, {
       headers: {
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        ...supabaseAuthHeaders(env),
       },
     });
     if (!res.ok) return { ok: false };
@@ -95,12 +104,19 @@ async function supabaseUpdate(
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        ...supabaseAuthHeaders(env),
+        Prefer: "return=representation",
       },
       body: JSON.stringify(data),
     });
-    return res.ok;
+    if (!res.ok) return false;
+    const rows = (await res.json()) as unknown;
+    return (
+      Array.isArray(rows) &&
+      rows.length === 1 &&
+      typeof rows[0] === "object" &&
+      rows[0] !== null
+    );
   } catch {
     return false;
   }
@@ -120,8 +136,7 @@ async function supabaseRpc(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        ...supabaseAuthHeaders(env),
       },
       body: JSON.stringify(args),
     });
@@ -164,30 +179,35 @@ async function supabaseRpc(
   }
 }
 
-async function sha256Hex(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value.toLowerCase().trim());
+async function sha256HexExact(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest))
     .map(b => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
+async function sha256Hex(value: string): Promise<string> {
+  return sha256HexExact(value.toLowerCase().trim());
+}
+
 /**
- * Record the loop purchase event (LOOP-03 contract,
- * docs/growth/2026-09-28-first-dollar-loops.md). This is the only event that
- * proves revenue, and every kill criterion counts NON-founder purchases only,
- * so the founder flag is set here rather than inferred later.
+ * Record the loop purchase event using the durable Stripe Checkout Session ID
+ * as the idempotency identity. A failed write returns false so Stripe retries;
+ * a retry after an already-granted catalog receipt writes the same event key
+ * and the database's unique index prevents duplicate purchase rows.
  *
- * Only a SHA-256 digest of the email is sent. Never throws: a missed analytics
- * write must not cause Stripe to retry a webhook that already granted credits.
+ * Only a SHA-256 digest of the email is sent. The raw session ID is hashed
+ * before it is sent as the idempotency key.
  */
 async function recordPurchaseEvent(
   env: Env,
   plan: string | null | undefined,
-  email: string | null | undefined
-): Promise<void> {
+  email: string | null | undefined,
+  sessionId: string
+): Promise<boolean> {
   const identity = loopForPlan(plan);
-  if (!identity) return; // creator, qron_launch, strainchain_farm have no loop.
+  if (!identity) return true; // Plans without a growth loop need no analytics row.
   try {
     const body: Record<string, unknown> = {
       p_event: identity.purchaseEvent,
@@ -195,31 +215,33 @@ async function recordPurchaseEvent(
       p_sku: plan,
       p_founder: isFounderEmail(email),
       p_occurred_at: new Date().toISOString(),
+      // Match the canonical edge-router hashEmail contract exactly: lowercase + trim.
+      p_idempotency_key: await sha256Hex(sessionId),
     };
     if (email) body.p_email_hash = await sha256Hex(email);
 
     const res = await fetch(
-      `${env.SUPABASE_URL}/rest/v1/rpc/growth_record_event`,
+      `${env.SUPABASE_URL}/rest/v1/rpc/growth_record_event_idempotent`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          ...supabaseAuthHeaders(env),
         },
         body: JSON.stringify(body),
       }
     );
-    if (!res.ok) {
-      console.error(
-        JSON.stringify({
-          evt: "growth_event_failed",
-          event: identity.purchaseEvent,
-          status: res.status,
-          detail: await res.text(),
-        })
-      );
-    }
+    if (res.ok) return true;
+
+    console.error(
+      JSON.stringify({
+        evt: "growth_event_failed",
+        event: identity.purchaseEvent,
+        status: res.status,
+        detail: await res.text(),
+      })
+    );
+    return false;
   } catch (err) {
     console.error(
       JSON.stringify({
@@ -228,6 +250,7 @@ async function recordPurchaseEvent(
         detail: err instanceof Error ? err.message : String(err),
       })
     );
+    return false;
   }
 }
 
@@ -286,8 +309,7 @@ export default {
           })
         );
       } else {
-        const email =
-          session.customer_details?.email?.toLowerCase().trim() || null;
+        const email = checkoutSessionEmail(session)?.toLowerCase() ?? null;
         const name = session.customer_details?.name || "QRON User";
         const customerId =
           typeof session.customer === "string" ? session.customer : null;
@@ -312,6 +334,18 @@ export default {
         }
         if (grant?.canonicalFulfillment && !email) {
           return grantRetry("canonical DPP buyer identity missing");
+        }
+        if (loopForPlan(grant?.plan) && !email) {
+          console.error(
+            JSON.stringify({
+              evt: "stripe_purchase_held_identity_missing",
+              session: session.id,
+              plan: grant?.plan ?? null,
+            })
+          );
+          return grantRetry(
+            "purchase buyer identity missing; manual reconciliation required"
+          );
         }
 
         if (email) {
@@ -431,7 +465,14 @@ export default {
         //
         // Pass grant?.plan, never a starter fallback: an unmapped price must
         // not record purchase_starter_succeeded, the first-dollar kill metric.
-        await recordPurchaseEvent(env, grant?.plan ?? null, email);
+        const purchaseRecorded = await recordPurchaseEvent(
+          env,
+          grant?.plan ?? null,
+          email,
+          session.id
+        );
+        if (!purchaseRecorded)
+          return grantRetry("purchase analytics write failed");
 
         // Non-founder first-sale alert (observability only; never blocks grant)
         const paymentIntentId =
@@ -471,7 +512,7 @@ export default {
       const sub = event.data.object as Stripe.Subscription;
       const customerId = typeof sub.customer === "string" ? sub.customer : null;
       if (customerId) {
-        await supabaseUpdate(
+        const updated = await supabaseUpdate(
           env,
           "profiles",
           { stripe_customer_id: customerId },
@@ -480,6 +521,7 @@ export default {
             updated_at: new Date().toISOString(),
           }
         );
+        if (!updated) return grantRetry("subscription profile update failed");
       }
     }
 
@@ -504,7 +546,7 @@ export default {
             generations_used: 0,
           })
         );
-        await supabaseUpdate(
+        const updated = await supabaseUpdate(
           env,
           "profiles",
           { stripe_customer_id: customerId },
@@ -515,6 +557,7 @@ export default {
             updated_at: new Date().toISOString(),
           }
         );
+        if (!updated) return grantRetry("subscription period update failed");
       }
     }
 
@@ -523,7 +566,7 @@ export default {
       const customerId =
         typeof invoice.customer === "string" ? invoice.customer : null;
       if (customerId) {
-        await supabaseUpdate(
+        const updated = await supabaseUpdate(
           env,
           "profiles",
           { stripe_customer_id: customerId },
@@ -532,6 +575,7 @@ export default {
             updated_at: new Date().toISOString(),
           }
         );
+        if (!updated) return grantRetry("past_due profile update failed");
       }
     }
 

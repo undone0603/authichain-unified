@@ -24,6 +24,10 @@ import { MODES, FalaiPreset, QRONModeConfig } from "@/lib/types";
 import { PLANS } from "@/lib/plans";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import {
+  canonicalDigitalLenticularResolveUrl,
+  isDigitalLenticularObjectId,
+} from "@/lib/digital-lenticular";
 
 import { FeaturedQRONs } from "@/components/FeaturedQRONs";
 import { LeadCapturePopup } from "@/components/LeadCapturePopup";
@@ -51,6 +55,9 @@ export function QronHome() {
   const [presetId, setPresetId] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [resultPresentation, setResultPresentation] = useState<{
+    objectId: string;
+  } | null>(null);
   const [downloadName, setDownloadName] = useState("");
   const [error, setError] = useState("");
   const [userTier, setUserTier] = useState("free");
@@ -174,6 +181,7 @@ export function QronHome() {
     setLoading(true);
     setError("");
     setResult(null);
+    setResultPresentation(null);
     try {
       const style = selectedMode?.id || "space";
       const res = await fetch(
@@ -275,6 +283,7 @@ export function QronHome() {
     setLoading(true);
     setError("");
     setResult(null);
+    setResultPresentation(null);
     try {
       const response = await fetch("/api/generate", {
         method: "POST",
@@ -288,7 +297,27 @@ export function QronHome() {
       });
       const data = await response.json();
       if (response.ok) {
-        setResult(data.qron.imageUrl);
+        const qron = data.qron as {
+          imageUrl?: string;
+          objectId?: string;
+          resolveUrl?: string | null;
+          presentation?: {
+            status?: string;
+            attestation?: { jws?: string } | null;
+          };
+        };
+        setResult(typeof qron.imageUrl === "string" ? qron.imageUrl : null);
+        if (
+          qron.presentation?.status === "attestation_bound" &&
+          typeof qron.presentation.attestation?.jws === "string" &&
+          qron.presentation.attestation.jws.length > 0 &&
+          typeof qron.objectId === "string" &&
+          isDigitalLenticularObjectId(qron.objectId) &&
+          qron.resolveUrl ===
+            canonicalDigitalLenticularResolveUrl(qron.objectId)
+        ) {
+          setResultPresentation({ objectId: qron.objectId });
+        }
         setDownloadName(`qron-${selectedMode.id}-${new Date().getTime()}.png`);
         setGenerationsUsed(prev => prev + 1);
       } else {
@@ -835,7 +864,7 @@ export function QronHome() {
             <div className="mt-8 text-center space-y-4">
               <div className="protocol-badge justify-center inline-flex mb-2">
                 <Shield className="w-3 h-3" />
-                AuthiChain Protocol — Verified
+                QRON - Scan-safe artwork
               </div>
               <h3 className="text-xl font-bold gold-text">
                 Your QRON is Ready
@@ -853,7 +882,8 @@ export function QronHome() {
                 />
               </div>
               <p className="text-sm" style={{ color: "#9e9e9e" }}>
-                Cryptographically signed · Publicly verifiable
+                Scan-safe QR artwork. Signed verification is available only for
+                issuer-attestation-bound presentations.
               </p>
 
               <div className="flex flex-wrap justify-center gap-4">
@@ -873,14 +903,16 @@ export function QronHome() {
                 </a>
               </div>
 
-              <div className="pt-2">
-                <Link
-                  href={`/reveal/${downloadName.split("-")[1] || "demo"}`}
-                  className="text-[9px] font-black text-zinc-600 hover:text-gold uppercase tracking-[0.2em] transition-colors"
-                >
-                  View on Blockchain Explorer &rarr;
-                </Link>
-              </div>
+              {resultPresentation && (
+                <div className="pt-2">
+                  <Link
+                    href={`/lenticular/${encodeURIComponent(resultPresentation.objectId)}`}
+                    className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-5 py-3 text-xs font-bold uppercase tracking-widest text-cyan-100 transition hover:bg-cyan-300/15"
+                  >
+                    <Eye className="h-4 w-4" /> Tilt to reveal signed QR
+                  </Link>
+                </div>
+              )}
 
               {/* Scan Test Simulation Modal */}
               {showScanTest && (
