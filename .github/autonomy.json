@@ -178,6 +178,7 @@
         "npm-publish-verify.yml": "on",
         "cloudflare-estate-audit.yml": "on",
         "contract-tests.yml": "on",
+        "federation-conformance.yml": "on",
         "aha-1-conformance.yml": "on"
       }
     },
