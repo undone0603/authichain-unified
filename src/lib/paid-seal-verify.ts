@@ -3,11 +3,7 @@
  * succeeds. Return independently reproducible signature/validity evidence.
  */
 import { createHash } from "node:crypto";
-import {
-  coerceSealBody,
-  listedSealId,
-  parseSealRequest,
-} from "./agent-verify";
+import { coerceSealBody, listedSealId, parseSealRequest } from "./agent-verify";
 import { sealBaseline } from "./seal-baseline";
 import {
   SIGNAL_LEDGER,
@@ -18,6 +14,7 @@ import {
 } from "./x402-tiers";
 import {
   buildPaymentRequired,
+  type X402BazaarExtension,
   dailyCapUsd,
   isDiscoveryExampleSealId,
   parsePaymentHeader,
@@ -160,7 +157,9 @@ async function recordSpend(
   fetchImpl: typeof fetch,
   creds: SealLookupCredentials,
   payer: string,
-  tier: SignalTier
+  tier: SignalTier,
+  /** Product ledger row name (PRODUCT_LEDGER_PRICES_USD); default per tier. */
+  ledgerName?: string
 ): Promise<void> {
   if (creds.role !== "service") return;
   try {
@@ -171,7 +170,7 @@ async function recordSpend(
         Prefer: "return=minimal",
       }),
       body: JSON.stringify({
-        workflow_name: SIGNAL_LEDGER[tier],
+        workflow_name: ledgerName ?? SIGNAL_LEDGER[tier],
         trigger_type: "event",
         status: "success",
         payload: payer,
@@ -484,6 +483,27 @@ export async function guardedForward(input: {
   return upstream;
 }
 
+/** Settlement block the paid answer carries (and a witness receipt signs). */
+export type PaidSettlementBlock = {
+  payer: string;
+  amountAtomic: string;
+  txHash: string | null;
+  trustless: boolean;
+};
+
+/**
+ * Optional non-seal answer for the same paid call (authichain-com Drift
+ * Witness). `prepare` runs BEFORE settlement and may refuse (nothing is
+ * charged); `commit` runs only AFTER a settled payment and returns the 200
+ * body. Absent: seal behavior is unchanged.
+ */
+export type PaidWitnessHook = {
+  prepare(): Promise<
+    { ok: true } | { ok: false; status: number; body: unknown }
+  >;
+  commit(settlement: PaidSettlementBlock): Promise<Record<string, unknown>>;
+};
+
 export async function resolvePaidSealVerify(input: {
   hasVerifyApp: boolean;
   proofHeader: string;
@@ -501,6 +521,14 @@ export async function resolvePaidSealVerify(input: {
   fetchImpl?: typeof fetch;
   /** KV for the replay guard. Absent = 503 replay_store_unavailable (CFA-363). */
   replayStore?: ReplayStore | null;
+  /** Per-worker 402 discovery (see buildPaymentRequired). */
+  discovery?: X402BazaarExtension;
+  /** Per-worker 402 resource tags (see buildPaymentRequired). */
+  tags?: readonly string[];
+  /** Non-seal answer for this call (Drift Witness). Never forwarded. */
+  witness?: PaidWitnessHook;
+  /** Spend-ledger row for a separately priced product (witness calls only). */
+  ledgerName?: string;
 }): Promise<PaidSealDecision> {
   const creds = sealLookupCredentials(input.env);
   const fetchImpl = input.fetchImpl ?? fetch;
@@ -509,6 +537,8 @@ export async function resolvePaidSealVerify(input: {
     priceUsd: input.priceUsd,
     payTo: input.payTo,
     description: input.description,
+    discovery: input.discovery,
+    tags: input.tags,
   });
   // Validate the payment proof locally before choosing either settlement
   // path. An unprivileged registry key must not cause malformed proofs to be
@@ -538,7 +568,27 @@ export async function resolvePaidSealVerify(input: {
   // it here would let later calls bypass the per-payer cap. Forward to the
   // privileged verifier when available, otherwise fail closed before settle.
   if (!creds || creds.role !== "service") {
+    // A witness call is answered by this worker only: the forward target
+    // does not know the url/sha256 body. Fail closed before settlement.
+    if (input.witness) {
+      return {
+        action: "answer",
+        status: 503,
+        body: { error: "spend_ledger_unavailable", settled: false },
+      };
+    }
     return input.hasVerifyApp ? { action: "forward" } : { action: "unbound" };
+  }
+  if (input.witness) {
+    return resolvePaidWitness({
+      ...input,
+      witness: input.witness,
+      creds,
+      fetchImpl,
+      required,
+      proof,
+      amountAtomic: verification.amount.toString(),
+    });
   }
 
   let parsedBody: Record<string, unknown> = {};
@@ -556,11 +606,15 @@ export async function resolvePaidSealVerify(input: {
   const listed = listedSealId(parsedBody);
   const discoveryAlias = Boolean(listed) && isDiscoveryExampleSealId(listed);
   // Empty unpaid is the 402 price challenge. x402 clients retry that same
-  // empty body with a payment header. Listing samples (`demo`, bazaar UUID)
-  // and quote-crawler JSON with no sealId settle as missing-seal evidence.
-  // A sealId that is not a UUID stays 400 before settle so the agent is not
-  // charged for a key that cannot exist.
-  if (!parsed.ok && listed && !discoveryAlias) {
+  // empty body with a payment header. The `demo` listing sample and
+  // quote-crawler JSON with no sealId settle as missing-seal evidence.
+  // A sealId that is not a UUID, or the all-zero placeholder, stays 400 before
+  // settle so the agent is not charged for a key that cannot exist.
+  if (
+    !parsed.ok &&
+    listed &&
+    (!discoveryAlias || parsed.body.error === "seal_id_nil")
+  ) {
     return { action: "answer", status: parsed.status, body: parsed.body };
   }
   const sealId = parsed.ok ? parsed.sealId : null;
@@ -666,6 +720,112 @@ export async function resolvePaidSealVerify(input: {
     headers: paymentResponseHeaders({
       success: true,
       transaction: settlement.txHash ?? proof.txHash,
+      network: required.body.accepts[0].network,
+      payer: proof.payer,
+    }),
+  };
+}
+
+/**
+ * Paid witness call: same replay guard, spend cap, settlement and ledger as
+ * the seal path; the witness hook prepares its answer before settlement and
+ * commits (persist + sign) only after it.
+ */
+async function resolvePaidWitness(input: {
+  proofHeader: string;
+  priceUsd: number;
+  tier?: SignalTier;
+  verifyPriceUsd?: number;
+  replayStore?: ReplayStore | null;
+  witness: PaidWitnessHook;
+  ledgerName?: string;
+  creds: SealLookupCredentials;
+  fetchImpl: typeof fetch;
+  required: ReturnType<typeof buildPaymentRequired>;
+  proof: NonNullable<ReturnType<typeof parsePaymentHeader>>;
+  amountAtomic: string;
+}): Promise<PaidSealDecision> {
+  const { proof, required, creds, fetchImpl } = input;
+  const keys = replayKeys(input.proofHeader, proof);
+  const replayStore = input.replayStore ?? null;
+  const tooLong = validityRefusal(input.proofHeader);
+  if (tooLong) return { action: "answer", ...tooLong };
+  const refusal = await replayRefusal(replayStore, keys);
+  if (refusal) return { action: "answer", ...refusal };
+
+  const tier: SignalTier = input.tier ?? "verify";
+  const priceAtomic = BigInt(usdToAtomic(input.priceUsd));
+  const capAtomic = BigInt(usdToAtomic(dailyCapUsd()));
+  const spent = await dailySpentAtomic(
+    fetchImpl,
+    creds,
+    proof.payer,
+    input.verifyPriceUsd ?? (tier === "verify" ? input.priceUsd : 0.05)
+  );
+  if (spent === null) {
+    return {
+      action: "answer",
+      status: 503,
+      body: { error: "spend_ledger_unavailable", settled: false },
+    };
+  }
+  if (wouldExceedCap(spent, priceAtomic, capAtomic)) {
+    return {
+      action: "answer",
+      status: 402,
+      body: { error: "daily_spend_cap_exceeded", capUsd: dailyCapUsd() },
+    };
+  }
+
+  // Fetch / validate / load the signer before taking payment.
+  const prepared = await input.witness.prepare();
+  if (!prepared.ok) {
+    return { action: "answer", status: prepared.status, body: prepared.body };
+  }
+
+  const claim = await claimReplay(replayStore, keys);
+  if (claim) return { action: "answer", ...claim };
+  let settlement: Awaited<ReturnType<typeof settlePayment>>;
+  try {
+    settlement = await settlePayment(
+      input.proofHeader,
+      required.body.accepts[0]
+    );
+  } catch (err) {
+    await releaseReplay(replayStore, keys);
+    throw err;
+  }
+  if (
+    !settlement.settled ||
+    (!settlement.trustless && !nonTrustlessAllowed())
+  ) {
+    await releaseReplay(replayStore, keys);
+    return {
+      action: "answer",
+      status: 402,
+      body: {
+        ...required.v2,
+        error: settlement.reason ?? "payment_not_settled",
+      },
+      headers: required.headers,
+    };
+  }
+  const txHash = settlement.txHash ?? proof.txHash ?? null;
+  await rememberSettledProof(replayStore, keys, { sealId: null, txHash });
+  await recordSpend(fetchImpl, creds, proof.payer, tier, input.ledgerName);
+  const body = await input.witness.commit({
+    payer: proof.payer,
+    amountAtomic: input.amountAtomic,
+    txHash,
+    trustless: settlement.trustless,
+  });
+  return {
+    action: "answer",
+    status: 200,
+    body,
+    headers: paymentResponseHeaders({
+      success: true,
+      transaction: txHash ?? undefined,
       network: required.body.accepts[0].network,
       payer: proof.payer,
     }),

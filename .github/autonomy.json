@@ -178,7 +178,9 @@
         "mcp-registry-publish.yml": "on",
         "npm-publish-verify.yml": "on",
         "cloudflare-estate-audit.yml": "on",
-        "contract-tests.yml": "on"
+        "contract-tests.yml": "on",
+        "federation-conformance.yml": "on",
+        "aha-1-conformance.yml": "on"
       }
     },
     "health": {
@@ -257,6 +259,8 @@
       "purpose": "One-shot operator tools (secret binding, backfills, manual sends). Run by hand only; state is not managed.",
       "managed": false,
       "workflows": {
+        "agentz-health-only.yml": "manual",
+        "a2a-harmless-probe.yml": "manual",
         "agentz-host-executable-identity.yml": "manual",
         "agentz-host-runtime-preflight.yml": "manual",
         "agentz-protected-host-artifact.yml": "manual",
@@ -302,7 +306,10 @@
         "wsl-net-check.yml": "manual",
         "x402-smoke.yml": "manual",
         "anchor-polygon-record.yml": "manual",
-        "fulfillment-private-report.yml": "manual"
+        "battery-passport-gap-followup.yml": "manual",
+        "fulfillment-private-report.yml": "manual",
+        "agentz-health-only-self-hosted.yml": "manual",
+        "pre-migration-gates.yml": "manual"
       }
     },
     "retired": {

@@ -7,13 +7,19 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
   const headersList = await headers();
   const host = headersList.get('host') || 'authichain.com';
   const BASE = `https://${host}`;
+  const privateDisallows = ['/api/', '/dashboard', '/admin', '/login', '/auth/', '/success'];
   return {
     rules: [
       {
         userAgent: '*',
         allow: '/',
         // Keep authenticated + transactional surfaces out of the index.
-        disallow: ['/api/', '/dashboard', '/admin', '/login', '/auth/', '/success'],
+        disallow: privateDisallows,
+      },
+      {
+        userAgent: ['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot', 'Bytespider'],
+        allow: '/',
+        disallow: privateDisallows,
       },
     ],
     sitemap: `${BASE}/sitemap.xml`,
