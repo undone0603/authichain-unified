@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   unit:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     # GitHub-hosted ubuntu-latest is billing-locked (jobs start with zero steps).
     # Same WSL labels as other same-repo PR CI. Do not use actions/setup-python
     # on this ARM64 runner; PEP 668 blocks a system pip install.

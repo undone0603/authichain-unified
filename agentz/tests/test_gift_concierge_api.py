@@ -38,6 +38,7 @@ def test_owner_token_is_separate_from_general_agent_secret(monkeypatch, client):
 
 
 def test_research_is_run_scoped_and_only_public_browser_is_used(monkeypatch, client):
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", False)
     monkeypatch.setenv("AGENT_SECRET_RUN", "agent-run-token")
     observed = {}
 
@@ -58,6 +59,7 @@ def test_research_is_run_scoped_and_only_public_browser_is_used(monkeypatch, cli
 
 
 def test_owner_returnability_review_and_exact_approval_are_required(monkeypatch, client):
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", False)
     monkeypatch.setenv("AGENT_SECRET_RUN", "agent-run-token")
     monkeypatch.setenv("AGENT_SECRET_GIFT_OWNER", "gift-owner-only-token")
     product = "<h1>Sample gift</h1><p>Product source snapshot.</p>"
@@ -136,6 +138,7 @@ def test_owner_returnability_review_and_exact_approval_are_required(monkeypatch,
 def test_earned_budget_policy_is_owner_only_and_requires_approved_policy(monkeypatch, client):
     from agentz.core.gift_concierge import GiftIntentStore, _sha256
 
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", False)
     monkeypatch.setenv("AGENT_SECRET_RUN", "agent-run-token")
     monkeypatch.setenv("AGENT_SECRET_GIFT_OWNER", "gift-owner-only-token")
     product = "<h1>Sample gift</h1><p>Product source snapshot.</p>"

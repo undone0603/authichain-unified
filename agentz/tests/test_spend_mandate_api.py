@@ -11,6 +11,10 @@ from agentz.core import credentials as creds
 @pytest.fixture(autouse=True)
 def spend_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(creds, "_loaded", True)
+    # main's runtime HOLD denies every mutating request with 503 before auth.
+    # These tests exercise the spend handlers' own auth, so lift the hold here;
+    # test_runtime_hold_still_denies_spend_writes proves the hold covers them.
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", False)
     for key in (
         "AGENT_SECRET",
         "AGENT_SECRET_RUN",
@@ -30,6 +34,14 @@ def client():
 
 def bearer(value):
     return {"Authorization": f"Bearer {value}"}
+
+
+def test_runtime_hold_still_denies_spend_writes(monkeypatch, client):
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", True)
+    monkeypatch.setenv("AGENT_SECRET_SPEND_OWNER", "owner-only-token")
+    response = client.post("/agentz/spend/mandate", headers=bearer("owner-only-token"), json={})
+    assert response.status_code == 503
+    assert response.json()["error"] == "agentz_execution_held"
 
 
 def test_spend_owner_and_executor_tokens_are_distinct_from_run_and_general(monkeypatch, client):
