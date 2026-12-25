@@ -2200,7 +2200,6 @@ export function paymentRequiredDocument({ resourceUrl, payTo, error, lastRejecti
     if (route) route.transfer = passFallback;
   }
   if (route) doc.extensions = { ...doc.extensions, settlement: route };
-  if (doc.extensions?.bazaar && named) doc.extensions.bazaar.serviceName = SIGNAL_SERVICE_NAME;
   return omitPublicPayerFields(doc, { payTo, asset: BASE_USDC });
 }
 
