@@ -215,8 +215,8 @@ workflows:
       - test-workers:
           filters: &quality-branches
             branches:
-              ignore:
-                - /dependabot\/.*/
+              # Include dependabot/* branches so they can satisfy required main-quality-gate.
+              ignore: []
       - quality:
           requires: [test-workers]
           filters: *quality-branches
