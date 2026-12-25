@@ -92,44 +92,66 @@ When a loop meets something on the second list it opens one issue labelled `appr
 
 **(code, `agentz/core/modes.py`)** `dry-run` describes each step and touches nothing. `confirm` prompts before each side effect (`y`, `N`, or `skip-all`). `auto` runs without prompting. Every side effect goes through `ExecutionContext.step`. A workflow can persist a checkpoint to `agentz/logs/checkpoints/<id>.json`.
 
-### 4.3 Two entry points, different guards
+### 4.3 Two entry points, shared budget admission
 
-The same handlers are reached two ways, and the guards are not the same.
+Both live execution entry points now resolve the handler to its registry policy and
+use the same durable Supabase budget ledger when `financial_limit_usd > 0`.
 
-| Control                                                  | CLI and API (`agentz/core/runner.py` `execute`)            | GitHub Actions (`agentz/workflows/runner.py`)             |
-| -------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------- |
-| Default mode                                             | `confirm` (`run --all --mode auto` is refused)             | `AGENTZ_MODE`, default **`auto`**                         |
-| Reads the registry entry                                 | yes                                                        | **no**; it takes only a handler name                      |
-| Credential preflight (`requires`)                        | yes; live runs are blocked if any is missing               | no                                                        |
-| `max_runs_per_day`                                       | yes, counted from `agentz/logs/runs.jsonl`                 | no                                                        |
-| `risk_class` high or critical, `requires_human_approval` | yes; AUTO is escalated to CONFIRM                          | no; the values are fixed at `medium`, no approval         |
-| `confirm_before_run`                                     | yes                                                        | no                                                        |
-| `financial_limit_usd` budget check                       | **no** (see 4.4)                                           | fixed at $100 per handler per day, read from `runs.jsonl` |
-| Protocol veto                                            | no                                                         | no; `protocol_veto_active` is fixed at `False`            |
-| Retries                                                  | `max_retries + 1` attempts, 5 s apart; default one attempt | none                                                      |
-| Writes the audit log (`runs.jsonl`)                      | yes (`write_audit_log`)                                    | no                                                        |
+| Control | CLI/API (`agentz/core/runner.py`) | GitHub Actions (`agentz/workflows/runner.py`) |
+| --- | --- | --- |
+| Registry entry | Uses workflow ID and full registry entry | Resolves handler to its registry entry; unknown handlers remain dry-run only |
+| Credential preflight | Checks `requires` before dispatch | No separate `check_all` preflight in this entry point |
+| Risk class / owner approval | High/critical and human-approval rules escalate to CONFIRM | Same registry-backed escalation |
+| Protocol veto | Reads `AGENTZ_PROTOCOL_VETO` | Reads `AGENTZ_PROTOCOL_VETO` |
+| `financial_limit_usd` | Atomic reservation + final spend through Supabase RPC | Same atomic reservation + final spend through Supabase RPC |
+| Budget-ledger failure | Budgeted live run is blocked | Budgeted live run is blocked |
+| Local run count | Existing local `runs.jsonl` rate-limit check | No shared `max_runs_per_day` enforcement yet |
 
-**(code)** The Actions entry carries its own comment: "in a production system, these would come from the registry.yaml". Three workflows call it:
+### 4.4 Durable workflow budget ledger
 
-| Workflow                   | Handler                       | Mode                                                                                                                                                                      |
-| -------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `compliance-audit.yml`     | `authichain_compliance_audit` | no `--mode`, so `AGENTZ_MODE`, default `auto`                                                                                                                             |
-| `ghost-traffic.yml`        | `ghost_traffic_engine`        | `auto` on schedule (only if repo variable `GHOST_TRAFFIC_ENABLED` is `true`), `dry-run` on manual dispatch unless `dry_run` is unchecked. Light GET probes, no paid APIs. |
-| `repo-audit-integrate.yml` | `repo_audit_integrate`        | `dry-run` only                                                                                                                                                            |
+The old `agentz/logs/runs.jsonl` path is inside the Actions checkout. Checkout
+cleanup removes ignored workspace files, and the Actions runner did not append
+completed runs to that file. Treating a missing file as an empty spend balance
+therefore allowed repeated live runs to see $0 spent.
 
-### 4.4 The risk firewall (`agentz/core/risk_firewall.py`)
+The shared ledger migration is
+`supabase/migrations/20261222150000_agentz_workflow_budget_ledger.sql`.
+It creates a server-only table and two `service_role` RPCs:
 
-**(code)** `assess_workflow` returns approved, escalated or blocked:
+1. `agentz_workflow_budget_reserve` takes a Postgres advisory lock by workflow,
+   sums that workflow's settled cost for the current UTC day, and reserves the
+   entire remaining daily balance for one active run. Parallel runs cannot
+   each reserve the same balance.
+2. `agentz_workflow_budget_finish` settles the reservation with measured
+   `ExecutionContext` cost and result status, including failed runs. It is
+   idempotent for an identical completion and rejects conflicting completions.
 
-1. `high` and `critical` escalate AUTO to CONFIRM. `low` and `medium` do not.
-2. `requires_human_approval` escalates AUTO to CONFIRM.
-3. A `critical` workflow in the protocol set (`launch_protocol_gate`, `protocol_schema_validate`, `protocol_signature_verify`, `protocol_negative_fixtures`) is blocked while a ProtocolGuardian veto is active.
-4. If `financial_limit_usd` is above zero and the sum of `cost_usd` over today's `ok` or `skipped` runs of that workflow in `runs.jsonl` has reached it, the run is blocked.
-5. Otherwise it is approved.
+The code uses the existing `SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY`; it creates no new service or dependency. No direct
+table grants are given to `anon`, `authenticated` or `service_role`; writes
+are only through the narrowly granted RPCs.
 
-The module's own comment says it "sits between the registry load and the handler dispatch in runner.execute()". **(code)** `execute` calls only `should_force_confirm` (steps 1 and 2). It does not call `assess_workflow`, so a registry `financial_limit_usd` is not enforced on the CLI path. The only callers of `assess_workflow` are the Actions entry (fixed arguments), the launch governor (`agentz/core/governor.py`, which passes the registry entry's `risk_class`, `financial_limit_usd`, `requires_human_approval` and a real `veto_active`) and `left_brain.py`.
+**Fail-closed behaviour:** a budgeted live workflow is refused when the
+migration/RPC is absent, Supabase credentials are unavailable, or the ledger
+cannot reserve/settle. A dry-run does not reserve budget. A successful handler
+is not returned as green if final spend cannot be persisted.
 
-**(code)** `agentz/logs/` is in `.gitignore`. The budget and rate-limit checks therefore read a file that exists only on the host that wrote it. On a fresh Actions checkout it does not exist, the spend reads as $0, and the Actions entry never writes to it.
+**Recovery:** an abrupt process death can leave a reservation active. Do not
+delete it blindly: reconcile actual provider usage first, then finalize the
+exact run ID through the service-role RPC. This conservative hold prevents a
+crashed process from silently returning the budget to the available balance.
+
+**Scope of the cap:** this closes the cross-run/cross-entrypoint cumulative
+ledger gap and serializes concurrent workflow runs. It is not yet a hard,
+per-provider-call kill switch inside one workflow; actual usage is recorded at
+run completion, and a run whose own measured cost exceeds its reserved
+remainder is flagged for reconciliation. Payment-authorized provider spending
+needs its own exact-quote, per-transaction authorization layer and is not
+enabled by this migration.
+
+The migration file is not self-applying. Production enforcement begins only
+after the migration is applied through the repository's reviewed production
+migration process.
 
 ### 4.5 Retry bounds
 

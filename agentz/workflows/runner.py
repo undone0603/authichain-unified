@@ -26,10 +26,17 @@ import json
 import os
 import re
 import sys
+import uuid
 from pathlib import Path
 from typing import Optional
 
 from agentz.core.modes import ExecutionContext, Mode, parse_mode
+from agentz.core.budget_ledger import (
+    BudgetExceeded,
+    BudgetLedgerError,
+    finish_workflow_run,
+    reserve_workflow_run,
+)
 
 POLICY_REFUSED = 2
 _HANDLER_NAME = re.compile(r"^[a-z0-9_]+$")
@@ -131,7 +138,8 @@ def main(argv: list[str] | None = None) -> int:
         risk_assessment = assess_workflow(
             wf_id=wf.id,
             risk_class=str(wf.risk_class),
-            financial_limit_usd=float(wf.financial_limit_usd or 0),
+            # Shared Supabase ledger admission is performed immediately before dispatch.
+            financial_limit_usd=0.0,
             requires_human_approval=bool(wf.requires_human_approval),
             current_mode=mode.value,
             audit_log_path=AUDIT_LOG_PATH,
@@ -175,18 +183,69 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    budget_run_id = None
+    if mode != Mode.DRY_RUN and wf is not None and float(wf.financial_limit_usd or 0) > 0:
+        budget_run_id = str(uuid.uuid4())
+        try:
+            reserve_workflow_run(
+                run_id=budget_run_id,
+                workflow_id=wf.id,
+                daily_limit_usd=float(wf.financial_limit_usd),
+            )
+        except BudgetExceeded as exc:
+            return _refuse(f"shared budget firewall: {exc}")
+        except BudgetLedgerError as exc:
+            return _refuse(
+                f"shared budget ledger unavailable; live run refused: {exc}"
+            )
+
     print(f"[runner] Starting handler '{args.handler}' in mode='{mode.value}'")
+    result_status = "ok" if mode != Mode.DRY_RUN else "skipped"
+    exit_code = 0
     try:
         result = handler_fn(ctx)
+        if isinstance(result, dict) and result.get("status") in {
+            "ok", "skipped", "failed", "blocked",
+        }:
+            result_status = str(result["status"])
+            if result_status in {"failed", "blocked"}:
+                exit_code = 1
         print(f"[runner] Handler '{args.handler}' completed.")
         if result:
             print(f"[runner] Result: {result}")
-        return 0
+    except KeyboardInterrupt:
+        result_status = "interrupted"
+        raise
     except Exception as exc:  # noqa: BLE001
+        result_status = "failed"
+        exit_code = 1
         print(f"[runner] Handler '{args.handler}' failed: {exc}", file=sys.stderr)
         import traceback
         traceback.print_exc()
-        return 1
+    finally:
+        if budget_run_id is not None:
+            _, actual_cost = ctx.get_usage()
+            try:
+                final = finish_workflow_run(
+                    run_id=budget_run_id,
+                    actual_cost_usd=actual_cost,
+                    result_status=result_status,
+                )
+                if final.get("over_reserved_amount") is True:
+                    print(
+                        "[budget] WARNING: actual tracked cost exceeded the reserved "
+                        "remaining balance; review provider usage before another run.",
+                        file=sys.stderr,
+                    )
+                    exit_code = 1
+            except BudgetLedgerError as exc:
+                print(
+                    f"[budget] CRITICAL: spend finalization failed for run "
+                    f"{budget_run_id}: {exc}. Manual reconciliation is required.",
+                    file=sys.stderr,
+                )
+                exit_code = 1
+    return exit_code
 
 
 if __name__ == "__main__":  # pragma: no cover

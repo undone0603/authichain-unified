@@ -11,6 +11,7 @@ import json
 import sys
 import time
 import traceback
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,6 +22,12 @@ import yaml
 from agentz.core.credentials import check_all
 from agentz.core.containment import live_dispatch_denial
 from agentz.core.modes import ExecutionContext, Mode
+from agentz.core.budget_ledger import (
+    BudgetExceeded,
+    BudgetLedgerError,
+    finish_workflow_run,
+    reserve_workflow_run,
+)
 
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "workflows" / "registry.yaml"
 DEFAULT_AUDIT_LOG = Path(__file__).resolve().parents[1] / "logs" / "runs.jsonl"
@@ -114,7 +121,7 @@ def resolve_order(
     return ordered
 
 
-def execute(
+def _execute_impl(
     wf: Workflow,
     mode: Mode,
     verbose: bool = True,
@@ -190,7 +197,9 @@ def execute(
         assessment = _assess(
             wf_id=wf.id,
             risk_class=str(getattr(wf, "risk_class", "low")),
-            financial_limit_usd=float(getattr(wf, "financial_limit_usd", 0) or 0),
+            # The shared Supabase ledger owns financial limits. This call retains only
+            # risk escalation and ProtocolGuardian veto evaluation.
+            financial_limit_usd=0.0,
             requires_human_approval=bool(getattr(wf, "requires_human_approval", False)),
             current_mode=mode.value,
             audit_log_path=audit_log_path,
@@ -324,10 +333,103 @@ def execute(
                 finished_at=datetime.now(timezone.utc).isoformat(),
                 duration_s=time.time() - started,
                 error=f"{type(e).__name__}: {e}\n{traceback.format_exc()}",
+                token_usage=ctx.get_usage()[0],
+                cost_usd=ctx.get_usage()[1],
             )
             _trigger_notifications(wf, "Failed", f"Workflow {wf.id} failed.\nError: {e}")
             return res
 
+
+
+def execute(
+    wf: Workflow,
+    mode: Mode,
+    verbose: bool = True,
+    audit_log_path: Path = DEFAULT_AUDIT_LOG,
+    parameters: dict[str, Any] | None = None,
+) -> RunResult:
+    """Run through a durable, atomic daily budget reservation when one is configured."""
+    started = time.time()
+    started_iso = datetime.now(timezone.utc).isoformat()
+    run_id = str(uuid.uuid4())
+    reserved = False
+    daily_limit = float(getattr(wf, "financial_limit_usd", 0) or 0)
+
+    if mode != Mode.DRY_RUN and daily_limit > 0:
+        try:
+            reserve_workflow_run(
+                run_id=run_id,
+                workflow_id=wf.id,
+                daily_limit_usd=daily_limit,
+            )
+            reserved = True
+        except BudgetExceeded as exc:
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started, notes=f"shared budget firewall: {exc}",
+            )
+        except BudgetLedgerError as exc:
+            return RunResult(
+                workflow_id=wf.id, status="blocked", started_at=started_iso,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+                duration_s=time.time() - started,
+                notes=f"shared budget ledger unavailable; live run refused: {exc}",
+            )
+
+    try:
+        result = _execute_impl(
+            wf, mode, verbose=verbose, audit_log_path=audit_log_path,
+            parameters=parameters,
+        )
+    except KeyboardInterrupt:
+        if reserved:
+            try:
+                finish_workflow_run(
+                    run_id=run_id, actual_cost_usd=0, result_status="interrupted"
+                )
+            except BudgetLedgerError:
+                print(
+                    f"[budget] WARNING: could not finalize interrupted run {run_id}; "
+                    "manual spend reconciliation is required.",
+                    file=sys.stderr,
+                )
+        raise
+    except Exception:
+        if reserved:
+            try:
+                finish_workflow_run(
+                    run_id=run_id, actual_cost_usd=0, result_status="failed"
+                )
+            except BudgetLedgerError:
+                print(
+                    f"[budget] WARNING: could not finalize failed run {run_id}; "
+                    "manual spend reconciliation is required.",
+                    file=sys.stderr,
+                )
+        raise
+
+    if reserved:
+        try:
+            final = finish_workflow_run(
+                run_id=run_id,
+                actual_cost_usd=result.cost_usd,
+                result_status=result.status,
+            )
+            if final.get("over_reserved_amount") is True:
+                result.status = "failed"
+                warning = (
+                    "actual tracked cost exceeded the reserved remaining budget; "
+                    "review provider usage before another run"
+                )
+                result.notes = f"{result.notes}\n{warning}".strip()
+        except BudgetLedgerError as exc:
+            # The handler may already have performed effects. Do not return green
+            # when the shared spend record did not persist.
+            result.status = "failed"
+            detail = f"budget ledger finalization failed: {exc}; reconcile run {run_id}"
+            result.error = f"{result.error}\n{detail}".strip() if result.error else detail
+    return result
 
 def _trigger_notifications(wf: Workflow, status: str, message: str):
     if not wf.notifications:

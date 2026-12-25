@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from agentz.core import runner as core_runner
+from agentz.core.budget_ledger import BudgetExceeded, BudgetLedgerUnavailable
 from agentz.core.modes import ExecutionContext, Mode
 from agentz.core.risk_firewall import assess_workflow, should_force_confirm
 from agentz.workflows import runner as wf_runner
@@ -86,11 +87,46 @@ def _spend(log, wf_id, amount):
     }) + "\n")
 
 
-def test_registry_budget_enforced_not_placeholder(probe):
+def test_registry_budget_enforced_by_shared_ledger(probe, monkeypatch):
     probe.registry["policy_probe"] = _wf(financial_limit_usd=1.0)
-    _spend(probe.log, "policy_probe", 1.0)
+
+    def exhausted(**kwargs):
+        raise BudgetExceeded("daily workflow budget exhausted")
+
+    monkeypatch.setattr(wf_runner, "reserve_workflow_run", exhausted)
     assert wf_runner.main(["--handler", "policy_probe", "--mode", "auto"]) == wf_runner.POLICY_REFUSED
     assert probe.calls == []
+
+
+def test_registry_budget_ledger_unavailable_fails_closed(probe, monkeypatch):
+    probe.registry["policy_probe"] = _wf(financial_limit_usd=1.0)
+
+    def unavailable(**kwargs):
+        raise BudgetLedgerUnavailable("database offline")
+
+    monkeypatch.setattr(wf_runner, "reserve_workflow_run", unavailable)
+    assert wf_runner.main(["--handler", "policy_probe", "--mode", "auto"]) == wf_runner.POLICY_REFUSED
+    assert probe.calls == []
+
+
+def test_registry_budget_run_is_finalized_with_actual_usage(probe, monkeypatch):
+    probe.registry["policy_probe"] = _wf(financial_limit_usd=1.0)
+    module = __import__("sys").modules["agentz.workflows.handlers.policy_probe"]
+
+    def run(ctx):
+        ctx.set_usage({"input_tokens": 100}, 0.12)
+        probe.calls.append(ctx.mode)
+        return "ran"
+
+    module.run = run
+    reserved, finalized = [], []
+    monkeypatch.setattr(wf_runner, "reserve_workflow_run", lambda **kwargs: reserved.append(kwargs) or {})
+    monkeypatch.setattr(wf_runner, "finish_workflow_run", lambda **kwargs: finalized.append(kwargs) or {})
+    assert wf_runner.main(["--handler", "policy_probe", "--mode", "auto"]) == 0
+    assert probe.calls == [Mode.AUTO]
+    assert len(reserved) == len(finalized) == 1
+    assert finalized[0]["actual_cost_usd"] == 0.12
+    assert finalized[0]["result_status"] == "ok"
 
 
 def test_protocol_veto_blocks(probe, monkeypatch):
@@ -116,24 +152,47 @@ def test_scheduled_callers_are_registered():
         assert wf_runner.resolve_registry_entry(handler) is not None, handler
 
 
-@pytest.mark.parametrize("isolate_legacy_gate, expected_reason", [
-    (False, "workflow exceeds initial containment admission scope"),
-    (True, "budget exhausted"),
-])
-def test_core_execute_blocks_on_exhausted_budget(
-    monkeypatch, tmp_path, probe, isolate_legacy_gate, expected_reason,
+def test_core_execute_fails_closed_when_shared_budget_is_exhausted(
+    monkeypatch, tmp_path, probe,
 ):
-    if isolate_legacy_gate:
-        monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
-    monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
-    monkeypatch.setattr(core_runner, "_trigger_notifications", lambda *a: None)
-    log = tmp_path / "core.jsonl"
-    _spend(log, "policy_probe", 5.0)
-    result = core_runner.execute(_wf(financial_limit_usd=5.0), Mode.AUTO, audit_log_path=log)
+    monkeypatch.setattr(
+        core_runner, "reserve_workflow_run",
+        lambda **kwargs: (_ for _ in ()).throw(BudgetExceeded("daily workflow budget exhausted")),
+    )
+    result = core_runner.execute(
+        _wf(financial_limit_usd=5.0), Mode.AUTO,
+        audit_log_path=tmp_path / "core.jsonl",
+    )
     assert result.status == "blocked"
-    assert expected_reason in result.notes
+    assert "daily workflow budget exhausted" in result.notes
     assert probe.calls == []
 
+
+def test_core_execute_reserves_and_finalizes_actual_usage(monkeypatch, tmp_path, probe):
+    monkeypatch.setattr(core_runner, "live_dispatch_denial", lambda *args: None)
+    monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
+    monkeypatch.setattr(core_runner, "_trigger_notifications", lambda *a: None)
+    monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: True))
+    module = __import__("sys").modules["agentz.workflows.handlers.policy_probe"]
+
+    def run(ctx):
+        ctx.set_usage({"input_tokens": 200}, 0.23)
+        probe.calls.append(ctx.mode)
+        return "ran"
+
+    module.run = run
+    reserved, finalized = [], []
+    monkeypatch.setattr(core_runner, "reserve_workflow_run", lambda **kwargs: reserved.append(kwargs) or {})
+    monkeypatch.setattr(core_runner, "finish_workflow_run", lambda **kwargs: finalized.append(kwargs) or {})
+    result = core_runner.execute(
+        _wf(financial_limit_usd=5.0), Mode.AUTO,
+        audit_log_path=tmp_path / "core.jsonl",
+    )
+    assert result.status == "ok"
+    assert probe.calls == [Mode.AUTO]
+    assert len(reserved) == len(finalized) == 1
+    assert finalized[0]["actual_cost_usd"] == 0.23
+    assert finalized[0]["result_status"] == "ok"
 
 def test_core_execute_dry_run_skips_budget_gate(monkeypatch, tmp_path, probe):
     monkeypatch.setattr(core_runner, "check_all", lambda required: ([], []))
