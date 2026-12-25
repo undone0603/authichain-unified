@@ -18,6 +18,7 @@ import {
   X402_PAID_VERIFY_BOUND,
   X402_PUBLISHED_PAY_TO,
   buildPaymentRequired,
+  x402AdvertisedFacilitator,
   forwardPaidVerifyMcp,
   parsePaymentHeader,
   readPaymentProofHeader,
@@ -1641,6 +1642,7 @@ async function unpaidOrRefusedVerify(
     priceUsd,
     payTo,
     description: "AuthiChain MCP verify",
+    facilitator: x402AdvertisedFacilitator(),
   });
   const proofHeader = readPaymentProofHeader(name => request.headers.get(name));
   const proof = parsePaymentHeader(proofHeader);
@@ -1667,6 +1669,7 @@ async function unpaidOrRefusedVerify(
     verifyPriceUsd: verifyUsd,
     payTo,
     description: "AuthiChain MCP verify",
+    facilitator: x402AdvertisedFacilitator(),
     env,
     replayStore: scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
   });

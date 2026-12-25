@@ -545,10 +545,54 @@ describe("Case Manifest over x402", () => {
         files: expect.any(Array),
       });
       expect(res.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
+      expect(
+        (j.accepts[0] as { extra?: { facilitator?: string } }).extra
+          ?.facilitator
+      ).toBe("https://facilitator.payai.network");
       // Nothing was read or written in the spend ledger.
       expect(h.sb.calls).toEqual([]);
     }
   );
+
+  it("keeps the 402 header block small enough for Node fetch (16 KiB undici cap)", async () => {
+    const res = await quote(req({}));
+    expect(res.status).toBe(402);
+    let total = 0;
+    res.headers.forEach((v, k) => {
+      total += k.length + v.length + 4;
+    });
+    expect(total).toBeLessThan(8 * 1024);
+    const header = JSON.parse(
+      Buffer.from(res.headers.get("PAYMENT-REQUIRED")!, "base64").toString(
+        "utf8"
+      )
+    ) as {
+      x402Version: number;
+      accepts: Array<
+        Record<string, unknown> & { extra?: Record<string, unknown> }
+      >;
+      extensions?: unknown;
+    };
+    expect(header.x402Version).toBe(2);
+    expect(header.accepts[0]).toMatchObject({
+      amount: "500000",
+      network: "eip155:8453",
+      payTo: PAY_TO,
+      asset: USDC,
+    });
+    expect(header.accepts[0].outputSchema).toBeUndefined();
+    expect(header.extensions).toBeUndefined();
+    expect(header.accepts[0].extra?.facilitator).toBe(
+      "https://facilitator.payai.network"
+    );
+    // The JSON body still carries the full schema + example.
+    const body = (await res.json()) as {
+      accepts: Array<{ outputSchema?: unknown }>;
+      extensions: { bazaar: { schema?: unknown } };
+    };
+    expect(body.accepts[0].outputSchema).toBeTruthy();
+    expect(body.extensions.bazaar.schema).toBeTruthy();
+  });
 
   it("GET and HEAD are the 402 quote too", async () => {
     const g = await quote(req(undefined, { method: "GET" }));

@@ -99,7 +99,11 @@ test("unpaid POST /api/x402 is 402 v2 with published payTo and sister resource",
     assert.equal(v2.accepts[0].amount, "50000", host);
     assert.equal(v2.accepts[0].payTo, X402_PUBLISHED_PAY_TO, host);
     assert.equal(v2.accepts[0].network, "eip155:8453", host);
-    assert.ok(v2.extensions?.bazaar, host);
+    // Compact header (Node fetch 16 KiB cap): bazaar schema/example stay in
+    // the JSON body only.
+    assert.equal(v2.extensions?.bazaar, undefined, host);
+    assert.ok(body.extensions?.bazaar, host);
+    assert.ok(required.length < 8 * 1024, host);
   }
 });
 

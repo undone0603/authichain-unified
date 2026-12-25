@@ -51,7 +51,7 @@ import {
   BASE_USDC_ASSET,
   BASE_USDC_EIP712,
   decodeFacilitatorPaymentPayload,
-  encodeX402HeaderJson,
+  encodePaymentRequiredHeader,
   facilitatorErrorSuffix,
   parsePaymentHeader,
   paymentResponseHeaders,
@@ -1266,7 +1266,11 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
         asset: BASE_USDC_ASSET,
         payTo,
         maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
-        extra: { ...BASE_USDC_EIP712 },
+        // Receipt settles only through CDP (Lane C), so it advertises CDP.
+        extra: {
+          ...BASE_USDC_EIP712,
+          facilitator: RECEIPT_CDP_FACILITATOR_URL,
+        },
         outputSchema: { input, output: receiptOutputExample() },
       },
     ],
@@ -1309,7 +1313,9 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
   return {
     v2,
     headers: {
-      "PAYMENT-REQUIRED": encodeX402HeaderJson(v2),
+      // Compact: no outputSchema / extensions (they stay in the JSON body),
+      // so Node fetch's 16 KiB header cap is never hit.
+      "PAYMENT-REQUIRED": encodePaymentRequiredHeader(v2),
       "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
     },
   };
@@ -1626,10 +1632,25 @@ export function receiptCdpSettleBody(
     extensions: { ...clientExt, bazaar: quote.extensions.bazaar },
   };
   if (paymentPayload.accepted && typeof paymentPayload.accepted === "object") {
-    paymentPayload.accepted = {
+    const accepted = {
       ...(paymentPayload.accepted as Record<string, unknown>),
       network: RECEIPT_NETWORK,
     };
+    // extra.facilitator is advertising only; keep `accepted` equal to the
+    // paymentRequirements CDP receives (which never carried it).
+    if (
+      accepted.extra &&
+      typeof accepted.extra === "object" &&
+      !Array.isArray(accepted.extra)
+    ) {
+      const { facilitator: _f, ...extra } = accepted.extra as Record<
+        string,
+        unknown
+      >;
+      void _f;
+      accepted.extra = extra;
+    }
+    paymentPayload.accepted = accepted;
   } else {
     // F1054-2: a v1 client payload has no `accepted`. Build it from the
     // server requirement so the v2 payload CDP receives is complete.

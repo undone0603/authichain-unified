@@ -45,6 +45,7 @@ import {
   x402OpenApiDocument,
   signalOpenApiOverlay,
   x402PriceUsd,
+  x402AdvertisedFacilitator,
   type X402EnvVars,
   type X402HealthEnv,
   type X402VerifyBinding,
@@ -170,14 +171,19 @@ function discoveryFor(tier: string): {
   description: string;
   discovery?: ReturnType<typeof driftWitnessDiscovery>;
   tags?: readonly string[];
+  facilitator: string;
 } {
+  // Every 402 on this worker advertises accepts[].extra.facilitator, the same
+  // value as root x-facilitator in /openapi.json.
+  const facilitator = x402AdvertisedFacilitator();
   return tier === "verify"
     ? {
         description: DRIFT_WITNESS_DESCRIPTION,
         discovery: driftWitnessDiscovery(),
         tags: DRIFT_WITNESS_TAGS,
+        facilitator,
       }
-    : { description: X402_RESOURCE_DESCRIPTION };
+    : { description: X402_RESOURCE_DESCRIPTION, facilitator };
 }
 
 const JSON_HEADERS = {
@@ -908,6 +914,7 @@ function caseManifestRequired(request: Request, env?: X402Env) {
       description: CASE_MANIFEST_DESCRIPTION,
       discovery: caseManifestDiscovery(),
       tags: CASE_MANIFEST_TAGS,
+      facilitator: x402AdvertisedFacilitator(),
     }),
   };
 }
@@ -973,6 +980,7 @@ async function caseManifestPaid(
     description: CASE_MANIFEST_DESCRIPTION,
     discovery: caseManifestDiscovery(),
     tags: CASE_MANIFEST_TAGS,
+    facilitator: x402AdvertisedFacilitator(),
     env,
     fetchImpl: opts?.fetchImpl,
     witness: paidCaseManifestHook(bodyText, env, opts?.caseManifest),
