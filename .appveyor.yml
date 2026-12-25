@@ -1,0 +1,8 @@
+image: Ubuntu
+version: 1.0.{build}
+clone_depth: 1
+
+build: off
+
+test_script:
+  - bash -lc 'set -euo pipefail; node --version; node --check workers/appveyor-mcp-bridge/src/index.js; node --test workers/appveyor-mcp-bridge/test/*.test.mjs'
