@@ -37,6 +37,8 @@ permissions:
 
 jobs:
   dry-run:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     name: Worker dry-run build
     # PR code always uses a hosted runner; never execute it on a credentialed host.
     # Push/dispatch use ops only after independently verified host isolation.
