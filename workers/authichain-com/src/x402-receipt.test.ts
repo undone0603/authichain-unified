@@ -2344,3 +2344,94 @@ describe("Lane C follow-up: CFA-1054 P3s", () => {
     expect(text).toContain("receipt_cdp_credentials_invalid");
   });
 });
+
+// ------------------------------------------------------------------------
+// EXPERIMENTAL post-quantum co-signature (src/pq/, Temper). The Ed25519 JWS
+// stays authoritative; pq_signatures is additive and fail-quiet.
+describe("experimental pq_signatures co-signature", () => {
+  async function pqTemper() {
+    const { instantiatePqTemper } = await import("./pq/pq-temper");
+    const bytes = readFileSync(join(import.meta.dirname, "pq", "temper_pq.wasm"));
+    return instantiatePqTemper(new WebAssembly.Module(bytes));
+  }
+
+  async function call(pqCoSign?: (jws: string) => Promise<any>) {
+    const { env, signing } = await configuredEnv();
+    const me = owner();
+    const chain = chainFetch(me.address);
+    const res = (await tryHandleX402Receipt(
+      post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+      env,
+      {
+        fetchImpl: chain.impl,
+        now: NOW,
+        settle: okSettle(),
+        replayStore: kvStub(),
+        ...(pqCoSign ? { pqCoSign } : {}),
+      }
+    ))!;
+    return { res, signing };
+  }
+
+  it("without a co-signer the receipt has no pq_signatures (default unchanged)", async () => {
+    const { res, signing } = await call();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.receipt).not.toHaveProperty("pq_signatures");
+    expect(Object.keys(body.receipt)).toEqual([
+      "format", "typ", "alg", "kid", "jwks_url", "jws", "payload",
+    ]);
+    expect((await verifyJws(body.receipt.jws, signing.publicKey)).ok).toBe(true);
+  });
+
+  it("adds ML-DSA-65 pq_signatures over the exact JWS; Ed25519 JWS still verifies and is untouched", async () => {
+    const t = await pqTemper();
+    const { loadPqReceiptSigner, hex, pqKeysDocument, verifyPqSignatures } =
+      await import("./pq/pq-temper");
+    const k = t.keygen();
+    const signer = loadPqReceiptSigner(t, { RECEIPT_PQ_SIGNING_KEY: hex(k.secret) })!;
+    const seen: string[] = [];
+    const { res, signing } = await call(async (jws) => {
+      seen.push(jws);
+      return signer.sign(jws);
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    const r = body.receipt;
+    expect(seen).toEqual([r.jws]);
+    const v = await verifyJws(r.jws, signing.publicKey);
+    expect(v.ok).toBe(true);
+    expect(v.header).toEqual({ alg: "EdDSA", kid: signing.kid, typ: RECEIPT_TYP });
+    expect(v.payload).toEqual(r.payload);
+    expect(r.alg).toBe("EdDSA");
+    expect(r.pq_signatures).toHaveLength(1);
+    expect(r.pq_signatures[0]).toMatchObject({
+      alg: "ML-DSA-65",
+      status: "experimental",
+      authoritative: false,
+      covers: "jws",
+    });
+    const doc = pqKeysDocument(t, t.publicKeys(k.secret));
+    expect(verifyPqSignatures(t, r.jws, r.pq_signatures, doc).map((x) => x.status)).toEqual(["valid"]);
+    // Tamper: swap one payload character in the JWS -> PQ invalid.
+    const [h, p, s] = r.jws.split(".");
+    const flipped = `${h}.${p.slice(0, 10)}${p[10] === "A" ? "B" : "A"}${p.slice(11)}.${s}`;
+    expect(verifyPqSignatures(t, flipped, r.pq_signatures, doc)[0].status).toBe("invalid");
+  });
+
+  it("a throwing or null co-signer leaves a normal 200 receipt with no pq_signatures", async () => {
+    for (const co of [
+      async () => {
+        throw new Error("boom");
+      },
+      async () => null,
+      async () => [],
+    ]) {
+      const { res, signing } = await call(co);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as any;
+      expect(body.receipt).not.toHaveProperty("pq_signatures");
+      expect((await verifyJws(body.receipt.jws, signing.publicKey)).ok).toBe(true);
+    }
+  });
+});

@@ -31,6 +31,8 @@ import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
 import { tryHandleAgentStore } from "./agent-store";
 import { tryHandleQronRestoreRedirect } from "./qron-restore";
 import { tryHandleX402Receipt } from "./x402-receipt";
+import { pqCoSignerFor } from "./pq/pq-runtime";
+import { tryHandlePqKeys } from "./pq/pq-keys-route";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
@@ -3282,6 +3284,10 @@ interface Env {
   IP_HASH_SALT?: string;
   /** CD-23 receipt Ed25519 private key (secret). Unset: /api/x402/receipt is 503. Never commit. */
   RECEIPT_SIGNING_KEY?: string;
+  /** EXPERIMENTAL PQ co-signature secret (src/pq/); unset = no pq_signatures. */
+  RECEIPT_PQ_SIGNING_KEY?: string;
+  RECEIPT_PQ_KEYS_URL?: string;
+  RECEIPT_PQ_ALGS?: string;
   /** CD-23 receipt kid (RFC 7638 thumbprint of the key). Zac picks it. */
   RECEIPT_SIGNING_KID?: string;
   /** CD-23 public JWKS URL that lists RECEIPT_SIGNING_KID. */
@@ -3767,7 +3773,11 @@ async function handleAuthichainCom(
     if (baseReadApi) return baseReadApi;
     // CD-23: paid receipt (POST /api/x402/receipt). 503 before any quote
     // until RECEIPT_SIGNING_KEY + RECEIPT_SIGNING_KID + RECEIPT_JWKS_URL are set.
-    const x402Receipt = await tryHandleX402Receipt(request, env);
+    // EXPERIMENTAL PQ co-signature (src/pq/): undefined unless
+    // RECEIPT_PQ_SIGNING_KEY is bound, so the receipt is unchanged by default.
+    const x402Receipt = await tryHandleX402Receipt(request, env, {
+      pqCoSign: pqCoSignerFor(env),
+    });
     // Non-402 JSON errors become RFC 9457 problem+json (original members kept).
     if (x402Receipt) return toProblemResponse(x402Receipt);
     const agentStore = await tryHandleAgentStore(request, env);
@@ -3786,6 +3796,9 @@ async function handleAuthichainCom(
     // the 8.8 MiB edge-router versions POST cannot complete from authichain-wsl.
     const protocolJwks = tryHandleProtocolJwks(request);
     if (protocolJwks) return protocolJwks;
+    // EXPERIMENTAL: PQ public keys for receipt pq_signatures (additive).
+    const pqKeys = await tryHandlePqKeys(request, env);
+    if (pqKeys) return pqKeys;
     const publishedExample = tryHandleProtocolExample(request);
     if (publishedExample) return publishedExample;
     if (p === '/api/sales') {

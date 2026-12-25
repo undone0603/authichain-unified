@@ -22,24 +22,43 @@ jobs:
   secret-scan:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     name: Secret scan
-    runs-on: ubuntu-latest
+    # GitHub-hosted runners are unavailable while the account is billing-locked;
+    # run on the self-hosted deploy runner like deploy-authichain-com.
+    runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
+          clean: true
+
+      - name: Restore full tree after sparse checkout
+        run: |
+          set -euo pipefail
+          git sparse-checkout disable
+          git reset --hard HEAD
 
       - name: Scan the tree being deployed
         run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cd "$tmp"
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_$(uname -m | sed "s/aarch64/arm64/;s/x86_64/x64/").tar.gz -o gitleaks.tgz
           tar --no-same-owner -xzf gitleaks.tgz gitleaks
-          ./gitleaks detect --no-git --source . --config .gitleaks.toml --redact --verbose
+          cd "$GITHUB_WORKSPACE"
+          "$tmp/gitleaks" detect --no-git --source . --config .gitleaks.toml --redact --verbose
 
   deploy:
     name: Deploy to Cloudflare
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment:
       name: production-cloudflare-manufacturer-status
-    runs-on: ubuntu-latest
+    # GitHub-hosted runners are unavailable while the account is billing-locked;
+    # run on the self-hosted deploy runner like deploy-authichain-com.
+    runs-on: [self-hosted, Linux, ARM64, authichain-deploy]
     needs: secret-scan
     timeout-minutes: 20
     steps:
@@ -55,6 +74,19 @@ jobs:
           git sparse-checkout disable
           git reset --hard HEAD
           test "$(git rev-parse HEAD)" = "${{ inputs.expected_sha }}"
+      - name: Use runner pnpm + Node 22
+        run: |
+          set -euo pipefail
+          if [ -s "$HOME/.nvm/nvm.sh" ]; then
+            # shellcheck disable=SC1091
+            . "$HOME/.nvm/nvm.sh"
+            nvm use 22 >/dev/null
+          fi
+          command -v pnpm
+          pnpm --version
+          node --version
+          echo "PATH=$PATH" >> "$GITHUB_ENV"
+
       - name: Verify protected exact-SHA release policy before mutations
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,22 +109,6 @@ jobs:
             exit 1
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
-      - name: Setup PNPM
-        timeout-minutes: 15
-        if: steps.secrets_check.outputs.skip != 'true'
-        uses: pnpm/action-setup@v6
-        with:
-          version: 10.28.2
-          run_install: false
-
-      - name: Setup Node 22
-        timeout-minutes: 15
-        if: steps.secrets_check.outputs.skip != 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: "pnpm"
-
       - name: Install dependencies
         timeout-minutes: 15
         if: steps.secrets_check.outputs.skip != 'true'
