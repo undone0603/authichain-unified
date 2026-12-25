@@ -5,6 +5,9 @@ import {
   PLAN_TIER,
   isPurchasable,
   listedPlans,
+  DPP_INTRO_PRICE_ID,
+  DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+  dppFirstEngagementOffer,
   planByAmountCents,
   planById,
   planByStripePriceId,
@@ -100,6 +103,28 @@ describe("plan catalogue integrity", () => {
     expect(PLAN_CREDITS.qron_launch_annual).toBe(1200);
     expect(planUsd("dpp_readiness")).toBe(299);
     expect(planById("dpp_readiness")?.name).toBe("EU DPP Workspace");
+    expect(planByStripePriceId(DPP_INTRO_PRICE_ID)?.id).toBe("dpp_readiness");
+  });
+});
+
+describe("first-engagement DPP checkout discovery", () => {
+  it("returns the exact, one-completion Stripe offer without authorizing payment", () => {
+    expect(dppFirstEngagementOffer()).toMatchObject({
+      service_id: "dpp.workspace.first_engagement",
+      plan: "dpp_readiness",
+      price_usd: 2.99,
+      currency: "USD",
+      billing: "one_time",
+      payment_rail: "stripe",
+      stripe_price_id: DPP_INTRO_PRICE_ID,
+      checkout_url: DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+      restriction: { type: "completed_sessions", maximum: 1 },
+      buyer: "human_operator",
+      human_action_required: true,
+      payment_authorized: false,
+      settled: false,
+      side_effects: false,
+    });
   });
 });
 
@@ -197,6 +222,7 @@ describe("listedPlans", () => {
     const banned = [
       "50 workspace generations",
       "50 workspace generation",
+      "never expire",
       "never-expire",
       "no expiry",
       "no-expiry",
@@ -216,12 +242,18 @@ describe("listedPlans", () => {
         );
       }
     }
-    expect(planById("starter")?.description).toContain(
-      "One-time pack credits (Starter and Creator) never expire."
+    expect(planById("starter")?.description).toBe(
+      "100 AI QR generations for $29, paid once. No subscription."
     );
     expect(planById("starter")?.features).toContain(
-      "One-time pack credits (Starter and Creator) never expire"
+      "Starter and Creator include one-time pack credits."
     );
+    expect(planById("starter")?.description.toLowerCase()).not.toContain(
+      "never expire"
+    );
+    expect(
+      planById("starter")?.features?.join(" ").toLowerCase()
+    ).not.toContain("never expire");
   });
 
   it("gap-report SKU copy is email delivery, not a 10-business-day SLA", () => {

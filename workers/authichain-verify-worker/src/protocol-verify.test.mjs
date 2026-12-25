@@ -24,12 +24,12 @@ test("a signed record with no anchor is valid-unanchored", () => {
   assert.equal(out.checks.signature, true);
 });
 
-test("a signed record and a mainnet-shaped anchor is verified, without querying the tx", () => {
+test("a signed record does not claim anchoring before the Polygon tx is queried", () => {
   const fx = load("valid-anchored-polygon.json");
   const out = verifySubmitted(fx.record, fx.anchor);
   assert.equal(out.verdict, "verified");
   assert.equal(out.decision, out.verdict);
-  assert.equal(out.anchored, true);
+  assert.equal(out.anchored, false);
   assert.equal(out.anchorTransactionQueried, false);
 });
 
@@ -93,6 +93,7 @@ test("RPC diagnostics fail closed without changing signed-record verdict", async
     assert.deepEqual(result, { queried: false, onChain: false, status });
     assert.deepEqual(verifySubmitted(fx.record, fx.anchor), verdict);
     assert.equal(verdict.anchorTransactionQueried, false);
+    assert.equal(verdict.anchored, false);
   }
   const calls = [];
   const successful = async (_url, request) => {

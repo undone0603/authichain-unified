@@ -79,11 +79,11 @@ test("the production allowlist ships the public workers and not paid or archived
     "govchain-us",
     "gs1-resolver",
     "dpp-fulfillment",
-    "authichain-verify-worker",
   ]) {
     assert.equal(AUTO_DEPLOY_ALLOWLIST.includes(worker), true, worker);
   }
   assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("authichain-agentz"), false);
+  assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("authichain-verify-worker"), false);
   assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("passport-demo"), false);
   const shipped = selectAutoDeployWorkers(
     ["authichain-com", "passport-demo", "gs1-resolver"],
@@ -99,13 +99,25 @@ test("stripe-webhook is not in the push auto-deploy allowlist", () => {
   assert.deepEqual(selectAutoDeployWorkers(["stripe-webhook"], AUTO_DEPLOY_ALLOWLIST), []);
 });
 
-test("a legacy repo variable cannot expand push deploys to the full matrix", () => {
+test("generic worker deployment is manual-only and requires one exact-main target", () => {
   const source = readFileSync(
     new URL("../../.github/workflows/deploy-workers.yml", import.meta.url),
     "utf8"
   );
-  assert.match(source, /if \[ "\$\{EVENT_NAME\}" = "workflow_dispatch" \]; then/);
-  assert.doesNotMatch(source, /if \[ "\$\{CLOUDFLARE_DEPLOY_ENABLED\}"/);
-  assert.match(source, /eligible=\$\(node scripts\/ci\/select-autodeploy-workers\.mjs\)/);
-  assert.match(source, /"stripe-webhook"/); // explicitly selected manual release remains available
+  const newline = String.fromCharCode(10);
+  const onStart = source.indexOf("on:" + newline);
+  const onEnd = source.indexOf(newline + "concurrency:", onStart);
+  assert.ok(onStart >= 0 && onEnd > onStart);
+  const onBlock = source.slice(onStart, onEnd);
+  assert.ok(onBlock.includes("  workflow_dispatch:"));
+  assert.equal(onBlock.includes("  push:"), false);
+  assert.ok(source.includes("expected_sha:"));
+  assert.ok(source.includes('test "${REF}" = "refs/heads/main"'));
+  assert.ok(source.includes("REF_PROTECTED"));
+  assert.ok(source.includes("worker is required; broad matrix deployment is disabled"));
+  assert.ok(source.includes("verifyLive"));
+  assert.ok(source.includes("name: production-cloudflare"));
+  assert.ok(source.includes("authichain-verify-worker"));
+  assert.ok(source.includes("authichain-agentz"));
+  assert.equal(source.includes("deploy_agentz_containers"), false);
 });

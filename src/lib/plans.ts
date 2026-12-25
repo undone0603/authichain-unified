@@ -37,6 +37,8 @@ export interface Plan {
   description: string;
   generations: number;
   stripe_price_id: string | null;
+  /** Additional exact Stripe Price IDs for the same plan, never amount-matched. */
+  additional_stripe_price_ids?: readonly string[];
   stripe_payment_link?: string;
   stripe_mode: "payment" | "subscription" | null;
   tier: "free" | "pro" | "enterprise";
@@ -49,6 +51,42 @@ export interface Plan {
   adjustable_quantity?: { minimum: number; maximum: number };
   /** Where the gated checkout returns the buyer (path on GATED_CHECKOUT_ORIGIN). */
   return_path?: string;
+}
+
+export const DPP_INTRO_PRICE_ID = "price_1UovQpGqTruSqV8TZ6DEwjSI";
+export const DPP_FIRST_ENGAGEMENT_PAYMENT_LINK =
+  "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l";
+export const DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT = 1;
+
+/**
+ * Read-only, machine-readable discovery record for the first-engagement offer.
+ * Returning this object never creates a Checkout Session or authorizes a charge.
+ */
+export function dppFirstEngagementOffer() {
+  return {
+    service_id: "dpp.workspace.first_engagement",
+    plan: "dpp_readiness" as const,
+    name: "EU DPP Workspace — first engagement",
+    price_usd: 2.99,
+    currency: "USD" as const,
+    billing: "one_time" as const,
+    payment_rail: "stripe" as const,
+    stripe_price_id: DPP_INTRO_PRICE_ID,
+    checkout_url: DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+    restriction: {
+      type: "completed_sessions" as const,
+      maximum: DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
+    },
+    buyer: "human_operator" as const,
+    human_action_required: true,
+    payment_authorized: false,
+    settled: false,
+    side_effects: false,
+    description:
+      "A self-serve EU DPP readiness workspace. Not an audit, certification, issued passport, or legal advice.",
+    fulfillment:
+      "A signed Stripe payment webhook must independently confirm the exact price and paid amount before the workspace grant is attempted.",
+  };
 }
 
 export const PLANS: Plan[] = [
@@ -75,8 +113,7 @@ export const PLANS: Plan[] = [
     id: "starter",
     name: "Starter Pack",
     price: 29,
-    description:
-      "100 AI QR generations for $29, paid once. No subscription. One-time pack credits (Starter and Creator) never expire.",
+    description: "100 AI QR generations for $29, paid once. No subscription.",
     generations: 100,
     stripe_price_id: "price_1UIoEVGqTruSqV8T61lp48wB",
     stripe_payment_link: "https://buy.stripe.com/eVq3cv2N3bVA8umazy1ND3E",
@@ -85,7 +122,7 @@ export const PLANS: Plan[] = [
     features: [
       "100 generations for $29, paid once",
       "No subscription, no renewal",
-      "One-time pack credits (Starter and Creator) never expire",
+      "Starter and Creator include one-time pack credits.",
     ],
     cta: "Get 100 generations for $29",
     listed: true,
@@ -199,6 +236,7 @@ export const PLANS: Plan[] = [
       "One-time checkout that opens an AuthiChain workspace. Not an audit, not a certification, not legal advice.",
     generations: 50,
     stripe_price_id: "price_1TwmD8GqTruSqV8TpAF8dfyA",
+    additional_stripe_price_ids: [DPP_INTRO_PRICE_ID],
     // 2026-11-02: the earlier link was deleted and every card rendered dead.
     // This one is active on the same $299 one-time price (verified live in
     // Stripe: active=true, line item price_1TwmD8GqTruSqV8TpAF8dfyA), so the
@@ -460,7 +498,9 @@ export function planByStripePriceId(
   priceId: string | null | undefined
 ): Plan | undefined {
   if (!priceId) return undefined;
-  return PLANS.find(p => p.stripe_price_id === priceId);
+  return PLANS.find(
+    p => p.stripe_price_id === priceId || p.additional_stripe_price_ids?.includes(priceId)
+  );
 }
 
 /**

@@ -16,9 +16,11 @@ test("attestation mode splits independent migration from DPP outbox and keeps bo
     "secrets.AUTHICHAIN_ATTESTATION_BOOTSTRAP_RELEASE_GO",
     "node scripts/ci/verify-runtime-attestation-bindings.mjs",
     "node scripts/ci/verify-runtime-attestation-live.mjs",
-    "name: production-cloudflare","name: production-supabase","Main quality gate",
+    "name: production-cloudflare","name: production-supabase",
+    "node scripts/ci/verify-dpp-main-quality.mjs",
     "bash scripts/with-build-lock.sh pnpm exec opennextjs-cloudflare build --config wrangler.app.jsonc"])
     assert.ok(w.includes(phrase),phrase);
+  assert.ok(!w.includes("Require successful exact-head GitHub Main quality gate"),"obsolete GitHub quality gate cannot be required");
   assert.ok(w.includes("inputs.release_mode == 'dpp-email'"),"DPP-only stage guard missing");
   assert.ok(w.includes("inputs.release_mode == 'attestation-bootstrap'"),"bootstrap stage guard missing");
   const sh=readFileSync("scripts/ci/verify-runtime-attestation-production.sh","utf8");
@@ -49,9 +51,10 @@ test("HTTPS live endpoint, version and both connection fingerprints are mandator
  for(const bad of ["http://qron.space/api/internal/runtime-db-attestation",
   "https://evil.example/api/internal/runtime-db-attestation",
   url+"?token=secret"]) assert.throws(()=>validateEndpoint(bad));
- assert.equal(assertAttestationResult(good,sha),true);
- assert.throws(()=>assertAttestationResult({...good,deployedVersion:"b".repeat(40)},sha));
- assert.throws(()=>assertAttestationResult({...good,connections:{...good.connections,webhookSupabase:{...good.connections.webhookSupabase,identity:"sha256:"+"2".repeat(20)}}},sha));
- assert.equal(await inspectLive({url,token:"k".repeat(40),sha,fetchImpl:async()=>({status:200,json:async()=>good})}),true);
- await assert.rejects(inspectLive({url,token:"k".repeat(40),sha,fetchImpl:async()=>({status:503})}),/200/);
+ assert.equal(assertAttestationResult(good,sha,hash),true);
+ assert.throws(()=>assertAttestationResult(good,sha),/version, identity/);
+ assert.throws(()=>assertAttestationResult({...good,deployedVersion:"b".repeat(40)},sha,hash));
+ assert.throws(()=>assertAttestationResult({...good,connections:{...good.connections,webhookSupabase:{...good.connections.webhookSupabase,identity:"sha256:"+"2".repeat(20)}}},sha,hash));
+ assert.equal(await inspectLive({url,token:"k".repeat(40),sha,expectedIdentity:hash,fetchImpl:async()=>({status:200,json:async()=>good})}),true);
+ await assert.rejects(inspectLive({url,token:"k".repeat(40),sha,expectedIdentity:hash,fetchImpl:async()=>({status:503})}),/200/);
 });

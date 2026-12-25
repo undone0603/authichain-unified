@@ -31,6 +31,7 @@ class ExecutionContext:
 
     def save_state(self, data: dict[str, Any]) -> None:
         """Persist workflow state to a checkpoint file."""
+        self._assert_live_authority()
         CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
         path = CHECKPOINT_DIR / f"{self.workflow_id}.json"
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -52,6 +53,7 @@ class ExecutionContext:
 
     def clear_state(self) -> None:
         """Remove the checkpoint file."""
+        self._assert_live_authority()
         path = CHECKPOINT_DIR / f"{self.workflow_id}.json"
         if path.exists():
             path.unlink()
@@ -64,6 +66,19 @@ class ExecutionContext:
     def get_usage(self) -> tuple[dict[str, int], float]:
         """Retrieve recorded usage."""
         return getattr(self, "_token_usage", {}), getattr(self, "_cost_usd", 0.0)
+
+    def _assert_live_authority(self) -> None:
+        """Fail closed until a broker can enforce authority at the side-effect boundary."""
+        from agentz.core.execution_boundary import require_isolated_capability_broker
+
+        # A valid delegation cannot make direct in-process effects safe.
+        require_isolated_capability_broker(f"workflow {self.workflow_id}")
+        if self.mode == Mode.DRY_RUN:
+            return
+        from agentz.core.delegation import execution_authority_denial
+        reason = execution_authority_denial(self.workflow_id)
+        if reason:
+            raise PermissionError(f"execution authority denied: {reason}")
 
     def step(self, description: str, action: Callable[[], Any] | None = None) -> Any:
         """Execute or describe a single side-effect step."""
@@ -83,10 +98,11 @@ class ExecutionContext:
 
         if self.verbose:
             print(f"{prefix}RUN:   {description}")
-        
+
         if action is None:
             return None
-            
+
+        self._assert_live_authority()
         try:
             result = action()
             if self.verbose and result is not None:
@@ -97,6 +113,68 @@ class ExecutionContext:
                 print(f"{prefix}  [ERR] ERROR: {e}")
             raise
 
+    def gated_step(
+        self,
+        description: str,
+        executor: Any,
+        action: Any,
+        *,
+        target: str = "workspace",
+        policy: Any = None,
+        approver: Any = None,
+        receipts_path: Any = None,
+    ) -> Any:
+        """Run a side-effect through the consequence gate (ConseqGate).
+
+        The action is pre-executed in a snapshot in EVERY mode and judged on
+        its observed effects:
+
+        * dry-run: prints the real effects and verdict, changes nothing;
+        * confirm: a blocked action is rolled back without prompting; an
+          allowed one asks y/N before it is committed;
+        * auto:    commits only allowed actions.
+
+        A block is final. Returns the GateDecision. ``step`` is unchanged.
+        """
+        from agentz.core.consequence_gate import ConsequenceGate, write_receipt
+
+        prefix = f"  [{self.workflow_id}] "
+        self._assert_live_authority()
+        gate = ConsequenceGate(executor, policy=policy, approver=approver, bot=self.workflow_id)
+        decision, handle = gate.evaluate(action)
+        decision.receipt["target"] = target
+        decision.receipt["mode"] = self.mode.value
+        decision.receipt["description"] = description[:200]
+        totals = decision.report.get("totals", {})
+        rows = decision.report.get("row_deltas", {})
+        verdict = "ALLOW" if decision.allowed else "BLOCK"
+        if self.verbose:
+            print(f"{prefix}GATE:  {description} -> {verdict} ({decision.reason})")
+            print(f"{prefix}  effects: files={totals} rows={rows}")
+
+        if self.mode == Mode.DRY_RUN:
+            gate.finish(decision, handle, commit=False, verdict="dry_run")
+        elif not decision.allowed:
+            gate.finish(decision, handle, commit=False, verdict="abstained")
+        elif self.mode == Mode.CONFIRM:
+            answer = input(f"{prefix}Commit these effects? [y/N] ").strip().lower()
+            if answer == "y":
+                self._assert_live_authority()
+                gate.finish(decision, handle, commit=True)
+            else:
+                gate.finish(decision, handle, commit=False, verdict="declined")
+                if self.verbose:
+                    print(f"{prefix}skipped.")
+        else:
+            self._assert_live_authority()
+            gate.finish(decision, handle, commit=True)
+
+        try:
+            write_receipt(decision.receipt, receipts_path)
+        except OSError as exc:  # a receipt failure never turns into an execution
+            if self.verbose:
+                print(f"{prefix}  [WARN] receipt not written: {exc}")
+        return decision
 
 def _truncate(s: str, limit: int = 200) -> str:
     return s if len(s) <= limit else s[:limit] + "..."

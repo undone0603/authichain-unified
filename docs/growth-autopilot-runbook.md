@@ -72,11 +72,13 @@ Required secrets/env (Cloudflare + GitHub Actions):
 `revenue-cycle.yml` + `scripts/revenue-cycle.ts` attach Stripe payment CTAs to
 **already warm/qualified** leads, backfill trusted provenance when reply/column
 signals allow (`--phase=fix-provenance`), enqueue closer `GENERATE_PROPOSAL`
-for `needsProposal` leads (`--phase=closer-proposals`; live executes unless
-`CLOSER_EXECUTE=false`), runs dunning **inline** via `server/jobs/dunning.ts`
+for `needsProposal` leads (`--phase=closer-proposals`; sends only when
+`CLOSER_EXECUTE=true` is explicitly set), runs dunning **inline** via
+`server/jobs/dunning.ts` only when `DUNNING_ENABLED=true` is explicitly set
 (the HTTP `/api/cron/dunning` route 404s on authichain.com — marketing worker,
-not Next). Requires `DATABASE_URL` + `DUNNING_ENABLED=true`,
-and print a revenue health report. It does **not** cold-email guessed addresses.
+not Next), and prints a revenue health report. Both flags default off, even
+when the top-level live gate is enabled. It does **not** cold-email guessed
+addresses.
 
 ```bash
 # Local dry-run (default)
@@ -86,8 +88,11 @@ DRY_RUN=true pnpm exec tsx scripts/revenue-cycle.ts --phase=all
 # GitHub Actions dry-run
 gh workflow run revenue-cycle.yml -f dry_run=true -f live=false -f phase=all
 
-# Live (only after REVENUE_CYCLE_ENABLED=true repo variable)
+# Live checkout-link update (only after REVENUE_CYCLE_ENABLED=true repo variable)
 gh workflow run revenue-cycle.yml -f dry_run=false -f live=true -f phase=checkout-links
+
+# Proposal sends / dunning require their own independent repo opt-ins:
+# CLOSER_EXECUTE=true and/or DUNNING_ENABLED=true. Neither defaults on.
 ```
 
 AgentZ: `python -m agentz.workflows.runner --handler revenue_cycle --mode dry-run`

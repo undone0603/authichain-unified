@@ -1,117 +1,98 @@
-"""
-agentz.workflows.runner
------------------------
-CLI runner for AgentZ workflow handlers. Invoked by GitHub Actions via:
-    python -m agentz.workflows.runner --handler <name> [--mode dry-run|confirm|auto]
+"""Deprecated AgentZ handler CLI — dispatch permanently disabled.
 
-The runner dynamically imports agentz.workflows.handlers.<name>,
-creates an ExecutionContext, and calls the module's run(ctx) function.
+This entry point predates the shared runner admission boundary and imports
+handlers directly. It is retained only for command-line compatibility.
+Every mode is refused before registry lookup or handler import. Future
+execution must use the shared protected runner and its isolated capability
+broker; this legacy module must never be re-enabled as a dispatch path.
 """
 from __future__ import annotations
-import argparse
-import importlib
-import os
-import sys
 
-from agentz.core.modes import ExecutionContext, Mode, parse_mode
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Optional
+
+from agentz.core.modes import Mode
+
+POLICY_REFUSED = 2
+_HANDLER_NAME = re.compile(r"^[a-z0-9_]+$")
+_RISK_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+AUDIT_LOG_PATH = Path("agentz/logs/runs.jsonl")
+
+
+def resolve_registry_entry(handler: str, registry: Optional[dict] = None):
+    """Return the registry Workflow that dispatches to ``handlers.<handler>``.
+
+    Prefers the entry whose id equals the handler name. When several entries share
+    the handler, the most restrictive one wins: highest risk class, then human
+    approval or confirm_before_run, then the smallest non-zero budget.
+    Returns None when no entry uses the handler.
+    """
+    if registry is None:
+        from agentz.core.runner import load_registry
+
+        registry = load_registry()
+    matches = [wf for wf in registry.values() if wf.handler == f"handlers.{handler}"]
+    if not matches:
+        return None
+    for wf in matches:
+        if wf.id == handler:
+            return wf
+
+    def strictness(wf):
+        limit = float(wf.financial_limit_usd or 0)
+        return (
+            _RISK_ORDER.get(str(wf.risk_class), len(_RISK_ORDER)),
+            bool(wf.requires_human_approval) or bool(wf.confirm_before_run),
+            -limit if limit > 0 else float("-inf"),
+        )
+
+    return max(matches, key=strictness)
+
+
+def _refuse(message: str) -> int:
+    print(f"[firewall] BLOCKED: {message}", file=sys.stderr)
+    return POLICY_REFUSED
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m agentz.workflows.runner",
-        description="AgentZ Workflow Runner: executes a named handler module.",
+        description="Deprecated AgentZ handler runner (dispatch disabled).",
     )
     parser.add_argument(
         "--handler",
         required=True,
-        help="Handler name (module inside agentz.workflows.handlers).",
+        help="Legacy handler name; accepted for compatibility but never executed.",
     )
     parser.add_argument(
         "--mode",
-        default=os.getenv("AGENTZ_MODE", "auto"),
+        default=os.getenv("AGENTZ_MODE") or "dry-run",
         choices=["dry-run", "confirm", "auto"],
-        help="Execution mode: dry-run (no side-effects), confirm, or auto.",
+        help="Retained for compatibility; every mode is denied.",
     )
     parser.add_argument(
         "--params",
         type=str,
-        help="JSON string of parameters to pass to the handler.",
+        help="Retained for compatibility; parameters are never read or used.",
     )
-    parser.add_argument(
-        "--verbose",
-        action="store_true",
-        default=True,
-    )
+    parser.add_argument("--verbose", action="store_true", default=True)
     args = parser.parse_args(argv)
 
-    mode = parse_mode(args.mode)
-    
-    params = {}
-    if args.params:
-        try:
-            import json
-            params = json.loads(args.params)
-        except json.JSONDecodeError as e:
-            print(f"ERROR: Invalid JSON in --params: {e}", file=sys.stderr)
-            return 1
+    if not _HANDLER_NAME.fullmatch(args.handler):
+        print(f"[runner] ERROR: invalid handler name {args.handler!r}", file=sys.stderr)
+        return 1
 
-    # --- Risk Firewall Integration ---
-    from agentz.core.risk_firewall import assess_workflow, RiskAssessment
-    from pathlib import Path
-    
-    # Defaults for the firewall; in a production system, these would come from the registry.yaml
-    risk_assessment = assess_workflow(
-        wf_id=args.handler,
-        risk_class="medium", # Default for now
-        financial_limit_usd=100.0,
-        requires_human_approval=False,
-        current_mode=mode.value,
-        audit_log_path=Path("agentz/logs/runs.jsonl"),
-        protocol_veto_active=False
+    requested_mode = Mode(args.mode)
+    # Intentionally unconditional. Do not load the registry, apply a risk-mode
+    # exception, import a handler, or treat dry-run as a security boundary.
+    return _refuse(
+        f"legacy direct handler dispatch is disabled in mode '{requested_mode.value}'; "
+        "the isolated capability broker is not installed"
     )
-    
-    if not risk_assessment.approved:
-        print(f"[firewall] ❌ BLOCKED: {risk_assessment.reason}", file=sys.stderr)
-        return 1
-        
-    if risk_assessment.escalated_mode == "confirm" and mode == Mode.AUTO:
-        print(f"[firewall] ⚠️ Escalating mode to CONFIRM: {risk_assessment.reason}")
-        mode = Mode.CONFIRM
-
-    ctx = ExecutionContext(mode=mode, workflow_id=args.handler, verbose=args.verbose, parameters=params)
-
-    # Dynamically import the requested handler module.
-    module_path = f"agentz.workflows.handlers.{args.handler}"
-    try:
-        handler_module = importlib.import_module(module_path)
-    except ModuleNotFoundError:
-        print(
-            f"[runner] ERROR: handler module '{module_path}' not found.\n"
-            f"  Available handlers live in agentz/workflows/handlers/*.py",
-            file=sys.stderr,
-        )
-        return 1
-
-    handler_fn = getattr(handler_module, "run", None)
-    if handler_fn is None:
-        print(
-            f"[runner] ERROR: '{module_path}' must define a run(ctx) function.",
-            file=sys.stderr,
-        )
-        return 1
-
-    print(f"[runner] Starting handler '{args.handler}' in mode='{args.mode}'")
-    try:
-        result = handler_fn(ctx)
-        print(f"[runner] Handler '{args.handler}' completed.")
-        if result:
-            print(f"[runner] Result: {result}")
-        return 0
-    except Exception as exc:  # noqa: BLE001
-        print(f"[runner] Handler '{args.handler}' failed: {exc}", file=sys.stderr)
-        import traceback
-        traceback.print_exc()
-        return 1
 
 
 if __name__ == "__main__":  # pragma: no cover

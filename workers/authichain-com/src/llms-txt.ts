@@ -4,6 +4,7 @@
  */
 import { openCatalogOffers } from "../../../src/lib/retired-plans.ts";
 import { X402_PUBLISHED_PAY_TO, x402PriceUsd } from "../../../src/lib/x402.ts";
+import { signalLinkLines } from "./signal-link.ts";
 
 const X402_USD = x402PriceUsd();
 
@@ -37,19 +38,45 @@ export function renderLlmsTxt(): string {
     `- Unpaid POST https://authichain.com/api/x402 returns HTTP 402 ($${X402_USD} USDC on Base)`,
     "- An empty JSON body is the unpaid HTTP 402. A non-UUID sealId is HTTP 400 before payment.",
     "- Canonical paid verify: POST https://authichain.com/api/v1/agent-verify",
+    "",
+    "## Drift Witness (did this change since my agent last checked?)",
+    `- POST https://authichain.com/api/v1/agent-verify {"url":"https://example.com/"} ($${X402_USD} USDC on Base): fetched server-side (https, port 443, public hosts only, max 5 MB, 3 redirects, 10 s) and sha256-hashed`,
+    '- Or POST {"sha256":"<64 hex>","label":"optional"} to witness a hash your agent computed',
+    "- Returns an Ed25519-signed observation receipt: sha256, observedAt, firstSeenAt, lastSeenAt, observationCount, changedSinceLastObservation (null on first sight), previousSha256, contentFirstSeenAt, settlement",
+    "- Keyed by normalized URL (or hash) across every caller, so a repeat call answers whether a doc, API, terms page, price list, model card or package file changed since anyone last checked",
+    "- Unknowns, always: content_truth_not_assessed, publisher_identity_not_authenticated, single_vantage_point",
+    '- Free check: POST https://authichain.com/api/v1/agent-verify?dry_run=true {"url":"https://example.com/"} validates only (https, port 443, public hosts via DNS); the URL is not fetched until the paid call. Nothing recorded, signed or charged',
+    "- Free receipt lookup: GET https://authichain.com/api/v1/agent-verify/receipt/{id}; verify the JWS against https://authichain.com/.well-known/jwks.json",
+    '- {"sealId":"<uuid>"} still returns the seal registry baseline, unchanged',
+    "",
+    "## Case Manifest (evidence reconstruction from hashes and metadata)",
+    '- POST https://authichain.com/api/v1/case-manifest ($0.50 USDC on Base, 500000 atomic; unpaid HTTP 402) with {"case_id":"optional","files":[{"name","sha256","size?","date?","source?"}],"events?":[{"date","description","file_ref?"}],"claims?":[{"text","file_refs"}]}',
+    "- Limits: 200 files, 500 events, 200 claims, body 256 KB. Over a limit or invalid input is refused before payment",
+    "- Returns an Ed25519-signed (JWS) deterministic manifest (canonical file list + sha256), chronology linked to files, exception register (conflicts: same name/different hash, same hash/different names, event dated before its file, claim citing a missing file; gaps: unsupported claims or events, unreferenced files) and per-claim SUPPORTED / UNSUPPORTED / INCONCLUSIVE",
+    "- Limits of the answer: documentary consistency check of caller-supplied hashes and metadata only; AuthiChain never sees file contents; not a certification, legal advice, or security audit",
+    "- Free check: POST https://authichain.com/api/v1/case-manifest?dry_run=true validates the body and returns the output shape. Nothing analysed, signed, stored or charged",
+    "- Verify the JWS against https://authichain.com/.well-known/jwks.json",
+    "",
     "- Read https://authichain.com/api/x402/health first. paidVerify.bound false means HTTP 503 before settlement and no payment is taken.",
     "- Catalog: https://authichain.com/api/x402/catalog",
     "- Listing pack: https://authichain.com/api/x402/listing",
     "- Growth registry: https://authichain.com/api/x402/growth",
     "- Well-known catalog: https://authichain.com/.well-known/x402.json",
-    "- x402scan fan-out: https://authichain.com/.well-known/x402",
+    "- Well-known catalog (same body): https://authichain.com/.well-known/x402",
     "- OpenAPI: https://authichain.com/openapi.json",
+    "- API catalog (RFC 9727): https://authichain.com/.well-known/api-catalog",
+    "- APIs.json: https://authichain.com/apis.yml (JSON: https://authichain.com/apis.json)",
+    "- Onboarding descriptor: https://authichain.com/.well-known/api-onboarding",
+    "- Errors are RFC 9457 application/problem+json (except the x402 402); types: https://authichain.com/problems",
+    "- Paid POST accepts Idempotency-Key (a retry with the same key and proof is not charged twice) and ?dry_run=true (validates and quotes; never reads, uses a free call, or settles)",
     "- MCP: GET https://authichain.com/mcp (get_pricing free; tools/call verify is unpaid HTTP 402)",
     "- Docs: https://authichain.com/x402",
     "- Documentation: https://authichain.com/docs/gs1-digital-link",
     "- Verification: https://authichain.com/docs/verification",
     "- DPP architecture: https://authichain.com/docs/dpp-architecture",
     "- Examples: https://authichain.com/docs/examples",
+    "",
+    ...signalLinkLines(),
     "",
     "## Protocol (this host verifies)",
     "- Issuer: https://authichain.com/protocol/issuer.json",
@@ -171,12 +198,26 @@ export function tryHandleHomepageMarkdown(request: Request): Response | null {
 }
 
 export function tryHandleLlmsTxt(request: Request): Response | null {
-  if (request.method !== "GET" && request.method !== "HEAD") return null;
   if (!isLlmsTxtPath(new URL(request.url).pathname)) return null;
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version",
+        "Access-Control-Max-Age": "86400",
+        },
+      });
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
   return new Response(request.method === "HEAD" ? null : renderLlmsTxt(), {
     status: 200,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version",
       "Cache-Control": "public, max-age=3600",
     },
   });

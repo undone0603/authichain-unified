@@ -1,6 +1,6 @@
 # AuthiChain Unified
 
-**The canonical implementation of AuthiChain's physical-world trust layer.**
+**AUTHentic I CHannel on AI Network — the canonical implementation of AuthiChain's physical-world trust layer.**
 
 AuthiChain turns a physical product or asset into a verifiable digital identity: a standards-aware identifier resolves to a signed claim, policy and provenance data are evaluated, and an independent verifier returns an auditable result.
 

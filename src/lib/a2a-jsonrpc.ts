@@ -8,6 +8,8 @@
  * real-world truth.
  */
 
+import { dppFirstEngagementOffer } from "./plans";
+
 export const A2A_RPC_PATH = "/api/a2a";
 export const A2A_PROTOCOL_VERSION = "1.0";
 
@@ -125,7 +127,9 @@ function textOf(part: unknown): string | null | "unsupported" {
     return "unsupported";
   }
   if (typeof part.text === "string") return part.text;
-  if (isRecord(part.text) || typeof part.data === "string") return "unsupported";
+  if (typeof part.data === "string") return part.data;
+  if (isRecord(part.data)) return JSON.stringify(part.data);
+  if (isRecord(part.text)) return "unsupported";
   return null;
 }
 
@@ -214,10 +218,27 @@ function sendMessage(
   }
   const id = message.taskId || crypto.randomUUID();
   const contextId = message.contextId || crypto.randomUUID();
+  const requestText = message.parts.map(part => part.text).join("\n").trim();
+  const dppCheckoutRequested =
+    /(?:dpp\.workspace\.checkout|get_dpp_workspace_checkout|dpp workspace checkout|dpp workspace payment link|first[- ]engagement dpp offer)/i.test(
+      requestText
+    );
+  const responseText = dppCheckoutRequested
+    ? JSON.stringify(
+        {
+          ...dppFirstEngagementOffer(),
+          request_received: true,
+          checkout_session_created: false,
+          next_action: "A human operator must review the terms and open the hosted Stripe checkout URL. The A2A message does not authorize or initiate payment.",
+        },
+        null,
+        2
+      )
+    : EVIDENCE_TEXT;
   const agentMessage: A2aMessage = {
     messageId: crypto.randomUUID(),
     role: "ROLE_AGENT",
-    parts: [{ text: EVIDENCE_TEXT }],
+    parts: [{ text: responseText }],
     contextId,
     taskId: id,
   };
@@ -232,13 +253,44 @@ function sendMessage(
     artifacts: [
       {
         artifactId: crypto.randomUUID(),
-        name: "evidence-check",
-        parts: [{ text: EVIDENCE_TEXT }],
+        name: dppCheckoutRequested
+          ? "dpp-workspace-first-engagement-offer"
+          : "evidence-check",
+        parts: [{ text: responseText }],
       },
     ],
   };
   store.put(task);
   return { ok: true, value: { task } };
+}
+
+function toV03Parts(parts: A2aPart[]) {
+  return parts.map(part => ({ kind: "text" as const, text: part.text }));
+}
+
+function toV03Task(task: A2aTask) {
+  return {
+    id: task.id,
+    contextId: task.contextId,
+    kind: "task" as const,
+    status: {
+      state: "completed" as const,
+      timestamp: task.status.timestamp,
+    },
+    history: task.history.map(message => ({
+      messageId: message.messageId,
+      kind: "message" as const,
+      role: message.role === "ROLE_USER" ? ("user" as const) : ("agent" as const),
+      parts: toV03Parts(message.parts),
+      ...(message.contextId ? { contextId: message.contextId } : {}),
+      ...(message.taskId ? { taskId: message.taskId } : {}),
+    })),
+    artifacts: task.artifacts?.map(artifact => ({
+      artifactId: artifact.artifactId,
+      name: artifact.name,
+      parts: toV03Parts(artifact.parts),
+    })),
+  };
 }
 
 function getTask(
@@ -328,7 +380,14 @@ function dispatch(
   switch (method) {
     case "SendMessage":
       return sendMessage(params, store, now);
+    case "message/send": {
+      const outcome = sendMessage(params, store, now);
+      if (!outcome.ok) return outcome;
+      const { task } = outcome.value as { task: A2aTask };
+      return { ok: true, value: toV03Task(task) };
+    }
     case "GetTask":
+    case "tasks/get":
       return getTask(params, store);
     case "ListTasks":
       return listTasks(params, store);
@@ -391,10 +450,14 @@ function dispatch(
   }
 }
 
-function versionError(header: string | null): RpcError | null {
+function versionError(
+  header: string | null,
+  allowLegacyV03 = false
+): RpcError | null {
   if (!header || !header.trim()) return null;
   const value = header.trim();
   if (value === "1.0" || value === "1.0.0" || value === "1") return null;
+  if (allowLegacyV03 && (value === "0.3" || value === "0.3.0")) return null;
   return a2aError(
     -32009,
     "A2A version is not supported",
@@ -412,7 +475,7 @@ function oneCall(
   call: unknown,
   store: A2aStore,
   now: Date,
-  version: RpcError | null
+  a2aVersion: string | null
 ): { id: JsonRpcId; body: Record<string, unknown> } | null {
   if (!isRecord(call) || call.jsonrpc !== "2.0" || typeof call.method !== "string") {
     const id = isRecord(call) && (typeof call.id === "string" || typeof call.id === "number")
@@ -423,6 +486,7 @@ function oneCall(
   const id = call.id;
   const hasId = typeof id === "string" || typeof id === "number" || id === null;
   if (!hasId) return { id: null, body: failure(null, INVALID_REQUEST) };
+  const version = versionError(a2aVersion, call.method === "message/send" || call.method === "tasks/get");
   if (version) return { id, body: failure(id, version) };
   if (!("id" in call)) return null;
   const outcome = dispatch(call.method, call.params, store, now);
@@ -442,7 +506,7 @@ export function handleA2aJsonRpc(
   // The implicit store is request-local, including JSON-RPC batches.
   const store = opts.store ?? memoryA2aStore();
   const now = opts.now ?? new Date();
-  const version = versionError(opts.a2aVersion ?? null);
+  const a2aVersion = opts.a2aVersion ?? null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -451,13 +515,13 @@ export function handleA2aJsonRpc(
   }
   if (Array.isArray(parsed)) {
     const responses = parsed
-      .map(call => oneCall(call, store, now, version))
+      .map(call => oneCall(call, store, now, a2aVersion))
       .filter((item): item is { id: JsonRpcId; body: Record<string, unknown> } => item !== null)
       .map(item => item.body);
     if (responses.length === 0) return { status: 204, body: null };
     return { status: 200, body: responses };
   }
-  const single = oneCall(parsed, store, now, version);
+  const single = oneCall(parsed, store, now, a2aVersion);
   if (!single) return { status: 204, body: null };
   return { status: 200, body: single.body };
 }

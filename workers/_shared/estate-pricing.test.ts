@@ -174,6 +174,12 @@ test("PAYMENT_LINKS only points at live catalogue Payment Links", () => {
 test("authichain /pricing HTML cites catalogue prices and money paths", () => {
   const html = renderEstatePricingPage("authichain");
   assert.match(html, /<title>Pricing — AuthiChain<\/title>/);
+  assert.match(html, /Choose the right starting point/);
+  assert.match(html, /QRON generation/);
+  assert.match(html, /EU DPP readiness/);
+  assert.match(html, /not an audit, certification, filing, or legal opinion/);
+  assert.match(html, /Need a scoped evaluation/);
+  assert.ok(html.includes('href="/contact?intent=pilot"'));
   assert.ok(
     html.includes(
       'content="Start with the Starter Pack: $29 one-time for 100 generations."'
@@ -236,6 +242,7 @@ test("qron /pricing HTML does not advertise the AuthiChain Starter Payment Link"
 
 test("qron /pricing HTML cites catalogue prices and generate", () => {
   const html = renderEstatePricingPage("qron");
+  assert.doesNotMatch(html, /Choose the right starting point/);
   assert.match(html, /<title>Pricing — QRON<\/title>/);
   assert.match(html, /href="\/generate"/);
   // LOOP-03: nav/footer lead Starter/Launch; DPP remains as a secondary link.
