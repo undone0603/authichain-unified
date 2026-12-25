@@ -25,7 +25,7 @@ const A2A_ENTRY = {
   url: A2A_CARD_URL,
   version: "1.3.3",
   description:
-    "AuthiChain's A2A agent for evidence verification, provenance evaluation, EU Digital Product Passport readiness, and a human-completed $2.99 first-engagement DPP Workspace checkout.",
+    "AuthiChain (AUTHentic I CHannel on AI Network) — A2A agent for evidence verification, provenance evaluation, EU Digital Product Passport readiness, and a human-completed $2.99 first-engagement DPP Workspace checkout.",
   tags: [
     "a2a",
     "evidence",
@@ -100,7 +100,7 @@ const MCP_SERVER_CARD = {
   name: "com.authichain/authichain",
   title: "AuthiChain MCP Server",
   description:
-    "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including read-only discovery of a one-completion $2.99 first-engagement DPP Workspace Stripe checkout.",
+    "AuthiChain (AUTHentic I CHannel on AI Network) — Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including read-only discovery of a one-completion $2.99 first-engagement DPP Workspace Stripe checkout.",
   version: SERVER_VERSION,
   websiteUrl: ORIGIN,
   repository: {
