@@ -9,22 +9,34 @@ export const TREASURY = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
 export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const UNIT_ATOMIC = "50000";
 export const BLOCKSCOUT = "https://base.blockscout.com";
+export const CHAIN_ID = "eip155:8453";
 const lower=x=>String(x??"").toLowerCase();
 const hashIsValid=x=>/^0x[a-f0-9]{64}$/i.test(String(x??""));
 const addrIsValid=x=>/^0x[a-f0-9]{40}$/i.test(String(x??""));
+// Blockscout v2 reports log_index as a number (older payloads: a decimal string).
+const logIndexOf=x=>{
+  const v=x?.log_index;
+  if(typeof v==="number")return Number.isSafeInteger(v)&&v>=0?v:null;
+  if(typeof v==="string"&&/^(0|[1-9][0-9]{0,9})$/.test(v))return Number(v);
+  return null;
+};
 const mask=a=>typeof a==="string"&&addrIsValid(a)?a.slice(0,8)+"…"+a.slice(-6):"invalid";
 export function classifyTransfer(x){
   const contract=lower(x?.token?.address_hash);
   const src=lower(x?.from?.hash);
   const dst=lower(x?.to?.hash);
   const atomic=String(x?.total?.value??"");
-  if(contract!==lower(BASE_USDC)||!addrIsValid(src)||!addrIsValid(dst)||
+  const logIndex=logIndexOf(x);
+  if(logIndex===null||contract!==lower(BASE_USDC)||!addrIsValid(src)||!addrIsValid(dst)||
      lower(x?.token?.decimals)!=="6"||!/^(0|[1-9][0-9]{0,24})$/.test(atomic)||
      !hashIsValid(x?.transaction_hash)||
      typeof x?.timestamp!=="string"||!/^20[0-9]{2}-[0-9]{2}-[0-9]{2}T/.test(x.timestamp)) return null;
   const direction=dst===lower(TREASURY)?"incoming":src===lower(TREASURY)?"outgoing":"unrelated";
   return{
-    tx:lower(x.transaction_hash),time:x.timestamp,day:x.timestamp.slice(0,10),
+    tx:lower(x.transaction_hash),logIndex,
+    // Event identity: one ERC-20 Transfer log is (chain, tx hash, log index).
+    eventId:CHAIN_ID+":"+lower(x.transaction_hash)+":"+logIndex,
+    time:x.timestamp,day:x.timestamp.slice(0,10),
     src,dst,amountAtomic:atomic,direction,
     selfTransfer:src===lower(TREASURY)&&dst===lower(TREASURY),
     exactFiveCent:atomic===UNIT_ATOMIC
@@ -35,8 +47,10 @@ export function assessTransfers(items,{historyComplete=false}={}){
   const seen=new Set(),clean=[];
   for(const raw of items){
     const t=classifyTransfer(raw);
-    if(!t||seen.has(t.tx+":"+t.src+":"+t.dst+":"+t.amountAtomic))continue;
-    seen.add(t.tx+":"+t.src+":"+t.dst+":"+t.amountAtomic);
+    // Dedupe by event identity, never by payment fields: two equal transfers
+    // in different logs of one tx are distinct receipts.
+    if(!t||seen.has(t.eventId))continue;
+    seen.add(t.eventId);
     clean.push(t);
   }
   const five=clean.filter(x=>x.direction==="incoming"&&x.exactFiveCent&&!x.selfTransfer);
@@ -68,7 +82,8 @@ export function assessTransfers(items,{historyComplete=false}={}){
     paidServiceDeliveryVerified:false,
     qualifyingCustomerRevenue:false,
     settlementMeaning:"Confirmed-looking public transfer events, NOT proof of independent customer funding or a delivered x402 service",
-    evidenceTxHashes:five.map(x=>x.tx).sort(),
+    evidenceTxHashes:[...new Set(five.map(x=>x.tx))].sort(),
+    evidenceEventIds:five.map(x=>x.eventId).sort(),
     nextEvidence:[
       "Resolve source-wallet ownership and related-party funding privately",
       "Verify paid API response and facilitator settlement receipt for each transfer",
