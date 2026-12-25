@@ -4,7 +4,7 @@ set -euo pipefail
 
 task="${1:?missing quality check name}"
 case "$task" in
-  quality|typecheck-ratchet|test-workers|test-other|build|extras|agentz) ;;
+  quality|typecheck-ratchet|test-workers|test-other|build|extras|agentz|gha-parity|contracts) ;;
   *) echo "Unknown quality check: $task" >&2; exit 2 ;;
 esac
 
@@ -55,6 +55,59 @@ case "$task" in
     node --test scripts/alliances/a2a-card-evidence-audit.test.mjs
     ;;
   typecheck-ratchet) node scripts/typecheck-ratchet.mjs ;;
+  gha-parity)
+    # GitHub Actions cannot gate this repo: hosted runners are billing-locked
+    # and the self-hosted laptop runners are offline, so these checks queued
+    # forever. Run the same credential-free commands here on the exact SHA.
+    # lint.yml (lint job) checks not already in the quality task.
+    for f in scripts/autonomy/*.mjs; do
+      node --check "$f"
+    done
+    node scripts/check-wrangler-durable-objects.mjs
+    # scripts/ci/fork-runner-guard-scan.py (run by pr-runner-boundaries) needs PyYAML.
+    if ! python3 -c 'import yaml' 2>/dev/null; then
+      sudo apt-get update -qq
+      sudo env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends python3-yaml
+    fi
+    # lint.yml (test job): node:test suites with no workspace runner.
+    node --experimental-strip-types --test scripts/autonomy/*.test.mjs scripts/ci/*.test.mjs scripts/agent-adoption/*.test.mjs agentz/reqbin-rest-mcp/test/reqbin-rest.test.mjs agentz/autonomy/task_execution_v01.test.mjs scripts/alliances/a2a-card-evidence-audit.test.mjs scripts/alliances/peer-subject-binding-fixture.test.mjs scripts/growth/x402-authenticated.test.mjs scripts/growth/x402-base-receipt.test.mjs scripts/growth/x402-reconcile.test.mjs scripts/__tests__/verify-demand.test.mjs protocol/qfs/envelope.test.mjs scripts/lib/b2b-send-policy.test.ts src/lib/generation-seal.test.ts worker-app/cron-dispatch.test.ts workers/authichain-verify-worker/src/protocol-verify.test.mjs workers/authichain-verify-worker/src/published-record.test.mjs workers/signal-edge/test/signal-edge.test.mjs sing-security-mcp-fixture/test/determinism.test.mjs
+    pnpm exec tsx --test protocol/qfs/envelope.test.mjs scripts/agent-identity/sign-evidence.test.mjs scripts/lib/b2b-send-policy.test.ts worker-app/cron-dispatch.test.ts workers/authichain-verify-worker/src/agent-d1-concurrency.node-test.mjs scripts/ops/merge-train.test.mjs packages/federation/test/envelope.test.mjs
+    # honest-launch-gate.yml: claim regression only; live probes stay on its schedule.
+    HONEST_GATE_LIVE=0 node scripts/launch/honest-launch-gate.mjs
+    # vercel-deploy-guard.yml
+    node scripts/guard-vercel-deploy.mjs --run
+    # trust-lab.yml
+    node protocol/adversarial/run.mjs --strict
+    # aha-1-conformance.yml
+    node --check protocol/aha-1/index.mjs
+    node --check protocol/aha-1/index.test.mjs
+    node --test protocol/aha-1/index.test.mjs
+    # federation-conformance.yml
+    node --check packages/federation/src/envelope.mjs
+    node --test packages/federation/test/*.test.mjs
+    # supabase-baseline.yml (offline history coverage; live drift needs a DB secret)
+    node scripts/verify-supabase-baseline.mjs --run
+    # autonomy-reconcile.yml check job (offline classification only, no API calls)
+    node --test scripts/autonomy/reconcile-manifest.test.mjs
+    node scripts/autonomy/reconcile.mjs --check
+    # buyer-signals.yml verify-pr (syntax only; the collector never runs here)
+    node --check scripts/growth/buyer-signals.mjs
+    # cloudflare-estate-audit.yml (static config audit, no Cloudflare calls)
+    node scripts/cloudflare/audit-estate.mjs
+    # nightstamp-scan-gate.yml
+    pnpm exec tsx scripts/nightstamp-scan-gate.ts
+    # build-workers.yml: wrangler --dry-run of changed Workers, blank credentials.
+    if [ "${CIRCLE_BRANCH:-}" = "main" ]; then
+      GITHUB_EVENT_NAME=push node scripts/ci/build-workers.mjs
+    else
+      git fetch --quiet --no-tags --depth=1 origin main
+      GITHUB_EVENT_NAME=pull_request node scripts/ci/build-workers.mjs
+    fi
+    ;;
+  contracts)
+    # contract-tests.yml / lint.yml: Hardhat suite (local in-process chain only).
+    pnpm test:contracts
+    ;;
   test-workers)
     pnpm test --filter='./workers/*' --continue=dependencies-successful
     ;;
@@ -93,11 +146,18 @@ case "$task" in
     # GitHub's hosted lint job also runs them; do not silently skip here.
     pnpm exec vitest run
     ;;
-  build) pnpm build ;;
+  build)
+    pnpm build
+    # The verifier is a separate Vite/Workers Static Assets app and is not
+    # included in the root Next.js build. Validate the exact deploy artifact.
+    pnpm --dir apps/verifier-web build
+    ;;
   extras)
     node scripts/check-drizzle-migrations.mjs
     ;;
   agentz)
+    # Isolated synthetic Task Execution v0.1 acceptance and adversarial regressions.
+    node --experimental-strip-types --test agentz/autonomy/task_execution_v01.test.mjs
     sudo apt-get update
     sudo apt-get install --yes --no-install-recommends python3-venv
     python3 -m venv /tmp/agentz-ci-venv
@@ -114,6 +174,8 @@ case "$task" in
     # production credentials, Cloudflare calls, or external service dependencies.
     /tmp/agentz-ci-venv/bin/python scripts/ops/test_agentz_health_only_workflow.py
     /tmp/agentz-ci-venv/bin/python -m pytest -q agentz/tests --junitxml=/tmp/pytest-results/agentz.xml
+    # compliance-audit.yml: dry-run only, no outbound actions.
+    /tmp/agentz-ci-venv/bin/python -m agentz.workflows.runner --handler authichain_compliance_audit --mode dry-run
     /tmp/agentz-ci-venv/bin/python - <<'PY'
 from agentz.mcp_browser_server import mcp
 assert mcp is not None, "AgentZ MCP server failed to import"

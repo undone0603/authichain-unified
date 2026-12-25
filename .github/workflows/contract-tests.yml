@@ -29,6 +29,8 @@ concurrency:
 
 jobs:
   hardhat:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     name: Contract tests (Hardhat)
     # Fork pull requests must never execute on a persistent self-hosted runner.
     # Keep fork CI on the hosted executor even when GitHub-hosted billing is blocked.
