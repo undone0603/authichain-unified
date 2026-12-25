@@ -6,7 +6,7 @@ A stateless, read-only MCP endpoint for AgentZ to inspect the public AppVeyor pr
 
 - AppVeyor API credentials are not used, stored, or requested. The bridge makes anonymous GET requests to two fixed public endpoints only.
 - AgentZ authenticates to this bridge with one independently generated Cloudflare Worker secret: `MCP_BEARER_TOKEN`.
-- The same bearer value must be stored in AgentZ protected MCP client configuration; never commit it or paste it into chat, source, workflows, or logs.
+- The same bearer value is stored as the `APPVEYOR_MCP_TOKEN` secret on the AgentZ MCP edge Worker, which proxies the two tools to this bridge. AgentZ clients continue to authenticate to the AgentZ edge with its existing `AGENTZ_MCP_TOKEN`; do not replace or reuse that credential.
 - Only `appveyor_project_status` and `appveyor_build_log` are exposed.
 - No build, rerun, cancel, deploy, encryption, secret-management, arbitrary URL, arbitrary method, POST, PUT, PATCH, or DELETE capability is exposed.
 - Upstream responses are capped at 64 KiB; requests have a 15-second timeout and reject redirects.
@@ -14,7 +14,7 @@ A stateless, read-only MCP endpoint for AgentZ to inspect the public AppVeyor pr
 
 ## Configure
 
-Generate one random bearer secret independently (at least 32 random bytes). Add it as the Worker secret `MCP_BEARER_TOKEN`, and store the identical value only in AgentZ protected MCP configuration. Do not create an `APPVEYOR_API_TOKEN` secret.
+Generate one random bearer secret independently (at least 32 random bytes). Add it as the bridge Worker secret `MCP_BEARER_TOKEN` and the identical value as the AgentZ MCP edge Worker secret `APPVEYOR_MCP_TOKEN`. This is one shared bridge credential, not two different secrets. Do not create an `APPVEYOR_API_TOKEN` secret. Keep the existing `AGENTZ_MCP_TOKEN` and dispatch/payment credentials separate and unchanged.
 
 Deploy only the standalone Worker on an already available free Workers allowance. Do not enable Workers Paid, Containers, a paid VM, or alter the parked AgentZ Container Worker. If a free deployment path is not available, leave this bridge undeployed.
 
