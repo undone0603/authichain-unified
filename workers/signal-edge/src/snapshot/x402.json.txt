@@ -1,0 +1,662 @@
+{
+  "x402Version": 2,
+  "protocol": "x402-base-v2",
+  "network": "eip155:8453",
+  "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+  "resources": [
+    {
+      "url": "https://signal.authichain.com/api/x402/discovery",
+      "description": "AuthiChain Signal Base ranked launchpad tape: last rejections, LP, and bytecode. The live 402 quotes the amount. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+      "mimeType": "application/json",
+      "serviceName": "AuthiChain Signal",
+      "tags": [
+        "base",
+        "dex",
+        "paper"
+      ],
+      "sku": "discovery",
+      "open": true,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "amount": "10000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+          "maxTimeoutSeconds": 180,
+          "extra": {
+            "name": "USD Coin",
+            "version": "2"
+          }
+        }
+      ],
+      "amount": "10000",
+      "inputSchema": {
+        "type": "http",
+        "method": "GET",
+        "headers": [
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 x402 v2 payment payload. Send it on the retry after the 402.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Payment-Tx",
+            "in": "header",
+            "required": false,
+            "description": "Hash of a confirmed Base USDC transfer to payTo, where the 402 offers that fallback.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{64}$"
+            }
+          }
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "protocol",
+          "mode",
+          "sku",
+          "amount"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "const": "x402-base-v2"
+          },
+          "mode": {
+            "type": "string",
+            "const": "paper"
+          },
+          "sku": {
+            "type": "string",
+            "enum": [
+              "discovery",
+              "alpha",
+              "pass"
+            ]
+          },
+          "tx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "txHash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "description": "Atomic USDC (6 decimals) settled."
+          },
+          "verifiedLedgerHead": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passUntil": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "signal": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "repeat": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "url": "https://signal.authichain.com/api/x402/signal",
+      "description": "AuthiChain Signal Base ranked launchpad tape: last rejections, LP, and bytecode. The live 402 quotes the amount. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+      "mimeType": "application/json",
+      "serviceName": "AuthiChain Signal",
+      "tags": [
+        "base",
+        "dex",
+        "paper"
+      ],
+      "sku": "discovery",
+      "amount": "10000",
+      "open": true,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "amount": "10000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+          "maxTimeoutSeconds": 180,
+          "extra": {
+            "name": "USD Coin",
+            "version": "2"
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "http",
+        "method": "GET",
+        "headers": [
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 x402 v2 payment payload. Send it on the retry after the 402.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Payment-Tx",
+            "in": "header",
+            "required": false,
+            "description": "Hash of a confirmed Base USDC transfer to payTo, where the 402 offers that fallback.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{64}$"
+            }
+          }
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "protocol",
+          "mode",
+          "sku",
+          "amount"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "const": "x402-base-v2"
+          },
+          "mode": {
+            "type": "string",
+            "const": "paper"
+          },
+          "sku": {
+            "type": "string",
+            "enum": [
+              "discovery",
+              "alpha",
+              "pass"
+            ]
+          },
+          "tx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "txHash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "description": "Atomic USDC (6 decimals) settled."
+          },
+          "verifiedLedgerHead": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passUntil": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "signal": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "repeat": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "url": "https://signal.authichain.com/api/x402/pass",
+      "description": "AuthiChain Signal 60-minute tape pass plus one alpha credit, used only if a WATCH goes live within the hour. 0.10 USDC holds the tape for 60 minutes. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+      "mimeType": "application/json",
+      "serviceName": "AuthiChain Signal",
+      "tags": [
+        "base",
+        "dex",
+        "paper",
+        "pass"
+      ],
+      "sku": "pass",
+      "open": true,
+      "alphaCredits": 1,
+      "includes": [
+        "tape",
+        "alpha"
+      ],
+      "amount": "100000",
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "amount": "100000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+          "maxTimeoutSeconds": 180,
+          "extra": {
+            "name": "USD Coin",
+            "version": "2"
+          }
+        }
+      ],
+      "live": {
+        "symbol": "$JELLYT",
+        "lp": 38542,
+        "status": "TAPE"
+      },
+      "tape": [
+        {
+          "symbol": "$JELLYT",
+          "lp": 38542,
+          "spike": 0,
+          "m5Sells": 0,
+          "source": "launchpad"
+        },
+        {
+          "symbol": "$O",
+          "lp": 43539,
+          "spike": 0.46,
+          "m5Sells": 5,
+          "source": "launchpad"
+        }
+      ],
+      "upgrade": {
+        "symbol": "$O",
+        "lp": 43539,
+        "spike": 0.46,
+        "m5Sells": 5,
+        "source": "launchpad"
+      },
+      "alphaReady": false,
+      "inputSchema": {
+        "type": "http",
+        "method": "GET",
+        "headers": [
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 x402 v2 payment payload. Send it on the retry after the 402.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Payment-Tx",
+            "in": "header",
+            "required": false,
+            "description": "Hash of a confirmed Base USDC transfer to payTo, where the 402 offers that fallback.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{64}$"
+            }
+          }
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "protocol",
+          "mode",
+          "sku",
+          "amount"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "const": "x402-base-v2"
+          },
+          "mode": {
+            "type": "string",
+            "const": "paper"
+          },
+          "sku": {
+            "type": "string",
+            "enum": [
+              "discovery",
+              "alpha",
+              "pass"
+            ]
+          },
+          "tx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "txHash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "description": "Atomic USDC (6 decimals) settled."
+          },
+          "verifiedLedgerHead": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passUntil": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "signal": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "repeat": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "url": "https://signal.authichain.com/api/x402/token-verdict",
+      "description": "AuthiChain Signal token verdict: pass one Base token contract address as ?token= and get a paper PASS or FAIL read of its bytecode, following EIP-1167, ERC-1967 and beacon proxies. It flags SELFDESTRUCT, an isBlacklisted selector, a tax mutator selector, and empty code. 0.05 USDC per token. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+      "mimeType": "application/json",
+      "serviceName": "AuthiChain Signal",
+      "tags": [
+        "base",
+        "token",
+        "bytecode",
+        "paper"
+      ],
+      "sku": "verdict",
+      "amount": "50000",
+      "open": true,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "amount": "50000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+          "maxTimeoutSeconds": 180,
+          "extra": {
+            "name": "USD Coin",
+            "version": "2"
+          }
+        }
+      ],
+      "inputSchema": {
+        "type": "http",
+        "method": "GET",
+        "queryParams": {
+          "type": "object",
+          "required": [
+            "token"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "token": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$",
+              "description": "Base token contract address (0x + 40 hex, case-insensitive)."
+            },
+            "chain": {
+              "type": "string",
+              "enum": [
+                "base"
+              ],
+              "default": "base",
+              "description": "Only base (eip155:8453)."
+            }
+          }
+        },
+        "headers": [
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 x402 v2 payment payload for exactly 50000 atomic USDC. Send it on the retry after the 402.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "protocol",
+          "mode",
+          "sku",
+          "amount",
+          "verdict"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "const": "x402-base-v2"
+          },
+          "mode": {
+            "type": "string",
+            "const": "paper"
+          },
+          "sku": {
+            "type": "string",
+            "const": "verdict"
+          },
+          "tx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "txHash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "const": "50000",
+            "description": "Atomic USDC (6 decimals) settled."
+          },
+          "verifiedLedgerHead": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verdict": {
+            "type": "object",
+            "required": [
+              "token",
+              "chain",
+              "network",
+              "verdict",
+              "badge",
+              "detail",
+              "proxy",
+              "checkedAt",
+              "mode",
+              "disclaimer"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "token": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{40}$",
+                "description": "The token you asked about, lowercased."
+              },
+              "chain": {
+                "type": "string",
+                "const": "base"
+              },
+              "network": {
+                "type": "string",
+                "const": "eip155:8453"
+              },
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "PASS",
+                  "FAIL"
+                ]
+              },
+              "badge": {
+                "type": "string",
+                "description": "Short label, e.g. RPC OK 4.1KB, PROXY 0.0KB, SELFDESTRUCT, BLACKLIST, BLACKLIST_TRAP, EOA/EMPTY, TRUNCATED."
+              },
+              "detail": {
+                "type": "string"
+              },
+              "proxy": {
+                "type": "object",
+                "required": [
+                  "followed",
+                  "implementation"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "followed": {
+                    "type": "boolean"
+                  },
+                  "implementation": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  }
+                }
+              },
+              "checkedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "mode": {
+                "type": "string",
+                "const": "paper"
+              },
+              "disclaimer": {
+                "type": "string"
+              }
+            }
+          },
+          "repeat": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  ],
+  "signalQuote": {
+    "url": "https://signal.authichain.com/api/x402/signal",
+    "sku": "discovery",
+    "amount": "10000",
+    "price": "0.01"
+  },
+  "live": {
+    "symbol": "$JELLYT",
+    "lp": 38542,
+    "status": "TAPE",
+    "x402": {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "10000",
+      "max_amount": "10000",
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "pay_to": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+      "max_timeout_seconds": 180,
+      "extra": {
+        "name": "USD Coin",
+        "version": "2"
+      },
+      "x402_version": 2,
+      "resource": "https://signal.authichain.com/api/x402/discovery",
+      "sku": "discovery"
+    }
+  },
+  "next": {
+    "sku": "pass",
+    "amount": "100000",
+    "ttlMs": 3600000,
+    "alphaCredits": 1,
+    "includes": [
+      "tape",
+      "alpha"
+    ],
+    "note": "60-minute tape + one live alpha",
+    "pay": "https://signal.authichain.com/api/x402/pass",
+    "x402": {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "100000",
+      "max_amount": "100000",
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "pay_to": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+      "max_timeout_seconds": 180,
+      "extra": {
+        "name": "USD Coin",
+        "version": "2"
+      },
+      "x402_version": 2,
+      "resource": "https://signal.authichain.com/api/x402/pass",
+      "sku": "pass"
+    }
+  },
+  "pay": "https://signal.authichain.com/api/x402/discovery"
+}

@@ -34,7 +34,7 @@ export default function PricingPage() {
         description: p.description,
         price: p.price,
         priceCurrency: "USD",
-        url: "https://qron.space/pricing",
+        url: "https://authichain.com/pricing",
       })),
   });
   const fromUsd = Math.min(
@@ -43,8 +43,8 @@ export default function PricingPage() {
       .map(p => p.price)
   );
   const breadcrumbLd = breadcrumbSchema([
-    { name: "Home", url: "https://qron.space" },
-    { name: "Pricing", url: "https://qron.space/pricing" },
+    { name: "Home", url: "https://authichain.com" },
+    { name: "Pricing", url: "https://authichain.com/pricing" },
   ]);
 
   return (

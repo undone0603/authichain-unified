@@ -54,9 +54,12 @@ independent post-change signature verification.
 Emergency recovery can use a narrowly scoped single-Worker Cloudflare
 operator session with recorded target, credential identity and verification.
 The repository scripts/rotate-secrets.sh remains a manual recovery option,
-NOT a scheduled CI path. Do not use scripts/push-secrets-to-cloudflare.sh as
-a broad automated recovery shortcut. These operations are production writes
-and require separately verified authorization and a documented rollback.
+NOT a scheduled CI path. The legacy bulk scripts
+scripts/push-secrets-to-cloudflare.sh and
+ops/scripts/push-secrets-to-cloudflare.sh are retired and intentionally fail
+closed; they do not read .env or invoke Wrangler. Do not restore a broad
+multi-Worker secret push. These operations are production writes and require
+separately verified authorization and a documented rollback.
 
 Landing these changes does not issue credentials, create protected
 environments, deploy a Worker, alter any live binding, transfer funds,

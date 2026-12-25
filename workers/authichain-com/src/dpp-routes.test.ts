@@ -60,6 +60,18 @@ describe("tryHandleDppRoute", () => {
     );
   });
 
+  it("keeps the return page no-store, noindex and no-referrer, and drops the body on HEAD", async () => {
+    const res = tryHandleDppRoute(req("/dpp/thanks?session_id=cs_test_1"));
+    expect(res!.headers.get("cache-control")).toBe("no-store");
+    expect(res!.headers.get("x-robots-tag")).toMatch(/noindex/);
+    expect(res!.headers.get("referrer-policy")).toBe("no-referrer");
+    const head = tryHandleDppRoute(
+      req("/dpp/thanks?session_id=cs_test_1", { method: "HEAD" })
+    );
+    expect(head!.status).toBe(200);
+    expect(await head!.text()).toBe("");
+  });
+
   it("keeps the DPP copy when plan is absent or dpp_readiness", async () => {
     for (const path of [
       "/dpp/thanks?session_id=cs_test_1&visit_id=dpp_abc",
@@ -139,6 +151,17 @@ describe("tryHandleDppRoute", () => {
     expect(html).toContain("cs_test_1");
     expect(html).toContain("Download field file (JSON)");
     expect(html).toContain("not a battery passport");
+  });
+
+  it("escapes session_id so it cannot break out of the inline script on /dpp/activate", async () => {
+    const html = await (await tryHandleDppRoute(
+      req(
+        "/dpp/activate?session_id=" +
+          encodeURIComponent("</script><script>alert(1)</script>")
+      )
+    ))!.text();
+    expect(html).not.toContain("</script><script>alert");
+    expect(html).toContain("\\u003c/script\\u003e");
   });
 
   it("serves a missing-session page for /dpp/activate without session_id", async () => {

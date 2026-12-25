@@ -15,7 +15,7 @@ const GONE = {
   error: "trial_offers_retired",
   message:
     "These trial offers are no longer available. See current plans at /pricing.",
-  pricing_url: "https://qron.space/pricing",
+  pricing_url: "https://authichain.com/pricing",
   plans_api: "/api/subscribe",
 };
 

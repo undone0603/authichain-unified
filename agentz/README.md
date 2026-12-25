@@ -78,6 +78,17 @@ OAuth setup and the explicit boundary excluding browser automations and paid act
 
 See `../docs/launch-governor.md` and `../docs/technical-reference/` for API and workflow details.
 
+
+### MCP protocol guidance
+
+Before adding or changing an AgentZ MCP client, read
+[Official MCP Protocol Guidance](knowledge/MCP_PROTOCOL_GUIDANCE.md).
+It distinguishes the current 2026-07-28 stateless protocol from legacy
+handshake servers, records the verified Microsoft Learn documentation route,
+and defines AgentZ's discovery, allowlist, authorization, and evidence rules.
+A successful MCP test does not establish production deployment or external
+business approval.
+
 ## Running the API
 
 `uvicorn agentz.api.main:app` from the repo root.
@@ -159,3 +170,156 @@ CircleCI reports `ci/circleci: agentz-quality-gate` for AgentZ and
 skips the AuthiChain jobs, and a PR confined to AuthiChain app roots skips the
 AgentZ job. The rules, and what counts as shared, live in
 `scripts/ci/ci-scope.mjs`. Anything shared or unclear runs both.
+
+
+## Owner gift concierge (public research + budgeted returnable workflow)
+
+AgentZ includes a gift-concierge API that uses the existing network-isolated
+public browser. It does not call TinyFish, use paid search, inspect browser
+history, reuse merchant sessions, or pass operator/payment secrets into the
+browser process.
+
+- POST /gifts/research finds public gift ideas from an occasion, optional
+  interests, and an optional research budget. Personal context is excluded
+  unless the caller explicitly sets owner_context_opt_in=true.
+- POST /gifts/snapshot captures a public product page or official returns
+  page and returns the exact text snapshot plus SHA-256.
+- POST /gifts/intents records a proposed gift, item price, tax, shipping,
+  product snapshot, and return-policy snapshot in a private SQLite ledger.
+- The owner reviews the exact captured return-policy hash at
+  POST /gifts/intents/{id}/returnability-review. Eligibility requires a
+  minimum 30-day return window, a full refund of the complete paid total
+  (item + tax + original shipping), free return shipping, no restocking fee,
+  and no final-sale exclusion. The owner must attest to each condition after
+  reading the captured official policy.
+- POST /gifts/intents/{id}/approve authorizes one exact product and exact
+  delivered total. Alternatively, the owner can issue a short-lived standing
+  mandate at POST /gifts/mandate: total budget, per-gift cap, maximum number
+  of gifts, exact merchant allowlist, already-reviewed return-policy hashes,
+  and expiry (at most 30 days). A zero budget revokes the mandate. No mandate
+  is active by default.
+- AgentZ can reserve an item under that mandate using
+  POST /gifts/intents/{id}/authorize-under-mandate. It cannot edit or extend
+  the mandate. Budgets, item caps, count, merchant, policy hash, and expiry
+  are enforced by the SQLite ledger.
+- GET /gifts/intents/{id}/evidence returns a private evidence packet. No
+  paper/gift receipt is placed in the package; the private ledger retains
+  product and policy snapshots, hashes, owner authorization, and (after a
+  future approved checkout integration) order, payment, tracking, and return
+  deadline references.
+
+### Owner and payment boundaries
+
+Set a dedicated AGENT_SECRET_GIFT_OWNER token on the AgentZ host. It is
+not interchangeable with AGENT_SECRET, AGENT_SECRET_RUN, or a read token.
+Only that dedicated token can approve return terms, approve an exact item,
+create/revoke the standing budget, or read private evidence. Do not send this
+token to the browser or any shopping site.
+
+Set AGENTZ_GIFT_DB to a private durable path if the AgentZ runtime is
+containerized; the default agentz/logs/gift-intents.sqlite3 is local-file
+storage and may not survive an ephemeral container replacement. Restrict the
+database and parent directory to the AgentZ service account.
+
+Actual checkout is deliberately disabled in this change. The API endpoint
+POST /gifts/intents/{id}/purchase returns 503 until a merchant-specific,
+reviewed checkout adapter is added. That adapter must use a separate
+tokenized payment executor/vault, enforce an exact final total and idempotency,
+and never expose a card, bank credential, reusable payment token, or owner
+secret to the browser. No payment attempt is made by the current code.
+
+"100% returnable" is implemented as a strict, owner-reviewed policy-eligibility
+screen, not a guarantee that a merchant will honor a return. Return windows,
+condition requirements, seller discretion, and policy changes can still affect
+a real refund. Re-capture and re-review a policy if the merchant changes it.
+The evidence ledger is intended to make a no-paper-receipt gift traceable and
+returnable; it never fabricates a receipt or claims an order happened without
+a real checkout and payment record.
+
+### API scope
+
+- Research, public snapshots and draft creation: AgentZ RUN token.
+- Per-item approval, return-policy attestation, standing mandate, and private
+  evidence: dedicated owner token only.
+- AgentZ mandate reservation: AgentZ RUN token, but only within the owner's
+  current mandate.
+- Checkout: blocked until the separate adapter exists and passes review.
+
+The parked Cloudflare Containers Worker is not deployed by this feature.
+No paid Workers plan, new service, merchant account, or payment credential is
+required for the public research and proposal workflow.
+
+
+### Self-building budget from independently settled external receipts
+
+The owner can optionally configure POST /gifts/budget-builder using the
+dedicated gift-owner token. This defines a finite allocation rule; it does not
+create money or authorize access to the owner's personal bank or card.
+
+Required controls include:
+- A specific Base USDC receiving address and an allowlist of external payer
+  wallets. The receiver cannot fund itself; owner/internal wallets should be
+  excluded and must not be added to the approved external payer list.
+- The percentage of each independently verified incoming settlement to
+  allocate (1-25%), a hard total ceiling (maximum $5,000), a per-gift ceiling
+  (maximum $1,000), a maximum count of gifts, and an expiry no more than 30
+  days out.
+- Exact merchant domains and hashes of return policies already captured and
+  owner-reviewed for those merchants.
+- A minimum 64-confirmation Base finality threshold by default.
+
+AgentZ cannot submit an arbitrary proof object to the public API. The RUN-scoped
+POST /gifts/budget/credit-settlement accepts only a Base transaction hash.
+AgentZ independently fetches its transaction receipt and block using the
+read-only Base RPC verifier, and credits the allocation only if the proof
+confirms the Base USDC contract, successful receipt, one transfer to the
+owner-configured receiver, EIP-3009 AuthorizationUsed by an allowlisted
+external payer, matching block hash, and the configured finality threshold.
+A transaction hash can be credited only once. Internal/self-funded transfers,
+unlisted payer wallets, other chains, other tokens, and caller-supplied proof
+JSON are rejected.
+
+AgentZ can reserve a reviewed proposal within this balance at
+POST /gifts/intents/{id}/authorize-from-earned-budget. The ledger counts
+approved/purchasing/purchased reservations against the total cap and gift
+count. The owner can pause the accumulator at
+POST /gifts/budget-builder/disable.
+
+The owner-only GET /gifts/budget-builder/evidence returns every credited
+settlement's retained proof summary, transaction/block references and SHA-256.
+The standard gift evidence packet also retains the exact private digital
+merchant order-receipt snapshot and its SHA-256 when a future approved checkout
+adapter is active. That receipt stays out of the delivered gift package.
+
+Synthetic funds are test fixtures only. They test allocation arithmetic,
+duplicate rejection, payer allowlists and budget enforcement in local tests.
+They are not placed on-chain, are not accepted by the live transaction-hash
+endpoint, and are not reported as revenue. No real checkout or transfer occurs
+in the current feature branch.
+
+Before any production checkout is enabled, an independently reviewed adapter
+must use a separate tokenized payment vault, enforce the exact approved total
+and idempotency, save the digital receipt privately, retain an order/payment
+reference and return deadline, and reconcile unknown outcomes without retrying
+a possibly charged transaction.
+
+
+### Sim.ai workflow connector package
+
+The least-privilege HTTP contract is in
+agentz/integrations/sim-gift-concierge.openapi.yaml. It contains only RUN-scoped
+operations for public research, page capture, proposal creation, aggregate
+earned-budget status, budget reservation and non-private intent status.
+
+The Sim workflow must use a dedicated AgentZ RUN token stored as a Sim secret.
+Never provide AGENT_SECRET_GIFT_OWNER to Sim. Owner-only policy review,
+budget-builder setup/revocation, exact item approval and private evidence remain
+outside the agent tool list. The API spec's intended host is a deployment
+placeholder until the live AgentZ HTTPS origin has been verified.
+
+An owner can approve a specific merchant + exact return-policy SHA-256 pair
+once, then include that pair in the earned-budget policy. Subsequent gift
+proposals at that merchant may inherit that same reviewed returnability
+decision only if the exact policy hash is unchanged and the active owner policy
+still allowlists the merchant/hash pair. Any policy change requires a new
+owner review and removes the prior per-item approval.
