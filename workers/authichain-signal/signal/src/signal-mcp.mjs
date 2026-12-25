@@ -14,6 +14,12 @@ export const SIGNAL_MCP_NAME = 'com.authichain/signal';
 export const SIGNAL_MCP_TITLE = 'AuthiChain Signal';
 export const SIGNAL_MCP_VERSION = '2.2.8';
 export const SIGNAL_MCP_PROTOCOL_VERSION = '2025-11-25';
+export const DISCOVERY_CORS_HEADERS = Object.freeze({
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+  'access-control-allow-headers': 'Accept, Content-Type, Authorization',
+  'access-control-max-age': '86400',
+});
 export const SIGNAL_MCP_PATHS = Object.freeze(['/mcp', '/mcp/']);
 export const SIGNAL_MCP_DOC_PATHS = Object.freeze(['/server.json', '/.well-known/mcp.json']);
 
@@ -21,7 +27,13 @@ export const SIGNAL_MCP_SERVER_JSON = Object.freeze({
     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
     "name": "com.authichain/signal",
     "title": "AuthiChain Signal",
-    "description": "Base launchpad paper-tape JSON via x402: $0.01/call, Base USDC. Paper signal only.",
+    "description": "AuthiChain Signal publishes read-only Base launchpad paper-tape data and optional tape-pass access. x402 is required for paid calls; exact price is quoted by the live HTTP 402 response. Paper signal only; no order is placed.",
+    "auth_method": "x402",
+    "cost_hint": "Variable; the live HTTP 402 response is authoritative.",
+    "source_code_url": "https://github.com/undone0603/agentz-dex-terminal",
+    "tags": ["signal", "market-data", "Base", "x402", "paper-trading"],
+    "license": "UNLICENSED",
+    "x402_supported": true,
     "websiteUrl": "https://authichain.com",
     "repository": {
       "url": "https://github.com/undone0603/agentz-dex-terminal",
