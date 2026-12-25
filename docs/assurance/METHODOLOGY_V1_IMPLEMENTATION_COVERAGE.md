@@ -66,3 +66,27 @@ Until the gates above pass, the accurate statement is:
 
 “AuthiChain has published a proposed version 1.0 methodology and has existing bounded MCP smoke-test assets and an A2A acceptance plan. Full method execution, paid customer acceptance, independent reproduction, production enforcement, accreditation, and external recognition have not been established.”
 
+
+
+## SI-RB implementation delta — 2026-12-23
+
+This section records the separate SuperIntelligence reproducibility workstream added in PR #2955. It does not retroactively convert the earlier Method v1.0 inspection into a test report.
+
+| Deliverable | Implementation added | Current evidence status | Remaining boundary |
+|---|---|---|---|
+| Raw MCP evidence | `benchmarks/si-rb/protocol-capture.mjs` captures MCP 2026-07-28 `server/discover` and `tools/list`; writes exact request/response body bytes, response status/headers, UTC timestamps, durations and SHA-256 digests. | IMPLEMENTED IN SOURCE; local regression tests authored, not yet executed in this turn. | HTTP client exposes normalized headers, not raw TCP/TLS header bytes. No live production run is claimed. |
+| MCP schema fingerprints | Per-tool complete-definition and inputSchema SHA-256 fingerprints using explicitly versioned `authichain-json-canonical-v1`. | IMPLEMENTED IN SOURCE. | This is not RFC 8785; canonicalization version must accompany every digest. Fingerprints do not prove tool safety. |
+| A2A execution | Agent Card GET followed by A2A 1.0 JSON-RPC `SendMessage`; validates advertised interface and completed task; stores raw exchange bodies and response metadata. | IMPLEMENTED IN SOURCE; localhost regression fixture authored. | No live production A2A execution is claimed. Public endpoint is anonymous/request-local and does not establish caller identity or durable task storage. |
+| Evidence integrity | `verify-evidence.mjs` checks manifest digest, artifact path safety, byte lengths and SHA-256. | IMPLEMENTED IN SOURCE; verifier is included in localhost tests. | Integrity verification does not authenticate origin, operator identity, or independence. |
+| Independent reproduction intake | Protocol-specific procedure and voluntary issue template request operator identity, conflicts, consent, exact commit/runtime/command, manifest hash and artifacts. | SUBMISSION PATH IMPLEMENTED IN SOURCE. | No independent operator submission or reviewer acceptance is recorded yet. |
+| Regression tests | `protocol-capture.test.mjs` uses local HTTP fixtures for MCP discovery/schema hashing, A2A Agent Card/SendMessage, raw-body retention and manifest integrity. | AUTHORED; NOT RUN / NO PASS CLAIM. | Must run from clean checkout and preserve complete output. |
+
+### Exact next gates
+
+1. Run `node --test benchmarks/si-rb/protocol-capture.test.mjs` from the exact PR head and retain stdout/stderr and exit status.
+2. Run the protocol capture against the authorized public endpoints. Preserve failure as evidence; do not retry into a different protocol or endpoint without recording the change.
+3. Independently inspect the MCP 2026-07-28 exchange and verify each input schema digest from the preserved raw `tools/list` response.
+4. Have an unaffiliated operator run the same frozen commit from a separately controlled environment and submit the complete evidence package.
+5. Obtain a separate reviewer appraisal. A valid manifest alone is not acceptance.
+
+**Updated claim boundary:** SI-RB now contains source for raw MCP/A2A protocol capture, tool-schema fingerprinting, a bounded A2A task execution, evidence-integrity verification, and a voluntary independent reproduction intake. Until the local tests run, a live capture is performed, and an external operator's evidence is independently appraised, the status remains **IMPLEMENTED IN SOURCE / NOT YET EXECUTED OR INDEPENDENTLY REPRODUCED**.

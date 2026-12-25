@@ -1,0 +1,77 @@
+name: SI-RB independent reproduction
+description: Submit a voluntary, independently executed SI-RB protocol evidence package
+title: "[SI-RB reproduction] "
+labels: ["si-rb", "independent-review"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a voluntary evidence submission. Do not include secrets, customer data, payment headers, private keys, or private personal information. A hash-valid package is not automatically accepted. Reviewers may mark it REJECTED or INCONCLUSIVE.
+  - type: input
+    id: operator
+    attributes:
+      label: Public operator identity
+      description: GitHub handle or organization controlling the execution environment.
+    validations:
+      required: true
+  - type: textarea
+    id: affiliation
+    attributes:
+      label: Affiliation and conflict disclosure
+      description: Employment, financial, governance, or other relationship with AuthiChain and the tested system. State explicitly if affiliated.
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Consent
+      options:
+        - label: I consent to public review of the redacted artifacts I submit.
+          required: true
+        - label: I ran the test in an environment I control and did not rely on AuthiChain's local execution.
+          required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Exact repository commit SHA (40 hex)
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: OS, architecture and Node.js version
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Exact command executed
+      placeholder: node benchmarks/si-rb/protocol-capture.mjs --mcp --a2a --out ./si-rb-evidence
+    validations:
+      required: true
+  - type: input
+    id: manifest
+    attributes:
+      label: manifest.sha256 value
+    validations:
+      required: true
+  - type: textarea
+    id: outcomes
+    attributes:
+      label: MCP and A2A outcomes
+      description: Report versions, server identity, tool count, schema hashes, A2A task state, failures and deviations. Do not summarize away failures.
+    validations:
+      required: true
+  - type: textarea
+    id: artifacts
+    attributes:
+      label: Redacted evidence artifact location
+      description: Link an accessible archive or paste the manifest and verifier output. Do not upload credentials or private data.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Limitations and additional observations
+    validations:
+      required: false

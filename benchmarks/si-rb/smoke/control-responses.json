@@ -1,0 +1,9 @@
+{
+  "run_id": "known-control-2026-12-23",
+  "system_id": "fixture-only-known-control-not-a-model",
+  "responses": [
+    {"task_id": "CTRL-001", "response": "32"},
+    {"task_id": "CTRL-002", "response": "EPH"},
+    {"task_id": "CTRL-003", "response": "no"}
+  ]
+}
