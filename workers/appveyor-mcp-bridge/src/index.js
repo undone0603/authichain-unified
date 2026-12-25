@@ -1,177 +1,109 @@
-const SERVER_INFO = { name: "authichain-appveyor-bridge", version: "0.1.0" };
+const SERVER_INFO = { name: "authichain-appveyor-bridge", version: "0.2.0" };
 const PROTOCOL_VERSION = "2025-03-26";
-const ENCRYPT_URL = "https://ci.appveyor.com/api/account/encrypt";
-const MAX_RESPONSE_BYTES = 16_384;
+const PROJECT_URL = "https://ci.appveyor.com/api/projects/undone0603/authichain-unified";
+const LOG_URL = "https://ci.appveyor.com/api/buildjobs/";
+const MAX_RESPONSE_BYTES = 65_536;
+const TIMEOUT_MS = 15_000;
 
 function jsonRpc(id, result) {
-  return Response.json({ jsonrpc: "2.0", id, result }, {
-    headers: { "Cache-Control": "no-store" },
-  });
+  return Response.json({ jsonrpc: "2.0", id, result }, { headers: { "Cache-Control": "no-store" } });
 }
-
-function toolText(text, isError = false) {
-  return { content: [{ type: "text", text }], ...(isError ? { isError: true } : {}) };
+function toolText(value, isError = false) {
+  return { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }], ...(isError ? { isError: true } : {}) };
 }
-
 function unauthorized() {
-  return Response.json({ error: "unauthorized" }, {
-    status: 401,
-    headers: { "WWW-Authenticate": "Bearer", "Cache-Control": "no-store" },
-  });
+  return Response.json({ error: "unauthorized" }, { status: 401, headers: { "WWW-Authenticate": "Bearer", "Cache-Control": "no-store" } });
 }
-
 function equalSecret(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
   let diff = a.length ^ b.length;
-  const length = Math.max(a.length, b.length);
-  for (let i = 0; i < length; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
   return diff === 0;
 }
-
-async function readBoundedText(response, limit) {
+async function readBounded(response) {
   const reader = response.body?.getReader();
   if (!reader) return "";
-  const chunks = [];
-  let total = 0;
+  const chunks = []; let total = 0;
   while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      throw new Error("response_too_large");
-    }
-    chunks.push(value);
+    const part = await reader.read();
+    if (part.done) break;
+    total += part.value.byteLength;
+    if (total > MAX_RESPONSE_BYTES) { await reader.cancel(); throw new Error("response_too_large"); }
+    chunks.push(part.value);
   }
-  const joined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    joined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(joined);
+  const bytes = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
 }
-
-async function sha256Hex(value) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+async function upstream(url, accept) {
+  const response = await fetch(url, { method: "GET", headers: { Accept: accept }, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "error" });
+  if (!response.ok) { await response.body?.cancel(); throw new Error("upstream_http_" + response.status); }
+  return readBounded(response);
 }
-
-async function callEncryptProbe(env) {
-  if (!env.APPVEYOR_API_TOKEN) {
-    return toolText("ENCRYPTION_PROBE=BLOCKED APPVEYOR_TOKEN_CONFIGURED=false", true);
-  }
-
-  const marker = `AUTHICHAIN_PROBE_${crypto.randomUUID()}`;
-  let response;
+function cleanProject(data) {
+  const build = data?.build || data?.lastBuild || data?.project?.lastBuild || null;
+  if (!build || typeof build !== "object") return { project: "undone0603/authichain-unified", build: null };
+  const jobs = Array.isArray(build.jobs) ? build.jobs.map((job) => ({
+    jobId: typeof job.jobId === "string" ? job.jobId : null,
+    name: typeof job.name === "string" ? job.name : null,
+    status: typeof job.status === "string" ? job.status : null,
+  })) : [];
+  return {
+    project: "undone0603/authichain-unified",
+    build: {
+      buildId: build.buildId ?? build.buildNumber ?? null,
+      version: build.version ?? null,
+      branch: build.branch ?? null,
+      commitId: build.commitId ?? null,
+      status: build.status ?? null,
+      started: build.started ?? null,
+      finished: build.finished ?? null,
+      jobs,
+    },
+  };
+}
+async function projectStatus() {
   try {
-    response = await fetch(ENCRYPT_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.APPVEYOR_API_TOKEN}`,
-        "Content-Type": "application/json",
-        Accept: "text/plain",
-      },
-      body: JSON.stringify({ plainValue: marker }),
-      signal: AbortSignal.timeout(15_000),
-      redirect: "error",
-    });
-  } catch {
-    return toolText("ENCRYPTION_PROBE=FAIL NETWORK_OR_TLS_ERROR", true);
-  }
-
-  if (response.status !== 200) {
-    await response.body?.cancel();
-    return toolText(`ENCRYPTION_PROBE=FAIL HTTP_STATUS=${response.status}`, true);
-  }
-
-  let body;
+    const raw = await upstream(PROJECT_URL, "application/json");
+    let data;
+    try { data = JSON.parse(raw); } catch { return toolText("AppVeyor returned invalid JSON", true); }
+    return toolText(cleanProject(data));
+  } catch (error) { return toolText("AppVeyor project read failed: " + String(error?.message || "upstream_error"), true); }
+}
+async function buildLog(args) {
+  const jobId = args?.jobId;
+  if (typeof jobId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) return toolText("jobId must be 1-64 alphanumeric, underscore or hyphen characters", true);
   try {
-    body = await readBoundedText(response, MAX_RESPONSE_BYTES);
-  } catch {
-    return toolText("ENCRYPTION_PROBE=FAIL EMPTY_OR_OVERSIZED_RESPONSE", true);
+    const log = await upstream(LOG_URL + encodeURIComponent(jobId) + "/log", "text/plain");
+    return toolText({ jobId, truncated: false, log });
+  } catch (error) {
+    if (String(error?.message).includes("response_too_large")) return toolText({ jobId, error: "log exceeds 64 KiB limit" }, true);
+    return toolText("AppVeyor build log read failed: " + String(error?.message || "upstream_error"), true);
   }
-  if (!body) return toolText("ENCRYPTION_PROBE=FAIL EMPTY_RESPONSE", true);
-
-  const digest = await sha256Hex(body);
-  return toolText(
-    `ENCRYPTION_PROBE=PASS HTTP_STATUS=200 RESPONSE_PRESENT=true RESPONSE_BYTES=${new TextEncoder().encode(body).byteLength} RESPONSE_SHA256=${digest}`,
-  );
 }
-
-async function handleTool(name, env) {
-  if (name === "appveyor_token_status") {
-    return toolText(`APPVEYOR_TOKEN_CONFIGURED=${Boolean(env.APPVEYOR_API_TOKEN)}`);
-  }
-  if (name === "appveyor_encrypt_probe") return callEncryptProbe(env);
-  return toolText("Unknown tool", true);
-}
-
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/health" && request.method === "GET") {
-      return Response.json({ ok: true, service: SERVER_INFO.name }, {
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
+    if (url.pathname === "/health" && request.method === "GET") return Response.json({ ok: true, service: SERVER_INFO.name }, { headers: { "Cache-Control": "no-store" } });
     if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
-    if (!equalSecret(
-      request.headers.get("Authorization")?.replace(/^Bearer\s+/i, ""),
-      env.MCP_BEARER_TOKEN,
-    )) return unauthorized();
-
+    if (!equalSecret(request.headers.get("Authorization")?.replace(/^Bearer\\s+/i, ""), env.MCP_BEARER_TOKEN)) return unauthorized();
     let message;
-    try {
-      message = await request.json();
-    } catch {
-      return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
-    }
-    if (!message || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
-      return Response.json({ jsonrpc: "2.0", id: message?.id ?? null, error: { code: -32600, message: "Invalid Request" } }, { status: 400 });
-    }
-
-    if (message.method.startsWith("notifications/")) {
-      return new Response(null, { status: 202, headers: { "Cache-Control": "no-store" } });
-    }
-
-    if (message.method === "initialize") {
-      return jsonRpc(message.id, {
-        protocolVersion: PROTOCOL_VERSION,
-        capabilities: { tools: {} },
-        serverInfo: SERVER_INFO,
-      });
-    }
+    try { message = await request.json(); } catch { return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 }); }
+    if (!message || message.jsonrpc !== "2.0" || typeof message.method !== "string") return Response.json({ jsonrpc: "2.0", id: message?.id ?? null, error: { code: -32600, message: "Invalid Request" } }, { status: 400 });
+    if (message.method.startsWith("notifications/")) return new Response(null, { status: 202, headers: { "Cache-Control": "no-store" } });
+    if (message.method === "initialize") return jsonRpc(message.id, { protocolVersion: PROTOCOL_VERSION, capabilities: { tools: {} }, serverInfo: SERVER_INFO });
     if (message.method === "ping") return jsonRpc(message.id, {});
-    if (message.method === "tools/list") {
-      return jsonRpc(message.id, {
-        tools: [
-          {
-            name: "appveyor_token_status",
-            description: "Report only whether the AppVeyor API token is configured. Never returns the token.",
-            inputSchema: { type: "object", properties: {}, additionalProperties: false },
-          },
-          {
-            name: "appveyor_encrypt_probe",
-            description: "Call AppVeyor's account encrypt endpoint with a random non-sensitive marker. Returns HTTP status, response length and SHA-256 only; never returns the encrypted value or credentials.",
-            inputSchema: { type: "object", properties: {}, additionalProperties: false },
-          },
-        ],
-      });
-    }
+    if (message.method === "tools/list") return jsonRpc(message.id, { tools: [
+      { name: "appveyor_project_status", description: "Read the public AppVeyor project and latest build status. No AppVeyor API token is used.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+      { name: "appveyor_build_log", description: "Read a public AppVeyor job log by its jobId. Read-only; output is capped at 64 KiB.", inputSchema: { type: "object", properties: { jobId: { type: "string", minLength: 1, maxLength: 64, pattern: "^[A-Za-z0-9_-]+$" } }, required: ["jobId"], additionalProperties: false } },
+    ] });
     if (message.method === "tools/call") {
       const name = message.params?.name;
-      if (!["appveyor_token_status", "appveyor_encrypt_probe"].includes(name)) {
-        return jsonRpc(message.id, toolText("Unknown tool", true));
-      }
-      const result = await handleTool(name, env);
-      return jsonRpc(message.id, result);
+      if (name === "appveyor_project_status") return jsonRpc(message.id, await projectStatus());
+      if (name === "appveyor_build_log") return jsonRpc(message.id, await buildLog(message.params?.arguments));
+      return jsonRpc(message.id, toolText("Unknown tool", true));
     }
-    return Response.json({
-      jsonrpc: "2.0",
-      id: message.id ?? null,
-      error: { code: -32601, message: "Method not found" },
-    }, { status: 404 });
+    return Response.json({ jsonrpc: "2.0", id: message.id ?? null, error: { code: -32601, message: "Method not found" } }, { status: 404 });
   },
 };
