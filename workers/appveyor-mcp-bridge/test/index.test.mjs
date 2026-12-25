@@ -22,6 +22,15 @@ test("MCP endpoint rejects missing or incorrect bearer token", async () => {
   assert.equal((await worker.fetch(request, env)).status, 401);
 });
 
+test("raw token without Bearer scheme is rejected", async () => {
+  const request = new Request("https://bridge.example/mcp", {
+    method: "POST",
+    headers: { Authorization: "test-mcp-secret", "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  assert.equal((await worker.fetch(request, env)).status, 401);
+});
+
 test("initialize advertises a stateless tools server", async () => {
   const response = await worker.fetch(rpc("initialize"), env);
   const body = await response.json();
@@ -63,6 +72,17 @@ test("encryption probe sends bearer auth but never returns response body", async
   assert.match(output, /ENCRYPTION_PROBE=PASS HTTP_STATUS=200/);
   assert.match(output, /RESPONSE_SHA256=[a-f0-9]{64}/);
   assert.doesNotMatch(JSON.stringify(body), /encrypted-test-value|test-appveyor-secret|AUTHICHAIN_PROBE_/);
+});
+
+test("oversized upstream response is rejected without returning its body", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("x".repeat(16_385), { status: 200 });
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const response = await worker.fetch(rpc("tools/call", { name: "appveyor_encrypt_probe" }), env);
+  const body = await response.json();
+  assert.equal(body.result.isError, true);
+  assert.match(body.result.content[0].text, /OVERSIZED_RESPONSE/);
+  assert.doesNotMatch(JSON.stringify(body), /x{100}/);
 });
 
 test("encryption probe fails closed when token is absent", async () => {
