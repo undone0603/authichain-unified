@@ -160,6 +160,13 @@ function escHtml(value: string): string {
 
 // Inlined Authichain Theme Module for Cloudflare Worker compatibility
 
+const DISCOVERY_CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Accept, Content-Type, Authorization",
+  "Access-Control-Max-Age": "86400",
+};
+
 const HTML_SECURITY_HEADERS: Record<string, string> = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; font-src 'self' data: https:; frame-ancestors 'none'",
   'X-Frame-Options': 'DENY',
@@ -2565,6 +2572,7 @@ const HTML = `<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${b.name} — ${b.tagline}</title>
   ${seoMeta()}
+  <link rel="alternate" type="application/rss+xml" title="AuthiChain RSS" href="/rss.xml">
   ${FONTS_LINK}
   <style>
     ${cssVars(BRAND)}
@@ -2652,6 +2660,9 @@ const HTML = `<!DOCTYPE html>
   })}
   </main>
   ${ecosystemFooter()}
+  <div class="stunlist-featured" style="display:flex;justify-content:center;padding:1rem 0">
+    <a href="https://stunlist.com" target="_blank" rel="noopener"><img src="https://stunlist.com/badge.svg" alt="Featured on StunList" width="220" height="56"></a>
+  </div>
 </body>
 </html>`;
 
@@ -3224,6 +3235,7 @@ const dppHtml = (now: Date) => `<!DOCTYPE html>
  * failure here is more honest than a silent black hole.
  */
 interface Env {
+  AGENTPEERING_VERIFY_TOKEN?: string;
   APP_WORKER?: { fetch: (request: Request) => Promise<Response> };
   /** Next app worker (authichain-app): paid x402 verify is forwarded here. */
   VERIFY_APP?: { fetch: (request: Request) => Promise<Response> };
@@ -3494,6 +3506,25 @@ async function handleAuthichainCom(
     const appHost = tryHandleAppHost(request);
     if (appHost) return appHost;
     const p = url.pathname;
+    if (p === "/api/status" && (request.method === "GET" || request.method === "HEAD")) {
+      const body = { ok: true, service: "AuthiChain", status: "available", website: "https://authichain.com", mcp: "https://authichain.com/mcp", a2a: "https://authichain.com/.well-known/agent-card.json" };
+      return new Response(request.method === "HEAD" ? null : JSON.stringify(body), { status: 200, headers: { ...DISCOVERY_CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+    }
+    if (p === "/track-record" || p === "/track-record/") return Response.redirect("https://signal.authichain.com/track-record", 302);
+    if (p === "/track-record/log" || p === "/track-record/log/") return Response.redirect("https://signal.authichain.com/track-record/log", 302);
+    if (p === "/rss" || p === "/rss/") return Response.redirect("https://authichain.com/rss.xml", 302);
+    if (p === "/.well-known/agentpeering-verify") {
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: DISCOVERY_CORS_HEADERS });
+      if (request.method === "GET" || request.method === "HEAD") {
+        const expected = String(env.AGENTPEERING_VERIFY_TOKEN || "");
+        const supplied = request.headers.get("Authorization") || "";
+        const authorized = Boolean(expected && supplied === `Bearer ${expected}`);
+        const status = !expected ? 503 : authorized ? 200 : 401;
+        const body = authorized ? { verified: true, service: "AuthiChain", domain: "authichain.com" } : { verified: false, error: !expected ? "verification_not_configured" : "unauthorized" };
+        return new Response(request.method === "HEAD" ? null : JSON.stringify(body), { status, headers: { ...DISCOVERY_CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+      }
+      return new Response("method not allowed", { status: 405, headers: { ...DISCOVERY_CORS_HEADERS, Allow: "GET, HEAD, OPTIONS" } });
+    }
     // Private sample passports: apex host only, answered before any other
     // route so nothing downstream (sitemap, analytics, OG, caching) touches it.
     if (p.startsWith('/x/') && url.hostname === 'authichain.com') {
@@ -3587,7 +3618,9 @@ async function handleAuthichainCom(
       return new Response(sitemap, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
     }
     if (p === '/robots.txt') {
-      return new Response('User-agent: *\nAllow: /\nSitemap: https://authichain.com/sitemap.xml\n# https://authichain.com/llms.txt\n# https://authichain.com/openapi.json\n# https://authichain.com/.well-known/x402\n', { headers: { 'Content-Type': 'text/plain' } });
+      const agents = ['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot', 'Bytespider'];
+      const body = ['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /dashboard', 'Disallow: /admin', 'Disallow: /login', 'Disallow: /auth/', 'Disallow: /success', ...agents.flatMap(agent => [`User-agent: ${agent}`, 'Allow: /']), 'Sitemap: https://authichain.com/sitemap.xml', '# https://authichain.com/llms.txt', '# https://authichain.com/openapi.json', '# https://authichain.com/.well-known/x402', ''].join('\n');
+      return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...DISCOVERY_CORS_HEADERS } });
     }
     const llms = tryHandleLlmsTxt(request);
     if (llms) return llms;

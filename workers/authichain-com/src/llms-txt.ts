@@ -8,6 +8,13 @@ import { signalLinkLines } from "./signal-link.ts";
 
 const X402_USD = x402PriceUsd();
 
+export const DISCOVERY_CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Accept, Content-Type, Authorization",
+  "Access-Control-Max-Age": "86400",
+};
+
 const LLMS_PATHS = new Set([
   "/llms.txt",
   "/llms.txt/",
@@ -198,13 +205,17 @@ export function tryHandleHomepageMarkdown(request: Request): Response | null {
 }
 
 export function tryHandleLlmsTxt(request: Request): Response | null {
-  if (request.method !== "GET" && request.method !== "HEAD") return null;
   if (!isLlmsTxtPath(new URL(request.url).pathname)) return null;
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: DISCOVERY_CORS_HEADERS });
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
   return new Response(request.method === "HEAD" ? null : renderLlmsTxt(), {
     status: 200,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "public, max-age=3600",
+      ...DISCOVERY_CORS_HEADERS,
     },
   });
 }

@@ -1829,8 +1829,6 @@ export function bazaarExtension({ sku = 'discovery', symbol = '' } = {}) {
   };
   return {
     bazaar: {
-      serviceName: SIGNAL_SERVICE_NAME,
-      discoverable: true,
       info,
       schema: {
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -2081,7 +2079,6 @@ export function paymentRequiredDocument({ resourceUrl, payTo, error, lastRejecti
   if (named) {
     doc.resource.serviceName = SIGNAL_SERVICE_NAME;
     doc.resource.tags = SIGNAL_RESOURCE_TAGS;
-    if (doc.extensions?.bazaar) doc.extensions.bazaar.serviceName = SIGNAL_SERVICE_NAME;
   }
   if (resourceKind === 'pass' || asPass) {
     const passLive = shopPassLive(liveCard, tape, (passUnsold(revenue) || passShop) ? lastClear : null, limits);
@@ -2203,7 +2200,6 @@ export function paymentRequiredDocument({ resourceUrl, payTo, error, lastRejecti
     if (route) route.transfer = passFallback;
   }
   if (route) doc.extensions = { ...doc.extensions, settlement: route };
-  if (doc.extensions?.bazaar && named) doc.extensions.bazaar.serviceName = SIGNAL_SERVICE_NAME;
   return omitPublicPayerFields(doc, { payTo, asset: BASE_USDC });
 }
 
@@ -2988,7 +2984,6 @@ export function compactPaymentRequired(doc) {
   const extensions = {};
   if (bazaar) {
     extensions.bazaar = {
-      discoverable: bazaar.discoverable !== false,
       info: bazaar.info,
       schema: bazaar.schema,
     };

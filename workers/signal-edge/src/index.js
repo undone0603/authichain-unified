@@ -51,6 +51,23 @@ export function fallback(request) {
     "x-signal-origin": "offline",
     "access-control-allow-origin": "*",
   };
+  if (path === "/" && (request.method === "GET" || request.method === "HEAD")) {
+    const overview = {
+      service: "AuthiChain Signal",
+      status: "offline_snapshot",
+      links: {
+        offer: "https://signal.authichain.com/offer",
+        mcp: "https://signal.authichain.com/mcp",
+        agent_card: "https://signal.authichain.com/.well-known/agent-card.json",
+        x402_catalog: "https://signal.authichain.com/.well-known/x402",
+        documentation: "https://authichain.com",
+      },
+    };
+    return new Response(request.method === "HEAD" ? null : JSON.stringify(overview), {
+      status: 200,
+      headers: { ...common, "content-type": JSON_TYPE },
+    });
+  }
   if (snap && (request.method === "GET" || request.method === "HEAD")) {
     return new Response(request.method === "HEAD" ? null : snap[0], {
       status: 200,

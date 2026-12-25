@@ -203,7 +203,7 @@ import { exitSignal, firstMarkHolds, markToMarket, quoteVoidHours, settle } from
 import { applyShortPathRedirect } from './signal-short-paths.mjs';
 import { isAgentCardPath, signalAgentCard } from './signal-agent-card.mjs';
 import { handleA2aMessageSend, isA2aMessageSendPath } from './signal-a2a.mjs';
-import { SIGNAL_MCP_SERVER_JSON, handleSignalMcp, isSignalMcpDocPath, isSignalMcpPath } from './signal-mcp.mjs';
+import { DISCOVERY_CORS_HEADERS, SIGNAL_MCP_SERVER_JSON, handleSignalMcp, isSignalMcpDocPath, isSignalMcpPath } from './signal-mcp.mjs';
 import { TOKEN_VERDICT_PATH, TOKEN_VERDICT_SKU, handleTokenVerdict, withTokenVerdictCatalog, withTokenVerdictOpenApi } from './token-verdict.mjs';
 import { publishedCdpRow, sanitizeCdpRow } from './listing-health.mjs';
 
@@ -2253,6 +2253,20 @@ async function handlePaid(req, res, url, kind, extra = {}) {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://${CONFIG.HOST}:${CONFIG.PORT}`);
   if (applyShortPathRedirect(req, res, url)) return;
+  const discoveryPaths = new Set(['/rss.xml', '/offer', '/llms.txt', '/.well-known/llms.txt', '/openapi.json', '/.well-known/openapi.json', '/.well-known/x402', '/.well-known/x402.json', '/.well-known/agent-card.json', '/.well-known/agent.json', '/server.json', '/.well-known/mcp.json']);
+  if (req.method === 'OPTIONS' && discoveryPaths.has(url.pathname)) {
+    res.writeHead(204, DISCOVERY_CORS_HEADERS);
+    res.end();
+    return;
+  }
+  if ((url.pathname === '/rss.xml') && (req.method === 'GET' || req.method === 'HEAD')) {
+    const base = publicBaseUrl() || 'https://signal.authichain.com';
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>AuthiChain Signal</title><link>${base}/offer</link><description>Public AuthiChain Signal paper-tape updates. Paper signal only; no order is placed.</description><item><title>AuthiChain Signal discovery</title><link>${base}/offer</link><guid>${base}/offer</guid><description>Read the current public Signal offer and machine-readable discovery documents.</description><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
+    res.writeHead(200, { 'content-type': 'application/rss+xml; charset=utf-8', 'cache-control': 'public, max-age=300', ...DISCOVERY_CORS_HEADERS });
+    res.end(req.method === 'HEAD' ? undefined : xml);
+    return;
+  }
   if (url.pathname === '/api/health') {
     send(res, 200, { ok: true, mode: 'paper', chainVerified: state.chainVerified, paused: state.paused, version: CONFIG.VERSION });
     return;
@@ -2294,7 +2308,7 @@ const server = http.createServer((req, res) => {
       });
       return;
     }
-    send(res, 200, offer);
+    send(res, 200, offer, DISCOVERY_CORS_HEADERS);
     return;
   }
   if (url.pathname === '/.well-known/agent-discovery-board.txt') {
@@ -2333,14 +2347,14 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/llms.txt' || url.pathname === '/.well-known/llms.txt') {
     const text = agentLlmsTxt({ publicUrl: publicBaseUrl() || 'https://signal.authichain.com', hasSetup: alphaShopReady(), signalQuote: signalUrlQuote({ hasSetup: alphaShopReady(), revenue: state.revenue }), allTiers: ALL_TIERS, staleTape: tapeStatus(), payTo: CONFIG.X402_RECEIVER });
-    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...DISCOVERY_CORS_HEADERS });
     res.end(text);
     return;
   }
   if (url.pathname === '/openapi.json' || url.pathname === '/.well-known/openapi.json') {
     const freshness = tapeStatus();
     const spec = agentOpenApi({ publicUrl: publicBaseUrl() || 'https://signal.authichain.com', version: CONFIG.VERSION, hasSetup: alphaShopReady(), allTiers: ALL_TIERS, signalQuote: signalUrlQuote({ hasSetup: alphaShopReady(), revenue: state.revenue }), staleTape: freshness, passActive: shopPassActive(state.passes) });
-    send(res, 200, withTokenVerdictOpenApi(spec, { stale: Boolean(freshness?.stale), staleSentence: spec.info?.description }));
+    send(res, 200, withTokenVerdictOpenApi(spec, { stale: Boolean(freshness?.stale), staleSentence: spec.info?.description }), DISCOVERY_CORS_HEADERS);
     return;
   }
   if (url.pathname === '/api/x402/ops') {
@@ -2541,7 +2555,7 @@ const server = http.createServer((req, res) => {
       passActive: shopPassActive(state.passes),
       limits: { decisions: state.decisions, soldUntil: state.soldUntil },
       allTiers: ALL_TIERS,
-    }), { publicUrl: catalogBase, payTo: CONFIG.X402_RECEIVER }), tapeStatus()));
+    }), { publicUrl: catalogBase, payTo: CONFIG.X402_RECEIVER }), tapeStatus()), DISCOVERY_CORS_HEADERS);
     return;
   }
   if (url.pathname === '/api/x402/pass-challenge') {
@@ -2678,11 +2692,11 @@ const server = http.createServer((req, res) => {
       stale: freshness.stale,
       allTiers: ALL_TIERS,
       version: CONFIG.VERSION,
-    }));
+    }), DISCOVERY_CORS_HEADERS);
     return;
   }
-  if (isSignalMcpDocPath(url.pathname)) {
-    send(res, 200, SIGNAL_MCP_SERVER_JSON);
+  if (isSignalMcpDocPath(url.pathname) {
+    send(res, 200, SIGNAL_MCP_SERVER_JSON, DISCOVERY_CORS_HEADERS);
     return;
   }
   if (isSignalMcpPath(url.pathname)) {
