@@ -418,7 +418,7 @@ async function rateLimitsResponse(env?: X402Env): Promise<Response> {
         endpoint: "paid x402 verification",
         scope: "per payer",
         maximumSpend: { amount: health.dailyCapUsd, currency: "USD" },
-        window: "utc_day",
+        window: "rolling_24h",
         configuredBy: "X402_DAILY_CAP_USD",
         enforcement: "paid verification path",
       },
