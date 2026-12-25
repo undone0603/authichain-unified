@@ -424,6 +424,7 @@ async function growthResponse(env?: X402Env): Promise<Response> {
   const health = await x402HealthReport(healthEnv(env));
   return json(200, growthDiscovery(health));
 }
+const DISCOVERY_CORS_HEADERS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version" };
 
 async function agentCardResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
@@ -431,7 +432,7 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
     200,
     applyCaseManifestAgentCard(
       applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
-    )
+    ), DISCOVERY_CORS_HEADERS
   );
 }
 
@@ -443,7 +444,7 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
   // RateLimit headers, x402 security schemes and examples.
   return json(
     200,
-    applyCaseManifestOpenApi(
+    (() => { const facilitatorUrl = env?.X402_FACILITATOR_URL?.trim(); const enriched = applyCaseManifestOpenApi(
       applyDriftWitnessOpenApi(
         enrichOpenApiForAgents(
           {
@@ -453,7 +454,7 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
           { freeDailyCalls: x402FreeCallsHealth(env).limit }
         )
       )
-    )
+    ); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })()
   );
 }
 
@@ -1030,7 +1031,7 @@ export async function tryHandleX402(
   opts?: X402Options
 ): Promise<Response | null> {
   const url = new URL(request.url);
-  if (!isX402Path(url.pathname)) return null;
+  if (!isX402Path(url.pathname)) return null; if (request.method === "OPTIONS" && (isAgentCardPath(url.pathname) || isCatalogPath(url.pathname) || normalizePath(url.pathname) === A2A_RPC_PATH)) { return new Response(null, { status: 204, headers: { ...DISCOVERY_CORS_HEADERS, ...(normalizePath(url.pathname) === A2A_RPC_PATH ? { "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS" } : {}), "Access-Control-Max-Age": "86400" } }); }
   let res: Response | null;
   try {
     res = await routeX402(request, env, verifyApp, opts);
@@ -1159,7 +1160,7 @@ async function routeX402(
     return healthResponse(env);
   }
 
-  if (request.method === "GET" && isPaidPath(url.pathname)) {
+  if (request.method === "GET" && isPaidPath(url.pathname)) { if (isDryRun(url)) { const targetUrl = url.searchParams.get("url"); return json(200, { ok: true, dry_run: true, charged: false, path: url.pathname, ...(targetUrl ? { url: targetUrl } : {}), network: "eip155:8453", currency: "USDC", note: "Dry run only. No payment was requested or settled. Use POST with dry_run=true for full tier validation and pricing." }); }
     const proofHeader = readPaymentProofHeader(name =>
       request.headers.get(name)
     );

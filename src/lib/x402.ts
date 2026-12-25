@@ -437,7 +437,7 @@ function buildPaymentRequiredV2(opts: {
       serviceName: "AuthiChain",
       tags: [...(opts.tags ?? X402_RESOURCE_TAGS)],
     },
-    accepts: [
+    accepts: dedupeAccepts( [
       {
         scheme: "exact",
         network: x402Caip2Network(opts.network),
@@ -451,9 +451,27 @@ function buildPaymentRequiredV2(opts: {
         },
         ...(opts.extra ? { extra: opts.extra } : {}),
       },
-    ],
+    ]),
     extensions: opts.extensions,
   };
+}
+
+function dedupeAccepts<
+  T extends {
+    scheme?: string;
+    network?: string;
+    asset?: string;
+    payTo?: string;
+    amount?: string;
+  },
+>(rows: T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter(r => {
+    const key = [r.scheme, r.network, r.asset, r.payTo, r.amount].join(":");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
@@ -1384,6 +1402,8 @@ export type X402AgentCardSkill = {
 };
 
 export type X402AgentCard = {
+  protocolVersion: "1.0";
+  authorization: "authorized";
   name: "AuthiChain";
   description: string;
   url: string;
@@ -1394,9 +1414,12 @@ export type X402AgentCard = {
     streaming: false;
     pushNotifications: false;
     extendedAgentCard: false;
+    extensions?: Array<{ uri: string; description?: string; required?: boolean; params?: Record<string, unknown> }>;
   };
   defaultInputModes: string[];
   defaultOutputModes: string[];
+  securitySchemes?: Record<string, Record<string, unknown>>;
+  securityRequirements?: Array<Record<string, string[]>>;
   supportedInterfaces: Array<{
     url: string;
     protocolBinding: string;
@@ -1435,6 +1458,8 @@ export async function x402AgentCard(
   ];
   const accepts = paid.find(e => e.accepts && e.accepts.length > 0)?.accepts;
   return {
+    protocolVersion: "1.0",
+    authorization: "authorized",
     name: "AuthiChain",
     description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
     url: "https://authichain.com/api/a2a",
@@ -1448,9 +1473,12 @@ export async function x402AgentCard(
       streaming: false,
       pushNotifications: false,
       extendedAgentCard: false,
+      extensions: [{ uri: "https://a2a-registry.org/extensions/registry/v1", description: "Base eip155:8453 x402 payment terms.", required: false, params: { protocol: "x402", network: catalog.network, asset: catalog.asset, payTo: catalog.payTo, amount: catalog.pricePerCall.atomic } }],
     },
     defaultInputModes: ["application/json"],
     defaultOutputModes: ["application/json"],
+    securitySchemes: { x402: { type: "http", scheme: "x402", description: "Pay-per-call Base USDC (eip155:8453) via X-PAYMENT or PAYMENT-SIGNATURE header." } },
+    securityRequirements: [{ x402: [] }],
     supportedInterfaces: [
       {
         url: "https://authichain.com/api/a2a",
