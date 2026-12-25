@@ -177,8 +177,18 @@ case "$task" in
     # production credentials, Cloudflare calls, or external service dependencies.
     /tmp/agentz-ci-venv/bin/python scripts/ops/test_agentz_health_only_workflow.py
     /tmp/agentz-ci-venv/bin/python -m pytest -q agentz/tests --junitxml=/tmp/pytest-results/agentz.xml
-    # compliance-audit.yml: dry-run only, no outbound actions.
-    /tmp/agentz-ci-venv/bin/python -m agentz.workflows.runner --handler authichain_compliance_audit --mode dry-run
+    # compliance-audit.yml: dry-run must be refused while the isolated capability broker is absent.
+    if /tmp/agentz-ci-venv/bin/python -m agentz.workflows.runner --handler authichain_compliance_audit --mode dry-run; then
+      echo "FAIL: compliance audit dry-run reached a handler without the isolated capability broker" >&2
+     exit 1
+    else
+      rc=$?
+     if [ "$rc" -ne 2 ]; then
+       echo "FAIL: expected exit code 2 from firewall refusal, got $rc" >&2
+       exit "$rc"
+     fi
+    fi
+    echo "PASS: compliance audit dry-run is refused (exit 2) while the broker is absent"
     /tmp/agentz-ci-venv/bin/python - <<'PY'
 from agentz.mcp_browser_server import mcp
 assert mcp is not None, "AgentZ MCP server failed to import"
