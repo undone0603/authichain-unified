@@ -198,6 +198,31 @@ class ResearchConnectorTests(unittest.TestCase):
             second = mod.collect(fixture(), Path(td) / "b", fetcher=fake_fetch, clock=fixed_clock)
         self.assertEqual(first["manifest_sha256"], second["manifest_sha256"])
 
+    def test_maximum_size_collection_round_trips_through_verify(self):
+        hosts = [f"h{i:02d}.example.org" for i in range(mod.MAX_SOURCES)]
+        sources = [{"id": f"s{i:02d}", "url": f"https://{hosts[i]}/" + "p" * 1900, "publisher_label": "L" * 100,
+                    "publisher_group": f"g{i:02d}", "source_kind": "primary"} for i in range(mod.MAX_SOURCES)]
+        observations = [{"id": "o" + "x" * 60 + f"{i:02d}", "statement": "S" * 350,
+                         "source_ids": [s["id"] for s in sources],
+                         "support_quote": f"SUP{i:02d}" + "q" * 290, "refute_quote": f"REF{i:02d}" + "r" * 290}
+                        for i in range(mod.MAX_OBSERVATIONS)]
+        hypotheses = [{"id": "h" + "y" * 60 + f"{j:02d}", "description": "D" * 350,
+                       "predictions": [{"observation_id": o["id"], "expected": "support" if (i + j) % 2 else "refute"}
+                                       for i, o in enumerate(observations)]} for j in range(mod.MAX_HYPOTHESES)]
+        big = {"schema": mod.SCHEMA, "allow_hosts": hosts, "sources": sources,
+               "observations": observations, "hypotheses": hypotheses}
+        self.assertLessEqual(len(json.dumps(big).encode("utf-8")), mod.MAX_MANIFEST_BYTES)
+        body = ("\n".join(o["support_quote"] for o in observations[::2]) + "\n"
+                + "\n".join(o["refute_quote"] for o in observations[1::2])).encode("utf-8")
+        response = mod.FetchResponse(200, {"content-type": "text/plain", "etag": '"' + "e" * 300}, body)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "bundle"
+            report = mod.collect(big, root, fetcher=lambda h, p: response, clock=fixed_clock)
+            self.assertGreater((root / "manifest.json").stat().st_size, mod.MAX_MANIFEST_BYTES)
+            status = mod.verify_bundle(root)
+            self.assertEqual(status["status"], "bundle_internal_consistency_pass")
+            self.assertEqual(status["manifest_sha256"], report["manifest_sha256"])
+
 
 if __name__ == "__main__":
     unittest.main()

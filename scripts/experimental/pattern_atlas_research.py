@@ -28,6 +28,10 @@ MAX_OBSERVATIONS = 40
 MAX_HYPOTHESES = 12
 MAX_BYTES_PER_SOURCE = 256 * 1024
 MAX_MANIFEST_BYTES = 150 * 1024
+# Bound for the files collect() writes (input.json re-serialised with indentation and
+# the expanded manifest.json). Inputs within MAX_MANIFEST_BYTES and the count limits
+# above expand to roughly 450 KiB worst case, so this leaves headroom while staying bounded.
+MAX_GENERATED_BUNDLE_BYTES = 1024 * 1024
 MAX_URL_LENGTH = 2048
 SAFE_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
 SAFE_HOST = re.compile(r"[a-z0-9][a-z0-9.-]{2,252}\Z")
@@ -299,12 +303,17 @@ def collect(spec: dict, destination: Path, *, fetcher=None, clock=None) -> dict:
                 "A test transport is simulated evidence and must not be represented as live HTTPS retrieval.",
             ]}
     result = {**core, "manifest_sha256": digest(canonical(core))}
+    input_bytes = json.dumps(spec, indent=2, ensure_ascii=False).encode("utf-8") + b"\n"
+    manifest_bytes = json.dumps(result, indent=2, ensure_ascii=False).encode("utf-8") + b"\n"
+    # Refuse to write a bundle that verify_bundle() would reject.
+    require(len(input_bytes) <= MAX_GENERATED_BUNDLE_BYTES and len(manifest_bytes) <= MAX_GENERATED_BUNDLE_BYTES,
+            "generated bundle size limit")
     destination.mkdir(parents=True)
     (destination / "snapshots").mkdir()
     for sid, body in saved:
         (destination / "snapshots" / f"{sid}.txt").write_bytes(body)
-    (destination / "input.json").write_bytes(json.dumps(spec, indent=2, ensure_ascii=False).encode("utf-8") + b"\n")
-    (destination / "manifest.json").write_bytes(json.dumps(result, indent=2, ensure_ascii=False).encode("utf-8") + b"\n")
+    (destination / "input.json").write_bytes(input_bytes)
+    (destination / "manifest.json").write_bytes(manifest_bytes)
     return result
 
 
@@ -312,7 +321,8 @@ def verify_bundle(destination: Path) -> dict:
     destination = Path(destination).resolve()
     raw_input = (destination / "input.json").read_bytes()
     raw_manifest = (destination / "manifest.json").read_bytes()
-    require(len(raw_input) <= MAX_MANIFEST_BYTES and len(raw_manifest) <= MAX_MANIFEST_BYTES, "manifest size limit")
+    require(len(raw_input) <= MAX_GENERATED_BUNDLE_BYTES and len(raw_manifest) <= MAX_GENERATED_BUNDLE_BYTES,
+            "manifest size limit")
     spec = check_manifest(json.loads(raw_input))
     manifest = json.loads(raw_manifest)
     require(manifest["schema"] == SCHEMA, "bundle schema mismatch")
