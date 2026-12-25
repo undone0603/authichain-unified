@@ -5,6 +5,9 @@ import {
   PLAN_TIER,
   isPurchasable,
   listedPlans,
+  DPP_INTRO_PRICE_ID,
+  DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+  dppFirstEngagementOffer,
   planByAmountCents,
   planById,
   planByStripePriceId,
@@ -100,6 +103,28 @@ describe("plan catalogue integrity", () => {
     expect(PLAN_CREDITS.qron_launch_annual).toBe(1200);
     expect(planUsd("dpp_readiness")).toBe(299);
     expect(planById("dpp_readiness")?.name).toBe("EU DPP Workspace");
+    expect(planByStripePriceId(DPP_INTRO_PRICE_ID)?.id).toBe("dpp_readiness");
+  });
+});
+
+describe("first-engagement DPP checkout discovery", () => {
+  it("returns the exact, one-completion Stripe offer without authorizing payment", () => {
+    expect(dppFirstEngagementOffer()).toMatchObject({
+      service_id: "dpp.workspace.first_engagement",
+      plan: "dpp_readiness",
+      price_usd: 2.99,
+      currency: "USD",
+      billing: "one_time",
+      payment_rail: "stripe",
+      stripe_price_id: DPP_INTRO_PRICE_ID,
+      checkout_url: DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+      restriction: { type: "completed_sessions", maximum: 1 },
+      buyer: "human_operator",
+      human_action_required: true,
+      payment_authorized: false,
+      settled: false,
+      side_effects: false,
+    });
   });
 });
 

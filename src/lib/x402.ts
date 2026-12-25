@@ -21,7 +21,15 @@
  */
 
 import { BASE_USDC, TOKENOMICS_PAY_TO } from "../../scripts/lib/evm-chains";
-import { planPaymentLink, planUsd, type CatalogOffer } from "./plans";
+import {
+  DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
+  DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+  DPP_INTRO_PRICE_ID,
+  dppFirstEngagementOffer,
+  planPaymentLink,
+  planUsd,
+  type CatalogOffer,
+} from "./plans";
 import { openCatalogOffers } from "./retired-plans";
 
 export interface PaymentRequirement {
@@ -84,13 +92,21 @@ export type X402BazaarInfo = {
     type: "http";
     method: "POST";
     bodyType: "json";
+    /**
+     * Listing example body. The default advertises a seal UUID; a worker
+     * that serves another body shape (authichain-com Drift Witness: url or
+     * sha256) passes its own discovery to buildPaymentRequired.
+     */
     body: {
-      sealId: string;
+      sealId?: string;
+      url?: string;
+      sha256?: string;
+      label?: string;
     };
   };
   output: {
     type: "json";
-    example: X402PaidHttpBodyExample;
+    example: X402PaidHttpBodyExample | Record<string, unknown>;
   };
 };
 
@@ -102,7 +118,7 @@ export type X402BazaarInfo = {
  */
 export type X402V2OutputSchema = {
   input: X402BazaarInfo["input"];
-  output: X402PaidHttpBodyExample;
+  output: X402PaidHttpBodyExample | Record<string, unknown>;
 };
 
 export type X402BazaarExtension = {
@@ -409,6 +425,7 @@ function buildPaymentRequiredV2(opts: {
   amountAtomic: string;
   extra?: { name?: string; version?: string };
   extensions: X402BazaarExtension;
+  tags?: readonly string[];
 }): PaymentRequiredV2 {
   return {
     x402Version: 2,
@@ -418,7 +435,7 @@ function buildPaymentRequiredV2(opts: {
       description: opts.description,
       mimeType: "application/json",
       serviceName: "AuthiChain",
-      tags: [...X402_RESOURCE_TAGS],
+      tags: [...(opts.tags ?? X402_RESOURCE_TAGS)],
     },
     accepts: [
       {
@@ -430,7 +447,7 @@ function buildPaymentRequiredV2(opts: {
         maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
         outputSchema: {
           input: opts.extensions.bazaar.info.input,
-          output: x402PaidOutputExample(),
+          output: opts.extensions.bazaar.info.output.example,
         },
         ...(opts.extra ? { extra: opts.extra } : {}),
       },
@@ -458,6 +475,14 @@ export function buildPaymentRequired(opts: {
   network?: string;
   asset?: string;
   description?: string;
+  /**
+   * Optional per-worker discovery (bazaar input/output example + schema).
+   * Default: the seal UUID listing. Price, payTo, asset and network are not
+   * affected by this option.
+   */
+  discovery?: X402BazaarExtension;
+  /** Optional per-worker resource tags. Default X402_RESOURCE_TAGS. */
+  tags?: readonly string[];
 }): {
   status: 402;
   body: {
@@ -471,7 +496,7 @@ export function buildPaymentRequired(opts: {
   const network = opts.network ?? process.env.X402_NETWORK ?? "base";
   const asset = resolveX402Asset(network, opts.asset);
   const extra = requirementExtra(network, asset);
-  const extensions = x402BazaarDiscovery();
+  const extensions = opts.discovery ?? x402BazaarDiscovery();
   const description = opts.description ?? X402_RESOURCE_DESCRIPTION;
   const amountAtomic = usdToAtomic(opts.priceUsd);
   const requirement: PaymentRequirement = {
@@ -496,6 +521,7 @@ export function buildPaymentRequired(opts: {
     amountAtomic,
     extra,
     extensions,
+    tags: opts.tags,
   });
   return {
     status: 402,
@@ -1199,6 +1225,11 @@ export type X402CatalogBody = {
     creatorUsd: number;
     passportPaymentLink?: string;
     dppPaymentLink?: string;
+    /** Direct hosted Stripe link for the one-completion first-engagement offer. */
+    dppFirstEngagementUsd?: number;
+    dppFirstEngagementPriceId?: string;
+    dppFirstEngagementPaymentLink?: string;
+    dppFirstEngagementMaxCompletedSessions?: number;
     starterPaymentLink?: string;
     creatorPaymentLink?: string;
     offers: CatalogOffer[];
@@ -1293,7 +1324,10 @@ export async function x402Catalog(
       free("/api/x402/health", "Public rail health (no secrets)"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents and MCP"),
       free("/.well-known/x402.json", "Well-known catalog document"),
-      free("/.well-known/x402", "Well-known catalog document (same body as /.well-known/x402.json)"),
+      free(
+        "/.well-known/x402",
+        "Well-known catalog document (same body as /.well-known/x402.json)"
+      ),
       free("/openapi.json", "OpenAPI 3.1 with x-payment-info for x402scan"),
       paid(
         "/api/x402",
@@ -1318,6 +1352,11 @@ export async function x402Catalog(
       creatorUsd: planUsd("creator"),
       passportPaymentLink: planPaymentLink("strainchain_passport"),
       dppPaymentLink: planPaymentLink("dpp_readiness"),
+      dppFirstEngagementUsd: dppFirstEngagementOffer().price_usd,
+      dppFirstEngagementPriceId: DPP_INTRO_PRICE_ID,
+      dppFirstEngagementPaymentLink: DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+      dppFirstEngagementMaxCompletedSessions:
+        DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
       starterPaymentLink: planPaymentLink("starter"),
       creatorPaymentLink: planPaymentLink("creator"),
       offers: openCatalogOffers(),
@@ -1396,7 +1435,7 @@ export async function x402AgentCard(
     name: "AuthiChain",
     description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
     url: "https://authichain.com/api/a2a",
-    version: "1.3.2",
+    version: "1.3.3",
     documentationUrl: "https://authichain.com/x402",
     provider: {
       organization: "AuthiChain",
@@ -1433,6 +1472,17 @@ export async function x402AgentCard(
         examples: [
           'POST https://authichain.com/mcp tools/call dpp_readiness_check {"category":"battery_passport","sells_in_eu":true}',
           "https://authichain.com/dpp-check",
+        ],
+      },
+      {
+        id: "dpp-workspace-first-engagement",
+        name: "EU DPP Workspace — first engagement ($2.99)",
+        description:
+          "One-time $2.99 first-engagement Stripe checkout for one EU DPP readiness workspace. This hosted payment link is limited to one completed checkout in total. A human buyer must review and complete Stripe Checkout; A2A discovery does not authorize a charge. A verified Stripe webhook is required before workspace fulfillment. Not an audit, certification, issued passport, or legal advice.",
+        tags: ["dpp", "workspace", "stripe", "first-engagement", "one-time"],
+        examples: [
+          "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l",
+          'POST https://authichain.com/api/a2a method SendMessage with text "dpp.workspace.checkout"',
         ],
       },
       {

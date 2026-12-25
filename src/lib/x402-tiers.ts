@@ -42,10 +42,20 @@ export function tierPriceUsd(tier: SignalTier, verifyUsd: number): number {
   return verifyUsd;
 }
 
+/**
+ * Ledger rows for separately priced products sold on the same rail and payTo
+ * (their own paths, not `?tier=` values). They share the per-payer daily cap.
+ */
+export const PRODUCT_LEDGER_PRICES_USD: Readonly<Record<string, number>> = {
+  /** POST /api/v1/case-manifest (authichain-com), $0.50. */
+  x402_spend_case_manifest: 0.5,
+};
+
 /** Ledger names to read when summing a payer's spend across every tier. */
-export const SIGNAL_LEDGER_NAMES: readonly string[] = SIGNAL_TIER_NAMES.map(
-  t => SIGNAL_LEDGER[t]
-);
+export const SIGNAL_LEDGER_NAMES: readonly string[] = [
+  ...SIGNAL_TIER_NAMES.map(t => SIGNAL_LEDGER[t]),
+  ...Object.keys(PRODUCT_LEDGER_PRICES_USD),
+];
 
 /**
  * Atomic-USDC spend for a set of ledger rows: each row costs its own tier's
@@ -56,12 +66,18 @@ export function spendAtomicFromRows(
   rows: ReadonlyArray<{ workflow_name?: unknown }>,
   verifyUsd: number
 ): bigint {
-  const price = new Map<string, bigint>(
-    SIGNAL_TIER_NAMES.map(t => [
-      SIGNAL_LEDGER[t],
-      BigInt(usdToAtomic(tierPriceUsd(t, verifyUsd))),
-    ])
-  );
+  const price = new Map<string, bigint>([
+    ...SIGNAL_TIER_NAMES.map(
+      t =>
+        [SIGNAL_LEDGER[t], BigInt(usdToAtomic(tierPriceUsd(t, verifyUsd)))] as [
+          string,
+          bigint,
+        ]
+    ),
+    ...Object.entries(PRODUCT_LEDGER_PRICES_USD).map(
+      ([name, usd]) => [name, BigInt(usdToAtomic(usd))] as [string, bigint]
+    ),
+  ]);
   const worst = BigInt(usdToAtomic(tierPriceUsd("evidence", verifyUsd)));
   let total = 0n;
   for (const row of rows) {
@@ -153,7 +169,9 @@ export function shapeTierAnswer(
     tier: "evidence",
     evidence: {
       algorithm: "sha256",
-      digest: createHash("sha256").update(stableStringify(answer)).digest("hex"),
+      digest: createHash("sha256")
+        .update(stableStringify(answer))
+        .digest("hex"),
       over: "canonical JSON of the baseline answer returned in this response",
       checkedAt,
     },

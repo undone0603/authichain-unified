@@ -799,6 +799,16 @@ describe("x402Catalog", () => {
     expect(catalog.humanCheckout.dppPaymentLink).toBe(
       planPaymentLink("dpp_readiness")
     );
+    expect(catalog.humanCheckout.dppFirstEngagementUsd).toBe(2.99);
+    expect(catalog.humanCheckout.dppFirstEngagementPriceId).toBe(
+      "price_1UovQpGqTruSqV8TZ6DEwjSI"
+    );
+    expect(catalog.humanCheckout.dppFirstEngagementPaymentLink).toBe(
+      "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l"
+    );
+    expect(catalog.humanCheckout.dppFirstEngagementMaxCompletedSessions).toBe(
+      1
+    );
     expect(catalog.humanCheckout).not.toHaveProperty("farmPaymentLink");
     expect(catalog.humanCheckout.starterPaymentLink).toBe(
       planPaymentLink("starter")
@@ -899,7 +909,9 @@ describe("x402AgentCard", () => {
     );
     const cardText = JSON.stringify(card);
     expect(cardText).not.toContain("is law from");
-    expect(cardText).toContain("battery passport required from 18 February 2027");
+    expect(cardText).toContain(
+      "battery passport required from 18 February 2027"
+    );
     const paid = card.skills.find(s => s.id === "paid-evidence-check");
     expect(paid?.description).toContain(
       "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
@@ -913,6 +925,14 @@ describe("x402AgentCard", () => {
       protocolVersion: "1.0",
     });
     expect(card.skills.length).toBeGreaterThan(0);
+    const introDppSkill = card.skills.find(
+      s => s.id === "dpp-workspace-first-engagement"
+    );
+    expect(introDppSkill?.examples).toContain(
+      "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l"
+    );
+    expect(introDppSkill?.description).toMatch(/human buyer.*Stripe Checkout/i);
+    expect(introDppSkill?.description).toMatch(/one completed checkout/i);
     const launchSkill = card.skills.find(
       s => s.id === "qron-launch-subscription"
     );
