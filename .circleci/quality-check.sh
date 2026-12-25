@@ -93,11 +93,18 @@ case "$task" in
     # GitHub's hosted lint job also runs them; do not silently skip here.
     pnpm exec vitest run
     ;;
-  build) pnpm build ;;
+  build)
+    pnpm build
+    # The verifier is a separate Vite/Workers Static Assets app and is not
+    # included in the root Next.js build. Validate the exact deploy artifact.
+    pnpm --dir apps/verifier-web build
+    ;;
   extras)
     node scripts/check-drizzle-migrations.mjs
     ;;
   agentz)
+    # Isolated synthetic Task Execution v0.1 acceptance and adversarial regressions.
+    node --experimental-strip-types --test agentz/autonomy/task_execution_v01.test.mjs
     sudo apt-get update
     sudo apt-get install --yes --no-install-recommends python3-venv
     python3 -m venv /tmp/agentz-ci-venv

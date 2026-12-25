@@ -16,6 +16,8 @@ export const AGENT_STORE_WELL_KNOWN_PATH = "/.well-known/ai-store.json";
 export const AGENT_STORE_PAGE_PATH = "/agent-store";
 export const AGENT_STORE_QUOTE_PATH = "/api/agent-store/quote";
 const MANUAL_REVIEW_PRICE_USD = 250;
+const MANUAL_REVIEW_PAYMENT_LINK =
+  "https://buy.stripe.com/28E8wP3R71gWaCubDC1NE0m";
 const MAX_QUOTE_BODY_BYTES = 8192;
 
 export type AgentStoreCatalog = {
@@ -74,6 +76,8 @@ export function buildAgentStoreCatalog(
     };
   });
   const dppCheckout = x402.humanCheckout.dppPaymentLink ?? null;
+  const dppIntroCheckout =
+    x402.humanCheckout.dppFirstEngagementPaymentLink ?? null;
   const starterCheckout = x402.humanCheckout.starterPaymentLink ?? null;
 
   return {
@@ -196,6 +200,13 @@ export function buildAgentStoreCatalog(
         price_usd: MANUAL_REVIEW_PRICE_USD,
         currency: "USD",
         billing: "fixed_fee_bounded_pilot",
+        payment: {
+          rail: "stripe",
+          checkout: MANUAL_REVIEW_PAYMENT_LINK,
+          human_action_required: true,
+          checkout_condition:
+            "A human buyer completes checkout only after accepting the exact written scope. Checkout does not authorize extra work or trigger fulfillment.",
+        },
         deliverables: [
           "One agreed MCP/A2A workflow or endpoint reviewed",
           "Tool discovery and schema compatibility findings",
@@ -205,8 +216,9 @@ export function buildAgentStoreCatalog(
         ],
         acceptance:
           "Written scope acceptance and independently confirmed settled payment before work begins.",
+        human_action_required: true,
         description:
-          "A fixed-price, human-reviewed service. Not an unattended order and not a certification.",
+          "A fixed-price, human-reviewed service. A human buyer completes Stripe checkout only after accepting the exact written scope. Work begins only after the scope is accepted and payment is independently confirmed settled. Not an unattended order or a certification.",
       },
       {
         service_id: "dpp.workspace",
@@ -222,6 +234,31 @@ export function buildAgentStoreCatalog(
         payment: { rail: "stripe", checkout: dppCheckout },
         description:
           "Human-completed Stripe checkout for the DPP workspace. Agent discovery does not authorize a purchase.",
+      },
+      {
+        service_id: "dpp.workspace.first_engagement",
+        name: "EU DPP Workspace — first engagement",
+        category: "human_checkout",
+        buyer: "human_operator",
+        status: dppIntroCheckout
+          ? "human_checkout_available"
+          : "checkout_not_published",
+        fulfillment: "human_checkout",
+        price_usd: x402.humanCheckout.dppFirstEngagementUsd ?? 2.99,
+        currency: "USD",
+        billing: "one_time",
+        payment: {
+          rail: "stripe",
+          checkout: dppIntroCheckout,
+          price_id: x402.humanCheckout.dppFirstEngagementPriceId ?? null,
+        },
+        offer_limit: {
+          type: "completed_sessions",
+          maximum: x402.humanCheckout.dppFirstEngagementMaxCompletedSessions ?? 1,
+        },
+        human_action_required: true,
+        description:
+          "One-time $2.99 first-engagement checkout for an EU DPP readiness workspace. The Stripe Payment Link is limited to one completed purchase in total. A human operator must review and complete hosted Stripe Checkout; agent discovery or quote does not authorize a purchase. Workspace fulfillment requires a verified Stripe payment webhook. Not an audit, certification, issued passport, or legal advice.",
       },
       {
         service_id: "qron.starter",
@@ -349,6 +386,11 @@ export function quoteAgentService(
         service_id: service.service_id,
         price_usd: price,
         currency: "USD",
+        checkout: MANUAL_REVIEW_PAYMENT_LINK,
+        payment_rail: "stripe",
+        human_action_required: true,
+        checkout_condition:
+          "Use only after the buyer has accepted the exact written scope. Checkout does not authorize work; delivery remains blocked until settled payment is independently confirmed.",
         ...(budget !== undefined
           ? { max_budget_usd: budget, within_budget: withinBudget }
           : {}),
@@ -361,7 +403,7 @@ export function quoteAgentService(
         next_action:
           withinBudget === false
             ? "do_not_proceed_budget_below_price"
-            : "request_written_scope_and_buyer_authorization; no automated order or charge exists",
+            : "after_written_scope_acceptance, a human buyer may complete Stripe checkout; no automated order, acceptance, or fulfillment occurs",
         binding: false,
         accepted: false,
         payment_authorized: false,
@@ -388,6 +430,10 @@ export function quoteAgentService(
         checkout:
           (service.payment as { checkout?: string | null } | undefined)
             ?.checkout ?? null,
+        payment_rail:
+          (service.payment as { rail?: string | null } | undefined)?.rail ?? null,
+        ...(service.offer_limit ? { offer_limit: service.offer_limit } : {}),
+        human_action_required: true,
         next_action:
           "a human buyer must review terms and complete checkout; agent quote is not authorization",
         binding: false,
@@ -454,6 +500,12 @@ export function renderAgentStorePage(catalog: AgentStoreCatalog): string {
             : "$" + service.price_usd.toFixed(2)
           : "See live terms";
       const currency = service.currency === "USDC" ? " USDC" : "";
+      const checkoutCta =
+        service.service_id === "mcp.a2a.review.250"
+          ? '<p class="rule">A human buyer completes this one-time Stripe checkout only after accepting the exact written scope. Checkout does not authorize extra work or begin fulfillment; work starts only after scope acceptance and independently confirmed settled payment.</p><p><a class="cta" href="' +
+            escapeHtml(MANUAL_REVIEW_PAYMENT_LINK) +
+            '" rel="noopener noreferrer">Complete $250 pilot checkout</a></p>'
+          : "";
       return (
         '<article><div class="meta"><span>' +
         escapeHtml(service.category) +
@@ -466,7 +518,9 @@ export function renderAgentStorePage(catalog: AgentStoreCatalog): string {
         "</p><strong>" +
         price +
         currency +
-        "</strong></article>"
+        "</strong>" +
+        checkoutCta +
+        "</article>"
       );
     })
     .join("");
@@ -475,7 +529,7 @@ export function renderAgentStorePage(catalog: AgentStoreCatalog): string {
     '<meta name="viewport" content="width=device-width,initial-scale=1">',
     "<title>AuthiChain Agent Store</title>",
     '<meta name="description" content="Governed machine-readable services for AI agents.">',
-    "<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eef3fc;font:16px/1.6 system-ui,sans-serif}main{max-width:1040px;margin:0 auto;padding:48px 22px 72px}a{color:#9ed4ff}h1{font-size:clamp(2.2rem,6vw,4rem);line-height:1.05;margin:8px 0 18px}.eyebrow{color:#9ed4ff;text-transform:uppercase;letter-spacing:.12em;font-size:.8rem}.lede{max-width:760px;color:#c3ccda;font-size:1.15rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin:30px 0}.grid article{border:1px solid #304057;border-radius:16px;padding:20px;background:#131f31}.meta{display:flex;justify-content:space-between;gap:12px;color:#9aaabd;text-transform:uppercase;font-size:.72rem;letter-spacing:.06em}h2{font-size:1.22rem;line-height:1.25}.machine{border:1px solid #304057;border-radius:16px;padding:22px;background:#101a2b;margin-top:28px}.machine code{overflow-wrap:anywhere;color:#9ed4ff}.rule{color:#aeb9ca;font-size:.92rem}footer{border-top:1px solid #304057;margin-top:42px;padding-top:20px;color:#9aaabd;font-size:.9rem}</style>",
+    "<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eef3fc;font:16px/1.6 system-ui,sans-serif}main{max-width:1040px;margin:0 auto;padding:48px 22px 72px}a{color:#9ed4ff}h1{font-size:clamp(2.2rem,6vw,4rem);line-height:1.05;margin:8px 0 18px}.eyebrow{color:#9ed4ff;text-transform:uppercase;letter-spacing:.12em;font-size:.8rem}.lede{max-width:760px;color:#c3ccda;font-size:1.15rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin:30px 0}.grid article{border:1px solid #304057;border-radius:16px;padding:20px;background:#131f31}.meta{display:flex;justify-content:space-between;gap:12px;color:#9aaabd;text-transform:uppercase;font-size:.72rem;letter-spacing:.06em}h2{font-size:1.22rem;line-height:1.25}.cta{display:inline-block;margin-top:10px;padding:10px 14px;border-radius:10px;background:#9ed4ff;color:#0b1220;text-decoration:none;font-weight:700}.cta:focus-visible{outline:2px solid #fff;outline-offset:2px}.machine{border:1px solid #304057;border-radius:16px;padding:22px;background:#101a2b;margin-top:28px}.machine code{overflow-wrap:anywhere;color:#9ed4ff}.rule{color:#aeb9ca;font-size:.92rem}footer{border-top:1px solid #304057;margin-top:42px;padding-top:20px;color:#9aaabd;font-size:.9rem}</style>",
     '</head><body><main><div class="eyebrow">Machine-readable services · ' +
       AGENT_STORE_VERSION +
       "</div>",

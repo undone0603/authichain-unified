@@ -11,6 +11,10 @@ describe("APP_PREFIXES", () => {
     }
   });
 
+  it("forwards the digital lenticular reveal page to the app worker", () => {
+    expect(APP_PREFIXES).toContain("/lenticular");
+  });
+
   it("forwards Living QR scans and the edge route owns that path", () => {
     expect(APP_PREFIXES).toContain("/qron");
     const wrangler = readFileSync(
