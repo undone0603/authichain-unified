@@ -99,9 +99,14 @@ test("unpaid POST /api/x402 is 402 v2 with published payTo and sister resource",
     assert.equal(v2.accepts[0].amount, "50000", host);
     assert.equal(v2.accepts[0].payTo, X402_PUBLISHED_PAY_TO, host);
     assert.equal(v2.accepts[0].network, "eip155:8453", host);
-    // Compact header (Node fetch 16 KiB cap): bazaar schema/example stay in
-    // the JSON body only.
-    assert.equal(v2.extensions?.bazaar, undefined, host);
+    // Compact header (Node fetch 16 KiB cap): outputSchema stays in the JSON
+    // body; a bounded bazaar (input at least) rides in the header for x402 v2
+    // SDK buyers that read only the header.
+    assert.ok(
+      (v2.extensions?.bazaar as { info?: { input?: unknown } } | undefined)
+        ?.info?.input,
+      host
+    );
     assert.ok(body.extensions?.bazaar, host);
     assert.ok(required.length < 8 * 1024, host);
   }

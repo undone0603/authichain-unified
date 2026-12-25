@@ -583,7 +583,10 @@ describe("Case Manifest over x402", () => {
     });
     expect(header.accepts[0].outputSchema).toBeUndefined();
     // Only the small retention add-on extension rides in the header.
-    expect(header.extensions).toEqual(retentionExtension());
+    // Header: retention entry unchanged plus a bounded bazaar (input at least).
+    const { bazaar: headerBazaar, ...headerOthers } = header.extensions;
+    expect(headerOthers).toEqual(retentionExtension());
+    expect(headerBazaar.info.input.method).toBe("POST");
     expect(header.accepts[0].extra?.facilitator).toBe(
       "https://facilitator.payai.network"
     );

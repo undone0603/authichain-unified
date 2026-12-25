@@ -270,6 +270,54 @@ describe("tryHandleX402", () => {
     }
   });
 
+  it("agent card lists every paid skill with its live price and free dry_run", async () => {
+    const res = await tryHandleX402(req("/.well-known/agent-card.json"), {
+      X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
+      X402_PRICE_USD: "0.05",
+    });
+    const card = (await res!.json()) as {
+      skills: Array<{ id: string }>;
+      capabilities: {
+        extensions: Array<{ uri: string; params?: Record<string, any> }>;
+      };
+      x402: { amount: string; resources: string[] };
+    };
+    const ids = card.skills.map(s => s.id);
+    for (const id of [
+      "drift-witness",
+      "paid-evidence-check",
+      "case-manifest",
+      "record-retention",
+      "payment-receipt",
+    ]) {
+      expect(ids).toContain(id);
+    }
+    const ext = card.capabilities.extensions.find(e =>
+      e.uri.includes("a2a-x402")
+    );
+    expect(ext?.params?.payTo).toBe("0xabc0000000000000000000000000000000000001");
+    const byUrl = Object.fromEntries(
+      (ext!.params!.resources as Array<{ url: string; amount: string; dryRun: string }>).map(
+        r => [r.url, r]
+      )
+    );
+    expect(byUrl["https://authichain.com/api/x402"].amount).toBe("50000");
+    expect(byUrl["https://authichain.com/api/v1/agent-verify"].amount).toBe("50000");
+    expect(byUrl["https://authichain.com/api/v1/case-manifest"].amount).toBe("500000");
+    expect(byUrl["https://authichain.com/api/x402/receipt"].amount).toBe("10000");
+    expect(byUrl["https://authichain.com/api/retain?plan=1y"].amount).toBe("10000");
+    expect(byUrl["https://authichain.com/api/retain?plan=8y"].amount).toBe("47000");
+    for (const r of Object.values(byUrl)) expect(r.dryRun).toContain("dry_run=true");
+    expect(card.x402.amount).toBe("50000");
+    expect(card.x402.resources).toEqual(
+      expect.arrayContaining(Object.keys(byUrl))
+    );
+    // The original registry extension stays as it was.
+    expect(
+      card.capabilities.extensions.some(e => e.uri.includes("a2a-registry.org"))
+    ).toBe(true);
+  });
+
   it("POST /api/a2a SendMessage returns a completed task and does not settle", async () => {
     const res = await tryHandleX402(
       req("/api/a2a", {
@@ -803,9 +851,14 @@ describe("tryHandleX402", () => {
     expect(v2.x402Version).toBe(2);
     expect(v2.accepts[0].amount).toBe("50000");
     expect(v2.accepts[0].network).toBe("eip155:8453");
-    // Compact header: schema + example stay in the JSON body only.
+    // Compact header: outputSchema stays in the JSON body only; a bounded
+    // bazaar (largest variant under the header budget) rides in the header
+    // so x402 v2 SDK buyers that read only the header see the input shape.
     expect(v2.accepts[0].outputSchema).toBeUndefined();
-    expect(v2.extensions?.bazaar).toBeUndefined();
+    expect(
+      (v2.extensions?.bazaar as { info?: { input?: unknown } } | undefined)
+        ?.info?.input
+    ).toBeTruthy();
     expect(v2.accepts[0].extra).toEqual({
       name: "USD Coin",
       version: "2",
