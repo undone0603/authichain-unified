@@ -33,7 +33,8 @@ export async function GET() {
         .gte('created_at', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()),
       admin.from('qron_rewards').select('*', { count: 'exact', head: true }),
       admin.from('authichain_certificates').select('*', { count: 'exact', head: true }).eq('valid', true),
-      admin.from('product_events').select('*', { count: 'exact', head: true }),
+      admin.from('product_events').select('*', { count: 'exact', head: true })
+        .eq('publication_status', 'published').eq('verified', true),
       admin.from('products').select('*', { count: 'exact', head: true }).eq('is_active', true),
     ]);
 

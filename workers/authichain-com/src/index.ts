@@ -13,6 +13,10 @@ import { handleSalesInquiry } from './routes/sales';
 import { tryHandleDppRoute } from "./dpp-routes";
 import { tryHandleAgentPresentation } from "./agent-present-page";
 import { tryHandleBotIdentity } from "./bot-identity-routes";
+import { tryHandleAgentDiscovery } from "./discovery-routes";
+import { tryHandleApiCatalog } from "./api-catalog-routes";
+import { toProblemResponse } from "./agent-readiness";
+import { tryHandleAgentBeacon } from "./agent-beacon-routes";
 import { tryHandleReadinessSign } from "./agentz-readiness-sign";
 import {
   tryHandleApiCheckoutEmailGate,
@@ -24,6 +28,12 @@ import {
   deliverDppCheckoutStarted,
 } from "./checkout-growth";
 import { tryHandleAppHost, tryHandleX402 } from "./x402-routes";
+import { tryHandleAgentStore } from "./agent-store";
+import { tryHandleQronRestoreRedirect } from "./qron-restore";
+import { tryHandleX402Receipt } from "./x402-receipt";
+import { pqCoSignerFor } from "./pq/pq-runtime";
+import { tryHandlePqKeys } from "./pq/pq-keys-route";
+import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
 import { tryHandleMcp } from "./mcp-routes";
@@ -41,6 +51,7 @@ import {
   renderAuthenticAgenticEconomyPage,
 } from "./authentic-agentic-economy-page";
 import { APP_PREFIXES } from "./app-prefixes";
+import { tryHandleFoundersApp } from "./founders-routes";
 import { tryHandleGeneticsRoutes } from "./genetics-routes";
 import { findVsPage, renderVsIndex, renderVsPage, vsUrls } from "./vs-pages.ts";
 import { renderContactPage } from "./contact-page.ts";
@@ -103,6 +114,7 @@ import {
 } from "./microsite-routes.ts";
 import { icpSeoSitemapUrls } from "./icp-seo-sitemap.ts";
 import { withHtmlEgress } from "./apollo-tracker.ts";
+import { handleSamplePassport, type SamplePassportKv } from "./sample-passport-route.ts";
 import {
   listMilestones,
   milestoneStatus,
@@ -131,6 +143,7 @@ import {
 import { isEmailOptinPath, tryHandleEmailOptin, type D1Like } from './email-optin.ts';
 import { tryHandleEstatePricing } from '../../_shared/estate-pricing.ts';
 import { tryRedirectSeoRootCanonical } from '../../_shared/seo-hub-routes.ts';
+import { tryHandleInterlude, type InterludeEnv } from "./interlude.ts";
 
 /**
  * Escapes text interpolated into the worker's HTML. The timeline data is
@@ -2367,7 +2380,7 @@ function foundersVision() {
   <div class="wrap" style="max-width:760px">
     <p class="section-tag">What is live</p>
     <h2>Realized capability, not a pitch deck</h2>
-    <p class="section-sub">One founder. Agents draft and check. Money, mail, and deploy wait for the founder. AuthiChain is building seals that bind to products and log every scan against the serial. One published demonstration record can be checked now at <a href="/api/verify?id=polygon-anchor-1">/api/verify?id=polygon-anchor-1</a>. The human page is <a href="/verify?id=polygon-anchor-1">/verify?id=polygon-anchor-1</a>. It is not a customer product and not a physical inspection. The human page does not itself read the anchor transaction. Product seals and the public certificate registry remain in development. The money path is EU DPP Readiness.</p>
+    <p class="section-sub">The published demonstration record can be checked with the <a href="/verify?id=polygon-anchor-1">human verifier</a> or inspected through the <a href="/api/verify?id=polygon-anchor-1">raw verification response</a>. It is a protocol demonstration—not a customer product, a physical inspection, or proof that an item matches the claim. Product-seal issuance and the public certificate registry remain in development. Read the <a href="/protocol">open verification protocol</a> to reproduce the check.</p>
   </div>
 </section>`;
 }
@@ -2377,9 +2390,9 @@ function howItWorks() {
     "How it works",
     "Three steps that already exist on this estate. No new product surface.",
     [
-      { title: "Issue", body: "Issue a seal for the product. In development: Ed25519-signed certificates." },
-      { title: "Bind", body: "Bind the seal to the physical item — a Living QR, a passport, or a package label that can change destination without a reprint." },
-      { title: "Verify", body: "Our goal: log every scan against the serial. Our goal: anyone with a camera can confirm authenticity against the public on-chain record. Goal: flag duplicate scans, cloned or copied seals, and unexpected scan locations for a serial." },
+      { title: "Create", body: "Create a scannable QR identity for a product or package." },
+      { title: "Attach", body: "Place the QR identity on the product, packaging, or a passport workflow." },
+      { title: "Check", body: "Use the open verifier to check a published signed record. A valid signature is not a physical inspection." },
     ],
     "how",
   );
@@ -2577,8 +2590,8 @@ const HTML = `<!DOCTYPE html>
   <main id="main">
   ${estateHero({
     eyebrow: "The authentic agentic economy",
-    title: "Signed QR seals for real products.",
-    lede: "Start with the Starter Pack at $29. EU DPP Workspace is $299 when you need the battery passport path. Add a work email so Stripe can recover the cart.",
+    title: "Make product identity scannable. Make claims verifiable.",
+    lede: "Create 100 scannable QR experiences with the $29 one-time Starter Pack. Explore the open verifier for signed-record checks; use the $299 EU DPP Workspace when you need a readiness workflow.",
     lead: {
       href: planPaymentLink("starter") ?? "#hero",
       label: "Buy a QRON Starter Pack — $29",
@@ -2599,42 +2612,15 @@ const HTML = `<!DOCTYPE html>
 
   <section class="estate-verify" id="registry" aria-labelledby="registry-heading">
     <div class="wrap">
-      <h2 id="registry-heading">Public certificate registry</h2>
-      <p class="section-sub">Public certificate registry: in development. Our goal: anyone can check an AuthiChain certificate with its ID.</p>
+      <h2 id="registry-heading">Try the open verifier</h2>
+      <p class="section-sub">Inspect the published demonstration record without an account. The verifier checks the signed record and its anchor rules; it does not inspect a physical item or prove that the item matches the claim.</p>
       <div class="estate-verify-actions">
-        <a class="btn btn-primary" href="https://authichain.com/contact">Talk to us</a>
+        <a class="btn btn-primary" href="/verify?id=polygon-anchor-1">Verify the demo record</a>
+        <a class="btn btn-outline" href="/protocol">Read the open protocol</a>
+        <a class="btn btn-outline" href="/api/verify?id=polygon-anchor-1">View raw result</a>
       </div>
-      <div id="ac-verify-result" style="margin-top:1rem;display:none"></div>
     </div>
   </section>
-  <style>.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}</style>
-
-  <script>
-  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
-  function acVerify(){
-    var id=(document.getElementById('ac-cert-input').value||'').trim();
-    var el=document.getElementById('ac-verify-result');
-    if(!id){el.style.display='none';return;}
-    el.style.display='block';
-    el.innerHTML='<p style="color:var(--text-dim)">Verifying…</p>';
-    fetch('/api/authichain/cert/'+encodeURIComponent(id))
-      .then(r=>r.json()).then(function(d){
-        if(d.is_authentic){
-          el.innerHTML='<div class="estate-card" style="border-color:#15803d">'
-            +'<div style="font-size:1.1rem;font-weight:700;color:#15803d;margin-bottom:.5rem">Authentic product</div>'
-            +'<div style="color:var(--text-dim);font-size:.9rem"><b style="color:var(--text)">'+esc(d.certificate.brand)+'</b> — '+esc(d.certificate.product_name)+'</div>'
-            +'<div style="color:var(--text-dim);font-size:.85rem;margin-top:.4rem">SKU: '+esc(d.certificate.sku||'—')+' · Issued: '+esc((d.certificate.issued_at||'').slice(0,10))+' · Scans: '+esc(String(d.certificate.scan_count))+'</div>'
-            +'</div>';
-        } else {
-          el.innerHTML='<div class="estate-card" style="border-color:#b91c1c">'
-            +'<div style="font-size:1.1rem;font-weight:700;color:#b91c1c">'+(d.error||'Certificate not verified')+'</div>'
-            +'</div>';
-        }
-      }).catch(function(){
-        el.innerHTML='<div style="color:#b91c1c">Verification failed — please try again</div>';
-      });
-  }
-  </script>
 
   ${howItWorks()}
   ${estateFeatures(
@@ -2992,6 +2978,7 @@ const dppHtml = (now: Date) => `<!DOCTYPE html>
       <a class="nav-link" href="/battery-passport">Battery example</a>
       <a class="nav-link" href="/docs">Docs</a>
       <a class="nav-link" href="/x402">Agent pay</a>
+      <a class="nav-link" href="/agent-store">Agent Store</a>
       <a class="btn btn-primary btn-sm" id="nav-dpp-cta" href="${escHtml(planPaymentLink("dpp_readiness") ?? "#hero")}">Open EU DPP Workspace — $299</a>
     </div>
   </nav>
@@ -3256,6 +3243,14 @@ interface Env {
   FEATURE_ENABLED?: string;
   /** Replay KV for x402. Not used for readiness-sign rate limits. */
   X402_REPLAY_KV?: ReplayStore;
+  /** Read-only Base evidence API bearer token. Secret; unset keeps API disabled. */
+  BASE_READ_API_TOKEN?: string;
+  /** Optional HTTPS Base JSON-RPC URL for read-only evidence API. */
+  BASE_READ_RPC_URL?: string;
+  /** Optional distinct HTTPS RPC host for cross-provider evidence comparison. */
+  BASE_READ_SECONDARY_RPC_URL?: string;
+  /** Private sample pages for GET /x/<token> (sample-passport-route.ts). Unbound: the route is a 404. */
+  SAMPLE_PASSPORT_KV?: SamplePassportKv;
   /** Workers Rate Limiting binding. POST /api/agentz/readiness-sign fails closed if unset. */
   READINESS_SIGN_RATE_LIMITER?: {
     limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -3287,6 +3282,24 @@ interface Env {
   RESEND_API_KEY?: string;
   /** Optional secret name only. Unset or empty: 503 before any write (fail closed). */
   IP_HASH_SALT?: string;
+  /** CD-23 receipt Ed25519 private key (secret). Unset: /api/x402/receipt is 503. Never commit. */
+  RECEIPT_SIGNING_KEY?: string;
+  /** EXPERIMENTAL PQ co-signature secret (src/pq/); unset = no pq_signatures. */
+  RECEIPT_PQ_SIGNING_KEY?: string;
+  RECEIPT_PQ_KEYS_URL?: string;
+  RECEIPT_PQ_ALGS?: string;
+  /** CD-23 receipt kid (RFC 7638 thumbprint of the key). Zac picks it. */
+  RECEIPT_SIGNING_KID?: string;
+  /** CD-23 public JWKS URL that lists RECEIPT_SIGNING_KID. */
+  RECEIPT_JWKS_URL?: string;
+  /** CD-23 optional https Base JSON-RPC (default mainnet.base.org). */
+  RECEIPT_RPC_URL?: string;
+  /** CD-35 follow-up optional comma-separated https Base JSON-RPC fallbacks (max 2) for the non-logs reads. */
+  RECEIPT_RPC_FALLBACK_URLS?: string;
+  /** CD-35 optional https Base JSON-RPC for the eth_getLogs lookback only (default base-rpc.publicnode.com). */
+  RECEIPT_LOGS_RPC_URL?: string;
+  /** CD-23 optional funding lookback in blocks (default 1,000,000, max 2,000,000). */
+  RECEIPT_LOOKBACK_BLOCKS?: string;
 }
 
 const APP_WORKER_TIMEOUT_MS_DEFAULT = 4000;
@@ -3472,11 +3485,23 @@ async function handleAuthichainCom(
       url.hostname = 'authichain.com';
       return Response.redirect(url.toString(), 301);
     }
+    const interlude = await tryHandleInterlude(request, env as unknown as InterludeEnv);
+    if (interlude) return interlude;
+    const qronRestore = tryHandleQronRestoreRedirect(request);
+    if (qronRestore) return qronRestore;
     const hostMicrosite = tryHandleMicrosite(request);
     if (hostMicrosite && url.hostname !== 'authichain.com' && url.hostname !== 'authichain.govchain.us') return hostMicrosite;
     const appHost = tryHandleAppHost(request);
     if (appHost) return appHost;
     const p = url.pathname;
+    // Private sample passports: apex host only, answered before any other
+    // route so nothing downstream (sitemap, analytics, OG, caching) touches it.
+    if (p.startsWith('/x/') && url.hostname === 'authichain.com') {
+      return handleSamplePassport(request, env, () => notFound(p, request));
+    }
+    // /founders, /api/founders/* and /_next/* belong to authichain-app (VERIFY_APP).
+    const foundersApp = await tryHandleFoundersApp(request, env.VERIFY_APP);
+    if (foundersApp) return foundersApp;
     if (isEmailOptinPath(p)) {
       const optin = await tryHandleEmailOptin(request, env);
       if (optin) return optin;
@@ -3539,6 +3564,8 @@ async function handleAuthichainCom(
         { loc: 'https://authichain.com/docs/dpp-architecture', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/docs/examples', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/x402', freq: 'weekly', pri: '0.8' },
+        { loc: 'https://authichain.com/agent-store', freq: 'weekly', pri: '0.85' },
+        { loc: 'https://authichain.com/.well-known/ai-store.json', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/.well-known/x402', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/blog/eu-dpp-manufacturer', freq: 'weekly', pri: '0.85' },
         ...icpSeoSitemapUrls().map((loc) => ({ loc, freq: 'weekly', pri: '0.82' })),
@@ -3667,36 +3694,13 @@ async function handleAuthichainCom(
     if (genetics) return genetics;
     // Stripe's live DPP Payment Link redirects here after checkout.
     // Never infer settlement or grant an entitlement from a client-controlled GET.
-    if (p === '/dpp/thanks') {
-      if (request.method !== 'GET' && request.method !== 'HEAD') {
-        return new Response('method not allowed', {
-          status: 405,
-          headers: { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' },
-        });
-      }
-      const html = `<!DOCTYPE html><html lang="en"><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
-<title>DPP checkout return — AuthiChain</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101827;color:#edf3ff;font:16px/1.6 system-ui,sans-serif;padding:1.5rem}
-main{max-width:580px;padding:2rem;border:1px solid #45536b;border-radius:16px;background:#17243a}
-h1{font-size:clamp(1.5rem,4vw,2rem);line-height:1.2}a{color:#e8c768}</style></head><body>
-<main><h1>DPP checkout return received</h1>
-<p>Returning from Stripe does not confirm payment or activate a workspace.
-Access depends on a verified Stripe payment event and a durable entitlement grant.</p>
-<p>Check your payment receipt and <a href="/dashboard">AuthiChain dashboard</a>.
-If access is missing after payment, <a href="/contact">contact support</a> with your
-receipt reference. Do not send card details.</p>
-<p><a href="/digital-product-passport">Back to DPP readiness</a></p></main>
-</body></html>`;
-      return new Response(request.method === 'HEAD' ? null : html, {
-        headers: {
-          ...HTML_SECURITY_HEADERS,
-          'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-store',
-          'X-Robots-Tag': 'noindex, nofollow',
-          'Referrer-Policy': 'no-referrer',
-        },
+    // GET/HEAD fall through to tryHandleDppRoute (dpp-routes.ts), which renders
+    // the return page with the "Continue to activation" link. Do not serve a
+    // static page here: it shadowed that route and hid the activation link.
+    if (p === '/dpp/thanks' && request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('method not allowed', {
+        status: 405,
+        headers: { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' },
       });
     }
     if (p === '/digital-product-passport' || p === '/dpp') {
@@ -3738,6 +3742,16 @@ receipt reference. Do not send card details.</p>
     if (agentPage) return agentPage;
     const botIdentity = tryHandleBotIdentity(request);
     if (botIdentity) return botIdentity;
+    // Public AI Catalog, ARD manifest, and MCP Server Card metadata.
+    // Intercept before /mcp tools routing and before the APP_PREFIXES proxy.
+    // RFC 9727 api-catalog, APIs.json (apis.yml/apis.json), API Onboarding
+    // Descriptor and the RFC 9457 problem-type catalog.
+    const apiCatalog = tryHandleApiCatalog(request);
+    if (apiCatalog) return apiCatalog;
+    const agentDiscovery = tryHandleAgentDiscovery(request);
+    if (agentDiscovery) return agentDiscovery;
+    const agentBeacon = await tryHandleAgentBeacon(request);
+    if (agentBeacon) return agentBeacon;
     // PR2 signed readiness records. Intercept before APP_PREFIXES (/api → APP_WORKER).
     const readinessSign = await tryHandleReadinessSign(request, env);
     if (readinessSign) return readinessSign;
@@ -3754,6 +3768,20 @@ receipt reference. Do not send card details.</p>
     // otherwise proxies to APP_WORKER, whose route table does not own this path.
     const certificateRegistry = await tryHandleCertificateRegistry(request, env);
     if (certificateRegistry) return certificateRegistry;
+    // Base Read-Only Evidence API: GET-only, bearer-authenticated, no signing or writes.
+    const baseReadApi = await handleBaseReadOnlyApi(request, env);
+    if (baseReadApi) return baseReadApi;
+    // CD-23: paid receipt (POST /api/x402/receipt). 503 before any quote
+    // until RECEIPT_SIGNING_KEY + RECEIPT_SIGNING_KID + RECEIPT_JWKS_URL are set.
+    // EXPERIMENTAL PQ co-signature (src/pq/): undefined unless
+    // RECEIPT_PQ_SIGNING_KEY is bound, so the receipt is unchanged by default.
+    const x402Receipt = await tryHandleX402Receipt(request, env, {
+      pqCoSign: pqCoSignerFor(env),
+    });
+    // Non-402 JSON errors become RFC 9457 problem+json (original members kept).
+    if (x402Receipt) return toProblemResponse(x402Receipt);
+    const agentStore = await tryHandleAgentStore(request, env);
+    if (agentStore) return agentStore;
     const x402 = await tryHandleX402(request, env, env.VERIFY_APP);
     if (x402) return x402;
     // /mcp/free: free-only sibling for the marketplace plugin (Advisor ruling B).
@@ -3768,6 +3796,9 @@ receipt reference. Do not send card details.</p>
     // the 8.8 MiB edge-router versions POST cannot complete from authichain-wsl.
     const protocolJwks = tryHandleProtocolJwks(request);
     if (protocolJwks) return protocolJwks;
+    // EXPERIMENTAL: PQ public keys for receipt pq_signatures (additive).
+    const pqKeys = await tryHandlePqKeys(request, env);
+    if (pqKeys) return pqKeys;
     const publishedExample = tryHandleProtocolExample(request);
     if (publishedExample) return publishedExample;
     if (p === '/api/sales') {
