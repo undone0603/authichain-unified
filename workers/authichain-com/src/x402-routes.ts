@@ -136,6 +136,21 @@ import {
   applyCaseManifestOpenApi,
 } from "./case-manifest-discovery";
 
+export const DISCOVERY_CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Accept, Content-Type, Authorization, A2A-Version, X-PAYMENT, PAYMENT-SIGNATURE",
+  "Access-Control-Max-Age": "86400",
+};
+
+const DISCOVERY_PREFLIGHT_PATHS = new Set([
+  "/.well-known/agent-card.json",
+  "/.well-known/agent.json",
+  "/.well-known/x402",
+  "/.well-known/x402.json",
+  "/api/a2a",
+]);
+
 export type X402Env = X402EnvVars &
   SealLookupEnv &
   WitnessEnv & {
@@ -409,7 +424,8 @@ async function catalogResponse(
     200,
     includeInstructions
       ? { ...catalog, instructions: signalFanoutInstructions() }
-      : catalog
+      : catalog,
+    includeInstructions ? DISCOVERY_CORS_HEADERS : undefined
   );
 }
 
@@ -431,7 +447,8 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
     200,
     applyCaseManifestAgentCard(
       applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
-    )
+    ),
+    DISCOVERY_CORS_HEADERS
   );
 }
 
@@ -1030,6 +1047,10 @@ export async function tryHandleX402(
   opts?: X402Options
 ): Promise<Response | null> {
   const url = new URL(request.url);
+  const path = normalizePath(url.pathname);
+  if (request.method === "OPTIONS" && DISCOVERY_PREFLIGHT_PATHS.has(path)) {
+    return new Response(null, { status: 204, headers: DISCOVERY_CORS_HEADERS });
+  }
   if (!isX402Path(url.pathname)) return null;
   let res: Response | null;
   try {
