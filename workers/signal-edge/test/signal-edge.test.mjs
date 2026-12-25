@@ -7,7 +7,7 @@ const src = readFileSync(new URL("../src/index.js", import.meta.url), "utf8")
   .replace(/^import .*$/gm, "")
   .replace(
     "export const SNAPSHOTS = {",
-    "const offer={o:1},x402={x:1},openapi={a:1},agentCard={c:1},llms='LLMS';\nexport const SNAPSHOTS = {",
+    'const offer=\'{"o":1}\',x402=\'{"x":1}\',openapi=\'{"a":1}\',agentCard=\'{"c":1}\',llms="LLMS";\nexport const SNAPSHOTS = {',
   );
 const mod = await import("data:text/javascript," + encodeURIComponent(src));
 

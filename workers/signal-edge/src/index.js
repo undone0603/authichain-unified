@@ -15,10 +15,11 @@
 //        nothing can deliver.
 // It holds no keys, books no payments and changes no price.
 
-import offer from "./snapshot/offer.json";
-import x402 from "./snapshot/x402.json";
-import openapi from "./snapshot/openapi.json";
-import agentCard from "./snapshot/agent-card.json";
+// Snapshots are text modules so they are served byte-for-byte as the origin sent them.
+import offer from "./snapshot/offer.json.txt";
+import x402 from "./snapshot/x402.json.txt";
+import openapi from "./snapshot/openapi.json.txt";
+import agentCard from "./snapshot/agent-card.json.txt";
 import llms from "./snapshot/llms.txt";
 
 export const SNAPSHOT_TAKEN = "2026-12-25T11:50:00Z";
@@ -27,11 +28,11 @@ const JSON_TYPE = "application/json; charset=utf-8";
 const TEXT_TYPE = "text/plain; charset=utf-8";
 
 export const SNAPSHOTS = {
-  "/offer": [JSON.stringify(offer), JSON_TYPE],
-  "/.well-known/x402": [JSON.stringify(x402), JSON_TYPE],
-  "/openapi.json": [JSON.stringify(openapi), JSON_TYPE],
-  "/.well-known/agent-card.json": [JSON.stringify(agentCard), JSON_TYPE],
-  "/.well-known/agent.json": [JSON.stringify(agentCard), JSON_TYPE],
+  "/offer": [offer, JSON_TYPE],
+  "/.well-known/x402": [x402, JSON_TYPE],
+  "/openapi.json": [openapi, JSON_TYPE],
+  "/.well-known/agent-card.json": [agentCard, JSON_TYPE],
+  "/.well-known/agent.json": [agentCard, JSON_TYPE],
   "/llms.txt": [llms, TEXT_TYPE],
 };
 
