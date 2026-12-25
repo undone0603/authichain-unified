@@ -143,6 +143,7 @@ for (const s of states) {
       });
       // 410 bodies are not built here; paymentRequiredDocument still describes the resource.
       assert.equal(doc.resource.serviceName, SIGNAL_SERVICE_NAME, `${kind} 402 serviceName`);
+      assert.deepEqual(Object.keys(doc.extensions.bazaar).sort(), ['info', 'schema'], `${kind} bazaar keys`);
       assert.equal(doc.extensions.bazaar.serviceName, SIGNAL_SERVICE_NAME, `${kind} bazaar serviceName`);
       assert.deepEqual(doc.resource.tags, SIGNAL_RESOURCE_TAGS, `${kind} tags`);
       assert.equal(doc.resource.tags.includes('alpha'), false, `${kind} tags have alpha`);
