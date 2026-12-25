@@ -257,7 +257,7 @@ export const TOOLS = [
         },
         asset_id: { type: "string", description: "Snake-case alias for assetId." },
       },
-      required: ["assetId"],
+      anyOf: [{ required: ["assetId"] }, { required: ["asset_id"] }],
     },
   },
   {
@@ -287,7 +287,7 @@ export const TOOLS = [
         },
         expected_object_id: { type: "string", description: "Snake-case alias for expectedObjectId." },
       },
-      required: ["assetId"],
+      anyOf: [{ required: ["assetId"] }, { required: ["asset_id"] }],
     },
   },
   {
