@@ -72,6 +72,7 @@ def broker_fixture(monkeypatch):
                 "authorization_jti": request["jti"],
                 "action_digest": request["action_digest"],
                 "request_digest": request["request_digest"],
+                "plan_digest": request["plan_digest"],
             }
             return {
                 "allowed": True,
@@ -84,6 +85,7 @@ def broker_fixture(monkeypatch):
             "typ": "si-execution-receipt",
             "status": body["status"],
             "result_digest": body["result_digest"],
+            "result_semantics": "agent_reported_not_independently_verified",
         }
         return {"completed": True, "receipt_jws": sign_jws(receipt, key)}
     monkeypatch.setattr(broker, "_post", fake_post)
@@ -91,8 +93,14 @@ def broker_fixture(monkeypatch):
 
 
 def args():
+    # v2 single-use task grant bound to a separate standing delegation.
     return {
+        "schema_version": "2.0.0",
         "task_id": "task-0001",
+        "delegation_jti": "standing-delegation-0001",
+        "replay_guard": {"jti": "task-grant-0001", "nonce": "nonce-0001", "single_use": True},
+        "requesting_principal": {"subject": "owner", "audience": "agentz"},
+        "executing_agent": {"subject": "agentz", "audience": "agentz"},
         "permitted_actions": [{
             "operation": "read_public_data",
             "target": "dataset:counties",
@@ -108,6 +116,7 @@ def test_remote_broker_authorizes_then_executes_then_verifies_receipt(monkeypatc
         args(),
         owner_envelope_jws="owner-jws",
         agent_attestation_jws="agent-attestation-jws",
+        delegation_jws="standing-delegation-jws",
         operation="read_public_data",
         target="dataset:counties",
         mode="read",
@@ -123,6 +132,23 @@ def test_remote_broker_authorizes_then_executes_then_verifies_receipt(monkeypatc
     assert receipt["status"] == "executed"
     assert [path for path, _ in calls] == ["/v1/authorize", "/v1/complete"]
     assert signed[0]["plan_digest"] == "sha256:" + "a" * 64
+    assert signed[0]["delegation_jti"] == "standing-delegation-0001"
+    assert signed[0]["grant_jti"] == "task-grant-0001"
+    assert calls[0][1]["delegation_jws"] == "standing-delegation-jws"
+
+
+def test_remote_broker_requires_standing_delegation_before_contacting_broker(monkeypatch):
+    broker, calls, _, _ = broker_fixture(monkeypatch)
+    executed = []
+    with pytest.raises(RemoteBrokerError, match="standing delegation"):
+        broker.execute_signed(
+            args(), owner_envelope_jws="owner", agent_attestation_jws="attestation",
+            operation="read_public_data", target="dataset:counties", mode="read",
+            actor={"subject": "agentz", "audience": "agentz"},
+            action=lambda: executed.append(True), request_payload=None,
+            plan_digest="sha256:" + "d" * 64, risk_level="low",
+        )
+    assert executed == [] and calls == []
 
 
 def test_remote_broker_denial_never_calls_action(monkeypatch):
@@ -134,6 +160,7 @@ def test_remote_broker_denial_never_calls_action(monkeypatch):
     with pytest.raises(RemoteBrokerError, match="OWNER_APPROVAL_REQUIRED"):
         broker.execute_signed(
             args(), owner_envelope_jws="owner", agent_attestation_jws="attestation",
+            delegation_jws="standing-delegation-jws",
             operation="read_public_data", target="dataset:counties", mode="read",
             actor={"subject": "agentz", "audience": "agentz"},
             action=lambda: executed.append(True), request_payload=None,
@@ -152,6 +179,7 @@ def test_remote_broker_receipt_mismatch_is_not_reported_as_success(monkeypatch):
                 "typ": "si-execution-grant", "receipt_id": "receipt-002",
                 "task_id": "task-0001", "authorization_jti": request["jti"],
                 "action_digest": request["action_digest"], "request_digest": request["request_digest"],
+                "plan_digest": request["plan_digest"],
                 "operation": "read_public_data", "target": "dataset:counties", "mode": "read",
                 "policy_version": "authichain-si-policy/1",
                 "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
@@ -165,6 +193,7 @@ def test_remote_broker_receipt_mismatch_is_not_reported_as_success(monkeypatch):
     with pytest.raises(RemoteReceiptUnavailable):
         broker.execute_signed(
             args(), owner_envelope_jws="owner", agent_attestation_jws="attestation",
+            delegation_jws="standing-delegation-jws",
             operation="read_public_data", target="dataset:counties", mode="read",
             actor={"subject": "agentz", "audience": "agentz"},
             action=lambda: executed.append(True) or {"ok": True}, request_payload=None,

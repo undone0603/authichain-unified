@@ -24,7 +24,7 @@ const enc = new TextEncoder();
 function b64url(bytes: Uint8Array): string {
   let binary = "";
   for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 function fromB64url(value: string): Uint8Array {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -55,7 +55,7 @@ async function ownerKeyMatchesPin(publicKeyB64: string): Promise<boolean> {
   }
   return false;
 }
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (value === null || typeof value !== "object") {
     if (typeof value === "number" && !Number.isFinite(value)) throw new Error("non-finite number");
     return JSON.stringify(value);
@@ -64,7 +64,7 @@ function canonical(value: unknown): string {
   const obj = value as Record<string, unknown>;
   return "{" + Object.keys(obj).sort().map(k => JSON.stringify(k) + ":" + canonical(obj[k])).join(",") + "}";
 }
-async function digest(value: unknown): Promise<string> {
+export async function digest(value: unknown): Promise<string> {
   const bytes = await crypto.subtle.digest("SHA-256", enc.encode(canonical(value)));
   return "sha256:" + [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
@@ -130,22 +130,101 @@ function hasScope(chain: any[], operation: string, target: string, mode: string)
   const scope = operation + "|" + target + "|" + mode;
   return chain.length === 1 && Array.isArray(chain[0]?.scope) && chain[0].scope.includes(scope);
 }
+export async function verifySignedRequestChain(
+  ownerEnvelopeJws: string,
+  agentAttestationJws: string,
+  agentRequestJws: string,
+  ownerPublicKeyB64: string,
+): Promise<{ envelope: Record<string, any>; attestation: Record<string, any>; agentRequest: Record<string, any> }> {
+  const envelope = await verifyJws(ownerEnvelopeJws, ownerPublicKeyB64, "JWT");
+  const attestation = await verifyJws(agentAttestationJws, ownerPublicKeyB64, "JWT");
+  const agentRequest = await verifyJws(agentRequestJws, String(attestation.public_key_ed25519_b64 || ""), "JWT");
+  const taskId = String(envelope.task_id || "");
+  const taskJti = String(envelope.replay_guard?.jti || "");
+  const taskNonce = String(envelope.replay_guard?.nonce || envelope.replay_guard?.idempotency_key || "");
+  if (envelope.schema_version !== "2.0.0" || !taskId || !taskJti || !taskNonce ||
+      envelope.replay_guard?.single_use !== true || typeof envelope.delegation_jti !== "string" ||
+      !envelope.delegation_jti || attestation.iss !== "authichain-owner" ||
+      attestation.sub !== envelope.executing_agent?.subject ||
+      attestation.aud !== envelope.executing_agent?.audience ||
+      agentRequest.sub !== attestation.sub || agentRequest.aud !== envelope.executing_agent?.audience || agentRequest.task_id !== taskId ||
+      agentRequest.grant_jti !== taskJti || agentRequest.grant_nonce !== taskNonce ||
+      agentRequest.delegation_jti !== envelope.delegation_jti) {
+    throw new Error("signed principal or task-grant binding mismatch");
+  }
+  return { envelope, attestation, agentRequest };
+}
+
+export function matchesStandingDelegation(
+  delegation: Record<string, any>,
+  envelope: Record<string, any>,
+  operation: string,
+  target: string,
+  mode: string,
+): boolean {
+  const scope = operation + "|" + target + "|" + mode;
+  return delegation.jti === envelope.delegation_jti &&
+    delegation.delegator?.subject === envelope.requesting_principal?.subject &&
+    delegation.delegate?.subject === envelope.executing_agent?.subject &&
+    delegation.aud === envelope.executing_agent?.audience &&
+    Array.isArray(delegation.scope) && delegation.scope.includes(scope) &&
+    Date.parse(String(envelope.expires_at)) <= Number(delegation.exp) * 1000 &&
+    Number(envelope.spend_limit_usd) <= Number(delegation.spend_limit_usd);
+}
+
+export async function verifyStandingDelegation(
+  delegationJws: string,
+  ownerPublicKeyB64: string,
+  now = Date.now(),
+): Promise<Record<string, any>> {
+  const delegation = await verifyJws(delegationJws, ownerPublicKeyB64, "JWT");
+  if (delegation.schema_version !== "authichain-si-standing-delegation/1" ||
+      delegation.iss !== "authichain-owner" || delegation.aud !== "authichain-si-broker" ||
+      typeof delegation.jti !== "string" || !delegation.jti ||
+      typeof delegation.delegator?.subject !== "string" || typeof delegation.delegate?.subject !== "string" ||
+      !Array.isArray(delegation.scope) || delegation.scope.length < 1 ||
+      !Number.isFinite(delegation.spend_limit_usd) || delegation.spend_limit_usd < 0 ||
+      !validNotBeforeEpoch(delegation.nbf, now) || typeof delegation.exp !== "number" ||
+      !Number.isFinite(delegation.exp) || delegation.exp * 1000 <= now || delegation.exp * 1000 > now + 90 * 86_400_000) {
+    throw new Error("standing delegation schema or time invalid");
+  }
+  return delegation;
+}
+
+export async function consumeTaskAndRequestNonces(
+  db: D1Database, taskJti: string, requestJti: string, taskId: string,
+  actionDigest: string, consumedAt: string, expiresAt: string,
+): Promise<boolean> {
+  if (!taskJti || !requestJti || taskJti === requestJti) return false;
+  const result = await db.prepare(
+    "INSERT INTO si_execution_nonces (jti, task_id, action_digest, consumed_at, expires_at) " +
+    "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM si_execution_nonces WHERE jti IN (?, ?)) " +
+    "UNION ALL SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM si_execution_nonces WHERE jti IN (?, ?))"
+  ).bind(taskJti, taskId, actionDigest, consumedAt, expiresAt, taskJti, requestJti,
+    requestJti, taskId, actionDigest, consumedAt, expiresAt, taskJti, requestJti).run();
+  return result.meta?.changes === 2;
+}
+
 async function authorize(request: Request, env: Env): Promise<Response> {
   if (!env.SI_OWNER_PUBLIC_KEY_ED25519_B64) return fail("OWNER_TRUST_ROOT_NOT_CONFIGURED", 503);
   if (!await ownerKeyMatchesPin(env.SI_OWNER_PUBLIC_KEY_ED25519_B64)) return fail("OWNER_KEY_PIN_MISMATCH", 503);
   const body = await request.json() as Record<string, any>;
-  const { owner_envelope_jws, agent_attestation_jws, agent_request_jws, approval_jws, appraisal_jws,
+  const { owner_envelope_jws, delegation_jws, agent_attestation_jws, agent_request_jws, approval_jws, appraisal_jws,
     operation, target, mode, request_payload, estimated_cost_usd = 0, evidence = [] } = body;
-  if ([owner_envelope_jws, agent_attestation_jws, agent_request_jws, operation, target, mode].some(x => typeof x !== "string") ||
+  if ([owner_envelope_jws, delegation_jws, agent_attestation_jws, agent_request_jws, operation, target, mode].some(x => typeof x !== "string") ||
       !Array.isArray(evidence)) return fail("MALFORMED_REQUEST", 400);
   let envelope: Record<string, any>, attestation: Record<string, any>, agentRequest: Record<string, any>;
+  let delegation: Record<string, any> | null = null;
   try {
-    envelope = await verifyJws(owner_envelope_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64, "JWT");
-    attestation = await verifyJws(agent_attestation_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64, "JWT");
-    agentRequest = await verifyJws(agent_request_jws, String(attestation.public_key_ed25519_b64 || ""), "JWT");
+    ({ envelope, attestation, agentRequest } = await verifySignedRequestChain(
+      owner_envelope_jws, agent_attestation_jws, agent_request_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64
+    ));
+    if (typeof delegation_jws === "string") {
+      delegation = await verifyStandingDelegation(delegation_jws, env.SI_OWNER_PUBLIC_KEY_ED25519_B64);
+    }
   } catch { return fail("SIGNATURE_OR_ATTESTATION_INVALID"); }
   const now = Date.now();
-  if (envelope.schema_version !== "1.0.0" || typeof envelope.objective !== "string" ||
+  if (envelope.schema_version !== "2.0.0" || typeof envelope.objective !== "string" ||
       typeof envelope.domain !== "string" || !Array.isArray(envelope.permitted_actions) ||
       envelope.permitted_actions.length < 1 || envelope.permitted_actions.length > 100 ||
       !envelope.requesting_principal?.subject || !envelope.executing_agent?.subject ||
@@ -160,11 +239,15 @@ async function authorize(request: Request, env: Env): Promise<Response> {
       !validIssuedTime(envelope.issued_at, now) || !validFutureTime(envelope.expires_at, now) ||
       Date.parse(String(envelope.expires_at)) <= Date.parse(String(envelope.issued_at))) return fail("TASK_TIME_OR_ID_INVALID");
   if (typeof attestation.jti !== "string" || !attestation.jti || attestation.iss !== "authichain-owner" || attestation.sub !== envelope.executing_agent?.subject || attestation.aud !== envelope.executing_agent?.audience ||
-      !validNotBeforeEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" || attestation.exp * 1000 <= now) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
+      !validNotBeforeEpoch(attestation.nbf, now) || typeof attestation.exp !== "number" ||
+      !Number.isFinite(attestation.exp) || attestation.exp * 1000 <= now ||
+      attestation.exp * 1000 > now + 90 * 86_400_000) return fail("AGENT_ATTESTATION_SCOPE_INVALID");
   if (agentRequest.sub !== attestation.sub || agentRequest.task_id !== taskId || agentRequest.grant_jti !== taskJti ||
       agentRequest.grant_nonce !== String(envelope.replay_guard?.nonce || envelope.replay_guard?.idempotency_key || "") ||
+      agentRequest.delegation_jti !== String(envelope.delegation_jti || "") ||
       agentRequest.aud !== envelope.executing_agent?.audience ||
-      !validIssuedEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" || agentRequest.exp * 1000 <= now || agentRequest.exp * 1000 > now + 300_000) return fail("AGENT_REQUEST_BINDING_INVALID");
+      !validIssuedEpoch(agentRequest.iat, now) || typeof agentRequest.exp !== "number" ||
+      !Number.isFinite(agentRequest.exp) || agentRequest.exp * 1000 <= now || agentRequest.exp * 1000 > now + 300_000) return fail("AGENT_REQUEST_BINDING_INVALID");
   if (await isRevoked(env.SI_DB, taskJti) || await isRevoked(env.SI_DB, String(attestation.jti || "")) || await isRevoked(env.SI_DB, requestJti)) return fail("AUTHORITY_REVOKED");
   if (typeof agentRequest.jti !== "string" || !agentRequest.jti || agentRequest.operation !== operation || agentRequest.target !== target || agentRequest.mode !== mode) return fail("SIGNED_ACTION_MISMATCH");
   const actionScope = operation + "|" + target + "|" + mode;
@@ -183,12 +266,10 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   }
   if (envelope.requesting_principal?.audience !== envelope.executing_agent?.audience) return fail("AUDIENCE_MISMATCH");
   if (envelope.requesting_principal?.subject !== envelope.executing_agent?.subject) {
-    const chain = envelope.delegation?.chain;
-    if (!Array.isArray(chain) || chain.length !== 1 || !hasScope(chain, operation, target, mode) ||
-        chain[0]?.delegator?.subject !== envelope.requesting_principal.subject ||
-        chain[0]?.delegate?.subject !== envelope.executing_agent.subject ||
-        !validFutureTime(chain[0]?.expires_at, now) ||
-        await isRevoked(env.SI_DB, String(chain[0]?.jti || ""))) return fail("DELEGATION_INVALID");
+    if (!delegation || !matchesStandingDelegation(delegation, envelope, operation, target, mode) ||
+        await isRevoked(env.SI_DB, String(delegation.jti))) return fail("DELEGATION_INVALID");
+  } else if (delegation_jws !== undefined && delegation_jws !== null) {
+    return fail("UNNECESSARY_DELEGATION");
   }
   const paymentAction = /payment|charge|transfer|purchase|refund/i.test(operation);
   if (!Number.isFinite(estimated_cost_usd) || estimated_cost_usd < 0 || estimated_cost_usd > Number(envelope.spend_limit_usd)) return fail("SPEND_LIMIT_EXCEEDED");
@@ -226,7 +307,8 @@ async function authorize(request: Request, env: Env): Promise<Response> {
           !appraiserAttestation.scopes.includes("APPRAISE_SI_ACTION") ||
           typeof appraiserAttestation.jti !== "string" ||
           !validNotBeforeEpoch(appraiserAttestation.nbf, now) ||
-          typeof appraiserAttestation.exp !== "number" || appraiserAttestation.exp * 1000 <= now ||
+          typeof appraiserAttestation.exp !== "number" || !Number.isFinite(appraiserAttestation.exp) ||
+          appraiserAttestation.exp * 1000 <= now || appraiserAttestation.exp * 1000 > now + 90 * 86_400_000 ||
           typeof appraiserAttestation.public_key_ed25519_b64 !== "string" ||
           await isRevoked(env.SI_DB, appraiserAttestation.jti)) return fail("APPRAISER_ATTESTATION_INVALID");
       const appraisal = await verifyJws(appraisal_jws, appraiserAttestation.public_key_ed25519_b64, "JWT");
@@ -236,15 +318,15 @@ async function authorize(request: Request, env: Env): Promise<Response> {
           !Array.isArray(appraisal.verified_dependency_step_ids) ||
           dependencies.some((id: string) => !appraisal.verified_dependency_step_ids.includes(id)) ||
           !validRecentIssuedTime(appraisal.issued_at, now) || !validFutureTime(appraisal.expires_at, now, 900_000) ||
-          typeof appraisal.jti !== "string" || await isRevoked(env.SI_DB, appraisal.jti)) return fail("AUTHICHAIN_APPRAISAL_INVALID");
+          typeof appraisal.jti !== "string" || !appraisal.jti || await isRevoked(env.SI_DB, appraisal.jti)) return fail("AUTHICHAIN_APPRAISAL_INVALID");
     } catch { return fail("AUTHICHAIN_APPRAISAL_SIGNATURE_INVALID"); }
   }
   const consumedAt = new Date(now).toISOString();
   const expiresAt = new Date(Math.min(Date.parse(String(envelope.expires_at)), now + 86_400_000)).toISOString();
-  const nonce = await env.SI_DB.prepare(
-    "INSERT OR IGNORE INTO si_execution_nonces (jti, task_id, action_digest, consumed_at, expires_at) VALUES (?, ?, ?, ?, ?)"
-  ).bind(requestJti, taskId, actionDigest, consumedAt, expiresAt).run();
-  if (nonce.meta?.changes !== 1) return fail("REPLAYED_OR_NONCE_STORE_UNAVAILABLE", 409);
+  // Both the owner task grant and AgentZ dispatch JTI are consumed together.
+  if (!await consumeTaskAndRequestNonces(
+    env.SI_DB, taskJti, requestJti, taskId, actionDigest, consumedAt, expiresAt
+  )) return fail("REPLAYED_OR_NONCE_STORE_UNAVAILABLE", 409);
   const receiptId = crypto.randomUUID();
   const receipt = {
     receipt_id: receiptId, task_id: taskId, authorization_jti: requestJti, action_digest: actionDigest,

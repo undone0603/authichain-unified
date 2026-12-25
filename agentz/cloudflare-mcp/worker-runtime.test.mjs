@@ -30,3 +30,13 @@ test("MCP tool list is authenticated",async()=>{
  assert.ok(payload.result.tools.some(t=>t.name==="agentz_memory_recent"));
  assert.ok(!payload.result.tools.some(t=>t.name==="agentz_public_fetch"));
 });
+
+
+test("health remains degraded until broker and AgentZ signing config are present",async()=>{
+ const r=await worker.fetch(new Request("https://agentz.internal/health"),{AGENTZ_DB:{}});
+ assert.equal(r.status,503);
+ const body=await r.json();
+ assert.equal(body.status,"degraded");
+ assert.equal(body.broker_authorization_configured,false);
+ assert.equal(body.agentz_signing_key_configured,false);
+});

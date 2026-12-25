@@ -114,6 +114,7 @@ class RemoteExecutionBroker:
         *,
         owner_envelope_jws: str,
         agent_attestation_jws: str,
+        delegation_jws: str | None = None,
         operation: str,
         target: str,
         mode: str,
@@ -130,14 +131,21 @@ class RemoteExecutionBroker:
     ) -> tuple[Any, RemoteAuthorizationDecision, dict[str, Any]]:
         if not owner_envelope_jws or not agent_attestation_jws or not plan_digest:
             raise RemoteBrokerError("owner envelope, agent attestation, and plan digest are required")
+        if (not delegation_jws or envelope.get("schema_version") != "2.0.0"
+                or envelope.get("replay_guard", {}).get("single_use") is not True
+                or not envelope.get("delegation_jti")):
+            raise RemoteBrokerError("v2 single-use task grant and separate standing delegation are required")
         task_id = str(envelope.get("task_id") or "")
-        if not task_id:
-            raise RemoteBrokerError("task_id is required")
+        replay_guard = envelope.get("replay_guard", {})
+        if (not task_id or not replay_guard.get("jti")
+                or not (replay_guard.get("nonce") or replay_guard.get("idempotency_key"))):
+            raise RemoteBrokerError("task_id and one-use task-grant JTI/nonce are required")
+        if (actor.get("subject") != envelope.get("executing_agent", {}).get("subject")
+                or actor.get("audience") != envelope.get("executing_agent", {}).get("audience")):
+            raise RemoteBrokerError("AgentZ actor does not match the owner-signed task grant")
         request_digest = sha256_digest(request_payload)
         action_digest = sha256_digest({
             "task_id": task_id,
-            "grant_jti": str(envelope.get("replay_guard", {}).get("jti") or ""),
-            "grant_nonce": str(envelope.get("replay_guard", {}).get("nonce") or envelope.get("replay_guard", {}).get("idempotency_key") or ""),
             "operation": operation,
             "target": target,
             "mode": mode,
@@ -149,6 +157,9 @@ class RemoteExecutionBroker:
             "sub": actor["subject"],
             "aud": actor["audience"],
             "task_id": task_id,
+            "grant_jti": str(envelope.get("replay_guard", {}).get("jti") or ""),
+            "delegation_jti": str(envelope.get("delegation_jti") or ""),
+            "grant_nonce": str(envelope.get("replay_guard", {}).get("nonce") or envelope.get("replay_guard", {}).get("idempotency_key") or ""),
             "operation": operation,
             "target": target,
             "mode": mode,
@@ -162,6 +173,7 @@ class RemoteExecutionBroker:
         })
         authorized = self._post("/v1/authorize", {
             "owner_envelope_jws": owner_envelope_jws,
+            "delegation_jws": delegation_jws,
             "agent_attestation_jws": agent_attestation_jws,
             "agent_request_jws": signed_request,
             "approval_jws": approval_jws,
@@ -181,7 +193,8 @@ class RemoteExecutionBroker:
                 or grant.get("action_digest") != action_digest
                 or grant.get("request_digest") != request_digest
                 or grant.get("operation") != operation or grant.get("target") != target
-                or grant.get("mode") != mode or grant.get("authorization_jti") != request_jti):
+                or grant.get("mode") != mode or grant.get("authorization_jti") != request_jti
+                or grant.get("plan_digest") != plan_digest or not grant.get("receipt_id")):
             raise RemoteBrokerError("broker grant does not bind the exact authorized action")
         try:
             grant_expiry = datetime.fromisoformat(str(grant.get("expires_at")).replace("Z", "+00:00"))
@@ -206,8 +219,15 @@ class RemoteExecutionBroker:
                     str(failed_response.get("receipt_jws") or ""), self.broker_public_key_b64
                 )
                 if (failed_receipt.get("receipt_id") != grant.get("receipt_id")
+                        or failed_receipt.get("authorization_jti") != request_jti
+                        or failed_receipt.get("task_id") != task_id
+                        or failed_receipt.get("action_digest") != action_digest
+                        or failed_receipt.get("request_digest") != request_digest
+                        or failed_receipt.get("operation") != operation
+                        or failed_receipt.get("target") != target or failed_receipt.get("mode") != mode
                         or failed_receipt.get("status") != "failed"
-                        or failed_receipt.get("result_digest") != result_digest):
+                        or failed_receipt.get("result_digest") != result_digest
+                        or failed_receipt.get("result_semantics") != "agent_reported_not_independently_verified"):
                     raise RemoteReceiptUnavailable("failed-action receipt does not match the broker grant")
             except Exception as receipt_exc:
                 raise RemoteReceiptUnavailable("action failed and broker could not verify its completion receipt") from receipt_exc
@@ -218,9 +238,12 @@ class RemoteExecutionBroker:
             receipt = verify_compact_jws(str(receipt_response.get("receipt_jws") or ""), self.broker_public_key_b64)
         except Exception as exc:
             raise RemoteReceiptUnavailable("action may have completed, but its signed broker receipt is unavailable") from exc
-        if (receipt.get("receipt_id") != grant.get("receipt_id") or receipt.get("task_id") != task_id
-                or receipt.get("action_digest") != action_digest or receipt.get("result_digest") != result_digest
-                or receipt.get("status") != status):
+        if (receipt.get("receipt_id") != grant.get("receipt_id") or receipt.get("authorization_jti") != request_jti
+                or receipt.get("task_id") != task_id or receipt.get("action_digest") != action_digest
+                or receipt.get("request_digest") != request_digest or receipt.get("operation") != operation
+                or receipt.get("target") != target or receipt.get("mode") != mode
+                or receipt.get("result_digest") != result_digest or receipt.get("status") != status
+                or receipt.get("result_semantics") != "agent_reported_not_independently_verified"):
             raise RemoteReceiptUnavailable("signed broker receipt does not match the completed action")
         if status != "executed":
             raise RemoteReceiptUnavailable("action completed without a canonical result digest; receipt is marked unknown")

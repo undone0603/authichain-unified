@@ -480,3 +480,26 @@ def test_evidence_freshness_and_independence_require_appraisal():
     reasons = " ".join(result.gate_reasons)
     assert "stale evidence" in reasons
     assert "independent source appraisal" in reasons
+
+
+def test_remote_adapter_forwards_standing_delegation_unchanged(tmp_path):
+    payload = plan_payload()
+    plan = SIReasoner(lambda prompt: json.dumps(payload)).plan(
+        "Review a public county dataset",
+        evidence=[evidence_record()],
+    )
+    _, identity, task = make_broker(tmp_path)
+    captured = {}
+
+    class RemoteBrokerStub:
+        def execute_signed(self, envelope, **kwargs):
+            captured.update(kwargs)
+            return "result", "decision", "receipt"
+
+    result = SIExecutionAdapter(RemoteBrokerStub(), identity).execute_step(
+        plan, "step.fetch.001", task, lambda: {"ok": True},
+        owner_envelope_jws="owner-jws", agent_attestation_jws="attestation-jws",
+        delegation_jws="standing-delegation-jws",
+    )
+    assert result == ("result", "decision", "receipt")
+    assert captured["delegation_jws"] == "standing-delegation-jws"

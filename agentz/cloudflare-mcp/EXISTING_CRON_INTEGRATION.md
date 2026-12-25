@@ -1,21 +1,58 @@
-# Existing Cron reuse: authichain-automation
+# Authenticated AgentZ probe scheduler
 
-Inspection (2026-11-10): Cloudflare account has five active Cron Trigger assignments. The deployed `authichain-automation` Worker uses `14 * * * *` and its `scheduled` handler currently logs the event. Do not change its schedule or overwrite its existing deployed bundle from this document.
+The isolated MCP Worker is designed to reuse an existing dispatcher only after
+its exact source/build and dedicated D1 have been independently verified. Do
+not change the existing `authichain-automation` schedule or replace its
+deployed bundle from this document.
 
-## Proposed minimal integration
+## Required configuration (not provisioned by this PR)
 
-Use the existing hourly scheduled handler as a dispatcher. Preserve the original handler first; add a bounded, independent `ctx.waitUntil` task to POST to the isolated AgentZ Worker at `/internal/cron`. Include `Authorization: Bearer <secret>` and `x-agentz-dispatch: authichain-automation`. Store the secret in Cloudflare secret bindings, never in source or logs. Do not share the MCP user token with other callers: before production, use a distinct dispatch token validated only on this route.
+- `AGENTZ_MCP_TOKEN`: MCP client bearer secret.
+- `AGENTZ_DISPATCH_TOKEN`: separate internal cron-dispatch bearer secret.
+- `AGENTZ_AGENT_PRIVATE_KEY_ED25519_PKCS8_B64`: AgentZ's own Ed25519 PKCS#8
+  signing key; never the owner, broker, or appraiser key.
+- `AGENTZ_AGENT_SUBJECT` and `AGENTZ_AGENT_AUDIENCE`: exact attested identity.
+- `SI_BROKER_URL`, `SI_BROKER_SERVICE_TOKEN`, and
+  `SI_BROKER_PUBLIC_KEY_ED25519_B64`: narrow broker connection and receipt
+  verification trust root.
+- A dedicated D1 with migrations 0001–0004 applied after review.
 
-Do not deploy the integration until the exact source repository and its build workflow are verified. A production bundle upload would replace existing logic. Use an approved PR, exact-head tests, and compare the current deployed bundle to the intended release.
+The AgentZ Worker must not receive owner signing keys, broker signing keys,
+appraiser keys, Supabase service-role credentials, or unrelated secrets.
 
-## Acceptance
+## Scheduling protocol
 
-1. Verify existing `authichain-automation` scheduled logging still occurs.
-2. Verify an unauthorized call to AgentZ `/internal/cron` returns 401.
-3. Enqueue one allowlisted public GitHub task.
-4. Trigger the existing Cron in a test environment; verify only one bounded dispatch.
-5. Query D1 `agentz_tasks`, `agentz_task_events`, `agentz_learnings` and confirm linked evidence.
-6. Simulate AgentZ outage; original scheduler must complete normally.
-7. Do not enable a new Cron Trigger or change any other Worker's schedule.
+1. The authenticated MCP caller supplies an owner-signed one-use task grant,
+   a separately owner-signed standing delegation, and the owner-signed AgentZ
+   attestation.
+2. The enqueue path decodes claims only for early mismatch rejection; it does
+   not treat decoding as signature verification or authorization.
+3. The scheduler creates a fresh AgentZ-signed request JWS and asks the remote
+   SI broker to authorize the exact `github.read_public_probe` /
+   `github:undone0603/authichain-unified` / `read` action.
+4. No GitHub request occurs unless the broker grant signature and exact action
+   binding verify.
+5. The scheduler records success only after verifying the broker-signed
+   completion receipt. Missing or mismatched receipts are HOLD/unknown.
+6. The task-grant JTI is single-use. After authorization, that grant is never
+   retried; a new attempt requires a new owner-signed task grant.
 
-The isolated AgentZ Worker currently has a prototype authenticated `/internal/cron` route in this PR. It is **not** a production-approved cross-worker integration until the dedicated dispatch credential, host authorization and regression tests are implemented.
+Legacy queue rows without signed grant material are excluded from dispatch.
+The only registered handler remains the fixed public GitHub GET probe.
+
+## Acceptance before any deployment
+
+1. Exact-head CI passes the Python client, broker JWS, broker replay, scheduler
+   and worker-runtime tests.
+2. An independent reviewer inspects key boundaries, replay consumption,
+   task/delegation binding, D1 migration and scheduler fail-closed behavior.
+3. The owner confirms key custody and authorizes provisioning separately.
+4. A dedicated least-privilege D1 and broker deployment are reviewed and
+   independently read back.
+5. A controlled test verifies broker denial prevents outbound GitHub traffic
+   and receipt loss never produces a success record.
+6. Existing cron behavior is preserved and the dispatcher is independently
+   verified before any schedule is enabled.
+
+This PR changes source and tests only. It does not provision secrets, apply D1
+migrations, enable schedules, connect the live gateway, or authorize deployment.
