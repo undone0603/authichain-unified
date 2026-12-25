@@ -371,12 +371,14 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          AGENT_SECRET: ${{ secrets.AGENT_SECRET }}
+          AGENTZ_BRIDGE_API_KEY: ${{ secrets.AGENTZ_BRIDGE_API_KEY }}
+          AGENTZ_API_READ_KEY: ${{ secrets.AGENTZ_API_READ_KEY }}
+          AGENTZ_API_RUN_KEY: ${{ secrets.AGENTZ_API_RUN_KEY }}
         run: |
           set -euo pipefail
           # AGENTZ_API_URL is secret-only (not [vars]; a plaintext var makes put fail 10053).
-          # Empty AGENT_SECRET: warn + skip AGENTZ_API_KEY ($0 path). Do not
-          # continue-on-error this step — a real wrangler failure must still fail.
+          # Missing distinct bridge/read/run keys: warn + skip all auth binds
+          # ($0 path). Do not swallow a real wrangler failure.
           bash ../../scripts/ci/bind-openclaw-agentz-secrets.sh
 
       # ISSUE_SECRET is never generated or rotated here -- only propagated

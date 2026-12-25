@@ -8,7 +8,7 @@ import { cloudflareAccessHeaders } from "./access-headers";
 
 export interface AgentzHealthBindings {
   AGENTZ_API_URL?: string;
-  AGENTZ_API_KEY?: string;
+  AGENTZ_API_READ_KEY?: string;
   CF_ACCESS_CLIENT_ID?: string;
   CF_ACCESS_CLIENT_SECRET?: string;
 }
@@ -28,7 +28,7 @@ export async function checkAgentzDependency(
   fetchFn: typeof fetch = fetch,
 ): Promise<AgentzHealthResult> {
   const url = env.AGENTZ_API_URL?.trim().replace(/\/$/, "");
-  const bearer = env.AGENTZ_API_KEY?.trim();
+  const bearer = env.AGENTZ_API_READ_KEY?.trim();
   const accessHeaders = cloudflareAccessHeaders(env);
   if (!url || !bearer ||
       !accessHeaders["CF-Access-Client-Id"] ||

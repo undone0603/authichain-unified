@@ -116,8 +116,7 @@ jobs:
       CLAW_URL: https://claw.authichain.com
       AGENTZ_API_URL: https://agentz.authichain.com
       OPENCLAW_API_KEY: ${{ secrets.OPENCLAW_API_KEY }}
-      AGENTZ_API_KEY: ${{ secrets.AGENTZ_API_KEY }}
-      AGENT_SECRET: ${{ secrets.AGENT_SECRET }}
+      AGENTZ_BRIDGE_API_KEY: ${{ secrets.AGENTZ_BRIDGE_API_KEY }}
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
       CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
     timeout-minutes: 30
@@ -149,11 +148,11 @@ jobs:
             exit 1
           fi
           chmod +x scripts/ops/ping_claw_agentz.py
-          if [ -n "${OPENCLAW_API_KEY:-}${AGENTZ_API_KEY:-}${AGENT_SECRET:-}" ]; then
-            echo "bearer secret present — health + claw /architect/cycle dry-run"
+          if [ -n "${OPENCLAW_API_KEY:-}${AGENTZ_BRIDGE_API_KEY:-}" ]; then
+            echo "bridge caller key present — health + claw /architect/cycle dry-run"
             python3 scripts/ops/ping_claw_agentz.py --architect --mode dry-run
           else
-            echo "::notice::No OPENCLAW_API_KEY / AGENTZ_API_KEY / AGENT_SECRET in Actions — health only. Architect dry-run skipped."
+            echo "::notice::No OPENCLAW_API_KEY / AGENTZ_BRIDGE_API_KEY in Actions — health only. Architect dry-run skipped."
             python3 scripts/ops/ping_claw_agentz.py --health-only
           fi
 
