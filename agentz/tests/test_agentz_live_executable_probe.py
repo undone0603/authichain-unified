@@ -64,3 +64,29 @@ def test_unknown_image_and_bare_host_holds(monkeypatch):
     r=audit.probe(8000)
     assert r['result']=='HOLD'
     assert r['hold_reason'].startswith('serving process not bound')
+
+
+def test_probe_runs_unprivileged_and_still_holds_without_verified_evidence(monkeypatch):
+    monkeypatch.setattr(audit.os, 'geteuid', lambda: 1000)
+    monkeypatch.setattr(audit.sys, 'platform', 'linux')
+    monkeypatch.setattr(audit, 'candidate_processes', lambda p: [])
+    monkeypatch.setattr(audit, 'docker_containers', lambda: ('inspected', []))
+    monkeypatch.setattr(audit, 'verified_build_receipt', lambda *a: {'archive_verified': False})
+    monkeypatch.setattr(audit.Path, 'read_text', lambda self: 'boot-id')
+    report = audit.probe(8000)
+    assert report['result'] == 'HOLD'
+    assert 'listener ownership' in report['hold_reason']
+
+
+def test_inaccessible_listener_tables_return_hold(monkeypatch):
+    def denied(self, *args, **kwargs):
+        raise PermissionError('denied')
+    monkeypatch.setattr(audit.Path, 'read_text', denied)
+    with pytest.raises(audit.Hold, match='listener tables'):
+        audit.listening_socket_inodes(8000)
+
+
+def test_inaccessible_docker_inventory_returns_hold(monkeypatch):
+    monkeypatch.setattr(audit, 'run', lambda *a, **k: (127, ''))
+    with pytest.raises(audit.Hold, match='Docker container inventory'):
+        audit.docker_containers()
