@@ -1594,7 +1594,7 @@ export function signalOpenApiOverlay(): Record<string, unknown> {
     info: {
       title: "AuthiChain Signal x402 discovery overlay",
       version: "1.0.0",
-      description:
+      "x-description":
         "Adds the paid pass route and normalizes x-payment-info for both Signal paid resources. The live 402 challenge remains authoritative.",
     },
     extends: "https://signal.authichain.com/openapi.json",
