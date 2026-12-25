@@ -39,11 +39,13 @@ Resend `email.received` webhook (signed)
          ↓
 POST /api/webhooks/resend-inbound
          ↓
-Parse email + Classify sentiment (OpenAI → Ollama → heuristic → fail-closed neutral)
+Verify signature + fetch complete provider message
          ↓
-Match reply to original proposal
+Match sender to proposal (record match method/confidence)
          ↓
-Store in inbound_replies table
+Persist raw webhook + provider message + SHA-256 digests in inbound_replies
+         ↓
+Classify sentiment (only after durable raw receipt; pending receipt survives classifier failure)
          ↓
 Create reply_sequences entry
          ↓

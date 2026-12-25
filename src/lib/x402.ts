@@ -92,13 +92,21 @@ export type X402BazaarInfo = {
     type: "http";
     method: "POST";
     bodyType: "json";
+    /**
+     * Listing example body. The default advertises a seal UUID; a worker
+     * that serves another body shape (authichain-com Drift Witness: url or
+     * sha256) passes its own discovery to buildPaymentRequired.
+     */
     body: {
-      sealId: string;
+      sealId?: string;
+      url?: string;
+      sha256?: string;
+      label?: string;
     };
   };
   output: {
     type: "json";
-    example: X402PaidHttpBodyExample;
+    example: X402PaidHttpBodyExample | Record<string, unknown>;
   };
 };
 
@@ -110,7 +118,7 @@ export type X402BazaarInfo = {
  */
 export type X402V2OutputSchema = {
   input: X402BazaarInfo["input"];
-  output: X402PaidHttpBodyExample;
+  output: X402PaidHttpBodyExample | Record<string, unknown>;
 };
 
 export type X402BazaarExtension = {
@@ -417,6 +425,7 @@ function buildPaymentRequiredV2(opts: {
   amountAtomic: string;
   extra?: { name?: string; version?: string };
   extensions: X402BazaarExtension;
+  tags?: readonly string[];
 }): PaymentRequiredV2 {
   return {
     x402Version: 2,
@@ -426,7 +435,7 @@ function buildPaymentRequiredV2(opts: {
       description: opts.description,
       mimeType: "application/json",
       serviceName: "AuthiChain",
-      tags: [...X402_RESOURCE_TAGS],
+      tags: [...(opts.tags ?? X402_RESOURCE_TAGS)],
     },
     accepts: [
       {
@@ -438,7 +447,7 @@ function buildPaymentRequiredV2(opts: {
         maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
         outputSchema: {
           input: opts.extensions.bazaar.info.input,
-          output: x402PaidOutputExample(),
+          output: opts.extensions.bazaar.info.output.example,
         },
         ...(opts.extra ? { extra: opts.extra } : {}),
       },
@@ -466,6 +475,14 @@ export function buildPaymentRequired(opts: {
   network?: string;
   asset?: string;
   description?: string;
+  /**
+   * Optional per-worker discovery (bazaar input/output example + schema).
+   * Default: the seal UUID listing. Price, payTo, asset and network are not
+   * affected by this option.
+   */
+  discovery?: X402BazaarExtension;
+  /** Optional per-worker resource tags. Default X402_RESOURCE_TAGS. */
+  tags?: readonly string[];
 }): {
   status: 402;
   body: {
@@ -479,7 +496,7 @@ export function buildPaymentRequired(opts: {
   const network = opts.network ?? process.env.X402_NETWORK ?? "base";
   const asset = resolveX402Asset(network, opts.asset);
   const extra = requirementExtra(network, asset);
-  const extensions = x402BazaarDiscovery();
+  const extensions = opts.discovery ?? x402BazaarDiscovery();
   const description = opts.description ?? X402_RESOURCE_DESCRIPTION;
   const amountAtomic = usdToAtomic(opts.priceUsd);
   const requirement: PaymentRequirement = {
@@ -504,6 +521,7 @@ export function buildPaymentRequired(opts: {
     amountAtomic,
     extra,
     extensions,
+    tags: opts.tags,
   });
   return {
     status: 402,
