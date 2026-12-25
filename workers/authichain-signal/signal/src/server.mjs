@@ -2253,7 +2253,7 @@ async function handlePaid(req, res, url, kind, extra = {}) {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://${CONFIG.HOST}:${CONFIG.PORT}`);
   if (applyShortPathRedirect(req, res, url)) return;
-  const discoveryPaths = new Set(['/rss.xml', '/offer', '/llms.txt', '/.well-known/llms.txt', '/openapi.json', '/.well-known/openapi.json', '/.well-known/x402', '/.well-known/x402.json', '/.well-known/agent-card.json', '/.well-known/agent.json', '/server.json', '/.well-known/mcp.json']);
+  const discoveryPaths = new Set(['/rss.xml', '/offer', '/llms.txt', '/.well-known/llms.txt', '/openapi.json', '/.well-known/openapi.json', '/.well-known/x402', '/.well-known/x402.json', '/.well-known/agent-card.json', '/.well-known/agent.json', '/server.json', '/.well-known/mcp.json', '/mcp', '/mcp/']);
   if (req.method === 'OPTIONS' && discoveryPaths.has(url.pathname)) {
     res.writeHead(204, DISCOVERY_CORS_HEADERS);
     res.end();
