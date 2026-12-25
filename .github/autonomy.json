@@ -177,7 +177,8 @@
         "mcp-registry-publish.yml": "on",
         "npm-publish-verify.yml": "on",
         "cloudflare-estate-audit.yml": "on",
-        "contract-tests.yml": "on"
+        "contract-tests.yml": "on",
+        "aha-1-conformance.yml": "on"
       }
     },
     "health": {
