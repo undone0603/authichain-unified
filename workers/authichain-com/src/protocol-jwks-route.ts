@@ -18,6 +18,15 @@ import {
 const CURRENT_X = "MCKE_tTFsmcYVr2PTJgo8X2F3gJTXXrwZev_1UtE5Nk";
 const RETIRED_OCT31_X = "T36jnq2kRJRxGBhtyGG3PSboG_Vb6f-l8TixLr95vG0";
 
+/**
+ * CD-23 receipt-signing key (public half only). The private half lives in the
+ * RECEIPT_SIGNING_KEY secret on authichain-com, never in the repo. RFC 7638
+ * thumbprint of x, minted fresh for the $0.01 receipt endpoint (Zac go
+ * t1148s3908, Dec 13 2026). Must equal RECEIPT_SIGNING_KID in wrangler.toml.
+ */
+export const RECEIPT_PUBLIC_KID = "1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI";
+export const RECEIPT_PUBLIC_X = "sPAYuvnPZ94k7XZfvXG4IOG8NvH8DC9Gxz37CG8X7vg";
+
 const JWKS_PATHS = new Set([
   "/.well-known/jwks.json",
   "/protocol/jwks.json",
@@ -45,6 +54,7 @@ function okp(kid: string, x: string) {
 export const PROTOCOL_JWKS_KEYS = [
   okp(PRODUCTION_ISSUER_KID, CURRENT_X),
   okp(RETIRED_OCT31_ISSUER_KID, RETIRED_OCT31_X),
+  okp(RECEIPT_PUBLIC_KID, RECEIPT_PUBLIC_X),
 ];
 
 export const PROTOCOL_ISSUER = {

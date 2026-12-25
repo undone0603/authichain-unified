@@ -94,6 +94,21 @@ def require_scope(scope: Scope):
     return _dependency
 
 
+def require_gift_owner_scope():
+    """Dedicated owner-only gate; AGENT_SECRET and general RUN tokens never satisfy it."""
+    async def _dependency(authorization: str | None = Header(None)):
+        secret = get("agent_secret_gift_owner", required=False)
+        if not secret:
+            raise HTTPException(status_code=503, detail="gift owner token not configured")
+        provided = bearer_token(authorization)
+        if not _digest_equal(provided or "", secret):
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        return True
+
+    _dependency.__name__ = "require_gift_owner_token"
+    return _dependency
+
+
 def issue_sse_ticket(secret: str, *, now: float | None = None, ttl_s: int = _SSE_TICKET_TTL_S) -> str:
     """Short-lived HMAC ticket. The long-lived secret never goes in the cookie."""
     exp = int((now if now is not None else time.time()) + ttl_s)

@@ -1,8 +1,8 @@
 # Changelog — authichain-verify
 
-## Unreleased
+## 0.1.2 — 2026-12-24
 
-Verifier additions (RES-73). No version bump here; publishing stays a separate, owner-run step (`npm-publish-verify.yml` is manual only).
+Verifier additions (RES-73) shipped in 0.1.2; publishing stays a separate, owner-run step (`npm-publish-verify.yml` is manual only).
 
 - `verifyAttestationJws(jws, jwks)`: offline check of a v0.1 attestation seal (compact JWS, EdDSA, `typ` `AC-ATTESTATION+JWS`) against a JWKS the caller holds. Verdict `valid-offline` or `invalid`. Does not check live revocation.
 - `verifyRecord(..., { jwks })` and CLI `--jwks`: optionally require a record's `did:key` signer to be a key in a JWKS (`checks.issuerInJwks`). Without `jwks`, behaviour is unchanged; 28/28 conformance fixtures still pass under `--strict`.
