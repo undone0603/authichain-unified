@@ -72,3 +72,8 @@ Without `AGENTZ_MCP_TOKEN`, the test checks health and **unauthorized rejection*
 6. For each chat app, explicitly install or enable the connection. Connection in one ChatGPT conversation does not retroactively authorize all apps, users, or sessions.
 
 This work does **not** change `humanHold`, `production_send`, financial authorization, checkout, deployment gates, or the `ae/rule18-gate` rule.
+
+
+## AppVeyor read-only tools
+
+The AgentZ MCP edge exposes `appveyor_project_status` and `appveyor_build_log` through a separate read-only AppVeyor bridge. The bridge reads only the public AppVeyor project and job-log GET endpoints; it has no AppVeyor API token and no build-trigger or mutation tools. After the bridge and AgentZ edge changes pass review and are deployed through the protected release path, store the same independently generated `MCP_BEARER_TOKEN` as the bridge Worker secret and as the AgentZ edge Worker secret `APPVEYOR_MCP_TOKEN`. Never put that value in repository files or chat. The existing `AGENTZ_MCP_TOKEN`, `AGENTZ_DISPATCH_TOKEN`, payment credentials, and execution authority are not changed.
