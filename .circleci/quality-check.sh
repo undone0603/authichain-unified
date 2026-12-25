@@ -49,6 +49,8 @@ case "$task" in
     node --test scripts/autonomy/fulfillment-private-report.test.mjs scripts/autonomy/full-chain-reconciliation.test.mjs
     # Independent negative-case tests for the human-free production release policy.
     node --test scripts/ci/autonomous-release-gate.test.mjs
+    # CircleCI deploy pipeline credential boundary (.circleci/deploy.yml); offline.
+    node --test scripts/ci/circleci-deploy-config.test.mjs
     # Bounded synthetic peer negative fixture: no network, keys, or payments.
     node --test scripts/alliances/peer-subject-binding-fixture.test.mjs
     # Descriptor-only A2A audit: no remote tasks, credentials, or paid calls.
