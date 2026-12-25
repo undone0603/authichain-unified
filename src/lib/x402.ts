@@ -1570,7 +1570,14 @@ export function signalPaidOpenApiPaths(): Record<string, unknown> {
         },
         parameters: paymentHeaders,
         responses: {
-          "200": { description: "Paid paper tape JSON" },
+          "200": {
+            description: "Paid paper tape JSON",
+            content: {
+              "application/json": {
+                example: { ok: true, mode: "paper_tape", live: true },
+              },
+            },
+          },
           "402": {
             description:
               "Payment Required; inspect the live challenge for exact amount, network, asset and recipient.",
@@ -1595,7 +1602,14 @@ export function signalPaidOpenApiPaths(): Record<string, unknown> {
         },
         parameters: paymentHeaders,
         responses: {
-          "200": { description: "Paid pass JSON" },
+          "200": {
+            description: "Paid pass JSON",
+            content: {
+              "application/json": {
+                example: { ok: true, passMinutes: 60, mode: "paper_tape" },
+              },
+            },
+          },
           "402": {
             description:
               "Payment Required; confirm exact live terms before payment.",
