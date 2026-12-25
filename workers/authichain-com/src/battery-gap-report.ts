@@ -138,7 +138,7 @@ export function validateIntake(intake: GapReportIntake): void {
   for (const e of s.errors) {
     if (e.startsWith("Cycle")) continue;
     if (e.startsWith("Stated energy (Wh)") && !isSupplied(m?.statedWh)) continue;
-    if (e.startsWith("Capacity (Ah)") && !isSupplied(m?.capacityAh)) continue;
+    if (e.startsWith("Capacity (Ah)") && !isSupplied(m?.ah)) continue;
     if (e.startsWith("Nominal voltage (V)") && !isSupplied(m?.nominalV)) continue;
     problems.push(`${label}: ${e}`);
   }
