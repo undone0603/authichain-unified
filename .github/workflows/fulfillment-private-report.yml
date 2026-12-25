@@ -38,7 +38,7 @@ jobs:
           FULFILLMENT_REPORT_PATH: ${{ runner.temp }}/fulfillment-private-report.enc.json
         run: node scripts/autonomy/fulfillment-private-report.mjs
       - name: Upload encrypted short-retention report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fulfillment-private-report-${{ github.run_id }}
           path: ${{ runner.temp }}/fulfillment-private-report.enc.json

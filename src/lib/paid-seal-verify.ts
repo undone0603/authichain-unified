@@ -3,11 +3,7 @@
  * succeeds. Return independently reproducible signature/validity evidence.
  */
 import { createHash } from "node:crypto";
-import {
-  coerceSealBody,
-  listedSealId,
-  parseSealRequest,
-} from "./agent-verify";
+import { coerceSealBody, listedSealId, parseSealRequest } from "./agent-verify";
 import { sealBaseline } from "./seal-baseline";
 import {
   SIGNAL_LEDGER,
@@ -161,7 +157,9 @@ async function recordSpend(
   fetchImpl: typeof fetch,
   creds: SealLookupCredentials,
   payer: string,
-  tier: SignalTier
+  tier: SignalTier,
+  /** Product ledger row name (PRODUCT_LEDGER_PRICES_USD); default per tier. */
+  ledgerName?: string
 ): Promise<void> {
   if (creds.role !== "service") return;
   try {
@@ -172,7 +170,7 @@ async function recordSpend(
         Prefer: "return=minimal",
       }),
       body: JSON.stringify({
-        workflow_name: SIGNAL_LEDGER[tier],
+        workflow_name: ledgerName ?? SIGNAL_LEDGER[tier],
         trigger_type: "event",
         status: "success",
         payload: payer,
@@ -529,6 +527,8 @@ export async function resolvePaidSealVerify(input: {
   tags?: readonly string[];
   /** Non-seal answer for this call (Drift Witness). Never forwarded. */
   witness?: PaidWitnessHook;
+  /** Spend-ledger row for a separately priced product (witness calls only). */
+  ledgerName?: string;
 }): Promise<PaidSealDecision> {
   const creds = sealLookupCredentials(input.env);
   const fetchImpl = input.fetchImpl ?? fetch;
@@ -606,11 +606,15 @@ export async function resolvePaidSealVerify(input: {
   const listed = listedSealId(parsedBody);
   const discoveryAlias = Boolean(listed) && isDiscoveryExampleSealId(listed);
   // Empty unpaid is the 402 price challenge. x402 clients retry that same
-  // empty body with a payment header. Listing samples (`demo`, bazaar UUID)
-  // and quote-crawler JSON with no sealId settle as missing-seal evidence.
-  // A sealId that is not a UUID stays 400 before settle so the agent is not
-  // charged for a key that cannot exist.
-  if (!parsed.ok && listed && !discoveryAlias) {
+  // empty body with a payment header. The `demo` listing sample and
+  // quote-crawler JSON with no sealId settle as missing-seal evidence.
+  // A sealId that is not a UUID, or the all-zero placeholder, stays 400 before
+  // settle so the agent is not charged for a key that cannot exist.
+  if (
+    !parsed.ok &&
+    listed &&
+    (!discoveryAlias || parsed.body.error === "seal_id_nil")
+  ) {
     return { action: "answer", status: parsed.status, body: parsed.body };
   }
   const sealId = parsed.ok ? parsed.sealId : null;
@@ -734,6 +738,7 @@ async function resolvePaidWitness(input: {
   verifyPriceUsd?: number;
   replayStore?: ReplayStore | null;
   witness: PaidWitnessHook;
+  ledgerName?: string;
   creds: SealLookupCredentials;
   fetchImpl: typeof fetch;
   required: ReturnType<typeof buildPaymentRequired>;
@@ -807,7 +812,7 @@ async function resolvePaidWitness(input: {
   }
   const txHash = settlement.txHash ?? proof.txHash ?? null;
   await rememberSettledProof(replayStore, keys, { sealId: null, txHash });
-  await recordSpend(fetchImpl, creds, proof.payer, tier);
+  await recordSpend(fetchImpl, creds, proof.payer, tier, input.ledgerName);
   const body = await input.witness.commit({
     payer: proof.payer,
     amountAtomic: input.amountAtomic,

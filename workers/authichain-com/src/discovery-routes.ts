@@ -15,7 +15,7 @@ const MCP_SERVER_CARD_WELL_KNOWN_PATH = "/.well-known/mcp/server-card.json";
 
 const A2A_CARD_URL = ORIGIN + "/.well-known/agent-card.json";
 const MCP_ENDPOINT = ORIGIN + "/mcp";
-const SERVER_VERSION = "1.4.1";
+const SERVER_VERSION = "1.5.0";
 
 const A2A_ENTRY = {
   "@context": "https://agenticresourcediscovery.org/context/v1",
@@ -25,8 +25,15 @@ const A2A_ENTRY = {
   url: A2A_CARD_URL,
   version: "1.3.3",
   description:
-    "AuthiChain's A2A agent for evidence verification, provenance evaluation, EU Digital Product Passport readiness, and a human-completed $2.99 first-engagement DPP Workspace checkout.",
-  tags: ["a2a", "evidence", "verification", "provenance", "digital-product-passport", "stripe-checkout"],
+    "AuthiChain (AUTHentic I CHannel on AI Network) — A2A agent for evidence verification, provenance evaluation, EU Digital Product Passport readiness, and a human-completed $2.99 first-engagement DPP Workspace checkout.",
+  tags: [
+    "a2a",
+    "evidence",
+    "verification",
+    "provenance",
+    "digital-product-passport",
+    "stripe-checkout",
+  ],
   capabilities: [
     "dpp-readiness-check",
     "dpp-workspace-first-engagement",
@@ -49,7 +56,14 @@ const MCP_ENTRY = {
   version: SERVER_VERSION,
   description:
     "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including the human-only $2.99 first-engagement DPP Workspace checkout discovery.",
-  tags: ["mcp", "provenance", "attestation", "verification", "dpp", "stripe-checkout"],
+  tags: [
+    "mcp",
+    "provenance",
+    "attestation",
+    "verification",
+    "dpp",
+    "stripe-checkout",
+  ],
   capabilities: [
     "get_pricing",
     "get_dpp_workspace_checkout",
@@ -81,11 +95,12 @@ const PUBLISHER_MANIFEST = {
 };
 
 const MCP_SERVER_CARD = {
-  $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  $schema:
+    "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
   name: "com.authichain/authichain",
   title: "AuthiChain MCP Server",
   description:
-    "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including read-only discovery of a one-completion $2.99 first-engagement DPP Workspace Stripe checkout.",
+    "AuthiChain (AUTHentic I CHannel on AI Network) — Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including read-only discovery of a one-completion $2.99 first-engagement DPP Workspace Stripe checkout.",
   version: SERVER_VERSION,
   websiteUrl: ORIGIN,
   repository: {
@@ -107,7 +122,7 @@ const MCP_SERVER_CARD = {
 };
 
 const MANIFEST_ETAG = '"authichain-agent-discovery-v2-20261221"';
-const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v1-1.4.1"';
+const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v1-1.5.0"';
 
 function jsonResponse(
   request: Request,

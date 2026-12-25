@@ -437,7 +437,7 @@ function buildPaymentRequiredV2(opts: {
       serviceName: "AuthiChain",
       tags: [...(opts.tags ?? X402_RESOURCE_TAGS)],
     },
-    accepts: [
+    accepts: dedupeAccepts( [
       {
         scheme: "exact",
         network: x402Caip2Network(opts.network),
@@ -451,9 +451,27 @@ function buildPaymentRequiredV2(opts: {
         },
         ...(opts.extra ? { extra: opts.extra } : {}),
       },
-    ],
+    ]),
     extensions: opts.extensions,
   };
+}
+
+function dedupeAccepts<
+  T extends {
+    scheme?: string;
+    network?: string;
+    asset?: string;
+    payTo?: string;
+    amount?: string;
+  },
+>(rows: T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter(r => {
+    const key = [r.scheme, r.network, r.asset, r.payTo, r.amount].join(":");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
@@ -1324,7 +1342,13 @@ export async function x402Catalog(
       free("/api/x402/health", "Public rail health (no secrets)"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents and MCP"),
       free("/.well-known/x402.json", "Well-known catalog document"),
-      free("/.well-known/x402", "Well-known catalog document (same body as /.well-known/x402.json)"),
+      free(
+        "/.well-known/x402",
+        "Well-known catalog document (same body as /.well-known/x402.json)"
+      ),
+      free("/.well-known/plans.json", "Machine-readable public plans"),
+      free("/.well-known/rate-limits.json", "Machine-readable API limits"),
+      free("/.well-known/openapi-overlay.json", "Signal OpenAPI Overlay 1.0.0"),
       free("/openapi.json", "OpenAPI 3.1 with x-payment-info for x402scan"),
       paid(
         "/api/x402",
@@ -1352,7 +1376,8 @@ export async function x402Catalog(
       dppFirstEngagementUsd: dppFirstEngagementOffer().price_usd,
       dppFirstEngagementPriceId: DPP_INTRO_PRICE_ID,
       dppFirstEngagementPaymentLink: DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
-      dppFirstEngagementMaxCompletedSessions: DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
+      dppFirstEngagementMaxCompletedSessions:
+        DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
       starterPaymentLink: planPaymentLink("starter"),
       creatorPaymentLink: planPaymentLink("creator"),
       offers: openCatalogOffers(),
@@ -1377,6 +1402,8 @@ export type X402AgentCardSkill = {
 };
 
 export type X402AgentCard = {
+  protocolVersion: "1.0";
+  authorization: "authorized";
   name: "AuthiChain";
   description: string;
   url: string;
@@ -1387,9 +1414,12 @@ export type X402AgentCard = {
     streaming: false;
     pushNotifications: false;
     extendedAgentCard: false;
+    extensions?: Array<{ uri: string; description?: string; required?: boolean; params?: Record<string, unknown> }>;
   };
   defaultInputModes: string[];
   defaultOutputModes: string[];
+  securitySchemes?: Record<string, Record<string, unknown>>;
+  securityRequirements?: Array<Record<string, string[]>>;
   supportedInterfaces: Array<{
     url: string;
     protocolBinding: string;
@@ -1428,6 +1458,8 @@ export async function x402AgentCard(
   ];
   const accepts = paid.find(e => e.accepts && e.accepts.length > 0)?.accepts;
   return {
+    protocolVersion: "1.0",
+    authorization: "authorized",
     name: "AuthiChain",
     description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
     url: "https://authichain.com/api/a2a",
@@ -1441,9 +1473,12 @@ export async function x402AgentCard(
       streaming: false,
       pushNotifications: false,
       extendedAgentCard: false,
+      extensions: [{ uri: "https://a2a-registry.org/extensions/registry/v1", description: "Base eip155:8453 x402 payment terms.", required: false, params: { protocol: "x402", network: catalog.network, asset: catalog.asset, payTo: catalog.payTo, amount: catalog.pricePerCall.atomic } }],
     },
     defaultInputModes: ["application/json"],
     defaultOutputModes: ["application/json"],
+    securitySchemes: { x402: { type: "http", scheme: "x402", description: "Pay-per-call Base USDC (eip155:8453) via X-PAYMENT or PAYMENT-SIGNATURE header." } },
+    securityRequirements: [{ x402: [] }],
     supportedInterfaces: [
       {
         url: "https://authichain.com/api/a2a",
@@ -1523,6 +1558,107 @@ export function x402ScanFanout(
   return {
     version: 1,
     resources: [`${base}/api/v1/agent-verify`, `${base}/api/x402`],
+  };
+}
+
+export function signalPaidOpenApiPaths(): Record<string, unknown> {
+  const servers = [{ url: "https://signal.authichain.com" }];
+  const paymentHeaders = [
+    {
+      name: "PAYMENT-SIGNATURE",
+      in: "header",
+      required: false,
+      description:
+        "x402 v2 payment payload; use only after reviewing the live 402 challenge.",
+      schema: { type: "string" },
+    },
+    {
+      name: "X-Payment-Tx",
+      in: "header",
+      required: false,
+      description:
+        "Confirmed Base USDC transaction hash, only if offered by the live challenge.",
+      schema: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" },
+    },
+  ];
+  return {
+    "/api/x402/signal": {
+      servers,
+      get: {
+        operationId: "signalTape",
+        summary: "AuthiChain Signal paid tape",
+        description:
+          "Paid paper-signal tape. Each accepted call requires its own x402 payment. The live HTTP 402 challenge controls exact payment terms. Informational only; no order is placed and this is not financial advice.",
+        "x-payment-info": {
+          protocols: ["x402"],
+          price: { mode: "dynamic", currency: "USD", min: "0.01", max: "0.10" },
+          asset: "USDC",
+          network: "eip155:8453",
+          quoteSource: "live HTTP 402 challenge",
+        },
+        parameters: paymentHeaders,
+        responses: {
+          "200": {
+            description: "Paid paper tape JSON",
+            content: {
+              "application/json": {
+                example: { ok: true, mode: "paper_tape", live: true },
+              },
+            },
+          },
+          "402": {
+            description:
+              "Payment Required; inspect the live challenge for exact amount, network, asset and recipient.",
+          },
+        },
+      },
+    },
+    "/api/x402/pass": {
+      servers,
+      get: {
+        operationId: "signalTapePass",
+        summary: "AuthiChain Signal 60-minute pass",
+        description:
+          "Paid 60-minute paper-tape pass plus one alpha credit when the described WATCH condition is live. Availability can be closed; check https://signal.authichain.com/api/x402/health and the live HTTP 402 challenge before treating it as purchasable. The currently observed quote is 0.10 USDC; the live challenge controls. No order is placed; not financial advice.",
+        "x-payment-info": {
+          protocols: ["x402"],
+          price: { mode: "fixed", currency: "USD", amount: "0.10" },
+          amountAtomic: "100000",
+          asset: "USDC",
+          network: "eip155:8453",
+          quoteSource: "live HTTP 402 challenge",
+        },
+        parameters: paymentHeaders,
+        responses: {
+          "200": {
+            description: "Paid pass JSON",
+            content: {
+              "application/json": {
+                example: { ok: true, passMinutes: 60, mode: "paper_tape" },
+              },
+            },
+          },
+          "402": {
+            description:
+              "Payment Required; confirm exact live terms before payment.",
+          },
+        },
+      },
+    },
+  };
+}
+
+export function signalOpenApiOverlay(): Record<string, unknown> {
+  return {
+    overlay: "1.0.0",
+    info: {
+      title: "AuthiChain Signal x402 discovery overlay",
+      version: "1.0.0",
+      "x-description":
+        "Adds the paid pass route and normalizes x-payment-info for both Signal paid resources. The live 402 challenge remains authoritative.",
+    },
+    extends: "https://signal.authichain.com/openapi.json",
+    actions: [{ target: "$.paths", update: signalPaidOpenApiPaths() }],
   };
 }
 
@@ -1618,6 +1754,7 @@ export async function x402OpenApiDocument(
         get: { ...paidGet, operationId: "agentVerifyGetAlias" },
         post: { ...paidPost, operationId: "agentVerifyAlias" },
       },
+      ...signalPaidOpenApiPaths(),
       "/battery-passport": {
         get: {
           summary: "Battery passport gap map (free)",
