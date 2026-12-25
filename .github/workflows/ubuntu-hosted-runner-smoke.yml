@@ -1,0 +1,37 @@
+name: Ubuntu hosted runner smoke test
+
+on:
+  push:
+    branches:
+      - ops/ubuntu-hosted-runner-smoke-20261225
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ubuntu-hosted-runner-smoke
+  cancel-in-progress: true
+
+jobs:
+  runner-smoke:
+    name: Allocate ubuntu-latest and execute harmless probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Prove hosted runner allocation and execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "RESULT=HOSTED_RUNNER_STEP_EXECUTED"
+          echo "RUN_ID=${GITHUB_RUN_ID}"
+          echo "RUN_ATTEMPT=${GITHUB_RUN_ATTEMPT}"
+          echo "COMMIT_SHA=${GITHUB_SHA}"
+          echo "RUNNER_NAME=${RUNNER_NAME}"
+          echo "RUNNER_OS=${RUNNER_OS}"
+          echo "RUNNER_ARCH=${RUNNER_ARCH}"
+          echo "IMAGE_OS=${ImageOS:-unknown}"
+          echo "IMAGE_VERSION=${ImageVersion:-unknown}"
+          uname -a
+          test "${RUNNER_OS}" = "Linux"
+          echo "ACCEPTANCE=PASS"
