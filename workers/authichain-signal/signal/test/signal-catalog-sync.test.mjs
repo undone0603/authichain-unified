@@ -144,7 +144,6 @@ for (const s of states) {
       // 410 bodies are not built here; paymentRequiredDocument still describes the resource.
       assert.equal(doc.resource.serviceName, SIGNAL_SERVICE_NAME, `${kind} 402 serviceName`);
       assert.deepEqual(Object.keys(doc.extensions.bazaar).sort(), ['info', 'schema'], `${kind} bazaar keys`);
-      assert.equal(doc.extensions.bazaar.serviceName, SIGNAL_SERVICE_NAME, `${kind} bazaar serviceName`);
       assert.deepEqual(doc.resource.tags, SIGNAL_RESOURCE_TAGS, `${kind} tags`);
       assert.equal(doc.resource.tags.includes('alpha'), false, `${kind} tags have alpha`);
       assertStableLead(doc.resource.description, `${kind} 402`);
@@ -165,7 +164,7 @@ for (const s of states) {
 
 test('bazaar extension has output schema and a fake paid example, no real payer', () => {
   const ext = bazaarExtension({ sku: 'discovery', symbol: '$SUZY' });
-  assert.equal(ext.bazaar.serviceName, SIGNAL_SERVICE_NAME);
+  assert.deepEqual(Object.keys(ext.bazaar).sort(), ['info', 'schema']);
   assert.ok(ext.bazaar.schema.properties.output);
   const example = ext.bazaar.info.output.example;
   assert.equal(example.protocol, 'x402-base-v2');
