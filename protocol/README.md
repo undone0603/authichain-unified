@@ -8,7 +8,7 @@ This directory contains the open-source reference implementation of the AuthiCha
 
 ## Quickstart: verify offline
 
-Works today with the published package (`authichain-verify` 0.1.1 on npm). Nothing here needs an account or contacts an AuthiChain server.
+Works today with the published package (`authichain-verify` 0.1.2 on npm). Nothing here needs an account or contacts an AuthiChain server.
 
 ```bash
 npm install authichain-verify
@@ -18,7 +18,7 @@ npx authichain-verify node_modules/authichain-verify/examples/record.json
 
 The record carries its signer as a `did:key`; the verifier checks the Ed25519 signature over the RFC 8785 canonical form of the record. Edit any field in the JSON and run it again: the verdict becomes `invalid` with `signature_invalid`.
 
-### Check a seal against a JWKS (next release, not on npm yet)
+### Check a seal against a JWKS
 
 Pass any JWKS you hold with `--jwks`. It accepts Ed25519 keys in the standard JWK form `{"kty":"OKP","crv":"Ed25519","x":"<base64url>","kid":"…"}`, and every check is offline. AuthiChain's production key will be listed here once a production-signed sample seal verifies against https://authichain.com/protocol/jwks.json.
 
