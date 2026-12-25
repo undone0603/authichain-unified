@@ -1,0 +1,18 @@
+AuthiChain Unified
+https://github.com/undone0603/authichain-unified
+
+Required Notice: Copyright (c) 2026 Zachary Kietzman (DBA AuthiChain). Commercial licenses: zachary@authichain.com
+
+This software is licensed under the PolyForm Small Business License 1.0.0
+(https://polyformproject.org/licenses/small-business/1.0.0). See LICENSE.
+
+Under the license's Notices section, anyone who gets a copy of any part of
+this software, modified or not, must also get a copy of the license terms
+(or their URL) and the "Required Notice:" line above. Keep this file, or that
+line, with every copy and every derivative work you pass on.
+
+Some directories contain code from other copyright holders under their own
+licenses (for example Apache-2.0). Those directories keep their own LICENSE
+and NOTICE files, which are not changed by this file. The verification
+protocol in protocol/ is separately licensed under Apache-2.0
+(protocol/LICENSE).

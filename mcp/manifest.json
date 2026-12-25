@@ -12,7 +12,7 @@
   "homepage": "https://authichain.com/mcp/install",
   "documentation": "https://github.com/undone0603/authichain-unified/blob/main/mcp/docs/README.md",
   "support": "https://github.com/undone0603/authichain-unified/issues",
-  "license": "UNLICENSED",
+  "license": "PolyForm-Small-Business-1.0.0",
   "keywords": ["authichain", "provenance", "registry", "qron"],
   "server": {
     "type": "node",
