@@ -15,6 +15,11 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
         // Keep authenticated + transactional surfaces out of the index.
         disallow: ['/api/', '/dashboard', '/admin', '/login', '/auth/', '/success'],
       },
+      ...['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot', 'Bytespider'].map(userAgent => ({
+        userAgent,
+        allow: '/',
+        disallow: ['/api/', '/dashboard', '/admin', '/login', '/auth/', '/success'],
+      })),
     ],
     sitemap: `${BASE}/sitemap.xml`,
     host: BASE,
