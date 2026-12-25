@@ -87,8 +87,10 @@ self_check="$(sudo -n -u "$runner_user" sudo -n "$WRAPPER" --self-check)"
 grep -qx 'PROBE_UID=0' <<< "$self_check"
 
 # The grant only means something if it is the runner's sole passwordless root path.
-broader="$(sudo -n -l -U "$runner_user" | grep NOPASSWD | grep -v -F "$WRAPPER" || true)"
-[ -z "$broader" ] || { echo "install-agentz-host-probe: $runner_user has other NOPASSWD grants:" >&2; echo "$broader" >&2; exit 1; }
+# Each listed command is checked with its effective tags; a line naming the wrapper is not exempt.
+listing="$(sudo -n -l -U "$runner_user")"
+broader="$(/usr/bin/python3 -B -I "$here/sudo_sole_grant_check.py" "$WRAPPER" <<< "$listing")" ||
+  { echo "install-agentz-host-probe: $runner_user has other passwordless sudo grants:" >&2; echo "$broader" >&2; exit 1; }
 installed=0
 
 printf 'RUNNER_USER=%s\n%s\n' "$runner_user" "$self_check"
