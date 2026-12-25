@@ -124,6 +124,18 @@ How long until it clears, with `SIGNAL_TICK_SECONDS=300`:
 
 To check without paying: a plain `GET /api/x402/signal` returns the free `stale_tape` body while sales are paused, and a 402 once the tape is fresh. Do not bypass this with `STALE_TAPE_HOURS=0`: that turns the guard off and sells a tape with no signal.
 
+## Track record (signed, publicly scored)
+
+`src/track-record.mjs`, outside the vendored server (`signal/src` is untouched).
+
+- **Receipts.** Every successful paid answer (status 200 with `PAYMENT-RESPONSE`) from `/api/x402/signal` and `/api/x402/token-verdict` is appended to an append-only, hash-chained log in the Durable Object's SQLite (`track_log`; outcomes in `track_outcomes`, `INSERT OR IGNORE` only, never updated or deleted). The receipt `{v, seq, call_id, issued_at, route, inputs, result, prev_hash, hash, signature}` is returned in response headers only (`X-Signal-Receipt`: base64url JSON, `X-Signal-Receipt-Hash`, `X-Signal-Receipt-Url`); body, status, prices and the server's headers are unchanged (the verdict body has an `additionalProperties: false` schema). Payer and transaction hash are not in the public receipt.
+- **Hash and signature.** `hash` = SHA-256 of the canonical JSON (keys sorted, no whitespace) of `{v, seq, call_id, issued_at, route, inputs, result, prev_hash}`; the first `prev_hash` is 64 zeros. `signature.sig` = Ed25519 (base64url) over the 64 ASCII hex characters of `hash`, key by `kid` at `/.well-known/jwks.json`. Without the `SIGNAL_RECEIPT_PRIVATE_JWK` secret, receipts are still logged and chained, `signature` is null, and `/track-record` says so.
+- **Scoring (cron `*/15 * * * *`).** Up to 20 outcomes and one DexScreener request (≤ 30 tokens) per run. Rule v1 (text in `SCORING_RULE`, also served on `/track-record`): signal = rank-1 token with a Base address, hit when move > 0; token verdict = PASS only, hit when move > -50%; baseline = DexScreener price read right after the answer (≤ 10 min, else not scored); horizons 1h / 24h / 7d with 30 min / 2 h / 12 h grace (later = `missed_window`, not scored); no price at the horizon = miss.
+- **Free endpoints:** `GET /track-record` (summary), `GET /track-record/log?cursor=<last seq>&limit=<1..100>`, `GET /.well-known/jwks.json`. Linked as optional, unpaid info from the agent card, `/.well-known/x402` and `llms.txt`.
+- **Owner setup:** `node scripts/receipt-key.mjs > receipt-key.jwk`, `npx wrangler secret put SIGNAL_RECEIPT_PRIVATE_JWK < receipt-key.jwk`, delete the file, deploy. Rotating the key adds a new `kid`; old receipts keep verifying only while the old public key stays published.
+
+Paper signal, not financial advice; no order is placed.
+
 ## What does not move
 
 - LM Studio (`127.0.0.1:1234`) is unreachable from Cloudflare; the scanner already treats that as "ok", same as when LM Studio is closed on the PC.

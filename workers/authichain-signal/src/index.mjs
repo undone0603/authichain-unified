@@ -15,6 +15,8 @@ import terminalHtml from '../signal/src/terminal.html';
 import { SqlStore } from './runtime/sql-store.mjs';
 import { SIGNAL_ENV_DEFAULTS, applyEnvDefaults, bindSignalStore, bootSignalAppOnce, signalAppBooted } from './runtime/signal-app.mjs';
 import { adminRoute, isAdminPath, migratingResponse } from './admin.mjs';
+import { isAgentCardPath } from '../signal/src/signal-agent-card.mjs';
+import { JWKS_PATH, TrackRecord, handleTrackRecord, isTrackRecordPath, withTrackRecordLinks } from './track-record.mjs';
 
 const OBJECT_NAME = 'signal';
 const DEFAULT_TICK_SECONDS = 60;
@@ -36,6 +38,9 @@ export class SignalShop extends DurableObject {
     bindSignalStore(this.store);
     this.app = null;
     this.bootError = null;
+    // Signed, publicly scored track record (src/track-record.mjs): its own
+    // append-only tables in the same SQLite database, outside the server.
+    this.track = new TrackRecord(ctx.storage.sql, { env });
   }
 
   /** Ready = state imported from the PC (or an explicit fresh start). */
@@ -81,6 +86,12 @@ export class SignalShop extends DurableObject {
         vfs: () => this.app?.vfs || null,
       });
     }
+    if (isTrackRecordPath(url.pathname)) {
+      // Free and read-only; answers even while the shop is migrating.
+      return handleTrackRecord(request, this.track, {
+        upstreamJwks: async () => (url.pathname === JWKS_PATH && this.isReady() && signalAppBooted() && this.app ? this.app.fetch(request) : null),
+      });
+    }
     if (!this.isReady()) return migratingResponse(request);
     let app;
     try {
@@ -89,7 +100,17 @@ export class SignalShop extends DurableObject {
       return Response.json({ error: 'signal boot failed', reason: this.bootError }, { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '300' } });
     }
     this.ctx.waitUntil(this.ensureAlarm());
-    return app.fetch(request);
+    const response = await app.fetch(request);
+    // A successful paid answer gets its receipt (headers only; body, status
+    // and the server's headers pass through unchanged). Discovery documents
+    // get the free track-record links.
+    const receipted = await this.track.recordPaid(request, response, { waitUntil: (p) => this.ctx.waitUntil(p) });
+    return withTrackRecordLinks(request, receipted, { base: this.env.PUBLIC_BASE_URL, isAgentCardPath });
+  }
+
+  /** Cron trigger: score the outcomes that have come due (small bounded batch). */
+  async scoreTrackRecord() {
+    return this.track.scoreDue();
   }
 
   async alarm() {
@@ -127,6 +148,12 @@ export default {
     if (verify) return verify;
     const stub = env.SIGNAL_SHOP.get(env.SIGNAL_SHOP.idFromName(OBJECT_NAME));
     return stub.fetch(request);
+  },
+  // wrangler.toml [triggers] crons: score track-record outcomes. Reads free
+  // prices only; never trades, never places an order.
+  async scheduled(_controller, env, ctx) {
+    const stub = env.SIGNAL_SHOP.get(env.SIGNAL_SHOP.idFromName(OBJECT_NAME));
+    ctx.waitUntil(stub.scoreTrackRecord().then((report) => console.log(JSON.stringify({ trackRecord: 'scored', ...report }))));
   },
 };
 

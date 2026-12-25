@@ -23,6 +23,14 @@ preview_urls = false
 pattern = "signal.authichain.com/*"
 zone_name = "authichain.com"
 
+# Track record (src/track-record.mjs): every 15 minutes, score the outcomes of
+# logged paid calls whose 1h / 24h / 7d horizon has come due, reading free
+# DexScreener prices in one small batch (at most 20 outcomes, 30 tokens).
+# Never trades and never places an order. One cron trigger (Workers Free
+# allows 5 per account).
+[triggers]
+crons = ["*/15 * * * *"]
+
 [[rules]]
 type = "Text"
 globs = ["**/*.html"]
@@ -65,6 +73,12 @@ INDEX402_VERIFICATION_HASH = "67858825de60aaacbf5ff52f587ea9ca0d7358a32ca7a8cbfa
 #   PAYAI_API_KEY_ID, PAYAI_API_KEY_SECRET  (PayAI merchant JWT)
 #   X402_FACILITATOR_URL                    (PC default: https://facilitator.payai.network)
 #   BASE_RPC_URL                            (PC default: https://mainnet.base.org)
+# Optional, track record:
+#   SIGNAL_RECEIPT_PRIVATE_JWK  Ed25519 private key as a JWK (kty OKP, crv Ed25519, d, x;
+#                               optional kid). Signs every paid-answer receipt; its public
+#                               half is served at /.well-known/jwks.json. Unset = receipts
+#                               are still logged and hash-chained, marked unsigned, and
+#                               /track-record says so.
 
 [observability]
 enabled = true
