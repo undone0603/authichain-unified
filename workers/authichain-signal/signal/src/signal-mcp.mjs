@@ -51,7 +51,7 @@ export const SIGNAL_MCP_SERVER_JSON = Object.freeze({
         "cost_hint": "$0.01-$0.10 USDC per call on Base (live amount quoted in HTTP 402)",
         "source_code_url": "https://github.com/undone0603/authichain-unified",
         "tags": ["x402", "base", "launchpad", "signal", "mcp"],
-        "license": "PolyForm-Small-Business-1.0.0",
+        "license": "PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0",
         "x402_supported": true
       }
     }
@@ -326,7 +326,7 @@ export async function handleSignalMcp(req, res, url, ctx, { send, readBody } = {
       cost_hint: '$0.01-$0.10 USDC per call on Base (live amount quoted in HTTP 402)',
       source_code_url: 'https://github.com/undone0603/authichain-unified',
       tags: ['x402', 'base', 'launchpad', 'signal', 'mcp'],
-      license: 'PolyForm-Small-Business-1.0.0',
+      license: 'PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0',
       x402_supported: true,
       tools: tools.map((tool) => ({
         name: tool.name,

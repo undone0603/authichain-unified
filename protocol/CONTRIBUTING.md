@@ -2,7 +2,7 @@
 
 Thanks for your interest. This guide covers **`protocol/` only**: the verification specification (`SPEC.md`), the zero-dependency reference verifier (`verifier.mjs`), the conformance suite (`conformance/`) and the QFS-ready envelope (`qfs/`). That directory is Apache-2.0.
 
-The rest of this repository is the AuthiChain platform, source-available under the PolyForm Small Business License 1.0.0 (see the root `LICENSE`), and is **not** open to outside contributions. Please keep pull requests inside `protocol/`.
+The rest of this repository is the AuthiChain platform, source-available under the PolyForm Small Business License 1.0.0 or the PolyForm Noncommercial License 1.0.0 (see the root `LICENSE` and `LICENSE-NONCOMMERCIAL`), and is **not** open to outside contributions. Please keep pull requests inside `protocol/`.
 
 ## What we're looking for
 

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Synthetic MCP server fixture and deterministic evidence capture for independent review. No dependencies, no network.",
   "type": "module",
-  "license": "PolyForm-Small-Business-1.0.0",
+  "license": "PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0",
   "engines": { "node": "22.x" },
   "scripts": {
     "preflight": "node preflight.mjs",

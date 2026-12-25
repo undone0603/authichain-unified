@@ -3,9 +3,11 @@
 This file previously held the "AuthiChain Software License" (proprietary
 platform, open protocol). That license is superseded.
 
-The repository is now licensed under the **PolyForm Small Business License
-1.0.0** (SPDX `PolyForm-Small-Business-1.0.0`). The binding text is the root
-[`LICENSE`](../../LICENSE) file; attribution is in [`NOTICE`](../../NOTICE);
+The repository is now licensed under your choice of the **PolyForm Small
+Business License 1.0.0** or the **PolyForm Noncommercial License 1.0.0** (SPDX
+`PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0`). The binding
+texts are the root [`LICENSE`](../../LICENSE) and
+[`LICENSE-NONCOMMERCIAL`](../../LICENSE-NONCOMMERCIAL) files; attribution is in [`NOTICE`](../../NOTICE);
 commercial licensing is described in
 [`COMMERCIAL-LICENSE.md`](../../COMMERCIAL-LICENSE.md).
 

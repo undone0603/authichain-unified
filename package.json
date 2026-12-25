@@ -2,7 +2,7 @@
   "name": "authichain-unified",
   "version": "1.0.0",
   "type": "module",
-  "license": "PolyForm-Small-Business-1.0.0",
+  "license": "PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0",
   "packageManager": "pnpm@10.28.2",
   "engines": {
     "node": ">=22.9.0",

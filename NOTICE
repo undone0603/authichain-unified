@@ -3,11 +3,21 @@ https://github.com/undone0603/authichain-unified
 
 Required Notice: Copyright (c) 2026 Zachary Kietzman (DBA AuthiChain). Commercial licenses: zachary@authichain.com
 
-This software is licensed under the PolyForm Small Business License 1.0.0
-(https://polyformproject.org/licenses/small-business/1.0.0). See LICENSE.
+This software is source-available under your choice of either:
 
-Under the license's Notices section, anyone who gets a copy of any part of
-this software, modified or not, must also get a copy of the license terms
+- the PolyForm Small Business License 1.0.0
+  (https://polyformproject.org/licenses/small-business/1.0.0), see LICENSE; or
+- the PolyForm Noncommercial License 1.0.0
+  (https://polyformproject.org/licenses/noncommercial/1.0.0), see
+  LICENSE-NONCOMMERCIAL.
+
+SPDX-License-Identifier: PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0
+
+Commercial use by organizations that do not qualify under the Small Business
+license needs a separate commercial license; see COMMERCIAL-LICENSE.md.
+
+Under the Notices section of both licenses, anyone who gets a copy of any part
+of this software, modified or not, must also get a copy of the license terms
 (or their URL) and the "Required Notice:" line above. Keep this file, or that
 line, with every copy and every derivative work you pass on.
 
