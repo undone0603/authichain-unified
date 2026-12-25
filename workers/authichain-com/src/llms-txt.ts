@@ -198,12 +198,26 @@ export function tryHandleHomepageMarkdown(request: Request): Response | null {
 }
 
 export function tryHandleLlmsTxt(request: Request): Response | null {
-  if (request.method !== "GET" && request.method !== "HEAD") return null;
   if (!isLlmsTxtPath(new URL(request.url).pathname)) return null;
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version",
+        "Access-Control-Max-Age": "86400",
+        },
+      });
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
   return new Response(request.method === "HEAD" ? null : renderLlmsTxt(), {
     status: 200,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version",
       "Cache-Control": "public, max-age=3600",
     },
   });
