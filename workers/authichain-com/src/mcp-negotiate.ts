@@ -29,6 +29,8 @@ const FIELDS = ["service", "mode", "currency", "max_budget_usd"] as const;
 
 export const NEGOTIATE_TOOL = {
   name: "negotiate",
+  title: "Negotiate Capability Quote",
+  outputSchema: { type: "object", properties: { status: { type: "string" }, service: { type: "string" }, mode: { type: "string" }, binding: { type: "boolean" }, accepted: { type: "boolean" }, payment_authorized: { type: "boolean" }, settled: { type: "boolean" }, side_effects: { type: "boolean" } }, required: ["status", "binding", "accepted", "payment_authorized", "settled", "side_effects"], additionalProperties: true },
   description:
     "Free, read-only, non-binding agent-to-agent capability/price-class quote. " +
     "Returns available service, free vs separately authorized paid rail, and " +
@@ -63,6 +65,8 @@ export const NEGOTIATE_TOOL = {
     required: ["service"],
   },
   annotations: {
+    title: "Negotiate Capability Quote",
+    idempotentHint: true,
     readOnlyHint: true,
     destructiveHint: false,
     openWorldHint: false,
