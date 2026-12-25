@@ -41,6 +41,8 @@ permissions:
 
 jobs:
   check:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     name: Manifest covers every workflow
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(format('["self-hosted","Linux","ARM64","{0}"]', github.event_name == 'pull_request' && 'authichain-ci' || 'authichain-ops')) || 'ubuntu-24.04' }}
     timeout-minutes: 5

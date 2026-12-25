@@ -7,6 +7,7 @@ Exposes core agents for Mobile, GPT, and Third-party integrations.
 from fastapi import FastAPI, Header, HTTPException, Depends, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 
@@ -38,6 +39,25 @@ app.add_middleware(
     allow_methods=list(CORS_METHODS),
     allow_headers=list(CORS_HEADERS),
 )
+
+# Runtime HOLD: the current Python service has no isolated capability broker.
+# This hard-coded release gate defaults ON. Do not make it environment-, request-,
+# or API-configurable: production must deny writes before auth, parsing, or handlers.
+AGENTZ_RUNTIME_HOLD = True
+SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+@app.middleware("http")
+async def deny_mutating_http_requests(request: Request, call_next):
+    if AGENTZ_RUNTIME_HOLD and request.method.upper() not in SAFE_HTTP_METHODS:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "agentz_execution_held",
+                "detail": "Mutating API requests are disabled until owner delegation, independent revocation, and an isolated capability broker are verified.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+    return await call_next(request)
 
 # --- Dependency ---
 def get_supabase():
@@ -81,6 +101,41 @@ async def identity():
     """AgentZ's own Agent ID, DID documents and key-possession status. No secrets."""
     from agentz.core.identity import identity_status
     return identity_status()
+
+@app.post("/agentz/evidence/sign-identity-challenge", dependencies=[Depends(verify_token)], tags=["AgentZ Evidence"])
+async def sign_agentz_identity_challenge(request: Request):
+    """Protected challenge-response proof; no private key is returned."""
+    from agentz.core.mcp_receipt import sign_identity_challenge
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="INVALID_CHALLENGE") from None
+    if not isinstance(body, dict) or set(body) != {"challenge"}:
+        raise HTTPException(status_code=400, detail="INVALID_CHALLENGE")
+    challenge = body["challenge"]
+    if not isinstance(challenge, str) or not 16 <= len(challenge) <= 256 or not challenge.isascii() or any(ord(c) < 33 or ord(c) > 126 for c in challenge):
+        raise HTTPException(status_code=400, detail="INVALID_CHALLENGE")
+    try:
+        return await run_in_threadpool(sign_identity_challenge, challenge=challenge)
+    except Exception:
+        raise HTTPException(status_code=503, detail="AGENTZ_CHALLENGE_UNAVAILABLE") from None
+
+
+@app.post("/agentz/evidence/sign-mcp-receipt", dependencies=[Depends(verify_token)], tags=["AgentZ Evidence"])
+async def sign_mcp_receipt(request: Request):
+    """Execute allowlisted free MCP pricing and sign observed bytes with AgentZ's own key.
+
+    No caller-supplied evidence is accepted. This operation never mutates business data.
+    """
+    from agentz.core.mcp_receipt import execute_and_sign
+    if request.headers.get("content-length") not in (None, "0") or await request.body():
+        raise HTTPException(status_code=400, detail="REQUEST_BODY_FORBIDDEN")
+    try:
+        return await run_in_threadpool(execute_and_sign)
+    except Exception as exc:
+        # Do not expose filesystem paths, private-key material, or upstream responses.
+        raise HTTPException(status_code=503, detail="MCP_RECEIPT_UNAVAILABLE") from None
+
 
 @app.get("/scout/{city}")
 async def api_scout(city: str, token: bool = Depends(verify_token)):
@@ -458,6 +513,16 @@ app.include_router(voice_vision_router)
 # Signed, read-only paid MCP/A2A review executor (separate from reference model).
 from agentz.api.paid_review import router as paid_review_router
 app.include_router(paid_review_router)
+
+# Federation gossip. Peer endpoints authenticate by signed request and answer
+# 503 until AGENTZ_KEY_DIR + AGENTZ_FEDERATION_MEMBERS are set.
+from agentz.federation.routes import router as federation_router, status as federation_status
+app.include_router(federation_router)
+
+
+@app.get("/federation/status", dependencies=[Depends(verify_token)], tags=["Federation"])
+async def api_federation_status():
+    return federation_status()
 
 
 # --- Local AgentZ browser executor (read-only, allowlisted) ---

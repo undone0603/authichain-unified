@@ -14,6 +14,8 @@ import { tryHandleDppRoute } from "./dpp-routes";
 import { tryHandleAgentPresentation } from "./agent-present-page";
 import { tryHandleBotIdentity } from "./bot-identity-routes";
 import { tryHandleAgentDiscovery } from "./discovery-routes";
+import { tryHandleApiCatalog } from "./api-catalog-routes";
+import { toProblemResponse } from "./agent-readiness";
 import { tryHandleAgentBeacon } from "./agent-beacon-routes";
 import { tryHandleReadinessSign } from "./agentz-readiness-sign";
 import {
@@ -31,6 +33,8 @@ import { tryHandleQronRestoreRedirect } from "./qron-restore";
 import { tryHandleX402Receipt } from "./x402-receipt";
 import { tryHandleNanoPayments } from "./nano-payments";
 import { tryHandleNanoCheckoutReconciliation } from "./nano-checkout-reconciliation";
+import { pqCoSignerFor } from "./pq/pq-runtime";
+import { tryHandlePqKeys } from "./pq/pq-keys-route";
 import { handleBaseReadOnlyApi } from "./base-readonly-api";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 import { tryHandleCertificateRegistry } from "./certificate-registry";
@@ -141,6 +145,7 @@ import {
 import { isEmailOptinPath, tryHandleEmailOptin, type D1Like } from './email-optin.ts';
 import { tryHandleEstatePricing } from '../../_shared/estate-pricing.ts';
 import { tryRedirectSeoRootCanonical } from '../../_shared/seo-hub-routes.ts';
+import { tryHandleInterlude, type InterludeEnv } from "./interlude.ts";
 
 /**
  * Escapes text interpolated into the worker's HTML. The timeline data is
@@ -3287,6 +3292,10 @@ interface Env {
   IP_HASH_SALT?: string;
   /** CD-23 receipt Ed25519 private key (secret). Unset: /api/x402/receipt is 503. Never commit. */
   RECEIPT_SIGNING_KEY?: string;
+  /** EXPERIMENTAL PQ co-signature secret (src/pq/); unset = no pq_signatures. */
+  RECEIPT_PQ_SIGNING_KEY?: string;
+  RECEIPT_PQ_KEYS_URL?: string;
+  RECEIPT_PQ_ALGS?: string;
   /** CD-23 receipt kid (RFC 7638 thumbprint of the key). Zac picks it. */
   RECEIPT_SIGNING_KID?: string;
   /** CD-23 public JWKS URL that lists RECEIPT_SIGNING_KID. */
@@ -3484,6 +3493,8 @@ async function handleAuthichainCom(
       url.hostname = 'authichain.com';
       return Response.redirect(url.toString(), 301);
     }
+    const interlude = await tryHandleInterlude(request, env as unknown as InterludeEnv);
+    if (interlude) return interlude;
     const qronRestore = tryHandleQronRestoreRedirect(request);
     if (qronRestore) return qronRestore;
     const hostMicrosite = tryHandleMicrosite(request);
@@ -3741,6 +3752,10 @@ async function handleAuthichainCom(
     if (botIdentity) return botIdentity;
     // Public AI Catalog, ARD manifest, and MCP Server Card metadata.
     // Intercept before /mcp tools routing and before the APP_PREFIXES proxy.
+    // RFC 9727 api-catalog, APIs.json (apis.yml/apis.json), API Onboarding
+    // Descriptor and the RFC 9457 problem-type catalog.
+    const apiCatalog = tryHandleApiCatalog(request);
+    if (apiCatalog) return apiCatalog;
     const agentDiscovery = tryHandleAgentDiscovery(request);
     if (agentDiscovery) return agentDiscovery;
     const agentBeacon = await tryHandleAgentBeacon(request);
@@ -3770,8 +3785,13 @@ async function handleAuthichainCom(
     if (nanoReconciliation) return nanoReconciliation;
     const nanoPayments = await tryHandleNanoPayments(request, env);
     if (nanoPayments) return nanoPayments;
-    const x402Receipt = await tryHandleX402Receipt(request, env);
-    if (x402Receipt) return x402Receipt;
+    // EXPERIMENTAL PQ co-signature (src/pq/): undefined unless
+    // RECEIPT_PQ_SIGNING_KEY is bound, so the receipt is unchanged by default.
+    const x402Receipt = await tryHandleX402Receipt(request, env, {
+      pqCoSign: pqCoSignerFor(env),
+    });
+    // Non-402 JSON errors become RFC 9457 problem+json (original members kept).
+    if (x402Receipt) return toProblemResponse(x402Receipt);
     const agentStore = await tryHandleAgentStore(request, env);
     if (agentStore) return agentStore;
     const x402 = await tryHandleX402(request, env, env.VERIFY_APP);
@@ -3788,6 +3808,9 @@ async function handleAuthichainCom(
     // the 8.8 MiB edge-router versions POST cannot complete from authichain-wsl.
     const protocolJwks = tryHandleProtocolJwks(request);
     if (protocolJwks) return protocolJwks;
+    // EXPERIMENTAL: PQ public keys for receipt pq_signatures (additive).
+    const pqKeys = await tryHandlePqKeys(request, env);
+    if (pqKeys) return pqKeys;
     const publishedExample = tryHandleProtocolExample(request);
     if (publishedExample) return publishedExample;
     if (p === '/api/sales') {

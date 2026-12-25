@@ -37,8 +37,6 @@ EXPECTED_MONEY_PATHS = (
     "https://authichain.com/api/checkout/plan/strainchain_passport",
     "https://strainchain.io/pricing",
     "https://strainchain.io/onboard",
-    "https://qron.space/pricing",
-    "https://qron.space/generate",
     "https://govchain.us/onboard",
 )
 

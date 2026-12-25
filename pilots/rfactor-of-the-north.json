@@ -1,0 +1,52 @@
+{
+  "pilot_id": "rfactor-north-pilot-v1",
+  "tier": "free_family_pilot",
+  "billing": {
+    "setup_fee_usd": 0,
+    "monthly_fee_usd": 0,
+    "x402_metering": "waived"
+  },
+  "partner_brand": {
+    "legal_name": "R-Factor of the North",
+    "dba_history": ["Roofs of the North", "Thurston Contracting, LLC"],
+    "address": "315 Federal Hwy, Roscommon, MI 48653",
+    "phone": "(989) 334-1150",
+    "website": "https://www.rfactorofthenorth.com",
+    "subdomain": "rfactor.authichain.com",
+    "presentation_mode": "brand_first_understated_verification",
+    "credentials": {
+      "mi_license": "2522000078",
+      "bbb_rating": "A+",
+      "bbb_accredited_since": "2019-06-14"
+    }
+  },
+  "agentz_workflows": {
+    "quote_concierge": {
+      "enabled": true,
+      "service_areas_mi": [
+        "Roscommon",
+        "Houghton Lake",
+        "Grayling",
+        "Prudenville",
+        "St. Helen",
+        "West Branch",
+        "Cadillac"
+      ],
+      "categories": [
+        "Roofing (Shingles, Standing Seam, Pole Barn Metal, Flat)",
+        "Insulation (Blown-In Cellulose, Spray Foam)",
+        "Siding",
+        "Windows"
+      ],
+      "digest_schedule_cron": "30 8 * * 1-5",
+      "timezone": "America/Detroit"
+    },
+    "dpp_job_passport": {
+      "enabled": true,
+      "qron_sticker_export": "pdf_and_png",
+      "required_fields": ["customer_name", "property_address", "service_category", "material_or_r_value", "completion_date"],
+      "optional_media": ["cleanup_verification_photos"],
+      "auto_review_nudge_days": 3
+    }
+  }
+}

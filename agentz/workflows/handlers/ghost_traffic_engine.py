@@ -59,8 +59,6 @@ MONEY_PATHS = (
     CHECKOUT_PASSPORT_URL,
     "https://strainchain.io/pricing",
     "https://strainchain.io/onboard",
-    "https://qron.space/pricing",
-    "https://qron.space/generate",
     "https://govchain.us/onboard",
 )
 

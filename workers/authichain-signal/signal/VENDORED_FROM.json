@@ -1,0 +1,20 @@
+{
+  "repository": "undone0603/agentz-dex-terminal",
+  "branch": "feat/cdp-facilitator",
+  "commit": "1ffa93f95a8058a3e6bf84194ae6d885704a738d",
+  "version": "2.2.8",
+  "patched": [
+    "src/*.mjs: node:fs import",
+    "src/server.mjs: node:http import + HERE",
+    "src/pass-proof.mjs: keccak256",
+    "src/x402.mjs: node:crypto import"
+  ],
+  "skipped": [
+    "test/probe-heartbeat.test.mjs",
+    "test/signal-boot-listing-keep.test.mjs",
+    "test/railpin-alpha-mode.test.mjs"
+  ],
+  "copiedUnpatchedNotBundled": [
+    "src/daily-briefing.mjs"
+  ]
+}

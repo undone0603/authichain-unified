@@ -1,0 +1,50 @@
+{
+  "@context": [
+    "https://www.w3.org/2018/credentials/v1",
+    "https://ref.gs1.org/standards/epcis/epcis-context.jsonld"
+  ],
+  "type": "EPCISDocument",
+  "schemaVersion": "2.0",
+  "creationDate": "2026-12-23T00:00:00.000Z",
+  "epcisBody": {
+    "eventList": [
+      {
+        "type": "ObjectEvent",
+        "eventTime": "2026-12-23T00:00:00.000Z",
+        "eventTimeZoneOffset": "-05:00",
+        "epcList": [
+          "urn:epc:id:sgtin:0614141.107346.201"
+        ],
+        "action": "OBSERVE",
+        "bizStep": "https://ref.gs1.org/cbv/BizStep-observing",
+        "disposition": "https://ref.gs1.org/cbv/Disp-in_progress",
+        "readPoint": {
+          "id": "https://example.invalid/locations/synthetic-readpoint"
+        },
+        "bizLocation": {
+          "id": "https://example.invalid/locations/synthetic-location"
+        },
+        "ilmd": {
+          "urn:example:authichain:fixtureStatus": "SYNTHETIC_ONLY",
+          "urn:example:authichain:notice": "Fabricated EPCIS interoperability fixture; not a real product, tax stamp, shipment, or government record."
+        }
+      }
+    ]
+  },
+  "authichainEvidence": {
+    "fixtureStatus": "SYNTHETIC_ONLY_NOT_A_REAL_WORLD_EVENT",
+    "sourceAssertions": [
+      "This document was authored as synthetic test data."
+    ],
+    "independentlyVerifiedFacts": [],
+    "authorization": {
+      "externalOperatorConsent": false,
+      "productionAccessPermitted": false,
+      "paidCallsPermitted": false
+    },
+    "appraisal": {
+      "decision": "HOLD",
+      "reason": "Synthetic EPCIS data validates interoperability structure only; it does not establish a real-world event, item identity, authenticity, tax status, or chain of custody."
+    }
+  }
+}
