@@ -194,6 +194,26 @@ class AuthiChainRecordTests(unittest.TestCase):
             verify_mldsa_record(bad_until, trusted, now=NOW)["reasons"],
         )
 
+    def test_hour_24_and_out_of_range_fields_are_rejected_not_rolled_over(self):
+        for field, kwargs, reason in (
+            ("validUntil", {"valid_until": "2026-06-01T24:00:00Z"}, "validUntil_malformed"),
+            ("validFrom", {"valid_from": "2026-01-01T23:60:00Z"}, "validFrom_malformed"),
+            ("created", {"created": "2026-01-01T00:00:00+24:00"}, "proof_created_malformed"),
+        ):
+            with self.subTest(field=field):
+                record, trusted = self._signed_record("ML-DSA-44", **kwargs)
+                result = verify_mldsa_record(record, trusted, now=NOW)
+                self.assertEqual(result["verdict"], "invalid")
+                self.assertIn(reason, result["reasons"])
+
+    def test_utc_conversion_overflow_is_an_invalid_verdict_not_an_exception(self):
+        record, trusted = self._signed_record(
+            "ML-DSA-44", valid_until="9999-12-31T23:59:59-23:59"
+        )
+        result = verify_mldsa_record(record, trusted, now=NOW)
+        self.assertEqual(result["verdict"], "invalid")
+        self.assertIn("validUntil_malformed", result["reasons"])
+
     def test_validity_window_end_is_inclusive(self):
         at_end, trusted = self._signed_record(
             "ML-DSA-44",

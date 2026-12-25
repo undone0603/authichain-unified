@@ -97,8 +97,11 @@ def verify_ml_dsa_signature(
         ) from exc
 
 
+# RFC 3339 ranges are enforced here, before datetime normalization: hours
+# 00-23 (no hour 24 rollover), minutes/seconds 00-59, offsets up to 23:59.
 _RFC3339_INSTANT_RE = re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$"
+    r"^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?"
+    r"(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$"
 )
 
 
@@ -109,9 +112,11 @@ def _parse_instant(value: Any) -> Optional[datetime]:
     candidate = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
         parsed = datetime.fromisoformat(candidate)
-    except ValueError:
+        # An offset can push the UTC instant past datetime's year range
+        # (e.g. 9999-12-31T23:59:59-23:59): reject, never raise.
+        return parsed.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    return parsed.astimezone(timezone.utc)
 
 
 def _current_instant(value: Optional[Union[str, datetime]]) -> datetime:
