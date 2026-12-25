@@ -1,0 +1,12 @@
+name = "authichain-appveyor-mcp-bridge"
+main = "src/index.js"
+compatibility_date = "2026-12-25"
+workers_dev = true
+
+# Configure with Wrangler secrets; never put secret values in this file:
+# wrangler secret put MCP_BEARER_TOKEN
+# wrangler secret put APPVEYOR_API_TOKEN
+
+[observability]
+enabled = true
+head_sampling_rate = 0
