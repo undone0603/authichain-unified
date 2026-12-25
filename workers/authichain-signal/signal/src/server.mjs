@@ -2250,8 +2250,106 @@ async function handlePaid(req, res, url, kind, extra = {}) {
   }
 }
 
-const server = http.createServer((req, res) => {
+// Free ?dry_run=true on every paid route (buyer agents and routers rehearse
+// before paying). The request runs through the normal handler with every
+// payment input stripped (PAYMENT-SIGNATURE, X-PAYMENT, X-Payment-Tx,
+// PAYMENT-PASS-PROOF, ?tx, ?preview), so it can only ever reach the unpaid
+// branch: no settle, no booking, no pass. The captured answer (normally the
+// 402 quote) is returned as HTTP 200 with charged:false. Prices unchanged.
+const DRY_RUN_PAID_PATHS = new Set(['/api/x402/signal', '/api/x402/discovery', '/api/x402/pass', TOKEN_VERDICT_PATH]);
+const DRY_RUN_STRIPPED_HEADERS = ['payment-signature', 'x-payment', 'x-payment-tx', PASS_PROOF_HEADER.toLowerCase()];
+
+export function isSignalDryRun(url) {
+  const v = url.searchParams.get('dry_run');
+  return (v === 'true' || v === '1') && DRY_RUN_PAID_PATHS.has(url.pathname);
+}
+
+export function dryRunRequest(req, url) {
+  const clean = new URL(url.toString());
+  for (const k of ['dry_run', 'tx', 'preview']) clean.searchParams.delete(k);
+  const headers = { ...(req.headers || {}) };
+  for (const h of DRY_RUN_STRIPPED_HEADERS) delete headers[h];
+  return {
+    method: 'GET',
+    url: `${clean.pathname}${clean.search}`,
+    headers,
+    socket: req.socket,
+    connection: req.connection,
+    signalDryRun: true,
+    on() { return this; },
+    once() { return this; },
+  };
+}
+
+export function dryRunCapture(onDone) {
+  let done = false;
+  return {
+    statusCode: 200,
+    headers: {},
+    body: '',
+    headersSent: false,
+    req: { method: 'GET' },
+    writeHead(status, headers) {
+      this.statusCode = status;
+      Object.assign(this.headers, headers || {});
+      this.headersSent = true;
+      return this;
+    },
+    setHeader(k, v) { this.headers[String(k).toLowerCase()] = v; },
+    getHeader(k) { return this.headers[String(k).toLowerCase()]; },
+    write(chunk) { this.body += String(chunk ?? ''); return true; },
+    end(chunk) {
+      if (chunk) this.body += String(chunk);
+      if (done) return;
+      done = true;
+      onDone(this);
+    },
+  };
+}
+
+export function dryRunBody(path, captured) {
+  let parsed = null;
+  try { parsed = captured.body ? JSON.parse(captured.body) : null; } catch { parsed = captured.body || null; }
+  const status = captured.statusCode;
+  const location = captured.headers?.location || captured.headers?.Location || null;
+  return {
+    dryRun: true,
+    charged: false,
+    settled: false,
+    path,
+    unpaidStatus: status,
+    payable: status === 402,
+    ...(status === 402 && parsed && typeof parsed === 'object'
+      ? { x402Version: parsed.x402Version, accepts: parsed.accepts, resource: parsed.resource, extensions: parsed.extensions }
+      : { response: parsed }),
+    ...(location ? { location } : {}),
+    next: status === 402
+      ? 'Send the same GET without dry_run. Unpaid it answers HTTP 402 with this price; retry with PAYMENT-SIGNATURE (or a confirmed USDC transfer plus X-Payment-Tx).'
+      : 'The paid call would not take a payment right now; see unpaidStatus and response.',
+  };
+}
+
+function handleSignalDryRun(req, res, url) {
+  const dryReq = dryRunRequest(req, url);
+  const capture = dryRunCapture(captured => {
+    send(res, 200, dryRunBody(url.pathname, captured), { 'access-control-allow-origin': '*' });
+  });
+  try {
+    handleRequest(dryReq, capture);
+  } catch {
+    if (!res.headersSent) send(res, 500, { error: 'dry_run error', dryRun: true, charged: false });
+  }
+  setTimeout(() => {
+    if (!res.headersSent) send(res, 504, { error: 'dry_run timeout', dryRun: true, charged: false });
+  }, 10000).unref?.();
+}
+
+function handleRequest(req, res) {
   const url = new URL(req.url || '/', `http://${CONFIG.HOST}:${CONFIG.PORT}`);
+  if (!req.signalDryRun && isSignalDryRun(url)) {
+    handleSignalDryRun(req, res, url);
+    return;
+  }
   if (applyShortPathRedirect(req, res, url)) return;
   if (url.pathname === '/api/health') {
     send(res, 200, { ok: true, mode: 'paper', chainVerified: state.chainVerified, paused: state.paused, version: CONFIG.VERSION });
@@ -2790,7 +2888,9 @@ const server = http.createServer((req, res) => {
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(liveTerminalHtml(HTML, alphaShopReady(), { allTiers: ALL_TIERS, passSold: !passUnsold(state.revenue) }));
-});
+}
+
+const server = http.createServer(handleRequest);
 
 server.on('error', (error) => {
   const why = `${error.code || 'ERR'} ${error.message}`;
