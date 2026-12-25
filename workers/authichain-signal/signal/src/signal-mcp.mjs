@@ -46,7 +46,13 @@ export const SIGNAL_MCP_SERVER_JSON = Object.freeze({
           "price": "0.01 USDC (10000 atomic) per call",
           "note": "Exact amount is quoted in the live HTTP 402 response; no subscription."
         },
-        "output": "JSON paper-tape snapshot (protocol, mode, sku, txHash, amount, verifiedLedgerHead, signal with tape, rejections, LP, bytecode badge, and chainHead). Paper signal only; not financial advice; no order is placed."
+        "output": "JSON paper-tape snapshot (protocol, mode, sku, txHash, amount, verifiedLedgerHead, signal with tape, rejections, LP, bytecode badge, and chainHead). Paper signal only; not financial advice; no order is placed.",
+        "auth_method": "x402",
+        "cost_hint": "$0.01-$0.10 USDC per call on Base (live amount quoted in HTTP 402)",
+        "source_code_url": "https://github.com/undone0603/authichain-unified",
+        "tags": ["x402", "base", "launchpad", "signal", "mcp"],
+        "license": "UNLICENSED",
+        "x402_supported": true
       }
     }
   });
@@ -313,8 +319,15 @@ export async function handleSignalMcp(req, res, url, ctx, { send, readBody } = {
     const body = {
       name: SIGNAL_MCP_NAME,
       title: SIGNAL_MCP_TITLE,
+      description: SIGNAL_MCP_SERVER_JSON.description,
       version: SIGNAL_MCP_VERSION,
       transport: 'streamable-http',
+      auth_method: 'x402',
+      cost_hint: '$0.01-$0.10 USDC per call on Base (live amount quoted in HTTP 402)',
+      source_code_url: 'https://github.com/undone0603/authichain-unified',
+      tags: ['x402', 'base', 'launchpad', 'signal', 'mcp'],
+      license: 'UNLICENSED',
+      x402_supported: true,
       tools: tools.map((tool) => ({
         name: tool.name,
         description: tool.description,
@@ -323,9 +336,10 @@ export async function handleSignalMcp(req, res, url, ctx, { send, readBody } = {
         path: tool.annotations.path,
       })),
     };
-    if (typeof send === 'function') send(res, 200, body);
+    const corsHeaders = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, HEAD, OPTIONS', 'access-control-allow-headers': 'Content-Type, Accept, MCP-Protocol-Version' };
+    if (typeof send === 'function') send(res, 200, body, corsHeaders);
     else {
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(200, {...corsHeaders,  'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       res.end(JSON.stringify(body, null, 2));
     }
     return true;

@@ -576,8 +576,8 @@ test('x402 challenge is v2 and a USDC transfer is checked on the receipt', () =>
   const round = JSON.parse(Buffer.from(encodePaymentRequired(doc), 'base64').toString('utf8'));
   assert.equal(round.accepts[0].scheme, 'exact');
   assert.equal(round.till, undefined);
-  assert.equal(compactPaymentRequired(doc).extensions.bazaar.discoverable, true);
-  assert.equal(bazaarExtension({ sku: 'alpha' }).bazaar.discoverable, true);
+  assert.deepEqual(Object.keys(compactPaymentRequired(doc).extensions.bazaar).sort(), ['info', 'schema']);
+  assert.deepEqual(Object.keys(bazaarExtension({ sku: 'alpha' }).bazaar).sort(), ['info', 'schema']);
   assert.equal(bazaarExtension({ sku: 'alpha', symbol: '$SPACEX' }).bazaar.info.output.example.signal.symbol, 'EXAMPLE');
   assert.equal(bazaarExtension({ sku: 'discovery' }).bazaar.info.output.example.signal.symbol, 'EXAMPLE');
   assert.equal(checkoutNextAction({ hasSetup: true }), 'acquire independent $0.05 WATCH buyers; hold surplus');

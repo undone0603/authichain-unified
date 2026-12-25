@@ -146,7 +146,7 @@ test('CD-22: the 402 quotes 50000 on Base USDC to the same payTo, with input and
   assert.ok(doc.resource.description.length <= 500, 'CDP rejects descriptions over 500 chars');
   assert.match(doc.resource.description, /Paper signal, not financial advice; no order is placed/);
   const bazaar = doc.extensions.bazaar;
-  assert.equal(bazaar.discoverable, true);
+  assert.deepEqual(Object.keys(bazaar).sort(), ['info', 'schema']);
   assert.deepEqual(bazaar.info.input, { type: 'http', method: 'GET', queryParams: { token: USDC } });
   assert.deepEqual(bazaar.schema.properties.input.properties.queryParams, TOKEN_VERDICT_QUERY_SCHEMA);
   assert.deepEqual(bazaar.schema.properties.input.required, ['type', 'method', 'queryParams']);
