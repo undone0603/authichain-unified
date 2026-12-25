@@ -145,6 +145,16 @@ export function signalAgentCard({
     });
   }
   return {
+    protocolVersion: '1.0',
+    authorization: 'authorized',
+    securitySchemes: {
+      x402: {
+        type: 'http',
+        scheme: 'bearer',
+        description: 'x402 payment authorization; the live HTTP 402 challenge is authoritative.',
+      },
+    },
+    securityRequirements: [{ x402: [] }],
     name: SIGNAL_AGENT_NAME,
     description: `Paid Base launchpad tape and optional 60-minute pass at ${base}. Amounts are taken from the live x402 quote on each skill URL. ${SIGNAL_DISCLAIMER}`,
     version: String(version),
