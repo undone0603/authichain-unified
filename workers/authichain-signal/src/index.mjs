@@ -103,8 +103,28 @@ export class SignalShop extends DurableObject {
   }
 }
 
+// 402 Index domain-ownership file. The PC read its hash from a local claim
+// file that was never imported into the object's store, so the hash is
+// carried as the INDEX402_VERIFICATION_HASH var (the SHA-256 of the claim
+// token, never the token) and answered here, byte-for-byte as the PC did.
+// Unset or malformed var = fall through to the server (its own claim file).
+export const INDEX402_VERIFY_PATH = '/.well-known/402index-verify.txt';
+
+export function index402Verify(request, env) {
+  if (new URL(request.url).pathname !== INDEX402_VERIFY_PATH) return null;
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
+  const hash = String(env?.INDEX402_VERIFICATION_HASH || '').trim();
+  if (!/^[0-9a-f]{64}$/i.test(hash)) return null;
+  return new Response(request.method === 'HEAD' ? null : hash + '\n', {
+    status: 200,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
 export default {
   async fetch(request, env) {
+    const verify = index402Verify(request, env);
+    if (verify) return verify;
     const stub = env.SIGNAL_SHOP.get(env.SIGNAL_SHOP.idFromName(OBJECT_NAME));
     return stub.fetch(request);
   },

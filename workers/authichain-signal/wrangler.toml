@@ -51,6 +51,10 @@ HOST = "127.0.0.1"
 # cadence (the PC ran the scanner every 9 s). 60 s keeps the free-plan
 # request, duration and row-write budgets with a wide margin.
 SIGNAL_TICK_SECONDS = "60"
+# 402 Index ownership hash for signal.authichain.com, as the PC served it at
+# /.well-known/402index-verify.txt (read back 2026-12-25). Public by design:
+# it is the SHA-256 of the claim token, not the token.
+INDEX402_VERIFICATION_HASH = "67858825de60aaacbf5ff52f587ea9ca0d7358a32ca7a8cbfa8d4b250a93f468"
 
 # Secrets (never committed). Set once with `npx wrangler secret put <NAME>`:
 #   SIGNAL_ADMIN_TOKEN    32+ random chars; gates /__signal-admin/* (state import/export).
