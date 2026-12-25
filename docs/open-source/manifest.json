@@ -1,0 +1,93 @@
+{
+  "schemaVersion": "1.0.0",
+  "repository": {
+    "name": "undone0603/authichain-unified",
+    "visibility": "public",
+    "license": "UNLICENSED",
+    "licenseFile": "docs/project/LICENSE.md",
+    "licenseSummary": "The platform is proprietary; protocol/ is separately licensed under Apache-2.0."
+  },
+  "openSourceComponents": [
+    {
+      "id": "authichain-verify-npm",
+      "directory": "protocol",
+      "packageName": "authichain-verify",
+      "version": "0.1.1",
+      "ecosystem": "npm",
+      "license": "Apache-2.0",
+      "licenseFile": "protocol/LICENSE",
+      "homepage": "https://www.npmjs.com/package/authichain-verify",
+      "repository": "https://github.com/undone0603/authichain-unified/tree/main/protocol",
+      "runtime": {
+        "node": ">=18",
+        "module": "ESM"
+      },
+      "install": {
+        "npm": "npm install authichain-verify",
+        "cli": "npx authichain-verify node_modules/authichain-verify/examples/record.json"
+      },
+      "consumerRepositories": [],
+      "consumerRepositoryStatus": "No verified downstream runtime dependency found. API/MCP clients and related source repositories are listed separately; documentation install examples alone are not proof of package use."
+    },
+    {
+      "id": "authichain-verify-python",
+      "directory": "protocol/python",
+      "packageName": "authichain-verify",
+      "version": "0.1.0",
+      "ecosystem": "Python source distribution",
+      "published": false,
+      "license": "Apache-2.0",
+      "licenseFile": "protocol/LICENSE",
+      "runtime": {
+        "python": ">=3.9"
+      },
+      "dependencies": ["cryptography>=3.4"],
+      "install": {
+        "source": "pip install ./protocol/python",
+        "cli": "authichain-verify protocol/examples/record.json"
+      },
+      "consumerRepositories": [],
+      "consumerRepositoryStatus": "No external Python consumer or PyPI publication verified; this port remains source-only."
+    }
+  ],
+  "sourceOnlyComponents": [
+    {
+      "id": "authichain-mcp-server",
+      "directory": "mcp",
+      "packageName": "authichain-mcp-server",
+      "version": "1.0.0",
+      "license": "UNLICENSED",
+      "install": {
+        "workspace": "pnpm install",
+        "development": "pnpm --dir mcp dev"
+      },
+      "note": "Source-only proprietary platform component; no public package install is advertised."
+    }
+  ],
+  "apiConsumerIntegrations": [
+    {
+      "repository": "undone0603/authichain-grok-plugin",
+      "url": "https://github.com/undone0603/authichain-grok-plugin",
+      "type": "remote_mcp_http",
+      "endpoint": "https://authichain.com/mcp/free",
+      "evidence": ["README.md", ".mcp.json", ".grok-plugin/plugin.json"],
+      "consumesNpmPackage": false,
+      "status": "declared_integration",
+      "usageVerified": false
+    }
+  ],
+  "relatedSourceRepositories": [
+    {
+      "repository": "undone0603/authichain-verify",
+      "url": "https://github.com/undone0603/authichain-verify",
+      "relationship": "standalone verifier source and npm package repository",
+      "classification": "related_source_not_consumer"
+    },
+    {
+      "repository": "undone0603/authichain-spec",
+      "url": "https://github.com/undone0603/authichain-spec",
+      "relationship": "related protocol/spec source with its own package manifest and install docs",
+      "classification": "related_source_not_verified_consumer"
+    }
+  ]
+}
