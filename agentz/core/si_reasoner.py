@@ -330,6 +330,7 @@ class SIExecutionAdapter:
         appraisal_evidence: list[dict[str, Any]] | None = None,
         owner_envelope_jws: str | None = None,
         agent_attestation_jws: str | None = None,
+        delegation_jws: str | None = None,
         approval_jws: str | None = None,
         appraisal_jws: str | None = None,
     ):
@@ -444,6 +445,8 @@ class SIExecutionAdapter:
                 envelope,
                 owner_envelope_jws=owner_envelope_jws,
                 agent_attestation_jws=agent_attestation_jws,
+                # Forwarded unchanged; the remote broker fails closed without it.
+                delegation_jws=delegation_jws,
                 operation=step["operation"],
                 target=step["target"],
                 mode=step["mode"],
