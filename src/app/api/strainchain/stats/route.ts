@@ -33,13 +33,14 @@ export async function GET() {
 
     const [labTested, cultivated, harvested, packaged, dispensaryReceived, registered] = await Promise.all(
       ['lab_tested', 'cultivated', 'harvested', 'packaged', 'dispensary_received', 'registered'].map(evType =>
-        admin.from('product_events').select('*', { count: 'exact', head: true }).eq('event_type', evType),
+        admin.from('product_events').select('*', { count: 'exact', head: true }).eq('event_type', evType).eq('publication_status', 'published').eq('verified', true),
       ),
     );
 
     const totalChainEvents = await Promise.all(
       CHAIN_EVENTS.map(evType =>
-        admin.from('product_events').select('*', { count: 'exact', head: true }).eq('event_type', evType),
+        admin.from('product_events').select('*', { count: 'exact', head: true })
+          .eq('event_type', evType).eq('publication_status', 'published').eq('verified', true),
       ),
     ).then(results => results.reduce((sum, r) => sum + (r.count ?? 0), 0));
 
@@ -47,6 +48,8 @@ export async function GET() {
       .from('product_events')
       .select('occurred_at')
       .in('event_type', CHAIN_EVENTS)
+      .eq('publication_status', 'published')
+      .eq('verified', true)
       .order('occurred_at', { ascending: false })
       .limit(1)
       .maybeSingle();

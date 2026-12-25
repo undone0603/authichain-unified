@@ -8,11 +8,10 @@
  *      health body here made GET-first crawlers treat the paywall as free.
  * HEAD /api/x402 + /api/v1/agent-verify → 402 with PAYMENT-REQUIRED and an
  *      empty body. Other x402 paths keep their GET handlers.
- * GET  /api/x402/catalog + /.well-known/x402.json → machine catalog
+ * GET  /api/x402/catalog + /.well-known/x402 + /.well-known/x402.json → machine catalog
  * GET  /api/x402/listing + /api/x402/growth → PayAPI pack and directory list.
  *      authichain.com/api/x402* lands on this worker, so a missing route here
  *      is a public 404 even when the apex worker implements the same path.
- * GET  /.well-known/x402 → x402scan fan-out (version + resources)
  * GET  /openapi.json → OpenAPI 3.1 with x-payment-info
  * POST /api/x402 + /api/v1/agent-verify → 402 advertisement when unpaid and
  *      the body is empty. A body that names a non-UUID seal, or uses
@@ -40,7 +39,6 @@ import {
   x402HealthReport,
   x402OpenApiDocument,
   x402PriceUsd,
-  x402ScanFanout,
   type X402HealthEnv,
   type X402VerifyBinding,
 } from "../src/lib/x402";
@@ -322,16 +320,6 @@ async function catalog(c: {
   return c.json(await x402Catalog(healthEnv(c.env)), 200, NO_STORE);
 }
 
-async function fanout(c: {
-  json: (
-    body: unknown,
-    status?: number,
-    headers?: Record<string, string>
-  ) => Response;
-}) {
-  return c.json(x402ScanFanout(), 200, NO_STORE);
-}
-
 async function openapi(c: {
   env?: X402Bindings;
   json: (
@@ -479,7 +467,7 @@ export function registerX402Routes<
   app.get("/api/x402/catalog", c => catalog(c));
   app.get("/api/x402/listing", c => listing(c));
   app.get("/api/x402/growth", c => growth(c));
-  app.get("/.well-known/x402", c => fanout(c));
+  app.get("/.well-known/x402", c => catalog(c));
   app.get("/.well-known/x402.json", c => catalog(c));
   app.get("/openapi.json", c => openapi(c));
   app.get("/api/v1/agent-verify", c => unpaidOrPaidGet(c));

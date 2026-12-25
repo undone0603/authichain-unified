@@ -4,7 +4,7 @@
  * with expanded line_items from Stripe before granting.
  */
 import { DPP_PRICE_ID, isDppDemoSession, isDppOffer } from "./dpp-loop";
-import { PLANS } from "./plans";
+import { DPP_INTRO_PRICE_ID, PLANS } from "./plans";
 
 export const DPP_PAYMENT_LINK_ID = "plink_1UNd1FGqTruSqV8TWahMUQ3l";
 const DPP_PLAN = PLANS.find(plan => plan.id === "dpp_readiness");
@@ -74,7 +74,7 @@ export function dppLineProof(session: DppProofSession): DppLineProof {
     return "incomplete";
   }
   if (
-    line.price.id !== DPP_PRICE_ID ||
+    (line.price.id !== DPP_PRICE_ID && line.price.id !== DPP_INTRO_PRICE_ID) ||
     line.quantity !== 1 ||
     (md.plan && md.plan !== "dpp_readiness")
   ) {
@@ -93,7 +93,8 @@ export function dppListPriceSettlement(
   session: DppProofSession
 ): "paid" | "permanent" | "incomplete" {
   if (!DPP_PLAN) return "incomplete";
-  const list = Math.round(DPP_PLAN.price * 100);
+  const priceId = session.line_items?.data?.[0]?.price?.id ?? null;
+  const list = priceId === DPP_INTRO_PRICE_ID ? 299 : Math.round(DPP_PLAN.price * 100);
   if (!Number.isInteger(list)) return "incomplete";
   if (session.currency?.toLowerCase() !== "usd") return "permanent";
   if (!integerMoney(session.amount_total)) return "incomplete";

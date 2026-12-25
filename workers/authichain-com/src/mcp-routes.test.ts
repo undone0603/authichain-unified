@@ -92,6 +92,9 @@ describe("mcp discovery", () => {
     const tools = new Map(data.result.tools.map(tool => [tool.name, tool]));
     for (const name of [
       "get_pricing",
+      "get_dpp_workspace_checkout",
+      "discover_services",
+      "quote_service",
       "query_provenance",
       "verify_attestation",
       "verify_record",
@@ -112,22 +115,36 @@ describe("mcp discovery", () => {
     );
   });
 
-  it("GET discovery and initialize distinguish seven free tools from paid x402 verification", async () => {
+  it("GET discovery and initialize distinguish ten free tools from paid x402 verification", async () => {
     const response = await tryHandleMcp(req("/mcp"));
     expect(response?.status).toBe(200);
     const discovery = (await response!.json()) as {
-      pricing: { freeTools: string[] };
+      pricing: {
+        freeTools: string[];
+        humanCheckout: { first_engagement_dpp: Record<string, any> };
+      };
     };
     expect(discovery.pricing.freeTools).toEqual([
       "get_pricing",
+      "get_dpp_workspace_checkout",
       "query_provenance",
       "verify_attestation",
       "verify_record",
       "dpp_readiness_check",
       "scan_living_qr",
+      "discover_services",
+      "quote_service",
       "negotiate",
     ]);
     expect(discovery.pricing.freeTools).not.toContain("verify");
+    expect(discovery.pricing.humanCheckout.first_engagement_dpp).toMatchObject({
+      service_id: "dpp.workspace.first_engagement",
+      price_usd: 2.99,
+      checkout_url: "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l",
+      restriction: { type: "completed_sessions", maximum: 1 },
+      payment_authorized: false,
+      settled: false,
+    });
 
     const initResponse = await tryHandleMcp(
       req("/mcp", {
@@ -265,6 +282,7 @@ describe("mcp discovery", () => {
     expect(listed.result.tools.map(t => t.name)).toEqual(
       expect.arrayContaining([
         "get_pricing",
+        "get_dpp_workspace_checkout",
         "verify",
         "query_provenance",
         "verify_attestation",
@@ -306,6 +324,10 @@ describe("mcp discovery", () => {
     expect(priced.result.content[0].text).toContain(
       "https://authichain.com/checkout/dpp_readiness"
     );
+    expect(priced.result.content[0].text).toContain(
+      "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l"
+    );
+    expect(priced.result.content[0].text).toContain('"price_usd": 2.99');
     for (const plan of ["strainchain_passport", "strainchain_farm"] as const) {
       const link = planPaymentLink(plan);
       if (link) expect(priced.result.content[0].text).not.toContain(link);
@@ -459,6 +481,10 @@ describe("mcp discovery", () => {
     expect(priced.result.content[0].text).toContain(
       "https://authichain.com/checkout/dpp_readiness"
     );
+    expect(priced.result.content[0].text).toContain(
+      "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l"
+    );
+    expect(priced.result.content[0].text).toContain('"price_usd": 2.99');
     expect(priced.result.content[0].text).not.toContain("QRON");
     expect(priced.result.content[0].text).not.toContain("/api/checkout");
     expect(priced.result.content[0].text).not.toContain("on_hold");
@@ -467,6 +493,35 @@ describe("mcp discovery", () => {
       "Starter and Creator include one-time pack credits."
     );
     expect(priced.result.content[0].text).not.toContain("never expire");
+  });
+
+  it("tools/call get_dpp_workspace_checkout returns the one-time $2.99 URL without creating a session", async () => {
+    const res = await tryHandleMcp(
+      req("/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 9,
+          method: "tools/call",
+          params: { name: "get_dpp_workspace_checkout", arguments: {} },
+        }),
+      })
+    );
+    expect(res?.status).toBe(200);
+    const body = (await res!.json()) as {
+      result: { structuredContent: Record<string, any> };
+    };
+    expect(body.result.structuredContent).toMatchObject({
+      service_id: "dpp.workspace.first_engagement",
+      price_usd: 2.99,
+      checkout_url: "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l",
+      restriction: { type: "completed_sessions", maximum: 1 },
+      human_action_required: true,
+      payment_authorized: false,
+      settled: false,
+      side_effects: false,
+    });
   });
 
   it("tools/call dpp_readiness_check is free and scores the answers", async () => {
@@ -2089,6 +2144,7 @@ describe("MCP 2026-07-28 stateless requests (#2276)", () => {
     const names = (result.tools as Array<{ name: string }>).map(t => t.name);
     expect(names).toContain("verify_record");
     expect(names).toContain("get_pricing");
+    expect(names).toContain("get_dpp_workspace_checkout");
   });
 
   it("tools/call runs the same tool and adds resultType", async () => {
@@ -2107,6 +2163,9 @@ describe("MCP 2026-07-28 stateless requests (#2276)", () => {
     expect(body.result.content[0].type).toBe("text");
     expect(JSON.parse(body.result.content[0].text).freeTools).toContain(
       "verify_record"
+    );
+    expect(JSON.parse(body.result.content[0].text).freeTools).toContain(
+      "get_dpp_workspace_checkout"
     );
   });
 
@@ -2387,5 +2446,11 @@ describe("dppPaidOption", () => {
       checkout: planPaymentLink("dpp_readiness"),
     });
     expect(typeof o.usd).toBe("number");
+    expect(dppPaidOption(true).firstEngagementOption).toMatchObject({
+      service_id: "dpp.workspace.first_engagement",
+      price_usd: 2.99,
+      checkout_url: "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l",
+      payment_authorized: false,
+    });
   });
 });

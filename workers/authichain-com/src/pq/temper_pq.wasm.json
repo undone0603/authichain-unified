@@ -1,0 +1,11 @@
+{
+  "file": "temper_pq.wasm",
+  "sha256": "6c29c9a2b911eb5123b2378d101f74daf8c27a3c433519252ffd1772d6c73176",
+  "bytes": 144108,
+  "crate": "workers/authichain-com/pq-temper (authichain-pq-temper 0.1.0)",
+  "temper": "temper-rs =0.7.0 (Apache-2.0, Sing-Security), features alloc+signatures",
+  "target": "wasm32-unknown-unknown",
+  "profile": "release (opt-level z, lto, panic=abort, strip)",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "status": "experimental"
+}

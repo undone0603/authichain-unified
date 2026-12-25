@@ -9,6 +9,13 @@ executors:
     resource_class: large
     working_directory: ~/project
 
+  # Smaller executor for the GitHub Actions parity checks.
+  node-medium:
+    docker:
+      - image: cimg/node:22.23.3
+    resource_class: medium
+    working_directory: ~/project
+
   # Synthetic, disposable database visible only to the test-other container.
   # Never attach a production context, external volume or service credential.
   node-postgres:
@@ -27,7 +34,7 @@ commands:
     parameters:
       task:
         type: enum
-        enum: [quality, typecheck-ratchet, test-workers, test-other, build, extras, agentz]
+        enum: [quality, typecheck-ratchet, test-workers, test-other, build, extras, agentz, gha-parity, contracts]
       seconds:
         type: integer
     steps:
@@ -98,6 +105,24 @@ jobs:
           task: extras
           seconds: 900
 
+  # Checks that previously ran only on GitHub Actions (lint.yml test job,
+  # honest-launch-gate, trust-lab, conformance suites, worker dry-run builds).
+  # GitHub-hosted runners are billing-locked and the self-hosted runners are
+  # offline, so CircleCI is the only gate that can complete for them.
+  gha-parity:
+    executor: node-medium
+    steps:
+      - bounded-check:
+          task: gha-parity
+          seconds: 1500
+
+  contracts:
+    executor: node-medium
+    steps:
+      - bounded-check:
+          task: contracts
+          seconds: 900
+
   # AgentZ: Python suite, wheel packaging smoke, and edge/scheduler node tests.
   # Skipped (and reported green) when the diff only touches AuthiChain app roots.
   agentz:
@@ -108,6 +133,34 @@ jobs:
           seconds: 1500
       - store_test_results:
           path: /tmp/pytest-results
+
+  # Fast, dependency-light feedback for AgentZ buyer-response changes.
+  # Runs beside the complete AgentZ suite; it does not replace the full gate.
+  agentz-buyer-response:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: small
+    working_directory: ~/project
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - agentz-pytest-v1-py312
+      - run:
+          name: Fast AgentZ buyer response regression suite
+          command: |
+            set -euo pipefail
+            test "$(git rev-parse HEAD)" = "${CIRCLE_SHA1:?missing exact SHA}"
+            timeout --signal=TERM --kill-after=5s 180s /bin/bash -eu -o pipefail -c '
+              python -m venv /tmp/agentz-fast-venv
+              /tmp/agentz-fast-venv/bin/python -m pip install --disable-pip-version-check --cache-dir ~/.cache/pip pytest==9.0.3
+              PYTHONPATH="$PWD" /tmp/agentz-fast-venv/bin/python -m pytest -q agentz/tests/test_buyer_response.py
+            '
+          no_output_timeout: 5m
+      - save_cache:
+          key: agentz-pytest-v1-py312
+          paths:
+            - ~/.cache/pip
 
   runtime-db-attestation-postgres:
     docker:
@@ -187,8 +240,8 @@ workflows:
       - test-workers:
           filters: &quality-branches
             branches:
-              ignore:
-                - /dependabot\/.*/
+              # Include dependabot/* branches so they can satisfy required main-quality-gate.
+              ignore: []
       - quality:
           requires: [test-workers]
           filters: *quality-branches
@@ -207,8 +260,17 @@ workflows:
       - runtime-db-attestation-postgres:
           requires: [test-workers]
           filters: *quality-branches
+      - gha-parity:
+          requires: [test-workers]
+          filters: *quality-branches
+      - contracts:
+          requires: [test-workers]
+          filters: *quality-branches
       # AgentZ does not wait on AuthiChain's test-workers.
       - agentz:
+          filters: *quality-branches
+      # Fast focused feedback runs concurrently with the comprehensive AgentZ suite.
+      - agentz-buyer-response:
           filters: *quality-branches
       - authichain-quality-gate:
           requires:
@@ -219,11 +281,15 @@ workflows:
             - build
             - extras
             - runtime-db-attestation-postgres
+            - gha-parity
+            - contracts
           filters: *quality-branches
       - agentz-quality-gate:
+          # AgentZ has its own fast and comprehensive checks. The final
+          # main-quality-gate still waits for authichain-quality-gate too.
           requires:
-            - quality
             - agentz
+            - agentz-buyer-response
           filters: *quality-branches
       - main-quality-gate:
           requires:

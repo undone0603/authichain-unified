@@ -19,6 +19,7 @@ import { registerIssuerRoutes } from "./issuer";
 import { registerAttestationApi } from "./attestation-api";
 import { registerComplianceEvaluate } from "./compliance-evaluate";
 import { registerX402Routes } from "./x402-routes";
+import { registerNotaryRoutes } from "./notary-routes";
 import { registerUnsubscribeRoutes } from "./unsubscribe-routes";
 import { registerInboundRoutes } from "./inbound-routes";
 import { registerGuardrailApi } from "./guardrail-api";
@@ -68,6 +69,8 @@ type Env = {
   /** Key of the Resend account that owns the receiving domain; falls back to RESEND_API_KEY. */
   RESEND_INBOUND_API_KEY?: string;
   RESEND_API_KEY?: string;
+  /** Optional send-only key for DPP activation mail (src/lib/email.ts onlyProvider=resend). */
+  RESEND_ACTIVATION_API_KEY?: string;
   /** Header x-dpp-smoke-secret. Unset or shorter than 16 fails closed. */
   DPP_SMOKE_SECRET?: string;
   X402_PAY_TO?: string;
@@ -101,12 +104,12 @@ export function hydrateProcessEnv(env?: Env) {
     // The canonical DPP webhook sends its activation mail through src/lib/email.ts.
     // That module reads process.env; a bound-but-unhydrated key silently fails.
     ["RESEND_API_KEY", env.RESEND_API_KEY],
+    ["RESEND_ACTIVATION_API_KEY", env.RESEND_ACTIVATION_API_KEY],
     [
       "NEXT_PUBLIC_SUPABASE_URL",
       env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL,
     ],
     ["SUPABASE_URL", env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL],
-    ["SUPABASE_SERVICE_ROLE_KEY", env.SUPABASE_SERVICE_ROLE_KEY],
     ["DPP_SMOKE_SECRET", env.DPP_SMOKE_SECRET],
     ["CRON_SECRET", env.CRON_SECRET],
     ["INTERNAL_API_SECRET", env.INTERNAL_API_SECRET],
@@ -133,6 +136,9 @@ export function hydrateProcessEnv(env?: Env) {
       env.SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     ],
   ];
+  // Keep the privileged server credential hydration independent from the anon
+  // key aliases above; neither credential is a fallback for the other.
+  copy.push(["SUPABASE_SERVICE_ROLE_KEY", env.SUPABASE_SERVICE_ROLE_KEY]);
   for (const [name, value] of copy) {
     // Worker bindings win over any leftover process.env (nodejs_compat
     // snapshot, prior isolate hydration, or a test placeholder). Skip
@@ -236,6 +242,12 @@ app.use(
 app.use(
   "/api/leads/capture",
   rateLimitMiddleware("lead-capture", 10, 60 * 60_000)
+);
+// Unsubscribe-link mint (internal-secret gated): 10 per minute per IP, which
+// also bounds guessing of the bearer. Each call is capped at 50 addresses.
+app.use(
+  "/api/outreach/unsubscribe/mint",
+  rateLimitMiddleware("unsub-mint", 10, 60_000)
 );
 // Catch-all API guard: 300 requests per minute per IP (also covers
 // /api/trpc/* — see tRPC note above)
@@ -475,9 +487,7 @@ app.post("/api/generate", async c => {
       c.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
       c.env?.SUPABASE_ANON_KEY ||
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      process.env.SUPABASE_ANON_KEY ||
-      c.env?.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.SUPABASE_SERVICE_ROLE_KEY;
+      process.env.SUPABASE_ANON_KEY;
     const userId = await resolveGenerateUserId({
       request: c.req.raw,
       supabaseUrl,
@@ -1988,6 +1998,7 @@ registerIssuerRoutes(app);
 registerAttestationApi(app);
 registerComplianceEvaluate(app);
 registerX402Routes(app);
+registerNotaryRoutes(app);
 registerUnsubscribeRoutes(app);
 registerInboundRoutes(app);
 registerGuardrailApi(app);

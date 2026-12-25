@@ -50,9 +50,12 @@ const hydrateProcessEnv = indexModule.hydrateProcessEnv;
 
 describe("Cloudflare Resend outbound secret hydration", () => {
   const priorResendKey = process.env.RESEND_API_KEY;
+  const priorActivationKey = process.env.RESEND_ACTIVATION_API_KEY;
   afterEach(() => {
     if (priorResendKey === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = priorResendKey;
+    if (priorActivationKey === undefined) delete process.env.RESEND_ACTIVATION_API_KEY;
+    else process.env.RESEND_ACTIVATION_API_KEY = priorActivationKey;
   });
 
   it("prefers the bound outbound credential over a stale process.env snapshot", () => {
@@ -65,6 +68,44 @@ describe("Cloudflare Resend outbound secret hydration", () => {
     delete process.env.RESEND_API_KEY;
     hydrateProcessEnv({} as Parameters<typeof hydrateProcessEnv>[0]);
     expect(process.env.RESEND_API_KEY).toBeUndefined();
+  });
+  it("hydrates service-role and anon Supabase bindings as separate values", () => {
+    const keys = [
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_ANON_KEY",
+    ] as const;
+    const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+    try {
+      hydrateProcessEnv({
+        SUPABASE_SERVICE_ROLE_KEY: "service-role-fixture",
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-fixture",
+      } as Parameters<typeof hydrateProcessEnv>[0]);
+      expect(process.env.SUPABASE_SERVICE_ROLE_KEY).toBe("service-role-fixture");
+      expect(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY).toBe("anon-fixture");
+      expect(process.env.SUPABASE_ANON_KEY).toBe("anon-fixture");
+    } finally {
+      for (const key of keys) {
+        const value = saved[key];
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+
+  it("hydrates the optional DPP activation key when it is bound", () => {
+    delete process.env.RESEND_ACTIVATION_API_KEY;
+    hydrateProcessEnv({
+      RESEND_ACTIVATION_API_KEY: "test-activation-key",
+    } as Parameters<typeof hydrateProcessEnv>[0]);
+    expect(process.env.RESEND_ACTIVATION_API_KEY).toBe("test-activation-key");
+  });
+
+  it("does not create an activation credential when the Worker binding is missing", () => {
+    delete process.env.RESEND_ACTIVATION_API_KEY;
+    hydrateProcessEnv({} as Parameters<typeof hydrateProcessEnv>[0]);
+    expect(process.env.RESEND_ACTIVATION_API_KEY).toBeUndefined();
   });
 });
 
@@ -1107,6 +1148,7 @@ describe("GET /api/generate requires the service role", () => {
   const keys = [
     "SUPABASE_URL",
     "SUPABASE_ANON_KEY",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
     "NEXT_PUBLIC_SUPABASE_URL",
     "SUPABASE_SERVICE_ROLE_KEY",
   ] as const;
@@ -1115,6 +1157,7 @@ describe("GET /api/generate requires the service role", () => {
     for (const key of keys) saved[key] = process.env[key];
     process.env.SUPABASE_URL = "https://example.supabase.co";
     process.env.SUPABASE_ANON_KEY = "anon-test";
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   });
@@ -1153,6 +1196,29 @@ describe("GET /api/generate requires the service role", () => {
     expect(String(authFetch.mock.calls[0]?.[0])).toContain(
       "example.supabase.co/auth/"
     );
+  });
+  it("never uses the service-role secret to validate a user access token", async () => {
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-only-test";
+    const authFetch = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    vi.stubGlobal("fetch", authFetch);
+    onTestFinished(() => vi.unstubAllGlobals());
+    const res = await app.request("/api/generate", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer eyJhbGciOiJub3Q",
+      },
+      body: JSON.stringify({
+        targetUrl: "https://example.com",
+        prompt: "neon",
+      }),
+    });
+    expect(res.status).toBe(401);
+    expect(authFetch).not.toHaveBeenCalled();
   });
 });
 

@@ -1,3 +1,4 @@
+import { withMcpOrigin } from "./mcp-origin";
 /**
  * Live /mcp and /api/mcp 404 today — landing 404s /mcp, APP_WORKER 404s
  * /api/mcp. Agents that probe those paths never see a pay rail.
@@ -24,13 +25,15 @@ import {
   X402_REGISTRY_NOT_BOUND,
   x402PaidVerifyPathBound,
   x402PriceUsd,
+  x402Catalog,
   x402PaidVerifyStatus,
   type X402EnvVars,
   type X402VerifyBinding,
   // Extensionless on purpose: tsconfig.workers.json counts each ".ts"
   // import as a TS5097 error. Same convention as index.ts.
 } from "../../../src/lib/x402";
-import type { X402Env } from "./x402-routes";
+import { healthEnv, type X402Env } from "./x402-routes";
+import { buildAgentStoreCatalog, quoteAgentService } from "./agent-store";
 import {
   NEGOTIATE_TOOL,
   negotiateQuote,
@@ -71,6 +74,7 @@ import {
   packUrl,
 } from "./published-packs";
 import {
+  dppFirstEngagementOffer,
   gatedCheckoutUrl,
   planById,
   planPaymentLink,
@@ -113,10 +117,10 @@ const MODERN_HEADERS = { "MCP-Protocol-Version": MODERN_PROTOCOL_VERSION };
  * mcp-routes.test.ts asserts the two match, so the next bump has to touch
  * both or CI fails.
  */
-export const SERVER_VERSION = "1.4.0";
+export const SERVER_VERSION = "1.5.0";
 
 const SERVER_INSTRUCTIONS =
-  "Free verification: verify_attestation fetches a published v0.1 JWS and checks issuer trust, signature, lifecycle and expiry; verify_record checks the separate reference protocol. Paid verification: verify is an x402 seal-registry tool requiring separately authorized payment. query_provenance is registration-only. No tool proves physical authenticity. dpp_readiness_check is informational EU Digital Product Passport readiness scoring, not legal advice.";
+  "Free verification: verify_attestation fetches a published v0.1 JWS and checks issuer trust, signature, lifecycle and expiry; verify_record checks the separate reference protocol. Agent Store: discover_services and quote_service are read-only and non-binding; a budget ceiling is not payment authorization. Paid verification: verify is an x402 seal-registry tool requiring separately authorized payment. query_provenance is registration-only. No tool proves physical authenticity. dpp_readiness_check is informational EU Digital Product Passport readiness scoring, not legal advice.";
 
 const JSON_HEADERS = {
   "Cache-Control": "private, no-store",
@@ -134,6 +138,7 @@ const JSON_HEADERS = {
  */
 export function dppPaidOption(inScope: boolean): {
   paidOption?: Record<string, unknown>;
+  firstEngagementOption?: ReturnType<typeof dppFirstEngagementOffer>;
 } {
   const plan = planById("dpp_readiness");
   const checkout = planPaymentLink("dpp_readiness");
@@ -149,6 +154,7 @@ export function dppPaidOption(inScope: boolean): {
       buyer: "human",
       note: "Optional. A person completes the Stripe checkout; no agent payment is taken here.",
     },
+    firstEngagementOption: dppFirstEngagementOffer(),
   };
 }
 
@@ -156,13 +162,28 @@ export const TOOLS = [
   {
     name: "get_pricing",
     description:
-      "Free. Read-only price discovery; never starts a checkout or authorizes payment. Lists live human Stripe checkouts ($29 Living QR Starter Pack at /checkout/starter, $299 EU DPP Readiness at /checkout/dpp_readiness) and free verification tools.",
+      "Free. Read-only price discovery; never starts a checkout or authorizes payment. Lists the $2.99 one-completion first-engagement EU DPP Workspace Stripe link, the standard $299 DPP workspace checkout, the $29 Starter pack, and free verification tools.",
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
     },
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_dpp_workspace_checkout",
+    description:
+      "Free, read-only checkout discovery for the one-completion $2.99 first-engagement EU DPP Workspace offer. Returns the hosted Stripe Payment Link and exact terms. Does not create a Checkout Session, initiate payment, authorize an agent wallet/card, or grant a workspace; a human completes Stripe Checkout and a verified Stripe webhook controls fulfillment.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {},
+    },
   },
   {
     name: "verify",
@@ -268,7 +289,7 @@ export const TOOLS = [
   {
     name: "dpp_readiness_check",
     description:
-      "Free informational EU Digital Product Passport readiness questionnaire; this cannot issue a passport or certify compliance. Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport is law from 18 Feb 2027; other categories are ESPR targets). Not legal advice.",
+      "Free informational EU Digital Product Passport readiness questionnaire; this cannot issue a passport or certify compliance. Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice.",
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -318,6 +339,53 @@ export const TOOLS = [
         },
       },
       required: ["object_id"],
+    },
+  },
+  {
+    name: "discover_services",
+    description:
+      "Free, read-only Agent Store catalog. Lists existing AuthiChain agent services, live x402 availability and terms, free tools, and human-reviewed offers. Does not create an order or authorize payment.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {},
+    },
+  },
+  {
+    name: "quote_service",
+    description:
+      "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        service_id: {
+          type: "string",
+          enum: [
+            "seal.verify",
+            "record.verify",
+            "dpp.readiness",
+            "dpp.workspace.first_engagement",
+            "qron.scan",
+            "mcp.a2a.review.250",
+            "dpp.workspace",
+            "qron.starter",
+          ],
+        },
+        tier: { type: "string", enum: ["ping", "verify", "evidence"] },
+        max_budget_usd: { type: "number", minimum: 0, maximum: 1000000 },
+      },
+      required: ["service_id"],
     },
   },
   NEGOTIATE_TOOL,
@@ -668,7 +736,7 @@ function mcpTools(env?: X402Env) {
       return {
         ...tool,
         description:
-          "Free. Quotes without charging or authorizing payment the live x402 agent rail ($0.05 USDC on Base) and live human Stripe checkouts: $29 Starter Pack (100 generations, paid once) at https://authichain.com/checkout/starter and $299 EU DPP Readiness at https://authichain.com/checkout/dpp_readiness.",
+          "Free. Quotes without charging or authorizing payment the live x402 agent rail ($0.05 USDC on Base) and human Stripe checkouts: $2.99 first-engagement DPP Workspace (one completed purchase in total) at https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l; standard $299 EU DPP Workspace at https://authichain.com/checkout/dpp_readiness; and $29 Starter Pack at https://authichain.com/checkout/starter.",
       };
     }
     if (tool.name === "verify") {
@@ -685,10 +753,11 @@ function mcpTools(env?: X402Env) {
 function humanStripeCheckout() {
   const starter = planById("starter");
   const dpp = planById("dpp_readiness");
+  const firstEngagement = dppFirstEngagementOffer();
   return {
     status: "live" as const,
     rail: "stripe",
-    note: "Starter and Creator include one-time pack credits.",
+    note: "Starter and Creator include one-time pack credits. DPP's first-engagement link is human-completed and limited to one completed checkout in total.",
     starter: {
       usd: planUsd("starter"),
       generations: starter?.generations ?? 100,
@@ -702,6 +771,7 @@ function humanStripeCheckout() {
       checkout: gatedCheckoutUrl("dpp_readiness"),
       name: dpp?.name ?? "EU DPP Workspace",
     },
+    first_engagement_dpp: firstEngagement,
   };
 }
 
@@ -725,11 +795,14 @@ export function mcpPricingDiscovery(env?: X402Env) {
     },
     freeTools: [
       "get_pricing",
+      "get_dpp_workspace_checkout",
       "query_provenance",
       "verify_attestation",
       "verify_record",
       "dpp_readiness_check",
       "scan_living_qr",
+      "discover_services",
+      "quote_service",
       "negotiate",
     ],
     humanCheckout: stripe,
@@ -1662,6 +1735,26 @@ async function handleRpc(
       arguments?: Record<string, unknown>;
     };
     const name = params.name ?? "";
+    if (name === "discover_services") {
+      const catalog = buildAgentStoreCatalog(await x402Catalog(healthEnv(env)));
+      return rpcResult(id, {
+        content: [{ type: "text", text: JSON.stringify(catalog, null, 2) }],
+        structuredContent: catalog,
+      });
+    }
+    if (name === "quote_service") {
+      const x402 = await x402Catalog(healthEnv(env));
+      const quote = quoteAgentService(
+        params.arguments ?? {},
+        buildAgentStoreCatalog(x402),
+        x402
+      );
+      return rpcResult(id, {
+        content: [{ type: "text", text: JSON.stringify(quote.body, null, 2) }],
+        structuredContent: quote.body,
+        ...(quote.isError ? { isError: true } : {}),
+      });
+    }
     if (name === "negotiate") {
       const quote = negotiateQuote(
         params.arguments ?? {},
@@ -1671,6 +1764,13 @@ async function handleRpc(
         content: [{ type: "text", text: JSON.stringify(quote.body, null, 2) }],
         structuredContent: quote.body,
         ...(quote.isError ? { isError: true } : {}),
+      });
+    }
+    if (name === "get_dpp_workspace_checkout") {
+      const offer = dppFirstEngagementOffer();
+      return rpcResult(id, {
+        content: [{ type: "text", text: JSON.stringify(offer, null, 2) }],
+        structuredContent: offer,
       });
     }
     if (name === "get_pricing" || name === "authichain_get_pricing") {
@@ -1781,7 +1881,7 @@ async function handleRpc(
       content: [
         {
           type: "text",
-          text: "Unknown tool. Use negotiate (free, non-binding quote), verify_attestation (free, published signed JWS), verify_record (free reference protocol), get_pricing (free), dpp_readiness_check (free), query_provenance (free registration lookup), or verify (legacy x402).",
+          text: "Unknown tool. Use discover_services and quote_service (free, read-only Agent Store discovery/quotes), negotiate (free, non-binding capability quote), verify_attestation, verify_record, get_pricing, dpp_readiness_check, scan_living_qr, query_provenance, or verify (legacy x402).",
         },
       ],
       isError: true,
@@ -2112,7 +2212,7 @@ export async function scanLivingQr(
   }
 }
 
-export async function tryHandleMcp(
+async function tryHandleMcpUnchecked(
   request: Request,
   env: McpEnv = {},
   verifyApp?: X402VerifyBinding
@@ -2175,4 +2275,16 @@ export async function tryHandleMcp(
   }
 
   return json(405, { error: "method not allowed" });
+}
+
+export async function tryHandleMcp(
+  request: Request,
+  env: McpEnv = {},
+  verifyApp?: X402VerifyBinding
+): Promise<Response | null> {
+  if (!isMcpPath(new URL(request.url).pathname))
+    return tryHandleMcpUnchecked(request, env, verifyApp);
+  return withMcpOrigin(request, () =>
+    tryHandleMcpUnchecked(request, env, verifyApp)
+  );
 }

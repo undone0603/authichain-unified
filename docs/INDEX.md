@@ -8,6 +8,7 @@ _Navigable map of the documentation estate. The repo is `undone0603/authichain-u
 - [CLAUDE.md](../CLAUDE.md) — AI context, essential commands, architecture summary
 - [GEMINI.md](../GEMINI.md) — AgentZ autonomous launch conventions
 - [AGENTS.md](../AGENTS.md) — Next.js agent rules
+- [ENCYCLOPEDIA.md](ENCYCLOPEDIA.md) — AuthiChain + AgentZ canonical glossary (A–Z terms, money surface, guardrails)
 - [project/START_HERE.md](project/START_HERE.md) — conversion funnel tracking quickstart
 - [project/todo.md](project/todo.md) — platform TODO / progress tracker
 - [project/SAM_PREP.md](project/SAM_PREP.md) — live SAM.gov record; contracts/SAM = ZACHARY KIETZMAN, IRS = AuthiChain, Inc.
@@ -19,6 +20,7 @@ _Navigable map of the documentation estate. The repo is `undone0603/authichain-u
 
 ## Architecture & design
 
+- [SYSTEM-MAP.md](SYSTEM-MAP.md) — canonical repo, app/AgentZ boundaries, trust/QRON, and ledger evidence
 - [NETWORK.md](NETWORK.md) — live deploy map (Vercel projects, CF workers, DB)
 - [CAPABILITIES.md](CAPABILITIES.md) — full capability catalog (tRPC routers, API routes, workers, schedulers, AgentZ)
 - [DEPLOY-RUNBOOK.md](DEPLOY-RUNBOOK.md) — one-command deploy paths + per-worker secrets
@@ -106,6 +108,7 @@ _Navigable map of the documentation estate. The repo is `undone0603/authichain-u
 
 ## Reference
 
+- [ENCYCLOPEDIA.md](ENCYCLOPEDIA.md) — AuthiChain + AgentZ canonical glossary
 - [openapi.yaml](openapi.yaml) — API spec
 - [archive/](archive/) — archived cf-workers bundles & misc session artifacts
 - [submissions/](submissions/) — grant submission drafts

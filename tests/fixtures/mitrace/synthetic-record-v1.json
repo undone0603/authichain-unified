@@ -1,0 +1,66 @@
+{
+  "fixture_version": "1.0",
+  "fixture_type": "synthetic_mitrace_interoperability",
+  "status": "SYNTHETIC_ONLY_NOT_A_MITRACE_RECORD",
+  "purpose": "Exercise AuthiChain evidence capture, hashing, source-claim separation, and HOLD behavior without accessing MiTrace or submitting a real package identifier.",
+  "source": {
+    "system": "synthetic-test-provider",
+    "endpoint": "https://example.invalid/mitrace/test-record",
+    "http_status": 200,
+    "retrieved_at": "2026-12-23T00:00:00Z",
+    "response_headers": {
+      "content-type": "application/json",
+      "x-fixture-mode": "synthetic"
+    },
+    "raw_response": {
+      "record_id": "SYNTH-CVNH-000001",
+      "trace_identifier": "SYNTH-CVNH-000001",
+      "record_status": "TEST_ONLY",
+      "issuer": "Synthetic Test Authority",
+      "claims": [
+        "This is fabricated test data.",
+        "It does not represent a real tobacco product, tax stamp, stamping agent, or Michigan Treasury record."
+      ]
+    },
+    "raw_response_sha256": "COMPUTE_FROM_EXACT_UTF8_RAW_RESPONSE_AT_TEST_TIME"
+  },
+  "subject": {
+    "trace_identifier": "SYNTH-CVNH-000001",
+    "physical_observation": "No physical product supplied; synthetic fixture only.",
+    "barcode": null,
+    "package_images": []
+  },
+  "appraisal": {
+    "source_assertions": [
+      "The synthetic test provider returned record_id SYNTH-CVNH-000001."
+    ],
+    "independently_verified_facts": [],
+    "unverified_claims": [
+      "Any relationship to a real Michigan tax stamp or product."
+    ],
+    "conflicts": [],
+    "missing_evidence": [
+      "No authorized MiTrace response.",
+      "No authorized stamping-agent confirmation.",
+      "No physical item or custody evidence."
+    ],
+    "decision": "HOLD",
+    "hold_reason": "Synthetic provider response cannot establish a real-world MiTrace record, product authenticity, tax status, lawful distribution, or chain of custody."
+  },
+  "authorization": {
+    "mitrace_access_authorized": false,
+    "external_operator_consent": false,
+    "production_access_permitted": false,
+    "paid_calls_permitted": false
+  },
+  "verification": {
+    "required_checks": [
+      "Preserve exact raw response bytes before parsing.",
+      "Compute SHA-256 over exact raw response bytes.",
+      "Record retrieval timestamp, HTTP status, and response headers.",
+      "Keep provider assertions separate from independently verified facts.",
+      "Reject fixture as production evidence.",
+      "Return HOLD when authorization or source provenance is absent."
+    ]
+  }
+}
