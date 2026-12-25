@@ -22,6 +22,6 @@ describe("Open Evidence Pack", () => {
   it("allows a context-only note as a portable evidence artifact", () => {
     render(<App />);
     expect(screen.getByRole("button", { name: /Create and download \.epack/i })).toBeEnabled();
-    expect(screen.getByText(/Add at least one evidence file or a context note/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Add at least one evidence file or a context note/i)).not.toBeInTheDocument();
   });
 });
