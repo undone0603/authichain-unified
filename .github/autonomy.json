@@ -257,6 +257,7 @@
       "managed": false,
       "workflows": {
         "agentz-health-only.yml": "manual",
+        "a2a-harmless-probe.yml": "manual",
         "agentz-host-executable-identity.yml": "manual",
         "agentz-host-runtime-preflight.yml": "manual",
         "agentz-protected-host-artifact.yml": "manual",
