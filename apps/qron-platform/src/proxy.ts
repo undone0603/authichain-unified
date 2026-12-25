@@ -4,9 +4,9 @@
  * @author AuthiChain Legal Ops
  * @copyright (c) 2026 AuthiChain Inc. All rights reserved.
  * 
- * This source code is proprietary and confidential. Unauthorized copying, 
- * distribution, or modification is strictly prohibited under the 
- * AuthiChain Software License (LICENSE.md).
+ * Licensed under the PolyForm Small Business License 1.0.0 or the PolyForm
+ * Noncommercial License 1.0.0, at your choice; see the repository root
+ * LICENSE, LICENSE-NONCOMMERCIAL, NOTICE and COMMERCIAL-LICENSE.md.
  */
 
 import { NextResponse } from 'next/server';

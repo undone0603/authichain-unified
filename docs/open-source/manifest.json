@@ -3,9 +3,10 @@
   "repository": {
     "name": "undone0603/authichain-unified",
     "visibility": "public",
-    "license": "UNLICENSED",
-    "licenseFile": "docs/project/LICENSE.md",
-    "licenseSummary": "The platform is proprietary; protocol/ is separately licensed under Apache-2.0."
+    "license": "PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0",
+    "licenseFile": "LICENSE",
+    "licenseFiles": ["LICENSE", "LICENSE-NONCOMMERCIAL"],
+    "licenseSummary": "The platform is source-available under your choice of PolyForm Small Business 1.0.0 (LICENSE) or PolyForm Noncommercial 1.0.0 (LICENSE-NONCOMMERCIAL); larger commercial users need a commercial license (COMMERCIAL-LICENSE.md); protocol/ is separately licensed under Apache-2.0."
   },
   "openSourceComponents": [
     {
@@ -56,12 +57,13 @@
       "directory": "mcp",
       "packageName": "authichain-mcp-server",
       "version": "1.0.0",
-      "license": "UNLICENSED",
+      "license": "PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0",
+      "licenseFile": "LICENSE",
       "install": {
         "workspace": "pnpm install",
         "development": "pnpm --dir mcp dev"
       },
-      "note": "Source-only proprietary platform component; no public package install is advertised."
+      "note": "Source-only platform component under PolyForm Small Business 1.0.0 or PolyForm Noncommercial 1.0.0, at the user's choice; no public package install is advertised."
     }
   ],
   "apiConsumerIntegrations": [
