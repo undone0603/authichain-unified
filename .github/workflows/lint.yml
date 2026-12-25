@@ -223,6 +223,14 @@ jobs:
           workers/authichain-verify-worker/src/protocol-verify.test.mjs
           workers/authichain-verify-worker/src/published-record.test.mjs
           workers/signal-edge/test/signal-edge.test.mjs sing-security-mcp-fixture/test/determinism.test.mjs
+          workers/authichain-signal/test/*.test.mjs
+
+      # The vendored Signal suite spawns src/server.mjs by a cwd-relative
+      # path, so it runs from its own directory. No package.json is added
+      # there: a new workspace package would break the frozen lockfile.
+      - name: Check AuthiChain Signal vendored node:test suite
+        run: |
+          cd workers/authichain-signal/signal && node --test test/*.test.mjs
 
       # node:test suites outside scripts/autonomy and scripts/ci that no other
       # job ran: the QFS envelope, the B2B send policy and the cron dispatcher.
