@@ -23,33 +23,43 @@ const ACCENT = "#4F46E5";
 
 const CONTACT_ROUTES = [
   {
-    label: "General & partnerships",
+    label: "Paid pilots & partnerships",
     address: "hello@authichain.com",
+    subject: "AuthiChain — scoped pilot inquiry",
     blurb:
-      "Pilots, integrations, press, and anything that does not fit the boxes below.",
+      "For buyer evaluations, integrations, interoperability testing, and partnership proposals. Include the outcome you need, target date, environment, and budget range.",
+    action: "Discuss a scoped pilot",
   },
   {
-    label: "Technical support",
+    label: "Existing-customer support",
     address: "support@authichain.com",
+    subject: "AuthiChain — technical support",
     blurb:
-      "Existing customers: anchoring failures, verification issues, API and SDK questions.",
+      "For anchoring failures, verification issues, API and SDK questions. Include a public record ID and a description; do not email passwords, API secrets, or private keys.",
+    action: "Contact technical support",
   },
   {
     label: "Government & federal",
     address: "proposals@authichain.com",
+    subject: "AuthiChain — government inquiry",
     blurb:
-      "Capability statements, FAR/DFARS questions, and GovChain federal pursuits.",
+      "For capability statements, procurement questions, and GovChain federal pursuits. Identify the agency, solicitation or requirement, and response deadline.",
+    action: "Discuss a government opportunity",
   },
 ];
 
 /** Renders the contact page. */
 export function renderContactPage(): string {
   const cards = CONTACT_ROUTES.map(
-    r => `<div class="card">
+    r => {
+      const mailto = `mailto:${r.address}?subject=${encodeURIComponent(r.subject)}`;
+      return `<div class="card">
 <h2>${esc(r.label)}</h2>
 <p>${esc(r.blurb)}</p>
-<a href="mailto:${esc(r.address)}">${esc(r.address)}</a>
-</div>`
+<a class="contact-action" href="${esc(mailto)}">${esc(r.action)} →</a>
+<p class="contact-address"><a href="mailto:${esc(r.address)}">${esc(r.address)}</a></p>
+</div>`;
+    }
   ).join("");
 
   return `<!DOCTYPE html><html lang="en"><head>
@@ -71,6 +81,8 @@ export function renderContactPage(): string {
 body{background:#fff;color:#0f172a;font-family:'Plus Jakarta Sans',system-ui,sans-serif;line-height:1.6}
 a{color:${ACCENT};text-decoration:none}
 a:focus-visible{outline:2px solid ${ACCENT};outline-offset:3px}
+.contact-action{display:inline-flex;align-items:center;font-weight:700;padding:.65rem .9rem;border-radius:7px;background:${ACCENT};color:#fff}
+.contact-address{font-size:.8rem;margin-top:1rem;color:#64748b}
 .nav{display:flex;justify-content:space-between;align-items:center;padding:1.2rem 1.5rem;border-bottom:1px solid #e2e8f0;max-width:1040px;margin:0 auto}
 .logo{font-weight:650;letter-spacing:-.02em;color:#0f172a;font-size:1.05rem}
 .wrap{max-width:1040px;margin:0 auto;padding:0 1.5rem}
@@ -87,11 +99,13 @@ footer{border-top:1px solid #e2e8f0;padding:3rem 1.5rem;text-align:left;color:#6
 <div class="nav"><a href="/" class="logo">AuthiChain</a><span><a href="/pricing">Pricing</a> · <a href="/x402">x402</a> · <a href="/dpp">DPP brief</a></span></div>
 <div class="wrap">
 <section class="hero">
-  <h1>Contact</h1>
-  <p class="lede">Email reaches a person. Pick the address that matches what you need and we will route it from there.</p>
+  <p style="color:${ACCENT};font-size:.75rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:.75rem">Talk to the right team</p>
+  <h1>What are you trying to get done?</h1>
+  <p class="lede">Choose the route that matches your request. Each link opens an email draft for you to review and send; nothing is submitted automatically.</p>
+  <p style="margin-top:1.25rem"><a class="contact-action" href="/pricing">View self-serve plans &amp; prices</a></p>
 </section>
 <div class="grid">${cards}</div>
-<div class="note"><strong>Verifying a product?</strong> You do not need us for that — scan the code on the item, or check a signed record with the open verifier at <a href="/protocol">authichain.com/protocol</a>. Verification is public and needs no account.</div>
+<div class="note"><strong>Just need to verify a record?</strong> No sales conversation or account is required. Use the <a href="/verify?id=polygon-anchor-1">public demo verifier</a> or read the <a href="/protocol">open protocol</a>. A valid digital signature does not by itself establish that a physical item matches its claim.</div>
 </div>
 <footer>AuthiChain is a brand. The SAM legal entity is ZACHARY KIETZMAN (sole proprietor; AuthiChain is not a corporation).<br><a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a></footer>
 </body></html>`;

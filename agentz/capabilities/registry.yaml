@@ -8,9 +8,12 @@
 #   PROPOSED           no verified working implementation
 #
 # Only entries with `agentz_executable: true` can be invoked by
-# agentz/integrations/authichain_mcp.py, and only when the live server's MCP
-# annotations also say readOnlyHint=true and destructiveHint=false. Everything
-# financial, signing, privileged or host-executable stays non-executable here.
+# agentz/integrations/authichain_mcp.py. Hosted MCP calls require live
+# readOnlyHint=true and destructiveHint=false. The single local_signature
+# exception is restricted to check_scan_signature under the Node permission
+# model, with bounded record/anchor input; /scan and all other host executables
+# remain non-executable. Financial, signing and privileged capabilities remain
+# governed and non-executable here.
 # A source file, route or passing mock is not evidence of a working capability.
 schema_version: 1
 registry_version: 1
@@ -122,16 +125,18 @@ capabilities:
 
   # ---- Discovered, not connected through this registry yet.
   - id: agentz.scan.local_signature
-    name: Local signed-record verification on /scan
-    purpose: Verify a scan's signed record on the AgentZ host via protocol/verifier.mjs.
+    name: Local signed-record signature check
+    purpose: Check an input record's signature, issuer trust and subject binding locally without calling the stateful /scan route.
     source: agentz/core/signature.py
-    entrypoint: {adapter: rest, route: POST /scan}
-    auth: AGENTZ_TRUSTED_ISSUERS plus node on PATH
+    entrypoint: {adapter: local_signature, function: check_scan_signature}
+    isolation: node_permission_model
+    auth: AGENTZ_TRUSTED_ISSUERS plus pinned Node 26.15.0 or newer (Permission Model denies network by default)
     risk: host_executable_verifier
     policy_capability: test_isolated
-    status: INTEGRATION_READY
-    agentz_executable: false
-    missing: Not yet wired as a registry-invocable adapter. Host-executable capabilities stay non-executable here. The owner pause on new host-executable verifier/signer features was lifted by Zachary Kietzman on 2026-12-11 (5:03 AM ET, "OWNER PAUSE — LIFT"); the port 8000 runtime hold was lifted at the same time ("RUNTIME HOLD — LIFT"). Previously BLOCKED by that pause. Use authichain.mcp.verify_record for hosted verification.
+    status: AVAILABLE
+    agentz_executable: true
+    evidence: LocalSignatureClient invokes only check_scan_signature(record, anchor, expected_subject); its Node child is permission-restricted, bounded to 256 KiB input/64 KiB output/5 seconds/64 MiB heap and reads only protocol/verifier.mjs. The adapter does not call POST /scan, Supabase, signing, payment or QRON rewards. Included in the next protected host image build; current running image has not been rebuilt or deployed.
+    owner_authorization: Owner lifted the local host-verifier pause on 2026-12-11 at 5:03 AM ET. This registry flag is source-level invocation eligibility only; it is not a production deployment or runtime acceptance.
   - id: agentz.control_plane.state
     name: Deployment control plane state
     purpose: Normalized GitHub/Vercel/Cloudflare deployment state and a conservative release gate.
@@ -214,6 +219,62 @@ capabilities:
     status: BLOCKED
     agentz_executable: false
     blocker: Charges customers. Read-only entitlement visibility is the next candidate, not charging.
+  - id: agentz.ard.discovery_search
+    name: Public ARD finder search
+    purpose: Search the documented Hugging Face public ARD finder for candidate MCP servers and A2A agents; treat all results as untrusted metadata.
+    source: agentz/integrations/ard_discovery.py
+    entrypoint: {adapter: internal, cli: "python -m agentz.cli ard search <query>"}
+    auth: none (documented Hugging Face public finder; no credentials sent)
+    risk: read_only
+    policy_capability: research
+    status: INTEGRATION_READY
+    agentz_executable: false
+    missing: Exposed as an explicit CLI/integration function; has not yet been wired as a registry-invocable MCP capability or independently validated against a live result.
+  - id: agentz.mcp.external_server_discovery
+    name: Guarded external MCP server discovery
+    purpose: Fetch a canonical MCP Server Card, pin its public HTTPS origin, initialize the protocol, and inspect live tools/list without invoking a tool.
+    source: agentz/integrations/mcp_client.py
+    entrypoint: {adapter: internal, cli: "python -m agentz.cli mcp discover <server-card-url>"}
+    auth: public Server Card and MCP handshake; no credentials forwarded
+    risk: read_only
+    policy_capability: research
+    status: INTEGRATION_READY
+    agentz_executable: false
+    missing: Requires an operator-configured exact MCP_ALLOWED_HOSTS entry and a verified Server Card URL; no live external server has yet been qualified.
+  - id: agentz.mcp.one_tool_call
+    name: One-tool guarded external MCP invocation
+    purpose: Invoke one currently advertised MCP tool after live schema validation and exact host:tool authorization.
+    source: agentz/integrations/mcp_client.py
+    entrypoint: {adapter: internal, cli: "python -m agentz.cli mcp call <server-card-url> --tool <name> --arguments <json>"}
+    auth: endpoint authentication is not bypassed; credentials are never forwarded automatically
+    risk: external_tool_call
+    policy_capability: external_message
+    status: BLOCKED
+    agentz_executable: false
+    blocker: MCP_ALLOWED_HOSTS and MCP_TOOL_ALLOWLIST are empty by default; non-read-only tools additionally require a fresh one-call confirmation.
+  - id: agentz.a2a.agent_card_probe
+    name: Guarded outbound A2A Agent Card discovery
+    purpose: Fetch and validate a public A2A 1.0 Agent Card from an exact allowlisted HTTPS origin without invoking a remote skill.
+    source: agentz/integrations/a2a_client.py
+    entrypoint: {adapter: a2a, cli: "python -m agentz.cli a2a probe <origin>"}
+    auth: public card only; no credentials sent
+    risk: read_only
+    policy_capability: research
+    status: INTEGRATION_READY
+    agentz_executable: false
+    missing: Requires an operator-configured exact A2A_ALLOWED_HOSTS entry before discovery; DNS is validated and pinned for each request.
+  - id: agentz.a2a.one_message_send
+    name: One-message guarded A2A SendMessage
+    purpose: Send one explicitly confirmed A2A 1.0 message to a skill advertised by the current Agent Card.
+    source: agentz/integrations/a2a_client.py
+    entrypoint: {adapter: a2a, cli: "python -m agentz.cli a2a send <origin> --skill-id <id> --message <text> --send --confirmation SEND_ONE_A2A_MESSAGE"}
+    auth: public A2A endpoint or advertised authentication scheme; no credentials forwarded automatically
+    risk: external_message
+    policy_capability: external_message
+    status: BLOCKED
+    agentz_executable: false
+    blocker: A2A_ALLOWED_HOSTS and exact A2A_SKILL_ALLOWLIST are empty by default; each outbound message additionally requires fresh explicit one-message confirmation.
+
   - id: authichain.a2a.agent_card
     name: A2A agent card
     purpose: Public agent discovery document for agent-to-agent interop.
@@ -269,3 +330,16 @@ capabilities:
     status: PROPOSED
     agentz_executable: false
     missing: Deployment and routes not verified.
+
+  - id: agentz.gifts.owner_concierge
+    name: Owner gift concierge
+    purpose: Public gift research, hash-linked product/return-policy evidence, owner-approved per-item or budget-mandated spend reservation, and receiptless return evidence.
+    source: agentz/core/gift_concierge.py
+    entrypoint: {adapter: rest, routes: [/gifts/research, /gifts/snapshot, /gifts/intents, /gifts/mandate, /gifts/budget-builder, /gifts/budget/credit-settlement]}
+    auth: AgentZ RUN for research/proposals/mandate reservation; dedicated AGENT_SECRET_GIFT_OWNER for owner review/approval/evidence
+    risk: financial
+    policy_capability: payment
+    status: PARTIAL
+    agentz_executable: false
+    evidence: Synthetic local unit/API tests added; no live checkout attempted. Browser subprocess uses the existing environment allowlist and does not inherit owner/payment secrets.
+    missing: Checkout blocked until a reviewed merchant-specific tokenized-payment adapter, deployed HTTPS API or isolated remote MCP wrapper, exact final-total verification, and order/payment reconciliation are configured and independently tested. Earned-budget credits are from owner-allowlisted external Base USDC EIP-3009 settlements only. Synthetic settlement fixtures are tests, not revenue. Owner policy review does not guarantee merchant return acceptance.

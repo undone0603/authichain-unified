@@ -7,6 +7,7 @@ import {
   type DppProofSession,
 } from "./dpp-payment-eligibility";
 import { DPP_PRICE_ID } from "./dpp-loop";
+import { DPP_INTRO_PRICE_ID } from "./plans";
 
 const paid: DppProofSession = {
   id: "cs_test_dpp",
@@ -23,6 +24,21 @@ const paid: DppProofSession = {
 };
 
 describe("DPP paid entitlement boundary", () => {
+  it("grants the exact one-time $2.99 first-engagement price", () => {
+    const intro: DppProofSession = {
+      ...paid,
+      amount_subtotal: 299,
+      amount_total: 299,
+      line_items: {
+        data: [{ quantity: 1, price: { id: DPP_INTRO_PRICE_ID } }],
+        has_more: false,
+      },
+    };
+    expect(dppGrantDecision(intro)).toBe("paid");
+    expect(dppGrantDecision({ ...intro, amount_subtotal: 298, amount_total: 298 })).toBe("invalid_product");
+    expect(dppGrantDecision({ ...intro, amount_subtotal: 300, amount_total: 300 })).toBe("invalid_product");
+    expect(dppGrantDecision({ ...intro, amount_subtotal: 299, amount_total: 0, total_details: { amount_discount: 299, amount_tax: 0, amount_shipping: 0 } })).toBe("invalid_product");
+  });
   it("grants a completed paid session with the actual authorized line item", () => {
     expect(dppGrantDecision(paid)).toBe("paid");
   });

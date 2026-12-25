@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from agentz.core.modes import ExecutionContext, Mode
 from agentz.workflows.handlers import sam_gov_dhs
 
@@ -41,9 +43,10 @@ def test_confirm_mode_submits_only_after_an_explicit_yes(mock_browser_task, mock
     mock_browser_task.return_value = "SAM.gov / DHS Submission complete. Confirmation: TEST123"
 
     with patch("builtins.input", return_value="y"):
-        sam_gov_dhs.run(make_ctx(Mode.CONFIRM))
+        with pytest.raises(PermissionError, match="isolated capability broker"):
+            sam_gov_dhs.run(make_ctx(Mode.CONFIRM))
 
-    mock_browser_task.assert_called_once()
+    mock_browser_task.assert_not_called()
 
 
 @patch("agentz.workflows.handlers.sam_gov_dhs.get_or_placeholder", return_value="fake-session")

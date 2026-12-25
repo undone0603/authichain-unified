@@ -9,6 +9,13 @@ executors:
     resource_class: large
     working_directory: ~/project
 
+  # Smaller executor for the GitHub Actions parity checks.
+  node-medium:
+    docker:
+      - image: cimg/node:22.23.3
+    resource_class: medium
+    working_directory: ~/project
+
   # Synthetic, disposable database visible only to the test-other container.
   # Never attach a production context, external volume or service credential.
   node-postgres:
@@ -27,7 +34,7 @@ commands:
     parameters:
       task:
         type: enum
-        enum: [quality, typecheck-ratchet, test-workers, test-other, build, extras, agentz]
+        enum: [quality, typecheck-ratchet, test-workers, test-other, build, extras, agentz, gha-parity, contracts]
       seconds:
         type: integer
     steps:
@@ -96,6 +103,24 @@ jobs:
     steps:
       - bounded-check:
           task: extras
+          seconds: 900
+
+  # Checks that previously ran only on GitHub Actions (lint.yml test job,
+  # honest-launch-gate, trust-lab, conformance suites, worker dry-run builds).
+  # GitHub-hosted runners are billing-locked and the self-hosted runners are
+  # offline, so CircleCI is the only gate that can complete for them.
+  gha-parity:
+    executor: node-medium
+    steps:
+      - bounded-check:
+          task: gha-parity
+          seconds: 1500
+
+  contracts:
+    executor: node-medium
+    steps:
+      - bounded-check:
+          task: contracts
           seconds: 900
 
   # AgentZ: Python suite, wheel packaging smoke, and edge/scheduler node tests.
@@ -219,8 +244,8 @@ workflows:
       - test-workers:
           filters: &quality-branches
             branches:
-              ignore:
-                - /dependabot\/.*/
+              # Include dependabot/* branches so they can satisfy required main-quality-gate.
+              ignore: []
       - quality:
           requires: [test-workers]
           filters: *quality-branches
@@ -239,6 +264,12 @@ workflows:
       - runtime-db-attestation-postgres:
           requires: [test-workers]
           filters: *quality-branches
+      - gha-parity:
+          requires: [test-workers]
+          filters: *quality-branches
+      - contracts:
+          requires: [test-workers]
+          filters: *quality-branches
       # AgentZ does not wait on AuthiChain's test-workers.
       - agentz:
           filters: *quality-branches
@@ -254,6 +285,8 @@ workflows:
             - build
             - extras
             - runtime-db-attestation-postgres
+            - gha-parity
+            - contracts
           filters: *quality-branches
       - agentz-quality-gate:
           # AgentZ has its own fast and comprehensive checks. The final

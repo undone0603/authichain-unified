@@ -213,6 +213,23 @@ describe("POST /api/webhooks/resend-inbound", () => {
     expect((insert?.row.metadata as Row).inReplyTo).toBe(
       "<orig@authichain.com>"
     );
+    expect(insert?.row).toMatchObject({
+      sentiment: null,
+      status: "captured_unclassified",
+    });
+    const evidence = (insert?.row.metadata as Row).rawEvidence as Row;
+    expect(evidence).toMatchObject({
+      evidenceVersion: "authichain.inbound-email.v1",
+      provider: "resend",
+      receivedAt: "2026-09-24T13:00:00Z",
+    });
+    expect((evidence.webhook as Row).rawBody).toBe(
+      JSON.stringify(receivedEvent)
+    );
+    expect((evidence.webhook as Row).rawBodySha256).toMatch(/^[a-f0-9]{64}$/);
+    expect((evidence.providerMessage as Row).message_id).toBe("<m1@acme.com>");
+    expect(writes.findIndex(w => w.table === "inbound_replies" && w.op === "insert"))
+      .toBeLessThan(writes.findIndex(w => w.table === "inbound_replies" && w.op === "update"));
 
     const update = writes.find(w => w.table === "leads" && w.op === "update");
     expect(update?.row).toMatchObject({
