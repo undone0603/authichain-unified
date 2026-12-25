@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "pnpm --dir ../.. exec vitest run --config vitest.config.ts apps/verifier-web/src/App.test.tsx apps/verifier-web/src/evidence-kit.test.ts"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -130,19 +130,15 @@ function compileWorker(name) {
   const cwd = path.join(ROOT, "workers", name);
   const config = CONFIGS.find(file => existsSync(path.join(cwd, file)));
   console.log(`[build] ${name} (${config})`);
+  const localWrangler = path.join(cwd, "node_modules", ".bin", "wrangler");
+  const rootWrangler = path.join(ROOT, "node_modules", ".bin", "wrangler");
+  const wranglerArgs = ["deploy", "--dry-run", "--outdir", "dist", "--minify", "--config", config];
+  const [cmd, args] = existsSync(localWrangler) || !existsSync(rootWrangler)
+    ? ["pnpm", ["exec", "wrangler", ...wranglerArgs]]
+    : [rootWrangler, wranglerArgs];
   const result = spawnSync(
-    "pnpm",
-    [
-      "exec",
-      "wrangler",
-      "deploy",
-      "--dry-run",
-      "--outdir",
-      "dist",
-      "--minify",
-      "--config",
-      config,
-    ],
+    cmd,
+      args,
     { cwd, stdio: "inherit", env: { ...process.env, CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" } }
   );
   return result.status === 0;

@@ -2,7 +2,7 @@
   "name": "authichain-unified",
   "version": "1.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "packageManager": "pnpm@10.28.2",
   "engines": {
     "node": ">=22.9.0",
@@ -43,7 +43,8 @@
     "ledger:authichain-nft": "tsx scripts/ledger/reconstruct-authichain-nft-ledger.ts",
     "test:historical-identities": "node scripts/validate-historical-identities.mjs",
     "test:accountability-identities": "node scripts/validate-accountability-identities.mjs",
-    "test:living-identities": "node scripts/validate-living-identities.mjs"
+    "test:living-identities": "node scripts/validate-living-identities.mjs",
+    "test:federation": "node --test packages/federation/test/*.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.83",
@@ -111,7 +112,7 @@
     "express": "^5.2.1",
     "framer-motion": "^13.1.1",
     "helmet": "^8.3.0",
-    "hono": "^4.13.7",
+    "hono": "^4.13.16",
     "input-otp": "^1.5.0",
     "jimp": "^1.6.1",
     "jose": "^6.2.12",

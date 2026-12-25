@@ -1,0 +1,461 @@
+# Production Cloudflare releases from exact protected main. SEPARATE PIPELINE.
+#
+# Register this file as its own CircleCI pipeline (GitHub App project →
+# Project Settings → Pipelines → config file .circleci/deploy.yml, trigger on
+# pushes to main). .circleci/config.yml stays credential-free and never deploys.
+#
+# Why: GitHub Actions is billing-locked and the self-hosted laptop runner
+# [self-hosted, Linux, ARM64, authichain-deploy] is offline, so the
+# deploy-authichain-com / deploy-authichain-edge-router / deploy-cloudflare /
+# deploy-manufacturer-status workflows cannot run. They stay in place.
+#
+# Gates, in order, before anything can touch Cloudflare:
+#   1. release-policy  exact CIRCLE_SHA1 == current protected main HEAD, the
+#                      active no-bypass main PR ruleset, and the newest
+#                      exact-SHA ci/circleci quality statuses all success
+#                      (scripts/ci/autonomous-release-gate.mjs --circleci).
+#                      Unauthenticated, read-only GitHub reads; bounded wait.
+#   2. gitleaks        SHA-256-pinned tree scan (.circleci/gitleaks-check.sh).
+#   3. hold            owner approval in the CircleCI app, per release.
+#   4. deploy-*        the only jobs with a context: cloudflare-production
+#                      (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID). Each
+#                      re-runs the release policy right before publishing, so a
+#                      release approved after main moved fails closed.
+#
+# Guarded by scripts/ci/check-deploy-invariants.mjs (checkCircleciContexts):
+# config.yml has no context; here only deploy-* jobs carry one and every
+# deploy-* job requires hold, release-policy and gitleaks.
+version: 2.1
+
+executors:
+  node:
+    docker:
+      - image: cimg/node:22.23.3
+    resource_class: medium
+    working_directory: ~/project
+  node-large:
+    docker:
+      - image: cimg/node:22.23.3
+    resource_class: large
+    working_directory: ~/project
+
+commands:
+  exact-main-checkout:
+    description: Check out and prove the exact pipeline commit with a full tree.
+    parameters:
+      required-files:
+        type: string
+        default: scripts/ci/autonomous-release-gate.mjs
+    steps:
+      - checkout
+      - run:
+          name: Prove exact main commit and full tree
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            test "${CIRCLE_BRANCH:-}" = "main"
+            test -z "${CIRCLE_PULL_REQUEST:-}${CIRCLE_PR_NUMBER:-}${CIRCLE_TAG:-}"
+            [[ "${CIRCLE_SHA1:?missing exact SHA}" =~ ^[a-f0-9]{40}$ ]]
+            # Mirrors the GitHub workflows' "Restore full tree after sparse checkout".
+            git sparse-checkout disable 2>/dev/null || true
+            git reset --hard HEAD
+            test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
+            test -z "$(git ls-files -v | awk '$1 == "S" { print }')"
+            for f in << parameters.required-files >>; do test -f "$f"; done
+  use-pnpm:
+    steps:
+      - run:
+          name: Activate pinned pnpm (Corepack)
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            mkdir -p "$HOME/.local/bin"
+            echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+            export PATH="$HOME/.local/bin:$PATH"
+            corepack enable --install-directory "$HOME/.local/bin"
+            corepack prepare pnpm@10.28.2 --activate
+            pnpm config set store-dir ~/.pnpm-store
+            node --version
+            pnpm --version
+  recheck-release-policy:
+    steps:
+      - run:
+          name: Recheck release policy immediately before publishing
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            timeout --signal=TERM --kill-after=10s 120s node scripts/ci/autonomous-release-gate.mjs --circleci
+  require-cloudflare-context:
+    steps:
+      - run:
+          name: Require cloudflare-production context credentials
+          command: |
+            set -euo pipefail
+            test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "CLOUDFLARE_API_TOKEN missing from cloudflare-production; no release performed" >&2; exit 1; }
+            test "${CLOUDFLARE_ACCOUNT_ID:-}" = "4c1869b90f13f86940aa3747839bf420" || { echo "CLOUDFLARE_ACCOUNT_ID is not the AuthiChain account; no release performed" >&2; exit 1; }
+  record-live-version:
+    parameters:
+      worker:
+        type: string
+    steps:
+      - run:
+          name: Record live << parameters.worker >> version (rollback target)
+          command: |
+            set -euo pipefail
+            # Fails closed: when the live version cannot be named, nothing deploys.
+            prev=$(node scripts/ci/live-worker-version.mjs << parameters.worker >>)
+            echo "live << parameters.worker >> version before this deploy: ${prev}"
+            echo "export PREV_VERSION_ID=${prev}" >> "$BASH_ENV"
+  rollback-on-failure:
+    parameters:
+      worker:
+        type: string
+    steps:
+      - run:
+          name: Roll back << parameters.worker >> (a step failed after promotion)
+          when: on_fail
+          command: |
+            set -euo pipefail
+            if [ -z "${PROMOTED_VERSION_ID:-}" ] || [ -z "${PREV_VERSION_ID:-}" ]; then
+              echo "Nothing was promoted; no rollback needed."
+              exit 0
+            fi
+            echo "Restoring ${PREV_VERSION_ID} (rejecting ${PROMOTED_VERSION_ID}) for ${CIRCLE_SHA1}"
+            node scripts/ci/promote-worker-version.mjs << parameters.worker >> "${PREV_VERSION_ID}"
+
+jobs:
+  release-policy:
+    executor: node
+    resource_class: small
+    steps:
+      - exact-main-checkout:
+          required-files: scripts/ci/autonomous-release-gate.mjs scripts/ci/autonomous-release-gate.test.mjs
+      - run:
+          name: Test fail-closed release policy
+          command: node --test scripts/ci/autonomous-release-gate.test.mjs
+      - run:
+          name: Wait (bounded) for exact-SHA CircleCI quality gate on current protected main
+          # 60 min ceiling, one status read per 2 min: stays inside GitHub's
+          # unauthenticated 60 reads/hour. A failed required status stops at once.
+          command: |
+            set -euo pipefail
+            timeout --signal=TERM --kill-after=10s 3700s \
+              node scripts/ci/autonomous-release-gate.mjs --circleci --wait
+          environment:
+            RELEASE_POLICY_TIMEOUT_SECONDS: "3600"
+            RELEASE_POLICY_INTERVAL_SECONDS: "120"
+          no_output_timeout: 10m
+
+  gitleaks:
+    executor: node
+    resource_class: small
+    steps:
+      - exact-main-checkout:
+          required-files: .circleci/gitleaks-check.sh .gitleaks.toml
+      - run:
+          name: Scan the exact tree being released (pinned gitleaks, temp dir)
+          command: timeout --signal=TERM --kill-after=10s 600s /bin/bash .circleci/gitleaks-check.sh
+          no_output_timeout: 10m
+
+  deploy-authichain-com:
+    executor: node-large
+    steps:
+      - exact-main-checkout:
+          required-files: scripts/ci/autonomous-release-gate.mjs scripts/ci/resolve-com-deploy-sha.mjs scripts/ci/parse-wrangler-version-id.mjs scripts/ci/promote-worker-version.mjs scripts/ci/live-worker-version.mjs workers/authichain-com/wrangler.toml
+      - run:
+          name: Resolve expected SHA vs current main (exact head only)
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            git fetch --no-tags origin main
+            test "$(git rev-parse origin/main)" = "$CIRCLE_SHA1"
+            TARGET_SHA="$CIRCLE_SHA1" MAIN_REF=origin/main node scripts/ci/resolve-com-deploy-sha.mjs
+            node --test scripts/ci/resolve-com-deploy-sha.test.mjs
+      - use-pnpm
+      - run:
+          name: Install pinned dependencies
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            pnpm install --frozen-lockfile --prefer-offline --config.minimumReleaseAge=0
+          environment:
+            npm_config_build_from_source: "false"
+          no_output_timeout: 15m
+      - run:
+          name: Native receipt and full Worker routing tests
+          working_directory: workers/authichain-com
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            # Nested workspace: root pnpm exec cannot see these binaries.
+            pnpm install --frozen-lockfile --prefer-offline --config.minimumReleaseAge=0
+            pnpm exec vitest run src/dpp-routes.test.ts
+            pnpm exec tsx --import ./test/register-md.mjs --test src/interlude.test.ts
+            pnpm exec vitest run src/qron-restore.test.ts
+            pnpm exec tsx --import ./test/register-md.mjs --test src/routing.test.ts
+          environment:
+            npm_config_build_from_source: "false"
+      - run:
+          name: Embed microsite HTML
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            node scripts/sync-microsite-packs.mjs
+      - require-cloudflare-context
+      - record-live-version:
+          worker: authichain-com
+      - recheck-release-policy
+      # Pinned x402 pair, same values as bind-x402-secrets.yml. This publish
+      # passes --keep-vars and must not re-put these secrets.
+      - run:
+          name: Upload and promote this exact Worker version only
+          working_directory: workers/authichain-com
+          command: |
+            set -euo pipefail
+            npx --yes wrangler@4.149.0 versions upload --minify --keep-vars --config wrangler.toml \
+              2>&1 | tee /tmp/ac-protected-version-upload.log
+            vid=$(node ../../scripts/ci/parse-wrangler-version-id.mjs /tmp/ac-protected-version-upload.log)
+            test -n "$vid"
+            node ../../scripts/ci/promote-worker-version.mjs authichain-com "$vid"
+            echo "export PROMOTED_VERSION_ID=${vid}" >> "$BASH_ENV"
+            echo "authichain-com ${vid} promoted from ${CIRCLE_SHA1} (${CIRCLE_BUILD_URL})"
+      - run:
+          name: Verify the AuthiChain Qron sales redirect
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            headers="$(mktemp)"
+            body="$(mktemp)"
+            trap 'rm -f "$headers" "$body"' EXIT
+            code="$(curl -sS -D "$headers" -o /dev/null -w '%{http_code}' --max-time 25 'https://authichain.com/qron?src=qron_space')"
+            location="$(awk 'BEGIN{IGNORECASE=1} /^location:/ {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' "$headers")"
+            expected='https://authichain.com/pricing?utm_source=qron_space&utm_medium=domain_redirect&utm_campaign=qron_restore'
+            test "$code" = "302"
+            test "$location" = "$expected"
+            final_result="$(curl -sS -L -o "$body" -w '%{http_code}\n%{url_effective}' --max-time 40 'https://authichain.com/qron?src=qron_space')"
+            final_code="$(printf '%s\n' "$final_result" | sed -n '1p')"
+            final_url="$(printf '%s\n' "$final_result" | sed -n '2p')"
+            test "$final_code" = "200"
+            test "$final_url" = "$expected"
+            node - "$body" \<<'NODE'
+            const fs = require("node:fs");
+            const raw = fs.readFileSync(process.argv[2], "utf8");
+            const visible = raw
+              .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+              .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+              .replace(/<[^>]*>/g, " ")
+              .replace(/&nbsp;|&#160;|&#xA0;/gi, " ")
+              .replace(/&#36;/gi, "$")
+              .replace(/&amp;/gi, "&")
+              .replace(/&quot;/gi, '"')
+              .replace(/&#39;|&apos;/gi, "'")
+              .replace(/&lt;/gi, "<")
+              .replace(/&gt;/gi, ">")
+              .replace(/\s+/g, " ")
+              .trim();
+            if (!/QRON Starter Pack\s+\$29(?:\s|$)/i.test(visible)) {
+              console.error("Pricing page did not show QRON Starter Pack at $29");
+              process.exit(1);
+            }
+            if (!/5 free sample generations/i.test(visible)) {
+              console.error("Pricing page did not show the free sample option");
+              process.exit(1);
+            }
+            NODE
+      - run:
+          name: Read-only truthful checkout return smoke
+          when: always
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            for path in success dpp/thanks; do
+              body=$(curl --fail --silent --show-error --max-time 25 "https://authichain.com/$path")
+              if ! grep -Eq 'No checkout reference provided|does not confirm payment' \<<< "$body"; then
+                echo "Missing honesty marker at /$path" >&2
+                exit 1
+              fi
+              if grep -Eq 'Payment received|Workspace opened|Your payment added' \<<< "$body"; then
+                echo "Unverified payment claim at /$path" >&2
+                exit 1
+              fi
+            done
+      - rollback-on-failure:
+          worker: authichain-com
+
+  deploy-authichain-edge-router:
+    executor: node-large
+    environment:
+      NODE_OPTIONS: "--dns-result-order=ipv4first"
+    steps:
+      - exact-main-checkout:
+          required-files: scripts/ci/autonomous-release-gate.mjs scripts/ci/live-worker-version.mjs scripts/ci/upload-worker-version.mjs scripts/ci/promote-worker-version.mjs worker-app/wrangler.toml
+      - use-pnpm
+      - run:
+          name: Install node-gyp (native builds)
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            sudo npm i -g node-gyp@11
+      - run:
+          name: Install pinned dependencies
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            pnpm install --frozen-lockfile --prefer-offline --config.minimumReleaseAge=0
+          environment:
+            npm_config_build_from_source: "false"
+          no_output_timeout: 15m
+      - require-cloudflare-context
+      - record-live-version:
+          worker: authichain-edge-router
+      - recheck-release-policy
+      - run:
+          name: Publish authichain-edge-router (versions API, keep bindings)
+          working_directory: worker-app
+          command: |
+            set -euo pipefail
+            # Same path as deploy-authichain-edge-router.yml: dry-run bundle,
+            # upload through the versions API, promote. Do not wrangler deploy.
+            # Do not secret-put.
+            rm -rf /tmp/er-bundle
+            mkdir -p /tmp/er-bundle
+            npx --yes wrangler@4.149.0 versions upload --minify --keep-vars --dry-run --outdir /tmp/er-bundle --config wrangler.toml \
+              2>&1 | tee /tmp/er-versions-upload.log
+            vid=$(node ../scripts/ci/upload-worker-version.mjs authichain-edge-router /tmp/er-bundle)
+            echo "uploaded authichain-edge-router version $vid"
+            promotion=$(node ../scripts/ci/promote-worker-version.mjs authichain-edge-router "$vid")
+            printf '%s\n' "$promotion"
+            # Only set once the promotion call has succeeded; the rollback step keys off it.
+            echo "export PROMOTED_VERSION_ID=${vid}" >> "$BASH_ENV"
+            echo "authichain-edge-router provenance: commit ${CIRCLE_SHA1}, build ${CIRCLE_BUILD_URL}, version ${vid}"
+      - run:
+          name: Smoke JWKS current + retired kids
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            CURRENT='jWTo5QsZfTVi2oQqsfq9E-aSB2XZ0vrXmfE3h0amEDM'
+            RETIRED='T3AL7c4wZVoXk1IXvpaaHGUmoZHZ3k1mTommJu9wToQ'
+            smoke() {
+              jwks=$(curl -sS --max-time 20 -H 'Cache-Control: no-cache' \
+                https://authichain.com/protocol/jwks.json) &&
+                grep -qF "$CURRENT" \<<<"$jwks" &&
+                grep -qF "$RETIRED" \<<<"$jwks" &&
+                issuer=$(curl -sS --max-time 20 -H 'Cache-Control: no-cache' \
+                  https://authichain.com/protocol/issuer.json) &&
+                grep -qF "$CURRENT" \<<<"$issuer" &&
+                grep -qF '"signing":true' \<<<"$issuer"
+            }
+            for attempt in 1 2 3 4 5; do
+              if smoke; then
+                echo "smoke passed on attempt ${attempt}"
+                exit 0
+              fi
+              echo "smoke attempt ${attempt} failed; retrying in 6s"
+              sleep 6
+            done
+            echo "JWKS/issuer smoke failed after 5 attempts" >&2
+            exit 1
+      - run:
+          name: Smoke public pages
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            pages() {
+              for url in \
+                https://authichain.com/ \
+                https://authichain.com/pricing \
+                https://qron.space/ \
+                https://strainchain.io/ \
+                https://govchain.us/opportunities; do
+                code=$(curl -sS -o /dev/null --max-time 20 -w '%{http_code}' "$url") || return 1
+                [ "$code" = "200" ] || { echo "  ${url} -> ${code}"; return 1; }
+              done
+              health=$(curl -sS --max-time 20 https://authichain.com/api/health) || return 1
+              grep -qF '"status":"ok"' \<<<"$health"
+            }
+            for attempt in 1 2 3 4 5; do
+              if pages; then
+                echo "public pages healthy on attempt ${attempt}"
+                exit 0
+              fi
+              echo "public page smoke attempt ${attempt} failed; retrying in 6s"
+              sleep 6
+            done
+            echo "public page smoke failed after 5 attempts" >&2
+            exit 1
+      - rollback-on-failure:
+          worker: authichain-edge-router
+
+  deploy-manufacturer-status:
+    executor: node
+    steps:
+      - exact-main-checkout:
+          required-files: scripts/ci/autonomous-release-gate.mjs scripts/ci/live-worker-version.mjs workers/manufacturer-status/wrangler.toml
+      - use-pnpm
+      - run:
+          name: Install pinned dependencies
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            pnpm install --frozen-lockfile --prefer-offline --config.minimumReleaseAge=0
+          no_output_timeout: 15m
+      - require-cloudflare-context
+      - run:
+          name: Dry-run manufacturer-status
+          working_directory: workers/manufacturer-status
+          command: npx wrangler deploy --dry-run --minify --keep-vars
+      - record-live-version:
+          worker: manufacturer-status
+      - recheck-release-policy
+      - run:
+          name: Deploy manufacturer-status
+          working_directory: workers/manufacturer-status
+          command: |
+            set -euo pipefail
+            npx wrangler deploy --minify --keep-vars
+            echo "manufacturer-status deployed from ${CIRCLE_SHA1}; previous version ${PREV_VERSION_ID} (manual rollback: node scripts/ci/promote-worker-version.mjs manufacturer-status ${PREV_VERSION_ID})"
+      # CFA-462 / CFA-464 (P1): only CHECKS that the attestation JWKS is live.
+      # Never generates, installs or rotates a signing key.
+      - run:
+          name: Check attestation JWKS on authichain-edge-router (no key changes)
+          command: |
+            set -euo pipefail
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            JWKS_CODE="$(curl -sS -o /tmp/jwks-probe.json -w '%{http_code}' \
+              https://authichain.com/protocol/jwks.json || echo 000)"
+            if [ "$JWKS_CODE" != "200" ]; then
+              echo "JWKS returned $JWKS_CODE; refusing to generate, install or rotate the signing key. Investigate by hand." >&2
+              exit 1
+            fi
+            echo "JWKS live ($JWKS_CODE); no key changes made"
+
+workflows:
+  production-release:
+    when:
+      equal: [main, << pipeline.git.branch >>]
+    jobs:
+      - release-policy:
+          filters: &main-only
+            branches:
+              only: main
+      - gitleaks:
+          filters: *main-only
+      - hold:
+          type: approval
+          requires: [release-policy, gitleaks]
+          filters: *main-only
+      - deploy-authichain-com:
+          requires: [hold, release-policy, gitleaks]
+          context: cloudflare-production
+          serial-group: << pipeline.project.slug >>/deploy-authichain-com
+          filters: *main-only
+      - deploy-authichain-edge-router:
+          requires: [hold, release-policy, gitleaks]
+          context: cloudflare-production
+          serial-group: << pipeline.project.slug >>/deploy-authichain-edge-router
+          filters: *main-only
+      - deploy-manufacturer-status:
+          requires: [hold, release-policy, gitleaks]
+          context: cloudflare-production
+          serial-group: << pipeline.project.slug >>/deploy-manufacturer-status
+          filters: *main-only
