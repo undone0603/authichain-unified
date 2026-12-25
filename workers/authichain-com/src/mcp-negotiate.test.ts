@@ -46,18 +46,29 @@ describe("MCP callable negotiate (quote only)", () => {
       additionalProperties: false,
       required: ["service"],
     });
+    expect(NEGOTIATE_TOOL.title).toBe("Capability negotiation");
     expect(NEGOTIATE_TOOL.annotations).toMatchObject({
+      title: "Capability negotiation",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
     });
+    for (const tool of TOOLS) {
+      expect(tool.title, tool.name).toEqual(expect.any(String));
+      expect(tool.annotations.title, tool.name).toEqual(tool.title);
+    }
     for (const path of ["/mcp", "/api/mcp"]) {
       const response = await tryHandleMcp(request("tools/list", path));
       expect(response?.status).toBe(200);
       const body = (await response!.json()) as {
-        result: { tools: Array<{ name: string }> };
+        result: { tools: Array<{ name: string; title?: string; annotations?: { title?: string } }> };
       };
       expect(body.result.tools.map(t => t.name)).toEqual(ALL_ELEVEN);
+      expect(body.result.tools).toHaveLength(11);
+      for (const tool of body.result.tools) {
+        expect(tool.title, tool.name).toEqual(expect.any(String));
+        expect(tool.annotations?.title, tool.name).toEqual(tool.title);
+      }
     }
   });
 

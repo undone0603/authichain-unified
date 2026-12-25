@@ -161,9 +161,11 @@ export function dppPaidOption(inScope: boolean): {
 export const TOOLS = [
   {
     name: "get_pricing",
+    title: "Pricing discovery",
     description:
       "Free. Read-only price discovery; never starts a checkout or authorizes payment. Lists the $2.99 one-completion first-engagement EU DPP Workspace Stripe link, the standard $299 DPP workspace checkout, the $29 Starter pack, and free verification tools.",
     annotations: {
+      title: "Pricing discovery",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
@@ -172,9 +174,11 @@ export const TOOLS = [
   },
   {
     name: "get_dpp_workspace_checkout",
+    title: "DPP workspace checkout",
     description:
       "Free, read-only checkout discovery for the one-completion $2.99 first-engagement EU DPP Workspace offer. Returns the hosted Stripe Payment Link and exact terms. Does not create a Checkout Session, initiate payment, authorize an agent wallet/card, or grant a workspace; a human completes Stripe Checkout and a verified Stripe webhook controls fulfillment.",
     annotations: {
+      title: "DPP workspace checkout",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
@@ -187,10 +191,12 @@ export const TOOLS = [
   },
   {
     name: "verify",
+    title: "Paid seal verification",
     description: x402PaidVerifyStatus().bound
       ? "Legacy x402 seal verify for separately authorized paid seal UUID requests, not free discovery. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402. For free verification use verify_record."
       : "Legacy x402 seal verify, not answering; do not attempt to pay. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402 for discovery; a paid call is refused with 503 registry_not_bound before settlement, so no payment is taken. For free verification use verify_record.",
     annotations: {
+      title: "Paid seal verification",
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: false,
@@ -216,9 +222,11 @@ export const TOOLS = [
   },
   {
     name: "query_provenance",
+    title: "Provenance lookup",
     description:
       "Free registry and published-pack lookup for an assetId / seal / QR token; use for discovery, not proof of authenticity. Reads matching rows from the canonical auth_seals registry when public Supabase configuration is available, and also resolves published packs. A registry match means registered only; it does not verify a signature or prove a physical item is genuine. Use verify_attestation for a published v0.1 JWS; verify_record is the separate reference-protocol verifier.",
     annotations: {
+      title: "Provenance lookup",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
@@ -236,9 +244,11 @@ export const TOOLS = [
   },
   {
     name: "verify_attestation",
+    title: "Attestation verification",
     description:
       "Free. Use when verifying a registry-published attestation, not a supplied offline protocol record. Fetch the exact published AuthiChain v0.1 JWS from the signed-record registry and pass it to the canonical edge-router verifier. Checks signature, issuer trust, durable revocation/status, expiry, and signed decision. Supply expectedObjectId to bind the record to a scanned object identifier. A valid signed claim alone does not prove physical authenticity.",
     annotations: {
+      title: "Attestation verification",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
@@ -261,8 +271,10 @@ export const TOOLS = [
   },
   {
     name: "verify_record",
+    title: "Reference record verification",
     description: `Free. Use for a supplied signed protocol record or demonstration record, not published JWS issuer-status checks. Verify an AuthiChain signed provenance record with the open reference verifier. Pass id "${"polygon-anchor-1"}" for the published demonstration record, or pass your own record and anchor JSON. Returns verified, valid-unanchored, or invalid, plus whether the transaction carries the record hash. It does not inspect a physical product.`,
     annotations: {
+      title: "Reference record verification",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
@@ -288,9 +300,11 @@ export const TOOLS = [
   },
   {
     name: "dpp_readiness_check",
+    title: "DPP readiness check",
     description:
       "Free informational EU Digital Product Passport readiness questionnaire; this cannot issue a passport or certify compliance. Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice.",
     annotations: {
+      title: "DPP readiness check",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
@@ -322,9 +336,11 @@ export const TOOLS = [
   },
   {
     name: "scan_living_qr",
+    title: "Living QR scan",
     description:
       "Free. Read an existing Living QR presentation, not a QR generator or x402 purchase. Scan a stored Living QR. GET https://authichain.com/qron/r/{object_id} returns AuthiChain Verification Decision v1. This host verifies the signature. A missing id is presentation_not_found. Not an x402 payment endpoint, and it does not inspect a physical product.",
     annotations: {
+      title: "Living QR scan",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
@@ -343,9 +359,11 @@ export const TOOLS = [
   },
   {
     name: "discover_services",
+    title: "Agent service discovery",
     description:
       "Free, read-only Agent Store catalog. Lists existing AuthiChain agent services, live x402 availability and terms, free tools, and human-reviewed offers. Does not create an order or authorize payment.",
     annotations: {
+      title: "Agent service discovery",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
@@ -358,9 +376,11 @@ export const TOOLS = [
   },
   {
     name: "quote_service",
+    title: "Agent service quote",
     description:
       "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
     annotations: {
+      title: "Agent service quote",
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
