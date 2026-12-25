@@ -33,6 +33,7 @@ import {
   // Extensionless on purpose: tsconfig.workers.json counts each ".ts"
   // import as a TS5097 error. Same convention as index.ts.
 } from "../../../src/lib/x402";
+import { retentionExtension } from "./x402-retain";
 import { healthEnv, type X402Env } from "./x402-routes";
 import { buildAgentStoreCatalog, quoteAgentService } from "./agent-store";
 import {
@@ -1643,6 +1644,7 @@ async function unpaidOrRefusedVerify(
     payTo,
     description: "AuthiChain MCP verify",
     facilitator: x402AdvertisedFacilitator(),
+    extraExtensions: retentionExtension(),
   });
   const proofHeader = readPaymentProofHeader(name => request.headers.get(name));
   const proof = parsePaymentHeader(proofHeader);
@@ -1670,6 +1672,7 @@ async function unpaidOrRefusedVerify(
     payTo,
     description: "AuthiChain MCP verify",
     facilitator: x402AdvertisedFacilitator(),
+    extraExtensions: retentionExtension(),
     env,
     replayStore: scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
   });

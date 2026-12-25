@@ -11,6 +11,7 @@ import {
 } from "./case-manifest";
 import { rfc7638Thumbprint } from "./x402-receipt";
 import { renderLlmsTxt } from "./llms-txt";
+import { retentionExtension } from "./x402-retain";
 import {
   PRODUCT_LEDGER_PRICES_USD,
   SIGNAL_LEDGER_NAMES,
@@ -581,7 +582,8 @@ describe("Case Manifest over x402", () => {
       asset: USDC,
     });
     expect(header.accepts[0].outputSchema).toBeUndefined();
-    expect(header.extensions).toBeUndefined();
+    // Only the small retention add-on extension rides in the header.
+    expect(header.extensions).toEqual(retentionExtension());
     expect(header.accepts[0].extra?.facilitator).toBe(
       "https://facilitator.payai.network"
     );

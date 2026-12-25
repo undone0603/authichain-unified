@@ -63,6 +63,7 @@ import {
   type PaymentRequirement,
   type SettlementResult,
 } from "../../../src/lib/x402";
+import { retentionExtension } from "./x402-retain";
 import {
   claimReplay,
   nonTrustlessAllowed,
@@ -1275,6 +1276,8 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
       },
     ],
     extensions: {
+      // Retention add-on advertised as an extension, not a second accepts[].
+      ...retentionExtension(),
       bazaar: {
         info: {
           input,
