@@ -216,9 +216,12 @@ export async function recent(env, args) {
   return { tasks: tasks.results, events: events.results, learnings: learnings.results };
 }
 
-// Recovery is bounded and only requeues read-only public_probe work. An expired
-// lease is *unknown*, not a verified failure or success. Guard the transition
-// using claim_id, so a late old worker cannot finalize the replacement attempt.
+// Recovery is bounded. An expired lease is *unknown*, not a verified failure or
+// success. The claim happens before broker authorization and no durable state
+// records whether the one-use task grant was already consumed, so a recovered
+// task is never requeued with that grant: it is closed as HOLD/unknown and a new
+// attempt needs a new owner-signed task grant. The claim_id fence keeps a late
+// old worker from finalizing the recovered row.
 export async function recoverLeases(env, max = 3, clock = Date.now) {
   if (!env.AGENTZ_DB) return { recovered: 0, reason: 'D1 not configured' };
   let recovered = 0;
@@ -228,9 +231,10 @@ export async function recoverLeases(env, max = 3, clock = Date.now) {
       "SELECT id,attempts,max_attempts,claim_id FROM agentz_tasks WHERE status='running' AND lease_expires_at<=? ORDER BY lease_expires_at ASC LIMIT 1"
     ).bind(time).first();
     if (!stale) break;
-    const next = stale.attempts >= (stale.max_attempts ?? RETRY_LIMIT) ? 'failed' : 'pending';
+    // Single-use rule: never return a possibly-authorized grant to 'pending'.
+    const next = 'failed';
     const id = crypto.randomUUID();
-    const detail = 'lease expired; prior public probe outcome unknown';
+    const detail = 'lease expired; task grant may already be consumed; outcome HOLD/unknown; not retried';
     const batch = await env.AGENTZ_DB.batch([
       env.AGENTZ_DB.prepare(
         "UPDATE agentz_tasks SET status=?,claim_id=NULL,lease_expires_at=NULL,updated_at=?,next_run_at=?,last_error=?,audit_marker=?,completed_at=? WHERE id=? AND status='running' AND claim_id=? AND lease_expires_at<=?"
@@ -288,6 +292,7 @@ export async function runQueue(env, max = 3, options = {}) {
     if (!row) break;
     let outcome = 'success', detail = '', evidenceUrl = null;
     let authorization = null;
+    let probeSucceeded = false;
     try {
       // No probe network request is made until the remote broker verifies the
       // owner-signed one-use task grant, standing delegation, and AgentZ JWS.
@@ -300,6 +305,7 @@ export async function runQueue(env, max = 3, options = {}) {
       if (response.body) await response.body.cancel();
       if (response.status >= 300 && response.status < 400) throw Error('redirect refused');
       if (!response.ok) throw Error('HTTP ' + response.status);
+      probeSucceeded = true;
       const resultDigest = await digest({ url: target, http_status: response.status });
       await brokerComplete(env, authorization, 'executed', resultDigest, httpFetch);
       detail = 'Broker-authorized public GitHub probe; signed receipt verified (agent-reported result, not independent acceptance)';
@@ -307,7 +313,11 @@ export async function runQueue(env, max = 3, options = {}) {
     } catch (e) {
       outcome = 'failure';
       detail = safe(e?.message);
-      if (authorization) {
+      if (authorization && probeSucceeded) {
+        // The probe ran; only receipt handling failed. Never report it to the
+        // broker as 'failed': keep the executed result as HOLD/unknown.
+        detail = 'probe executed; completion receipt unavailable (' + detail + '); outcome HOLD/unknown';
+      } else if (authorization) {
         // An authorized dispatch is single-use. Do not retry it if execution or
         // receipt handling is uncertain; retain a terminal HOLD instead.
         try {
