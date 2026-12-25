@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   offline-conformance:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     name: Offline envelope conformance
     runs-on: ubuntu-24.04
     timeout-minutes: 5
