@@ -15,6 +15,7 @@ import {
   x402HealthReport,
   x402Catalog,
   x402OpenApiDocument,
+  signalOpenApiOverlay,
   x402ScanFanout,
   BASE_USDC_ASSET,
   toFacilitatorV1Payload,
@@ -1036,6 +1037,57 @@ describe("x402OpenApiDocument", () => {
       }
     ).get;
     expect(getAlias["x-payment-info"].protocols).toEqual(["x402"]);
+    const postAlias = (
+      spec.paths["/api/v1/agent-verify"] as {
+        post: {
+          "x-payment-info": { protocols: string[] };
+          responses: Record<string, unknown>;
+        };
+      }
+    ).post;
+    expect(postAlias["x-payment-info"].protocols).toEqual(["x402"]);
+    expect(postAlias.responses["402"]).toBeTruthy();
+    const signal = spec.paths["/api/x402/signal"] as {
+      servers: Array<{ url: string }>;
+      get: {
+        "x-payment-info": {
+          protocols: string[];
+          price: { mode: string; min: string; max: string };
+        };
+      };
+    };
+    expect(signal.servers[0].url).toBe("https://signal.authichain.com");
+    expect(signal.get["x-payment-info"].protocols).toEqual(["x402"]);
+    expect(signal.get["x-payment-info"].price).toEqual({
+      mode: "dynamic",
+      currency: "USD",
+      min: "0.01",
+      max: "0.10",
+    });
+    const pass = spec.paths["/api/x402/pass"] as {
+      servers: Array<{ url: string }>;
+      get: {
+        "x-payment-info": {
+          protocols: string[];
+          price: { mode: string; amount: string };
+        };
+      };
+    };
+    expect(pass.servers[0].url).toBe("https://signal.authichain.com");
+    expect(pass.get["x-payment-info"].protocols).toEqual(["x402"]);
+    expect(pass.get["x-payment-info"].price).toEqual({
+      mode: "fixed",
+      currency: "USD",
+      amount: "0.10",
+    });
+    const overlay = signalOpenApiOverlay() as {
+      overlay: string;
+      extends: string;
+      actions: Array<{ target: string; update: Record<string, unknown> }>;
+    };
+    expect(overlay.overlay).toBe("1.0.0");
+    expect(overlay.extends).toBe("https://signal.authichain.com/openapi.json");
+    expect(overlay.actions[0].update["/api/x402/pass"]).toBeTruthy();
     const schema = (
       spec.paths["/api/x402"] as {
         post: {
