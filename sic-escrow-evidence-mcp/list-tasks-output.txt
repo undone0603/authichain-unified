@@ -1,0 +1,24 @@
+# Read-only run of src/list-tasks.ts via 'npx -y sic-escrow-mcp' against the live Base mainnet escrow (SIC_MAINNET=true, no key, writes off).
+# Captured 2026-12-25 about 12:00 UTC. sic_list_tasks reported amount 0 for these settled tasks.
+Server: npx -y sic-escrow-mcp (read-only, no key)
+Escrow 0x6A156bB17046cb941B79AC7691b242163F98a472 on chain 8453, version SICEscrow-0.3.0, fee 50 bps, writesEnabled=false, signer=null
+sic_list_tasks: 9 task(s)
+  #1   Accepted       0.000000 USDC  worker 0xBeA03Ee7f9FbeA92B5443F3DEedeC2FB7E0c4615
+  #2   Accepted       0.000000 USDC  worker 0x93Be7f04DE2FD79379F910f598D13e16E5d8e867
+  #3   Accepted       0.000000 USDC  worker 0x1088eB47B6FB18160c68BE204C1e628c3fD4e8F1
+  #4   Accepted       0.000000 USDC  worker 0x1088eB47B6FB18160c68BE204C1e628c3fD4e8F1
+  #5   Accepted       0.000000 USDC  worker 0x226ea74D26E2aA98973Dc35ffE7E66fa2e3B2588
+  #6   Accepted       0.000000 USDC  worker 0x86d8A0AaB5538Fe023E17b9C500f9310CB7D893d
+  #7   Accepted       0.000000 USDC  worker 0xDadFaBCd87A5e98313d6DBC05958d7572d647f84
+  #8   Accepted       0.000000 USDC  worker 0x63f1f3C15bF85f6D6DD7097a1ddB81fCAB04F862
+  #9   Accepted       0.000000 USDC  worker 0x63f1f3C15bF85f6D6DD7097a1ddB81fCAB04F862
+Open tasks: none
+sic_read_task #9:
+  statusName      Accepted
+  poster          0xfA7d02ADF5Fc68225E65DbAb5aF59C483A4AA4b8
+  worker          0x63f1f3C15bF85f6D6DD7097a1ddB81fCAB04F862
+  amountUsdc      0.000000
+  deadline        1797701671
+  feeBpsSnapshot  50
+  specHash        0x037f6201e083b9bfa8999166398ab50d541ac878570abebed2fd699ec600cb24
+  resultHash      0x3ee2866a74cd466e6778b0c7ce78d7b754a54629af128db0bff55a1d8a7cd11f

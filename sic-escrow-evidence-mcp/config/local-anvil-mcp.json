@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "sic-local": {
+      "command": "npx",
+      "args": ["-y", "sic-escrow-mcp"],
+      "env": {
+        "SIC_RPC_URL": "http://127.0.0.1:18545",
+        "SIC_ESCROW_ADDRESS": "<ESCROW address printed by scripts/demo.sh>",
+        "SIC_USDC_ADDRESS": "<USDC address printed by scripts/demo.sh>",
+        "SIC_MCP_ALLOW_WRITES": "false",
+        "SIC_MCP_MAX_TASK_USDC": "5"
+      }
+    }
+  }
+}

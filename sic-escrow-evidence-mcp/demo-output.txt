@@ -1,0 +1,80 @@
+SIC evidence-manifest demo (local Anvil, sic-escrow-mcp over MCP stdio)
+Chain     31337
+Escrow    0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512
+MockUSDC  0x5FbDB2315678afecb367f032d93F642f64180aa3
+Poster    0x90F79bf6EB2c4f870365E785982E1f101E93b906 (Anvil #3)
+Worker    0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65 (Anvil #4)
+Treasury  0x70997970C51812dc3A010C7d01b50e0d17dc79C8 (Anvil #1, fee 50 bps)
+MCP tools sic_accept, sic_assign_worker, sic_cancel, sic_claim, sic_config, sic_dispute, sic_finalize, sic_list_tasks, sic_post_task, sic_preview_resolve, sic_quote, sic_read_task, sic_refund, sic_resolve, sic_submit
+Read-only board server: writesEnabled=false
+Read-only board server sic_post_task -> dryRun=true (no transaction sent)
+
+=== Scenario A: valid delivery, poster verifies manifest, then accepts ===
+  Balances before
+    Poster        10000.000000 USDC (mock)
+    Worker            0.000000 USDC (mock)
+    Treasury          0.000000 USDC (mock)
+    Escrow            0.000000 USDC (mock)
+
+1. poster  sic_post_task      task 1, 5 USDC (mock) locked, quote fee 0.025000, worker net 4.975000
+   tx 0x6d4f7e46257ba4c9ef1e3c08e9a10fe50dc8a9fbeda55c93487daa2b8a8d1344
+  Balances after post
+    Poster         9995.000000 USDC (mock)  (-5.000000)
+    Worker            0.000000 USDC (mock)  (+0.000000)
+    Treasury          0.000000 USDC (mock)  (+0.000000)
+    Escrow            5.000000 USDC (mock)  (+5.000000)
+
+2. board   sic_list_tasks     #1 Open 5.000000
+   board   sic_read_task      #1 Open, specHash 0x344df8b9abc7af41d32af2988490e2da23039652c914f120616468e952d89d8d
+
+3. worker  sic_claim          task 1 -> Assigned
+   tx 0x0b5e3b86e25ecefde315d4785a237b24171648e8435905c8764f33ad76c579c1
+
+4. worker  builds manifest    2 files, manifest sha256 24fcb3327db8b6ac370cce04934bf1ca33a78c785e2b630b3a611b3f1e8740fb
+   worker  sic_submit         task 1 -> Submitted (result = manifest text)
+   tx 0x5d4012cba56cbc50826b8e43504ee8f8cb677e90ddce7112a71d9d08c9ea0c8a
+
+5. poster  verifies delivery  on-chain resultHash 0x4ab0dab7bbbe67b30fe93de03ef5d0a181d9ab31f55258c87e09c87143bd753a
+    [ok  ] manifest keccak256 == on-chain resultHash: computed 0x4ab0dab7bbbe67b30fe93de03ef5d0a181d9ab31f55258c87e09c87143bd753a, on-chain 0x4ab0dab7bbbe67b30fe93de03ef5d0a181d9ab31f55258c87e09c87143bd753a
+    [ok  ] manifest schema: sic-evidence-manifest/v1
+    [ok  ] manifest is bound to this task: chain 31337, task 1, specHash 0x344df8b9abc7af41d32af2988490e2da23039652c914f120616468e952d89d8d
+    [ok  ] manifest lists at least one file: 2 file(s)
+    [ok  ] file data.json sha256: 752d039e5e14f0b98235a0c502812a3ec1dc4973d3a33adce523c9a33c633b47 (85 bytes)
+    [ok  ] file report.md sha256: 70d61feb0b6008206acc687d11664b4c2c5b50019be2a6cdb5ca892022ed22b7 (225 bytes)
+
+6. poster  sic_accept         task 1 -> Accepted (manifest verified)
+   tx 0x32ff4c0ca704f88e8dbc8a27a2753e1f94f6f3064aa025af4637e81f785f1552
+  Balances after accept (delta vs. before post)
+    Poster         9995.000000 USDC (mock)  (-5.000000)
+    Worker            4.975000 USDC (mock)  (+4.975000)
+    Treasury          0.025000 USDC (mock)  (+0.025000)
+    Escrow            0.000000 USDC (mock)  (+0.000000)
+   check: poster -5.000000, worker +4.975000, treasury +0.025000, escrow back to start: ok
+
+=== Scenario B: tampered delivery, poster refuses to accept and disputes ===
+1. poster  sic_post_task      task 2 via postAndAssign to the worker (assignment accepted on post)
+   tx 0x4fb7fda9f9cedce1236db8fc0a011cceab387230b7ec86995397c2a4a76e7d90
+   board   sic_read_task      #2 Assigned, worker 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65
+2. worker  sic_submit         task 2 -> Submitted, manifest sha256 1b18f67c8ad7ca5e404ebf9332d3c215e036d7a56969575f1501825d9f2998dc
+   tx 0x81d8c4a6158ff5458605e523e081f3d4c702ca27e9dfe715e8a31b5350faac53
+3. (tamper) report.md is changed after the manifest was submitted on-chain
+4. poster  verifies delivery  on-chain resultHash 0x864a26b48ad4d0166e857fccc78fa07a496424189c29474f3cd3ee1b592512b2
+    [ok  ] manifest keccak256 == on-chain resultHash: computed 0x864a26b48ad4d0166e857fccc78fa07a496424189c29474f3cd3ee1b592512b2, on-chain 0x864a26b48ad4d0166e857fccc78fa07a496424189c29474f3cd3ee1b592512b2
+    [ok  ] manifest schema: sic-evidence-manifest/v1
+    [ok  ] manifest is bound to this task: chain 31337, task 2, specHash 0x17ea121886c71a58851a2cd18c78b0fe33fbb6552db863d81fb2917d6689eb92
+    [ok  ] manifest lists at least one file: 2 file(s)
+    [ok  ] file data.json sha256: 9ecc07d572f40cdf59d7d290c5094a2a643d1c5cddfd43105793e39f7b568a02 (85 bytes)
+    [FAIL] file report.md sha256: expected 42e97e22d55fdc8d0b4fa4e4c01d3ee0d04bf795784f460daa44f1f61ccb4af1 (243 bytes), got b912b642382eabaedfdd6a2c89a538dc642a375bd1bfcf734b4f1f78be853190 (243 bytes)
+5. poster  refuses sic_accept  task 2 (manifest mismatch)
+   poster  sic_dispute        task 2 -> Disputed (so the task cannot be finalized after the review window)
+   tx 0x2a3528b731255148f7a32e47975b80da940926f9fc77cecccd2efb417e683e03
+  Balances after scenario B (delta vs. before post)
+    Poster         9990.000000 USDC (mock)  (-5.000000)
+    Worker            4.975000 USDC (mock)  (+0.000000)
+    Treasury          0.025000 USDC (mock)  (+0.000000)
+    Escrow            5.000000 USDC (mock)  (+5.000000)
+   check: 5.000000 still held in escrow, worker unpaid: ok
+
+Final board: #1 Accepted; #2 Disputed
+
+DEMO PASSED

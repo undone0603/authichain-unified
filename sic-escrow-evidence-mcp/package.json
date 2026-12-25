@@ -1,0 +1,27 @@
+{
+  "name": "sic-escrow-evidence-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP evidence-manifest verification adapter for SIC (sic-escrow-mcp): Claude Desktop / Cursor setup plus a local Anvil two-agent demo where the poster checks a SHA-256 receipt manifest before accepting.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "demo": "bash scripts/demo.sh",
+    "list": "tsx src/list-tasks.ts",
+    "test": "bash scripts/test.sh",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "sic-escrow-mcp": "0.1.0",
+    "viem": "^2.38.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.6",
+    "@types/node": "^22.19.0",
+    "typescript": "^5.9.3"
+  }
+}

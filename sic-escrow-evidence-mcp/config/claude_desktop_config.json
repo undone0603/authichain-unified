@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "sic": {
+      "command": "npx",
+      "args": ["-y", "sic-escrow-mcp"],
+      "env": {
+        "SIC_RPC_URL": "https://mainnet.base.org",
+        "SIC_ESCROW_ADDRESS": "0x6a156bb17046cb941b79ac7691b242163f98a472",
+        "SIC_USDC_ADDRESS": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "SIC_MAINNET": "true",
+        "SIC_MCP_ALLOW_WRITES": "false",
+        "SIC_MCP_MAX_TASK_USDC": "5"
+      }
+    }
+  }
+}
