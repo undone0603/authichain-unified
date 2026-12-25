@@ -77,3 +77,8 @@ This work does **not** change `humanHold`, `production_send`, financial authoriz
 ## AppVeyor read-only tools
 
 The AgentZ MCP edge exposes `appveyor_project_status` and `appveyor_build_log` through a separate read-only AppVeyor bridge. The bridge reads only the public AppVeyor project and job-log GET endpoints; it has no AppVeyor API token and no build-trigger or mutation tools. After the bridge and AgentZ edge changes pass review and are deployed through the protected release path, store the same independently generated `MCP_BEARER_TOKEN` as the bridge Worker secret and as the AgentZ edge Worker secret `APPVEYOR_MCP_TOKEN`. Never put that value in repository files or chat. The existing `AGENTZ_MCP_TOKEN`, `AGENTZ_DISPATCH_TOKEN`, payment credentials, and execution authority are not changed.
+
+
+### Deployment hold — live binding drift
+
+A Cloudflare read-only architecture inspection on 2026-12-25 found the deployed `authichain-agentz-mcp-edge` currently has an `AGENTZ_DB` binding to `authichain-staging-db`, while the checked-in `agentz/cloudflare-mcp/wrangler.jsonc` intentionally declares no D1 binding and says not to attach the staging database. Do not deploy this Worker update or replace its bindings until that live/source drift is reconciled under the dedicated-database policy. The AppVeyor bridge and AgentZ proxy remain source/CI work only; no secret has been provisioned and no Worker has been deployed for this change.
