@@ -135,7 +135,10 @@ jobs:
             "threadchain-io",
             "watchchain-io",
             "qfs-adapter",
-            "authichain-bridge"
+            "authichain-bridge",
+            # Signal x402 shop off the home PC (workers/authichain-signal/README.md).
+            # Manual dispatch only; not in the push auto-deploy allowlist.
+            "authichain-signal"
           ]')
           # Every manual dispatch names one worker and pins the exact protected main SHA.
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
