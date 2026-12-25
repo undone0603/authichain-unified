@@ -48,6 +48,7 @@ import {
   BASE_USDC_ASSET,
   compactPaymentRequiredForHeader,
 } from "../../../src/lib/x402";
+import { retentionExtension } from "./x402-retain";
 import { stableStringify } from "../../../src/lib/x402-tiers";
 
 // The banned label is built at runtime so this file itself has 0 occurrences.
@@ -601,7 +602,7 @@ describe("402 quote", () => {
       // Compact header: same terms, no outputSchema / bazaar extension.
       expect(header).toEqual(compactPaymentRequiredForHeader(body));
       expect(header.accepts[0].outputSchema).toBeUndefined();
-      expect(header.extensions).toBeUndefined();
+      expect(header.extensions).toEqual(retentionExtension());
       expect(header.accepts[0].extra.facilitator).toBe(
         "https://api.cdp.coinbase.com/platform/v2/x402"
       );

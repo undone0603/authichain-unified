@@ -365,7 +365,8 @@ export type PaymentRequiredV2 = {
     /** PayAI catalogs `input`; Settled walks `output` as the HTTP body sample. */
     outputSchema: X402V2OutputSchema;
   }>;
-  extensions: X402BazaarExtension;
+  /** bazaar plus optional worker extensions (e.g. authichain-retention). */
+  extensions: X402BazaarExtension & Record<string, unknown>;
 };
 
 /**
@@ -489,6 +490,7 @@ function buildPaymentRequiredV2(opts: {
   extra?: { name?: string; version?: string };
   facilitator?: string;
   extensions: X402BazaarExtension;
+  extraExtensions?: Record<string, unknown>;
   tags?: readonly string[];
 }): PaymentRequiredV2 {
   const extra =
@@ -523,7 +525,7 @@ function buildPaymentRequiredV2(opts: {
         ...(extra ? { extra } : {}),
       },
     ]),
-    extensions: opts.extensions,
+    extensions: { ...(opts.extraExtensions ?? {}), ...opts.extensions },
   };
 }
 
@@ -578,6 +580,12 @@ export function buildPaymentRequired(opts: {
    * is not changed.
    */
   facilitator?: string;
+  /**
+   * Extra top-level v2 `extensions` entries (opt-in per worker), e.g.
+   * `authichain-retention`. They ride in the JSON body and, being small,
+   * in the compact PAYMENT-REQUIRED header. `bazaar` cannot be replaced.
+   */
+  extraExtensions?: Record<string, unknown>;
 }): {
   status: 402;
   body: {
@@ -617,6 +625,7 @@ export function buildPaymentRequired(opts: {
     extra,
     facilitator: opts.facilitator,
     extensions,
+    extraExtensions: opts.extraExtensions,
     tags: opts.tags,
   });
   return {
