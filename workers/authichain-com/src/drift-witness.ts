@@ -35,6 +35,12 @@ import {
   type ReceiptEnv,
   type ReceiptSigner,
 } from "./x402-receipt";
+import {
+  liveTrustScreen,
+  receiptTrustScreen,
+  type ReceiptTrustScreen,
+  type TrustScreenRunner,
+} from "./erc8004-trust-screen";
 
 // ------------------------------------------------------------- constants
 
@@ -871,7 +877,11 @@ export function memoryWitnessStore(): WitnessStore & {
 
 // -------------------------------------------------------------- the call
 
-export type WitnessEnv = ReceiptEnv & { DB?: WitnessD1 };
+export type WitnessEnv = ReceiptEnv & {
+  DB?: WitnessD1;
+  /** "off" drops the additive ERC-8004 trust_screen block from receipts. */
+  ERC8004_TRUST_SCREEN?: string;
+};
 
 /** Test seams for the witness path. */
 export type WitnessOptions = {
@@ -881,7 +891,23 @@ export type WitnessOptions = {
   signer?: ReceiptSigner | null;
   now?: () => Date;
   newId?: () => string;
+  /**
+   * ERC-8004 trust screen runner for the receipt's trust_screen block.
+   * Production passes no WitnessOptions and gets the live Arc screen;
+   * when test seams are passed without this key, no screen runs (so the
+   * existing suites stay offline).
+   */
+  trustScreen?: TrustScreenRunner | null;
 };
+
+function trustScreenRunner(
+  env: WitnessEnv | undefined,
+  opts: WitnessOptions | undefined
+): TrustScreenRunner | null {
+  if ((env?.ERC8004_TRUST_SCREEN ?? "").toLowerCase() === "off") return null;
+  if (opts === undefined) return liveTrustScreen;
+  return opts.trustScreen ?? null;
+}
 
 export function witnessStoreFor(
   env: WitnessEnv | undefined,
@@ -1078,7 +1104,8 @@ export function paidWitnessHook(
   req: Extract<WitnessRequest, { kind: "url" | "sha256" | "invalid" }>,
   env: WitnessEnv | undefined,
   opts: WitnessOptions | undefined,
-  origin: string
+  origin: string,
+  counterparty: { address?: unknown; agentId?: unknown } | null = null
 ) {
   let observed: Observed | null = null;
   let signer: ReceiptSigner | null = null;
@@ -1122,6 +1149,22 @@ export function paidWitnessHook(
       settlement: PaidSettlementBlock
     ): Promise<Record<string, unknown>> {
       const o = observed!;
+      // Additive, advisory ERC-8004 screen (read-only Arc RPC, short
+      // timeout, never throws). Runs after settlement and changes nothing
+      // about price, payTo or the 402 terms; it is signed with the receipt.
+      const runner = trustScreenRunner(env, opts);
+      let trustScreen: ReceiptTrustScreen | null = null;
+      if (runner) {
+        try {
+          trustScreen = await receiptTrustScreen(
+            runner,
+            settlement.payer,
+            counterparty
+          );
+        } catch {
+          trustScreen = null;
+        }
+      }
       const observedAt = (opts?.now?.() ?? new Date()).toISOString();
       const base = {
         type: WITNESS_TYPE,
@@ -1135,6 +1178,7 @@ export function paidWitnessHook(
         vantage: WITNESS_VANTAGE,
         // A witness says what bytes were seen when, never that they are true.
         verified: false,
+        ...(trustScreen ? { trust_screen: trustScreen } : {}),
       };
       // Paid and settled: never drop the answer. If persisting or signing
       // fails, return the hash we computed and say what is missing.
