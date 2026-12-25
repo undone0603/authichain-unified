@@ -8,6 +8,8 @@
  * real-world truth.
  */
 
+import { dppFirstEngagementOffer } from "./plans";
+
 export const A2A_RPC_PATH = "/api/a2a";
 export const A2A_PROTOCOL_VERSION = "1.0";
 
@@ -125,7 +127,9 @@ function textOf(part: unknown): string | null | "unsupported" {
     return "unsupported";
   }
   if (typeof part.text === "string") return part.text;
-  if (isRecord(part.text) || typeof part.data === "string") return "unsupported";
+  if (typeof part.data === "string") return part.data;
+  if (isRecord(part.data)) return JSON.stringify(part.data);
+  if (isRecord(part.text)) return "unsupported";
   return null;
 }
 
@@ -214,10 +218,27 @@ function sendMessage(
   }
   const id = message.taskId || crypto.randomUUID();
   const contextId = message.contextId || crypto.randomUUID();
+  const requestText = message.parts.map(part => part.text).join("\n").trim();
+  const dppCheckoutRequested =
+    /(?:dpp\.workspace\.checkout|get_dpp_workspace_checkout|dpp workspace checkout|dpp workspace payment link|first[- ]engagement dpp offer)/i.test(
+      requestText
+    );
+  const responseText = dppCheckoutRequested
+    ? JSON.stringify(
+        {
+          ...dppFirstEngagementOffer(),
+          request_received: true,
+          checkout_session_created: false,
+          next_action: "A human operator must review the terms and open the hosted Stripe checkout URL. The A2A message does not authorize or initiate payment.",
+        },
+        null,
+        2
+      )
+    : EVIDENCE_TEXT;
   const agentMessage: A2aMessage = {
     messageId: crypto.randomUUID(),
     role: "ROLE_AGENT",
-    parts: [{ text: EVIDENCE_TEXT }],
+    parts: [{ text: responseText }],
     contextId,
     taskId: id,
   };
@@ -232,8 +253,10 @@ function sendMessage(
     artifacts: [
       {
         artifactId: crypto.randomUUID(),
-        name: "evidence-check",
-        parts: [{ text: EVIDENCE_TEXT }],
+        name: dppCheckoutRequested
+          ? "dpp-workspace-first-engagement-offer"
+          : "evidence-check",
+        parts: [{ text: responseText }],
       },
     ],
   };
@@ -364,6 +387,7 @@ function dispatch(
       return { ok: true, value: toV03Task(task) };
     }
     case "GetTask":
+    case "tasks/get":
       return getTask(params, store);
     case "ListTasks":
       return listTasks(params, store);
@@ -462,7 +486,7 @@ function oneCall(
   const id = call.id;
   const hasId = typeof id === "string" || typeof id === "number" || id === null;
   if (!hasId) return { id: null, body: failure(null, INVALID_REQUEST) };
-  const version = versionError(a2aVersion, call.method === "message/send");
+  const version = versionError(a2aVersion, call.method === "message/send" || call.method === "tasks/get");
   if (version) return { id, body: failure(id, version) };
   if (!("id" in call)) return null;
   const outcome = dispatch(call.method, call.params, store, now);

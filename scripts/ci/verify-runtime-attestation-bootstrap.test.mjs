@@ -51,9 +51,10 @@ test("HTTPS live endpoint, version and both connection fingerprints are mandator
  for(const bad of ["http://qron.space/api/internal/runtime-db-attestation",
   "https://evil.example/api/internal/runtime-db-attestation",
   url+"?token=secret"]) assert.throws(()=>validateEndpoint(bad));
- assert.equal(assertAttestationResult(good,sha),true);
- assert.throws(()=>assertAttestationResult({...good,deployedVersion:"b".repeat(40)},sha));
- assert.throws(()=>assertAttestationResult({...good,connections:{...good.connections,webhookSupabase:{...good.connections.webhookSupabase,identity:"sha256:"+"2".repeat(20)}}},sha));
- assert.equal(await inspectLive({url,token:"k".repeat(40),sha,fetchImpl:async()=>({status:200,json:async()=>good})}),true);
- await assert.rejects(inspectLive({url,token:"k".repeat(40),sha,fetchImpl:async()=>({status:503})}),/200/);
+ assert.equal(assertAttestationResult(good,sha,hash),true);
+ assert.throws(()=>assertAttestationResult(good,sha),/version, identity/);
+ assert.throws(()=>assertAttestationResult({...good,deployedVersion:"b".repeat(40)},sha,hash));
+ assert.throws(()=>assertAttestationResult({...good,connections:{...good.connections,webhookSupabase:{...good.connections.webhookSupabase,identity:"sha256:"+"2".repeat(20)}}},sha,hash));
+ assert.equal(await inspectLive({url,token:"k".repeat(40),sha,expectedIdentity:hash,fetchImpl:async()=>({status:200,json:async()=>good})}),true);
+ await assert.rejects(inspectLive({url,token:"k".repeat(40),sha,expectedIdentity:hash,fetchImpl:async()=>({status:503})}),/200/);
 });

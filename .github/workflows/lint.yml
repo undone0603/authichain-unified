@@ -31,8 +31,10 @@ permissions:
   contents: read
 jobs:
   lint:
-    # Same-repository PRs and main pushes use the verified authichain-ops
-    # ARM64 runner. Untrusted fork PRs stay on a GitHub-hosted runner.
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
+    # Same-repo jobs use the authichain-ops ARM64 runners. Fork PR stays on
+    # ubuntu-24.04 so untrusted code never lands on the self-hosted machine.
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -54,14 +56,14 @@ jobs:
       - name: Install pnpm
         timeout-minutes: 15
         if: runner.environment != 'self-hosted'
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: "10.28.2"
 
       - name: Setup Node.js
         timeout-minutes: 15
         if: runner.environment != 'self-hosted'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: pnpm
@@ -103,6 +105,8 @@ jobs:
           find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +
 
   test:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     needs: lint
     # Same-repository PRs use the verified authichain-ops runner; fork PR code
     # remains on a GitHub-hosted runner and never executes on the self-hosted machine.
@@ -130,14 +134,14 @@ jobs:
       - name: Install pnpm
         timeout-minutes: 15
         if: runner.environment != 'self-hosted'
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: "10.28.2"
 
       - name: Setup Node.js
         timeout-minutes: 15
         if: runner.environment != 'self-hosted'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: pnpm
@@ -208,6 +212,7 @@ jobs:
           scripts/ci/*.test.mjs
           scripts/agent-adoption/*.test.mjs
           agentz/reqbin-rest-mcp/test/reqbin-rest.test.mjs
+          agentz/autonomy/task_execution_v01.test.mjs
           agentz/reqbin-rest-mcp/test/a2a-client.test.mjs
           agentz/reqbin-rest-mcp/test/mcp-readonly-evidence.test.mjs
           scripts/alliances/a2a-card-evidence-audit.test.mjs
@@ -222,11 +227,23 @@ jobs:
           worker-app/cron-dispatch.test.ts
           workers/authichain-verify-worker/src/protocol-verify.test.mjs
           workers/authichain-verify-worker/src/published-record.test.mjs
+          workers/signal-edge/test/signal-edge.test.mjs sing-security-mcp-fixture/test/determinism.test.mjs
+          workers/authichain-signal/test/*.test.mjs
+          workers/first-dollar-desk/src/facilitator-match.test.mjs
+          workers/first-dollar-desk/src/onchain-cursor.test.mjs
+          workers/first-dollar-desk/src/receipt-merge.test.mjs
+
+      # The vendored Signal suite spawns src/server.mjs by a cwd-relative
+      # path, so it runs from its own directory. No package.json is added
+      # there: a new workspace package would break the frozen lockfile.
+      - name: Check AuthiChain Signal vendored node:test suite
+        run: |
+          cd workers/authichain-signal/signal && node --test test/*.test.mjs
 
       # node:test suites outside scripts/autonomy and scripts/ci that no other
       # job ran: the QFS envelope, the B2B send policy and the cron dispatcher.
       - name: Check other node:test suites
-        run: pnpm exec tsx --test protocol/qfs/envelope.test.mjs scripts/agent-identity/sign-evidence.test.mjs scripts/lib/b2b-send-policy.test.ts worker-app/cron-dispatch.test.ts workers/authichain-verify-worker/src/agent-d1-concurrency.node-test.mjs scripts/ops/merge-train.test.mjs
+        run: pnpm exec tsx --test protocol/qfs/envelope.test.mjs scripts/agent-identity/sign-evidence.test.mjs scripts/lib/b2b-send-policy.test.ts worker-app/cron-dispatch.test.ts workers/authichain-verify-worker/src/agent-d1-concurrency.node-test.mjs scripts/ops/merge-train.test.mjs packages/federation/test/envelope.test.mjs
 
       # Hardhat contract tests (test/AuthiChainLedger.test.ts). Hardhat fetches
       # solc 0.8.19 on first run; no other job ran these.

@@ -75,7 +75,7 @@ describe("checkout watchdog: live pages", () => {
   });
 
   it("flags a stale card selling an unlisted plan (the Theater case)", () => {
-    const page = PRICING_PAGES[1];
+    const page = PRICING_PAGES[0];
     const html = `${renderEstatePricingPage(page.origin)}<a href="https://authichain.com/checkout/theater_1">Subscribe</a>`;
     const findings = checkPageLinks(page, extractCheckoutLinks(html));
     expect(findings.map(f => [f.kind, f.planId])).toEqual([
@@ -108,7 +108,7 @@ describe("checkout watchdog: live pages", () => {
 
   it("reports a page that is down and a confirm page that 404s", async () => {
     const { impl } = siteFetch({
-      "https://qron.space/pricing": { status: 522, body: "" },
+      "https://authichain.com/pricing": { status: 522, body: "" },
       "https://authichain.com/checkout/strainchain_passport": {
         status: 404,
         body: "",
@@ -116,7 +116,7 @@ describe("checkout watchdog: live pages", () => {
     });
     const { findings } = await checkLivePages(impl);
     expect(findings.map(f => [f.kind, f.planId ?? f.url])).toEqual([
-      ["page_down", "https://qron.space/pricing"],
+      ["page_down", "https://authichain.com/pricing"],
       ["confirm_page_broken", "strainchain_passport"],
     ]);
   });

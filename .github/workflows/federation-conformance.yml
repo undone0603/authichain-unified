@@ -1,0 +1,40 @@
+name: Federation Offline Conformance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "packages/federation/**"
+      - "package.json"
+      - ".github/workflows/federation-conformance.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: federation-conformance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-conformance:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
+    name: Offline envelope conformance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact PR revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22.9.0"
+      - name: Verify runtime and source syntax
+        run: |
+          node --version
+          node --check packages/federation/src/envelope.mjs
+      - name: Run offline conformance suite
+        run: node --test packages/federation/test/*.test.mjs
