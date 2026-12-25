@@ -15,6 +15,12 @@ test("MCP requires its independent bearer secret", async () => {
   const r = await worker.fetch(new Request("https://bridge.example/mcp", { method: "POST", body: "{}" }), env);
   assert.equal(r.status, 401);
 });
+test("valid Bearer scheme is accepted and raw or malformed schemes are rejected", async () => {
+  const good = await worker.fetch(rpc("tools/list"), env);
+  assert.equal(good.status, 200);
+  const bad = new Request("https://bridge.example/mcp", { method: "POST", headers: { Authorization: token, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+  assert.equal((await worker.fetch(bad, env)).status, 401);
+});
 test("tools/list exposes exactly two read-only tools", async () => {
   const r = await worker.fetch(rpc("tools/list"), env);
   const names = (await r.json()).result.tools.map((x) => x.name);
