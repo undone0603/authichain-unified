@@ -774,7 +774,7 @@ export async function createEvidencePack(
   ];
   const zipBytes = makeZip(zip, createdAt);
   if (zipBytes.length > MAX_PACK_SIZE_BYTES) throw new Error("Resulting Evidence Pack exceeds the 100 MB file limit.");
-  return { blob: new Blob([zipBytes], { type: "application/zip" }), manifest, packDigest, artifactCount: artifacts.length, byteLength: zipBytes.length };
+  return { blob: new Blob([new Uint8Array(zipBytes)], { type: "application/zip" }), manifest, packDigest, artifactCount: artifacts.length, byteLength: zipBytes.length };
 }
 
 export async function verifyEvidencePack(
