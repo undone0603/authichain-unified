@@ -781,9 +781,10 @@ describe("tryHandleX402", () => {
       /authenticityScore/i
     );
     expect(body.extensions?.bazaar?.info?.input?.method).toBe("POST");
-    expect(JSON.stringify(body).toLowerCase()).not.toContain(
-      "facilitator.payai"
-    );
+    expect(
+      (body.accepts[0] as { extra?: { facilitator?: string } }).extra
+        ?.facilitator
+    ).toBe("https://facilitator.payai.network");
     const required = res!.headers.get("PAYMENT-REQUIRED");
     expect(required).toBeTruthy();
     const v2 = JSON.parse(
@@ -794,17 +795,24 @@ describe("tryHandleX402", () => {
         amount?: string;
         network?: string;
         resource?: string;
-        outputSchema?: { input?: { type?: string; method?: string } };
+        outputSchema?: unknown;
+        extra?: { facilitator?: string; name?: string; version?: string };
       }>;
       extensions?: { bazaar?: unknown };
     };
     expect(v2.x402Version).toBe(2);
     expect(v2.accepts[0].amount).toBe("50000");
     expect(v2.accepts[0].network).toBe("eip155:8453");
-    expect(v2.accepts[0].outputSchema?.input?.type).toBe("http");
-    expect(v2.accepts[0].outputSchema?.input?.method).toBe("POST");
+    // Compact header: schema + example stay in the JSON body only.
+    expect(v2.accepts[0].outputSchema).toBeUndefined();
+    expect(v2.extensions?.bazaar).toBeUndefined();
+    expect(v2.accepts[0].extra).toEqual({
+      name: "USD Coin",
+      version: "2",
+      facilitator: "https://facilitator.payai.network",
+    });
     expect(v2.accepts[0].resource).toBeUndefined();
-    expect(v2.extensions?.bazaar).toBeTruthy();
+    expect(required!.length).toBeLessThan(8 * 1024);
     expect(body.x402Version).toBe(v2.x402Version);
     expect(body.accepts[0].amount).toBe(v2.accepts[0].amount);
   });

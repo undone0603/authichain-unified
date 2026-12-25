@@ -44,7 +44,10 @@ import {
 } from "./x402-receipt";
 import { RECEIPT_PUBLIC_KID, RECEIPT_PUBLIC_X } from "./protocol-jwks-route";
 import { tryHandleX402 } from "./x402-routes";
-import { BASE_USDC_ASSET } from "../../../src/lib/x402";
+import {
+  BASE_USDC_ASSET,
+  compactPaymentRequiredForHeader,
+} from "../../../src/lib/x402";
 import { stableStringify } from "../../../src/lib/x402-tiers";
 
 // The banned label is built at runtime so this file itself has 0 occurrences.
@@ -583,7 +586,11 @@ describe("402 quote", () => {
         amount: "10000",
         asset: BASE_USDC_ASSET,
         payTo: TREASURY,
-        extra: { name: "USD Coin", version: "2" },
+        extra: {
+          name: "USD Coin",
+          version: "2",
+          facilitator: "https://api.cdp.coinbase.com/platform/v2/x402",
+        },
       });
       expect(body.resource.url).toBe(`https://authichain.com${RECEIPT_PATH}`);
       const header = JSON.parse(
@@ -591,7 +598,13 @@ describe("402 quote", () => {
           "utf8"
         )
       );
-      expect(header).toEqual(body);
+      // Compact header: same terms, no outputSchema / bazaar extension.
+      expect(header).toEqual(compactPaymentRequiredForHeader(body));
+      expect(header.accepts[0].outputSchema).toBeUndefined();
+      expect(header.extensions).toBeUndefined();
+      expect(header.accepts[0].extra.facilitator).toBe(
+        "https://api.cdp.coinbase.com/platform/v2/x402"
+      );
       expect(RECEIPT_AMOUNT_ATOMIC).toBe("10000");
     }
     const head = (await tryHandleX402Receipt(
@@ -1918,9 +1931,9 @@ describe("Lane C: Receipt 402 discovery metadata (Research-passed 7688ffab)", ()
     );
     expect(validate(bazaar.schema, bazaar.info)).toEqual([]);
     const header = res.headers.get("PAYMENT-REQUIRED")!;
-    expect(header.length).toBeLessThan(16 * 1024);
+    expect(header.length).toBeLessThan(8 * 1024);
     expect(JSON.parse(Buffer.from(header, "base64").toString("utf8"))).toEqual(
-      body
+      compactPaymentRequiredForHeader(body)
     );
   });
 });
@@ -2203,6 +2216,36 @@ describe("Lane C: Receipt settles through the Coinbase CDP facilitator", () => {
       body.paymentPayload.extensions.bazaar.info
     );
     expect(receiptCdpSettleBody("bm90LWpzb24=", RESOURCE, TREASURY)).toBeNull();
+  });
+
+  it("a v2 client that echoes accepts[0] (with extra.facilitator) settles with accepted equal to the CDP requirement terms", () => {
+    const v2 = Buffer.from(
+      JSON.stringify({
+        x402Version: 2,
+        accepted: {
+          scheme: "exact",
+          network: "eip155:8453",
+          amount: "10000",
+          asset: BASE_USDC_ASSET,
+          payTo: TREASURY,
+          maxTimeoutSeconds: 60,
+          extra: {
+            name: "USD Coin",
+            version: "2",
+            facilitator: "https://api.cdp.coinbase.com/platform/v2/x402",
+          },
+        },
+        payload: { signature: "0xsig", authorization: { from: BUYER } },
+      })
+    ).toString("base64");
+    const body = receiptCdpSettleBody(v2, RESOURCE, TREASURY) as any;
+    expect(body.paymentPayload.accepted.extra).toEqual({
+      name: "USD Coin",
+      version: "2",
+    });
+    expect(body.paymentRequirements.extra).toEqual(
+      body.paymentPayload.accepted.extra
+    );
   });
 });
 
