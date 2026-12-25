@@ -55,7 +55,7 @@ async function ownerKeyMatchesPin(publicKeyB64: string): Promise<boolean> {
   }
   return false;
 }
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (value === null || typeof value !== "object") {
     if (typeof value === "number" && !Number.isFinite(value)) throw new Error("non-finite number");
     return JSON.stringify(value);
@@ -64,7 +64,7 @@ function canonical(value: unknown): string {
   const obj = value as Record<string, unknown>;
   return "{" + Object.keys(obj).sort().map(k => JSON.stringify(k) + ":" + canonical(obj[k])).join(",") + "}";
 }
-async function digest(value: unknown): Promise<string> {
+export async function digest(value: unknown): Promise<string> {
   const bytes = await crypto.subtle.digest("SHA-256", enc.encode(canonical(value)));
   return "sha256:" + [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
 }

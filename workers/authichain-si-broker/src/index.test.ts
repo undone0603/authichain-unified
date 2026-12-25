@@ -122,11 +122,16 @@ test("end-to-end JWS chain rejects an AgentZ request signed by a different key",
   };
   const envelope = { schema_version: "2.0.0", task_id: "task-jws-negative", delegation_jti: "standing-jti",
     replay_guard: { jti: "task-jti", nonce: "task-nonce", single_use: true }, requesting_principal: { subject: "did:key:owner" }, executing_agent: { subject: "did:key:agentz", audience: "authichain-si-broker" } };
-  const [e, a, forged] = await Promise.all([
+  // Fully valid request (matching audience and bindings): the signing key is
+  // the only difference between the accepted and the rejected copy.
+  const request = { sub: "did:key:agentz", aud: "authichain-si-broker", task_id: "task-jws-negative", grant_jti: "task-jti", grant_nonce: "task-nonce", delegation_jti: "standing-jti", jti: "request-jti" };
+  const [e, a, genuine, forged] = await Promise.all([
     sign(envelope, owner.privateKey), sign(attestation, owner.privateKey),
-    sign({ sub: "did:key:agentz", task_id: "task-jws-negative", grant_jti: "task-jti", grant_nonce: "task-nonce", delegation_jti: "standing-jti" }, impostor.privateKey),
+    sign(request, agent.privateKey), sign(request, impostor.privateKey),
   ]);
-  await assert.rejects(() => verifySignedRequestChain(e, a, forged, ownerPublic));
+  const accepted = await verifySignedRequestChain(e, a, genuine, ownerPublic);
+  assert.equal(accepted.agentRequest.jti, request.jti);
+  await assert.rejects(() => verifySignedRequestChain(e, a, forged, ownerPublic), /JWS signature invalid/);
 });
 
 test("standing delegation is independently owner-signed, scoped, and time-bounded", async () => {
