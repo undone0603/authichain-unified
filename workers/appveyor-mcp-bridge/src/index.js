@@ -28,6 +28,30 @@ function equalSecret(a, b) {
   return diff === 0;
 }
 
+async function readBoundedText(response, limit) {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw new Error("response_too_large");
+    }
+    chunks.push(value);
+  }
+  const joined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(joined);
+}
+
 async function sha256Hex(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -61,10 +85,13 @@ async function callEncryptProbe(env) {
     return toolText(`ENCRYPTION_PROBE=FAIL HTTP_STATUS=${response.status}`, true);
   }
 
-  const body = await response.text();
-  if (!body || new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES) {
+  let body;
+  try {
+    body = await readBoundedText(response, MAX_RESPONSE_BYTES);
+  } catch {
     return toolText("ENCRYPTION_PROBE=FAIL EMPTY_OR_OVERSIZED_RESPONSE", true);
   }
+  if (!body) return toolText("ENCRYPTION_PROBE=FAIL EMPTY_RESPONSE", true);
 
   const digest = await sha256Hex(body);
   return toolText(
