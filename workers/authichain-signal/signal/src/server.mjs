@@ -2335,6 +2335,7 @@ const server = http.createServer((req, res) => {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, HEAD, OPTIONS',
     'access-control-allow-headers': 'Content-Type, Accept, MCP-Protocol-Version',
+    'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE',
   };
   if (url.pathname === '/llms.txt' || url.pathname === '/.well-known/llms.txt') {
     const text = agentLlmsTxt({ publicUrl: publicBaseUrl() || 'https://signal.authichain.com', hasSetup: alphaShopReady(), signalQuote: signalUrlQuote({ hasSetup: alphaShopReady(), revenue: state.revenue }), allTiers: ALL_TIERS, staleTape: tapeStatus(), payTo: CONFIG.X402_RECEIVER });
