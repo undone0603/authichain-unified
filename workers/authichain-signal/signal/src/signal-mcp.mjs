@@ -335,15 +335,16 @@ export async function handleSignalMcp(req, res, url, ctx, { send, readBody } = {
         path: tool.annotations.path,
       })),
     };
-    if (typeof send === 'function') send(res, 200, body);
+    if (typeof send === 'function') send(res, 200, body, DISCOVERY_CORS_HEADERS);
     else {
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...DISCOVERY_CORS_HEADERS });
       res.end(JSON.stringify(body, null, 2));
     }
     return true;
   }
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
+      ...DISCOVERY_CORS_HEADERS,
       'access-control-allow-origin': '*',
       'access-control-allow-headers': `content-type, accept, ${PASS_PROOF_HEADER}, payment-signature, x-payment, x-payment-tx`,
       'access-control-allow-methods': 'GET, HEAD, POST, OPTIONS',
