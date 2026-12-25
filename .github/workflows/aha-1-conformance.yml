@@ -1,0 +1,28 @@
+name: AHA-1 offline conformance
+on:
+  pull_request:
+    paths:
+      - "protocol/aha-1/**"
+      - ".github/workflows/aha-1-conformance.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  node-conformance:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Report runtime
+        run: node --version
+      - name: Check AHA-1 source syntax
+        run: |
+          node --check protocol/aha-1/index.mjs
+          node --check protocol/aha-1/index.test.mjs
+      - name: Run AHA-1 offline conformance tests
+        run: node --test --test-reporter=spec protocol/aha-1/index.test.mjs

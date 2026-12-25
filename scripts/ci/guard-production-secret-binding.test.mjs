@@ -143,11 +143,17 @@ test("revenue and manufacturer environments are authorized only with matching ev
 
 test("deploy-workers push path cannot rotate sensitive credentials",()=>{
   const yml=readFileSync(path.join(ROOT,".github/workflows/deploy-workers.yml"),"utf8");
+  // authichain-agentz and authichain-com have dedicated protected release
+  // paths, so the generic workflow carries no secret binder for them at all.
   for(const title of [
     "Bind agentz secrets",
+    "Bind Stripe secret on authichain-com",
+  ]){
+    assert.equal(yml.includes("- name: "+title+"\n"),false,"no generic binder: "+title);
+  }
+  for(const title of [
     "Bind command-center secrets",
     "Bind claw AGENTZ_* secrets",
-    "Bind Stripe secret on authichain-com",
     "Bind ISSUE_SECRET on gs1-resolver",
   ]){
     const marker="- name: "+title+"\n        if: |\n";

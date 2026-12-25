@@ -86,7 +86,7 @@ export function renderEstateLlmsTxt(brand: SisterDiscoveryBrand): string {
     "- Read https://authichain.com/api/x402/health first. paidVerify.bound false means HTTP 503 before settlement and no payment is taken.",
     "- Catalog: https://authichain.com/api/x402/catalog",
     "- Well-known catalog: https://authichain.com/.well-known/x402.json",
-    "- x402scan fan-out: https://authichain.com/.well-known/x402",
+    "- Well-known catalog (same body): https://authichain.com/.well-known/x402",
     "- OpenAPI: https://authichain.com/openapi.json",
     `- MCP: GET ${ESTATE_BRANDS[brand].url}/mcp (get_pricing free; tools/call verify is unpaid HTTP 402)`,
     "- Canonical MCP: GET https://authichain.com/mcp",

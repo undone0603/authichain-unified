@@ -302,7 +302,8 @@ async function verifyCore(submitted: Submission, env: Env): Promise<Response> {
           : ["physical_binding_not_inspected", "anchor_transaction_not_on_chain"],
         depthUsed: "protocol",
         qron_id: identifier || null,
-        anchored: protocol.anchored,
+        // Anchoring is an on-chain fact, independent of signature validity.
+        anchored: chain.onChain,
         anchorTransactionQueried: chain.queried,
         anchorOnChain: chain.onChain,
         anchorChainStatus: chain.status,
