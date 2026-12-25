@@ -229,7 +229,7 @@ const CONFIG = {
   HOST: process.env.HOST || '127.0.0.1',
   BASE_RPC_URL: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
   STARTING_EQUITY: Number(process.env.START_EQUITY || 133.7),
-  MIN_KELLY_PCT: 0.1,
+  MIN_KELLY_PCT: 0.01,
   // 5% cap per paper trade until the strategy shows a sustained positive record
   // (was 0.38: one rug cost 28% of the balance on 2026-11-07).
   MAX_KELLY_PCT: 0.05,
