@@ -43,6 +43,7 @@ import {
   x402Catalog,
   x402HealthReport,
   x402OpenApiDocument,
+  signalOpenApiOverlay,
   x402PriceUsd,
   type X402EnvVars,
   type X402HealthEnv,
@@ -57,7 +58,16 @@ import {
   memoryA2aStore,
 } from "../../../src/lib/a2a-jsonrpc";
 import { growthDiscovery, x402ListingPack } from "../../../src/lib/x402-growth";
-import { resolveTierRequest } from "../../../src/lib/x402-tiers";
+import {
+  EVIDENCE_PRICE_USD,
+  PING_PRICE_USD,
+  resolveTierRequest,
+} from "../../../src/lib/x402-tiers";
+import {
+  dppFirstEngagementOffer,
+  listedPlans,
+  planPaymentLink,
+} from "../../../src/lib/plans";
 import { sealBaseline } from "../../../src/lib/seal-baseline";
 import {
   readSeal,
@@ -245,6 +255,9 @@ export function isX402Path(pathname: string): boolean {
     p === "/.well-known/x402.json" ||
     p === "/.well-known/agent-card.json" ||
     p === "/.well-known/agent.json" ||
+    p === "/.well-known/plans.json" ||
+    p === "/.well-known/rate-limits.json" ||
+    p === "/.well-known/openapi-overlay.json" ||
     p === A2A_RPC_PATH ||
     p === "/.well-known/lumi-monitor.txt" ||
     p === "/openapi.json"
@@ -300,6 +313,18 @@ function lumiMonitorResponse(method: string): Response {
 
 function isOpenApiPath(pathname: string): boolean {
   return normalizePath(pathname) === "/openapi.json";
+}
+
+function isPlansPath(pathname: string): boolean {
+  return normalizePath(pathname) === "/.well-known/plans.json";
+}
+
+function isRateLimitsPath(pathname: string): boolean {
+  return normalizePath(pathname) === "/.well-known/rate-limits.json";
+}
+
+function isOpenApiOverlayPath(pathname: string): boolean {
+  return normalizePath(pathname) === "/.well-known/openapi-overlay.json";
 }
 
 function isPaidPath(pathname: string): boolean {
@@ -430,6 +455,140 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
       )
     )
   );
+}
+
+async function rateLimitsResponse(env?: X402Env): Promise<Response> {
+  hydrateX402(env);
+  const health = await x402HealthReport(healthEnv(env));
+  const free = x402FreeCallsHealth(env);
+  return json(200, {
+    schema: "https://authichain.com/schemas/rate-limits/v1",
+    version: "1.0.0",
+    generatedAt: health.timestamp,
+    policies: [
+      {
+        id: "agent-verify-free-daily-allowance",
+        endpoint: "POST /api/v1/agent-verify",
+        scope: "free calls only",
+        configuredLimitPerClient: freeDailyCalls(env?.X402_FREE_DAILY_CALLS),
+        effectiveLimitPerClient: free.limit,
+        unit: "calls",
+        window: "utc_day",
+        armed: free.armed,
+        clientKey:
+          "CF-Connecting-IP; IPv6 reduced to /64; SHA-256 hashed with a per-UTC-day salt",
+        requirements: [
+          "X402_FREE_IP_SALT configured",
+          "Supabase service-role registry credentials configured",
+          "positive X402_FREE_DAILY_CALLS limit",
+        ],
+        exhaustedBehavior: "HTTP 402 (normal paid challenge)",
+        failClosed: true,
+      },
+      {
+        id: "x402-per-payer-daily-spend-cap",
+        endpoint: "paid x402 verification",
+        scope: "per payer",
+        maximumSpend: { amount: health.dailyCapUsd, currency: "USD" },
+        window: "rolling_24h",
+        configuredBy: "X402_DAILY_CAP_USD",
+        enforcement: "paid verification path",
+      },
+      ...["signal", "pass"].map(name => ({
+        id: "signal-" + name + "-per-call-payment",
+        endpoint: "GET https://signal.authichain.com/api/x402/" + name,
+        scope: "per accepted request",
+        requestFrequencyLimit: null,
+        paymentRequiredPerAcceptedCall: true,
+        quoteAuthority: "live HTTP 402 challenge",
+        note: "No fixed request-frequency quota is published in the Signal OpenAPI; each accepted resource call is separately payable.",
+      })),
+    ],
+    disclosure:
+      "A null requestFrequencyLimit means no fixed request-count cap is published here; it is not a guarantee that the operator has no abuse controls. Current paid amounts are always taken from the live challenge.",
+  });
+}
+
+function openApiOverlayResponse(): Response {
+  return json(200, signalOpenApiOverlay());
+}
+
+async function plansResponse(env?: X402Env): Promise<Response> {
+  hydrateX402(env);
+  const health = await x402HealthReport(healthEnv(env));
+  const brands = ["qron", "strainchain", "musa"] as const;
+  const plans = brands.flatMap(brand =>
+    listedPlans(brand).map(plan => ({
+      id: plan.id,
+      name: plan.name,
+      brand,
+      description: plan.description,
+      price: {
+        amount: plan.price,
+        currency: "USD",
+        billing:
+          plan.price === 0
+            ? "free"
+            : plan.stripe_mode === "subscription"
+              ? "subscription"
+              : "one_time",
+        suffix: plan.price_suffix ?? null,
+      },
+      entitlements: { generations: plan.generations },
+      checkoutUrl: planPaymentLink(plan.id) ?? null,
+      features: [...plan.features],
+    }))
+  );
+  return json(200, {
+    schema: "https://authichain.com/schemas/plans/v1",
+    version: "1.0.0",
+    generatedAt: health.timestamp,
+    currency: "USD",
+    source: "src/lib/plans.ts",
+    plans,
+    introductoryOffers: [dppFirstEngagementOffer()],
+    apiServices: [
+      {
+        id: "authichain.x402.verify",
+        endpoint: "https://authichain.com/api/v1/agent-verify",
+        method: "POST",
+        payment: {
+          protocol: "x402",
+          network: health.network,
+          asset: health.asset,
+          priceSource: "live HTTP 402 challenge",
+          tiers: {
+            ping: { amount: PING_PRICE_USD, currency: "USD" },
+            verify: { amount: health.pricePerCall.usd, currency: "USD" },
+            evidence: { amount: EVIDENCE_PRICE_USD, currency: "USD" },
+          },
+        },
+        availability: health.paidVerify,
+      },
+      {
+        id: "authichain.signal.tape",
+        endpoint: "https://signal.authichain.com/api/x402/signal",
+        method: "GET",
+        payment: {
+          protocol: "x402",
+          quoteRequiredAtCallTime: true,
+          quoteSource: "HTTP 402 challenge",
+        },
+      },
+      {
+        id: "authichain.signal.pass",
+        endpoint: "https://signal.authichain.com/api/x402/pass",
+        method: "GET",
+        payment: {
+          protocol: "x402",
+          quoteRequiredAtCallTime: true,
+          quoteSource: "HTTP 402 challenge",
+        },
+      },
+    ],
+    paymentDisclosure:
+      "Discovery metadata is not authorization to pay. The live HTTP 402 challenge controls exact amount, network, asset, recipient and settlement terms.",
+  });
 }
 
 function parseJsonObject(text: string): Record<string, unknown> {
@@ -951,6 +1110,18 @@ async function routeX402(
 
   if (request.method === "GET" && isGrowthPath(url.pathname)) {
     return growthResponse(env);
+  }
+
+  if (request.method === "GET" && isPlansPath(url.pathname)) {
+    return plansResponse(env);
+  }
+
+  if (request.method === "GET" && isRateLimitsPath(url.pathname)) {
+    return rateLimitsResponse(env);
+  }
+
+  if (request.method === "GET" && isOpenApiOverlayPath(url.pathname)) {
+    return openApiOverlayResponse();
   }
 
   if (normalizePath(url.pathname) === A2A_RPC_PATH) {

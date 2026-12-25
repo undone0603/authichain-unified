@@ -379,7 +379,8 @@ describe("GET /openapi.json agent-readiness contract", () => {
     let ops = 0;
     let withExample = 0;
     for (const [, item] of Object.entries(spec.paths)) {
-      for (const [, op] of Object.entries(item)) {
+      for (const [method, op] of Object.entries(item)) {
+        if (!["get", "post", "put", "patch", "delete", "head", "options"].includes(method)) continue;
         ops += 1;
         if (JSON.stringify(op).match(/"examples?":/)) withExample += 1;
         for (const [code, r] of Object.entries(
