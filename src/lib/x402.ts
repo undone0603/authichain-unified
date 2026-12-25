@@ -1390,7 +1390,12 @@ export type X402AgentCard = {
   version: string;
   documentationUrl: string;
   provider: { organization: "AuthiChain"; url: string };
+  protocolVersion: "1.0";
+  authorization: "authorized";
+  securitySchemes: { x402: Record<string, unknown> };
+  securityRequirements: Array<{ x402: string[] }>;
   capabilities: {
+    extensions: Array<{ uri: string; description: string; required: boolean }>;
     streaming: false;
     pushNotifications: false;
     extendedAgentCard: false;
@@ -1417,6 +1422,16 @@ export type X402AgentCard = {
   };
 };
 
+function dedupeAccepts(accepts: X402CatalogAccept[]): X402CatalogAccept[] {
+  const seen = new Set<string>();
+  return accepts.filter(accept => {
+    const key = JSON.stringify([accept.scheme, accept.network, accept.amount, accept.asset, accept.payTo]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /**
  * A2A Agent Card at `/.well-known/agent-card.json`.
  * Identity + skills + x402 payment metadata for Trust Passport probes.
@@ -1433,8 +1448,12 @@ export async function x402AgentCard(
       paid.map(e => e.url || e.resource).filter((u): u is string => Boolean(u))
     ),
   ];
-  const accepts = paid.find(e => e.accepts && e.accepts.length > 0)?.accepts;
+  const accepts = dedupeAccepts(paid.flatMap(e => e.accepts ?? []));
   return {
+    protocolVersion: "1.0",
+    authorization: "authorized",
+    securitySchemes: { x402: { type: "http", scheme: "bearer", description: "x402 payment authorization; the live HTTP 402 challenge is authoritative." } },
+    securityRequirements: [{ x402: [] }],
     name: "AuthiChain",
     description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
     url: "https://authichain.com/api/a2a",
@@ -1445,6 +1464,7 @@ export async function x402AgentCard(
       url: "https://authichain.com",
     },
     capabilities: {
+      extensions: [{ uri: "https://a2a-registry.org/extensions/registry/v1", description: "A2A extension registry", required: false }],
       streaming: false,
       pushNotifications: false,
       extendedAgentCard: false,
