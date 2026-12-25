@@ -389,11 +389,48 @@ export function x402AdvertisedFacilitator(): string {
 /**
  * Node fetch (undici) rejects responses whose header block exceeds 16 KiB
  * (UND_ERR_HEADERS_OVERFLOW). Keep the PAYMENT-REQUIRED header far below
- * that budget: it carries only what a buyer needs to sign (x402Version,
- * error, resource, accepts[] terms incl. extra). `accepts[].outputSchema`
- * and `extensions` (bazaar example + JSON Schema) stay in the JSON body.
+ * that budget: it carries what a buyer needs to sign (x402Version, error,
+ * resource, accepts[] terms incl. extra) plus a bounded `extensions.bazaar`.
+ * `accepts[].outputSchema` always stays in the JSON body only.
  */
 export const X402_HEADER_BUDGET_BYTES = 8 * 1024;
+
+/**
+ * Ceiling for the base64 PAYMENT-REQUIRED value once bazaar is included.
+ * x402 v2 SDK buyers read only this header (not the JSON body), so without
+ * bazaar here they never see the input example/schema that top sellers
+ * advertise. The largest bazaar variant that fits is kept: the full one,
+ * then input-only (example + input schema), then input example only, then
+ * none. Terms (amount, payTo, asset, network, facilitator) never change.
+ */
+export const X402_HEADER_BAZAAR_BUDGET_BYTES = 6 * 1024;
+
+function plainObject(v: unknown): Record<string, unknown> | undefined {
+  return v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
+}
+
+/** Bazaar variants for the header, largest first. Never invents content. */
+export function headerBazaarCandidates(bazaar: unknown): unknown[] {
+  const bz = plainObject(bazaar);
+  const info = plainObject(bz?.info);
+  if (!bz || !info || !info.input) return [];
+  const flags =
+    bz.discoverable !== undefined ? { discoverable: bz.discoverable } : {};
+  const { output: _output, ...inputInfo } = info;
+  void _output;
+  const schema = plainObject(bz.schema);
+  const props = plainObject(schema?.properties);
+  const inputSchema =
+    schema && props && props.input
+      ? { ...schema, properties: { input: props.input }, required: ["input"] }
+      : undefined;
+  const out: unknown[] = [bz];
+  if (inputSchema) out.push({ ...flags, info: inputInfo, schema: inputSchema });
+  out.push({ ...flags, info: inputInfo });
+  return out;
+}
 
 export function compactPaymentRequiredForHeader<
   T extends { accepts?: unknown; extensions?: unknown },
@@ -407,21 +444,26 @@ export function compactPaymentRequiredForHeader<
         return terms;
       })
     : rest.accepts;
-  // Drop bazaar (example + JSON Schema); keep any other small extension.
   let kept: Record<string, unknown> | undefined;
-  if (
-    extensions &&
-    typeof extensions === "object" &&
-    !Array.isArray(extensions)
-  ) {
-    const { bazaar: _bazaar, ...others } = extensions as Record<
-      string,
-      unknown
-    >;
-    void _bazaar;
+  let bazaar: unknown;
+  const ext = plainObject(extensions);
+  if (ext) {
+    const { bazaar: b, ...others } = ext;
+    bazaar = b;
     if (Object.keys(others).length > 0) kept = others;
   }
-  return { ...rest, accepts, ...(kept ? { extensions: kept } : {}) } as T;
+  const base = { ...rest, accepts, ...(kept ? { extensions: kept } : {}) };
+  for (const candidate of headerBazaarCandidates(bazaar)) {
+    const trial = {
+      ...rest,
+      accepts,
+      extensions: { ...(kept ?? {}), bazaar: candidate },
+    };
+    if (encodeX402HeaderJson(trial).length <= X402_HEADER_BAZAAR_BUDGET_BYTES) {
+      return trial as unknown as T;
+    }
+  }
+  return base as T;
 }
 
 export function encodeX402HeaderJson(value: unknown): string {

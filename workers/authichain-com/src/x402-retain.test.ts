@@ -181,7 +181,9 @@ describe("POST /api/retain unpaid 402 per plan", () => {
         const header = decodeHeader(res);
         expect(header.accepts).toHaveLength(1);
         expect(header.accepts[0].amount).toBe(amount);
-        expect(header.extensions).toEqual(EXPECTED_EXTENSION);
+        const { bazaar: hb, ...ho } = header.extensions;
+        expect(ho).toEqual(EXPECTED_EXTENSION);
+        expect(hb.info.input).toBeTruthy();
         expect(res.headers.get("PAYMENT-REQUIRED")!.length).toBeLessThan(4096);
       }
       expect(h.kv.m.size).toBe(0);
@@ -416,7 +418,9 @@ describe("existing 402s advertise retention as an extension (prices unchanged)",
       expect(j.extensions.bazaar).toBeTruthy();
       const header = decodeHeader(res);
       expect(header.accepts).toHaveLength(1);
-      expect(header.extensions).toEqual(EXPECTED_EXTENSION);
+      const { bazaar: hb, ...ho } = header.extensions;
+      expect(ho).toEqual(EXPECTED_EXTENSION);
+      expect(hb.info.input).toBeTruthy();
       let total = 0;
       res.headers.forEach((v, k) => (total += k.length + v.length + 4));
       expect(total).toBeLessThan(8 * 1024);
@@ -449,7 +453,9 @@ describe("existing 402s advertise retention as an extension (prices unchanged)",
     expect(j.extensions["authichain-retention"]).toEqual(
       EXPECTED_EXTENSION["authichain-retention"]
     );
-    expect(decodeHeader(res).extensions).toEqual(EXPECTED_EXTENSION);
+    const { bazaar: hb, ...ho } = decodeHeader(res).extensions;
+    expect(ho).toEqual(EXPECTED_EXTENSION);
+    expect(hb.info.input).toBeTruthy();
   });
 
   it("catalog and openapi list the add-on", async () => {

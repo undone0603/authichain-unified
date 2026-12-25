@@ -52,6 +52,7 @@ import {
 } from "../../../src/lib/x402";
 import { signalFanoutInstructions } from "./signal-link";
 import { receiptOpenApiPaths } from "./x402-receipt";
+import { applyX402PricingAgentCard } from "./agent-card-pricing";
 import {
   isRetainPath,
   retentionExtension,
@@ -455,8 +456,10 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   return json(
     200,
-    applyCaseManifestAgentCard(
-      applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
+    applyX402PricingAgentCard(
+      applyCaseManifestAgentCard(
+        applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
+      )
     ), DISCOVERY_CORS_HEADERS
   );
 }

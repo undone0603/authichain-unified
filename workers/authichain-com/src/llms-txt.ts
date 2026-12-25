@@ -5,6 +5,9 @@
 import { openCatalogOffers } from "../../../src/lib/retired-plans.ts";
 import { X402_PUBLISHED_PAY_TO, x402PriceUsd } from "../../../src/lib/x402.ts";
 import { signalLinkLines } from "./signal-link.ts";
+import { pricedResources } from "./agent-card-pricing.ts";
+import { RETAIN_PLANS } from "./x402-retain.ts";
+import { RECEIPT_PRICE_USD } from "./x402-receipt.ts";
 
 const X402_USD = x402PriceUsd();
 
@@ -34,6 +37,17 @@ export function renderLlmsTxt(): string {
     "# AuthiChain",
     "> The authentic agentic economy. Signed seals, MCP verify, x402 pay-per-call.",
     "",
+    "## Paid endpoints at a glance (x402 v2 exact, Base USDC, no API key)",
+    "- Every paid route answers an unpaid call with HTTP 402 (price in the PAYMENT-REQUIRED header and JSON body) and has a free ?dry_run=true that validates and quotes without charging",
+    ...pricedResources({
+      amount: String(Math.round(X402_USD * 1_000_000)),
+      priceUsd: X402_USD,
+    }).map(
+      r =>
+        `- ${r.method} ${r.url}${r.url.endsWith("/mcp") ? " (JSON-RPC tools/call verify)" : ""} $${r.priceUsd} (${r.amount} atomic) [${r.skill}] free check: ${r.dryRun}`
+    ),
+    `- Pay to ${X402_PUBLISHED_PAY_TO} on eip155:8453; A2A card with per-skill prices: https://authichain.com/.well-known/agent-card.json`,
+    "",
     "## Agent pay (x402)",
     `- Unpaid POST https://authichain.com/api/x402 returns HTTP 402 ($${X402_USD} USDC on Base)`,
     "- An empty JSON body is the unpaid HTTP 402. A non-UUID sealId is HTTP 400 before payment.",
@@ -56,6 +70,14 @@ export function renderLlmsTxt(): string {
     "- Limits of the answer: documentary consistency check of caller-supplied hashes and metadata only; AuthiChain never sees file contents; not a certification, legal advice, or security audit",
     "- Free check: POST https://authichain.com/api/v1/case-manifest?dry_run=true validates the body and returns the output shape. Nothing analysed, signed, stored or charged",
     "- Verify the JWS against https://authichain.com/.well-known/jwks.json",
+    "",
+    "## Record retention (keep a receipt or record)",
+    `- POST https://authichain.com/api/retain?plan=1y ($${RETAIN_PLANS["1y"].priceUsd}, ${RETAIN_PLANS["1y"].amount} atomic) or ?plan=8y ($${RETAIN_PLANS["8y"].priceUsd}, ${RETAIN_PLANS["8y"].amount} atomic) with any JSON record up to 64 KB; returns a record id and sha256`,
+    "- Free export: GET https://authichain.com/api/retain/{id} until it expires. Free check: add &dry_run=true (validates size, returns the sha256; nothing stored or charged)",
+    "",
+    "## Payment receipt (prove one payment to your own payTo)",
+    `- POST https://authichain.com/api/x402/receipt ($${RECEIPT_PRICE_USD}) with {"payTo","tx","issuedAt","signature"}; signature is personal_sign from payTo. Returns an Ed25519 JWS with chain facts and does_not_prove limits`,
+    "- Free check: POST https://authichain.com/api/x402/receipt?dry_run=true validates the body and the payTo signature; no chain read, nothing signed or charged",
     "",
     "- Read https://authichain.com/api/x402/health first. paidVerify.bound false means HTTP 503 before settlement and no payment is taken.",
     "- Catalog: https://authichain.com/api/x402/catalog",

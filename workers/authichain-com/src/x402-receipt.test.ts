@@ -602,7 +602,9 @@ describe("402 quote", () => {
       // Compact header: same terms, no outputSchema / bazaar extension.
       expect(header).toEqual(compactPaymentRequiredForHeader(body));
       expect(header.accepts[0].outputSchema).toBeUndefined();
-      expect(header.extensions).toEqual(retentionExtension());
+      const { bazaar: headerBazaar, ...headerOthers } = header.extensions;
+      expect(headerOthers).toEqual(retentionExtension());
+      expect(headerBazaar.info.input).toBeTruthy();
       expect(header.accepts[0].extra.facilitator).toBe(
         "https://api.cdp.coinbase.com/platform/v2/x402"
       );
@@ -2477,5 +2479,58 @@ describe("experimental pq_signatures co-signature", () => {
       expect(body.receipt).not.toHaveProperty("pq_signatures");
       expect((await verifyJws(body.receipt.jws, signing.publicKey)).ok).toBe(true);
     }
+  });
+});
+
+describe("receipt ?dry_run=true (free rehearsal)", () => {
+  it("GET and POST dry_run answer 200 with the same price and never settle", async () => {
+    const { env } = await configuredEnv();
+    const get = await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}?dry_run=true`),
+      env
+    );
+    expect(get!.status).toBe(200);
+    const g = (await get!.json()) as Record<string, any>;
+    expect(g).toMatchObject({
+      dryRun: true,
+      charged: false,
+      settled: false,
+      chainRead: false,
+      priceAtomic: "10000",
+    });
+    expect(g.accepts[0].amount).toBe("10000");
+    expect(get!.headers.get("PAYMENT-REQUIRED")).toBeNull();
+
+    const bad = await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}?dry_run=1`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-payment": "e30=",
+        },
+        body: JSON.stringify({ payTo: "nope" }),
+      }),
+      env,
+      {
+        settle: async () => {
+          throw new Error("dry_run must not settle");
+        },
+        fetchImpl: async () => {
+          throw new Error("dry_run must not read the chain");
+        },
+      }
+    );
+    expect(bad!.status).toBe(200);
+    const b = (await bad!.json()) as Record<string, any>;
+    expect(b.valid).toBe(false);
+    expect(b.errors.length).toBeGreaterThan(0);
+    expect(b.paymentProofIgnored).toBe(true);
+    expect(b.charged).toBe(false);
+
+    const unpaid = await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}`, { method: "POST" }),
+      env
+    );
+    expect(unpaid!.status).toBe(402);
   });
 });

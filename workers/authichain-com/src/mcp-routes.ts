@@ -1622,7 +1622,13 @@ async function unpaidOrRefusedVerify(
   const resource = new URL(request.url).toString();
   // `tier` selects the price; it is not a seal argument, so strip it before
   // the seal-UUID checks (otherwise {tier:"ping"} would be refused as a bad seal).
-  const { tier: tierArg, ...args } = rawArgs;
+  const { tier: tierArg, dry_run: dryArg, ...args } = rawArgs;
+  const dryQuery = new URL(request.url).searchParams.get("dry_run");
+  const isDry =
+    dryArg === true ||
+    dryArg === "true" ||
+    dryQuery === "true" ||
+    dryQuery === "1";
   const verifyUsd = x402PriceUsd(env?.X402_PRICE_USD);
   const tierReq = resolveTierRequest(
     typeof tierArg === "string" ? tierArg : resource,
@@ -1646,6 +1652,37 @@ async function unpaidOrRefusedVerify(
     facilitator: x402AdvertisedFacilitator(),
     extraExtensions: retentionExtension(),
   });
+  if (isDry) {
+    // Free rehearsal of tools/call verify: same argument checks as the
+    // unpaid path and the same quote. Never reads the registry, uses a free
+    // call or settles; an attached payment proof is ignored and unspent.
+    const refusal = unpaidSealRefusal(args);
+    let errors: unknown[] = [];
+    if (refusal) errors = [refusal.body];
+    else if (Object.keys(args).length > 0) {
+      const parsed = parseSealRequest(coerceSealBody(args));
+      if (!parsed.ok) errors = [parsed.body];
+    }
+    const dry = {
+      dryRun: true,
+      charged: false,
+      settled: false,
+      tool: "verify",
+      tier: tierReq.tier,
+      priceUsd,
+      valid: errors.length === 0,
+      errors,
+      paymentProofIgnored: Boolean(
+        readPaymentProofHeader(name => request.headers.get(name))
+      ),
+      accepts: required.v2.accepts,
+      next: "Call tools/call verify again without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE.",
+    };
+    return rpcResult(id, {
+      content: [{ type: "text", text: JSON.stringify(dry, null, 2) }],
+      structuredContent: dry,
+    });
+  }
   const proofHeader = readPaymentProofHeader(name => request.headers.get(name));
   const proof = parsePaymentHeader(proofHeader);
   if (!proof || !proofHeader) {
