@@ -3,7 +3,7 @@
   "name": "com.authichain/authichain",
   "title": "AuthiChain",
   "description": "Provenance lookup, signed-record and attestation checks, EU DPP readiness, x402 seal verification.",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "websiteUrl": "https://authichain.com",
   "repository": {
     "url": "https://github.com/undone0603/authichain-unified",

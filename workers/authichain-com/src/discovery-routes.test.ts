@@ -4,9 +4,7 @@ import { tryHandleAgentDiscovery } from "./discovery-routes";
 const ORIGIN = "https://authichain.com";
 
 async function get(path: string, init?: RequestInit) {
-  const response = tryHandleAgentDiscovery(
-    new Request(ORIGIN + path, init)
-  );
+  const response = tryHandleAgentDiscovery(new Request(ORIGIN + path, init));
   expect(response).not.toBeNull();
   return response!;
 }
@@ -15,12 +13,19 @@ describe("public agent discovery routes", () => {
   it("publishes one AI Catalog inventory with separate A2A and MCP entries", async () => {
     const response = await get("/.well-known/ai-catalog.json");
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toContain("application/ai-catalog+json");
+    expect(response.headers.get("content-type")).toContain(
+      "application/ai-catalog+json"
+    );
     expect(response.headers.get("cache-control")).toContain("public");
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       specVersion: string;
       host: { identifier: string };
-      entries: Array<{ type: string; url: string; identifier: string }>;
+      entries: Array<{
+        type: string;
+        url: string;
+        identifier: string;
+        capabilities: string[];
+      }>;
     };
     expect(body.specVersion).toBe("1.0");
     expect(body.host.identifier).toBe("did:web:authichain.com");
@@ -29,15 +34,25 @@ describe("public agent discovery routes", () => {
       "application/a2a-agent-card+json",
       "application/mcp-server-card+json",
     ]);
-    expect(body.entries[0]["@context"]).toBe("https://agenticresourcediscovery.org/context/v1");
-    expect(body.entries[1]["@context"]).toBe("https://agenticresourcediscovery.org/context/v1");
+    expect(body.entries[0]["@context"]).toBe(
+      "https://agenticresourcediscovery.org/context/v1"
+    );
+    expect(body.entries[1]["@context"]).toBe(
+      "https://agenticresourcediscovery.org/context/v1"
+    );
     expect(body.entries[0].url).toBe(ORIGIN + "/.well-known/agent-card.json");
     expect(body.entries[1].url).toBe(ORIGIN + "/mcp/server-card");
+    expect(body.entries[0].capabilities).toContain(
+      "dpp-workspace-first-engagement"
+    );
+    expect(body.entries[1].capabilities).toContain(
+      "get_dpp_workspace_checkout"
+    );
   });
 
   it("publishes a conformant ARD manifest with 2–5 representative queries per entry", async () => {
     const response = await get("/.well-known/ard.json");
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       entries: Array<{ identifier: string; representativeQueries: string[] }>;
     };
     expect(body.entries).toHaveLength(2);
@@ -53,22 +68,29 @@ describe("public agent discovery routes", () => {
       headers: { Accept: "application/mcp-server-card+json" },
     });
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toContain("application/mcp-server-card+json");
-    const body = await response.json() as {
+    expect(response.headers.get("content-type")).toContain(
+      "application/mcp-server-card+json"
+    );
+    const body = (await response.json()) as {
       $schema: string;
       name: string;
       version: string;
-      remotes: Array<{ type: string; url: string; supportedProtocolVersions: string[] }>;
+      remotes: Array<{
+        type: string;
+        url: string;
+        supportedProtocolVersions: string[];
+      }>;
       tools?: unknown[];
     };
     expect(body.$schema).toBe(
       "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
     );
     expect(body.name).toBe("com.authichain/authichain");
-    expect(body.version).toBe("1.4.0");
+    expect(body.version).toBe("1.5.0");
     expect(body.remotes[0].type).toBe("streamable-http");
     expect(body.remotes[0].url).toBe(ORIGIN + "/mcp");
     expect(body.remotes[0].supportedProtocolVersions).toContain("2026-07-28");
+    expect(body.description).toContain("$2.99");
     expect(body.tools).toBeUndefined();
   });
 
@@ -101,7 +123,9 @@ describe("public agent discovery routes", () => {
 
   it("leaves unrelated paths to the existing worker router", () => {
     expect(
-      tryHandleAgentDiscovery(new Request(ORIGIN + "/.well-known/agent-card.json"))
+      tryHandleAgentDiscovery(
+        new Request(ORIGIN + "/.well-known/agent-card.json")
+      )
     ).toBeNull();
     expect(tryHandleAgentDiscovery(new Request(ORIGIN + "/mcp"))).toBeNull();
   });

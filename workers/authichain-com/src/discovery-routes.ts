@@ -10,10 +10,12 @@ const ORIGIN = "https://authichain.com";
 const AI_CATALOG_PATH = "/.well-known/ai-catalog.json";
 const ARD_MANIFEST_PATH = "/.well-known/ard.json";
 const MCP_SERVER_CARD_PATH = "/mcp/server-card";
+/** Same card at the well-known path MCP clients and catalogs probe. */
+const MCP_SERVER_CARD_WELL_KNOWN_PATH = "/.well-known/mcp/server-card.json";
 
 const A2A_CARD_URL = ORIGIN + "/.well-known/agent-card.json";
 const MCP_ENDPOINT = ORIGIN + "/mcp";
-const SERVER_VERSION = "1.4.0";
+const SERVER_VERSION = "1.5.0";
 
 const A2A_ENTRY = {
   "@context": "https://agenticresourcediscovery.org/context/v1",
@@ -21,14 +23,26 @@ const A2A_ENTRY = {
   displayName: "AuthiChain Agent",
   type: "application/a2a-agent-card+json",
   url: A2A_CARD_URL,
-  version: "1.3.2",
+  version: "1.3.3",
   description:
-    "AuthiChain's A2A agent for evidence verification, provenance evaluation, and EU Digital Product Passport readiness.",
-  tags: ["a2a", "evidence", "verification", "provenance", "digital-product-passport"],
-  capabilities: ["dpp-readiness-check", "paid-evidence-check"],
+    "AuthiChain (AUTHentic I CHannel on AI Network) — A2A agent for evidence verification, provenance evaluation, EU Digital Product Passport readiness, and a human-completed $2.99 first-engagement DPP Workspace checkout.",
+  tags: [
+    "a2a",
+    "evidence",
+    "verification",
+    "provenance",
+    "digital-product-passport",
+    "stripe-checkout",
+  ],
+  capabilities: [
+    "dpp-readiness-check",
+    "dpp-workspace-first-engagement",
+    "paid-evidence-check",
+  ],
   representativeQueries: [
     "Evaluate whether a signed digital evidence record is valid and traceable.",
     "Check EU Digital Product Passport readiness for a product category.",
+    "Find the $2.99 one-time first-engagement DPP Workspace hosted checkout; a human buyer completes Stripe Checkout.",
     "Ask an independent agent to explain the evidence gaps in a verification result.",
   ],
 };
@@ -41,10 +55,18 @@ const MCP_ENTRY = {
   url: MCP_ENDPOINT + "/server-card",
   version: SERVER_VERSION,
   description:
-    "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools.",
-  tags: ["mcp", "provenance", "attestation", "verification", "dpp"],
+    "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including the human-only $2.99 first-engagement DPP Workspace checkout discovery.",
+  tags: [
+    "mcp",
+    "provenance",
+    "attestation",
+    "verification",
+    "dpp",
+    "stripe-checkout",
+  ],
   capabilities: [
     "get_pricing",
+    "get_dpp_workspace_checkout",
     "query_provenance",
     "verify_attestation",
     "verify_record",
@@ -73,11 +95,12 @@ const PUBLISHER_MANIFEST = {
 };
 
 const MCP_SERVER_CARD = {
-  $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  $schema:
+    "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
   name: "com.authichain/authichain",
   title: "AuthiChain MCP Server",
   description:
-    "Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools.",
+    "AuthiChain (AUTHentic I CHannel on AI Network) — Read-only provenance, attestation, signed-record, pricing, and EU DPP readiness tools, including read-only discovery of a one-completion $2.99 first-engagement DPP Workspace Stripe checkout.",
   version: SERVER_VERSION,
   websiteUrl: ORIGIN,
   repository: {
@@ -98,8 +121,8 @@ const MCP_SERVER_CARD = {
   ],
 };
 
-const MANIFEST_ETAG = '"authichain-agent-discovery-v1-20261217"';
-const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v1-1.4.0"';
+const MANIFEST_ETAG = '"authichain-agent-discovery-v2-20261221"';
+const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v1-1.5.0"';
 
 function jsonResponse(
   request: Request,
@@ -143,7 +166,10 @@ export function tryHandleAgentDiscovery(request: Request): Response | null {
     body = PUBLISHER_MANIFEST;
     contentType = "application/ai-catalog+json; charset=utf-8";
     etag = MANIFEST_ETAG;
-  } else if (path === MCP_SERVER_CARD_PATH) {
+  } else if (
+    path === MCP_SERVER_CARD_PATH ||
+    path === MCP_SERVER_CARD_WELL_KNOWN_PATH
+  ) {
     body = MCP_SERVER_CARD;
     contentType = "application/mcp-server-card+json; charset=utf-8";
     etag = SERVER_CARD_ETAG;

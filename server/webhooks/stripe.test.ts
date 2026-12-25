@@ -210,6 +210,33 @@ beforeEach(async () => {
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service_role_test";
 });
 
+describe("DPP introductory checkout recovery", () => {
+  it("quotes the exact $2.99 first-engagement price instead of the standard $299", async () => {
+    const { buildCheckoutRecoveryEmail } = await import("./stripe.js");
+    const { planById } = await import("../../src/lib/plans.js");
+    const session = {
+      id: "cs_dpp_intro_expired",
+      mode: "payment",
+      customer_email: "buyer@example.test",
+      metadata: { plan: "dpp_readiness", offer: "dpp_readiness_2026" },
+      line_items: {
+        data: [{
+          price: { id: "price_1UovQpGqTruSqV8TZ6DEwjSI" },
+          quantity: 1,
+        }],
+      },
+    } as unknown as Parameters<typeof buildCheckoutRecoveryEmail>[0];
+    const message = buildCheckoutRecoveryEmail(
+      session,
+      planById("dpp_readiness")!,
+      "Buyer",
+      "https://authichain.com/dpp"
+    );
+    expect(message.body).toContain("$2.99");
+    expect(message.body).not.toContain("$299");
+  });
+});
+
 describe("handleStripeWebhook — prerequisites", () => {
   it("throws when STRIPE_WEBHOOK_SECRET is not set", async () => {
     delete process.env.STRIPE_WEBHOOK_SECRET;
