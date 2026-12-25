@@ -119,6 +119,24 @@ const MODERN_HEADERS = { "MCP-Protocol-Version": MODERN_PROTOCOL_VERSION };
  */
 export const SERVER_VERSION = "1.5.0";
 
+export const DISCOVERY_CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Accept, Content-Type, Authorization",
+  "Access-Control-Max-Age": "86400",
+};
+
+const MCP_SERVER_JSON = {
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  name: "com.authichain/authichain",
+  title: "AuthiChain",
+  description: "Trust and economic coordination infrastructure for autonomous software: discover capabilities, verify evidence, inspect provenance, and coordinate bounded machine-to-machine interactions.",
+  version: SERVER_VERSION,
+  websiteUrl: "https://authichain.com",
+  repository: { url: "https://github.com/undone0603/authichain-unified", source: "github" },
+  remotes: [{ type: "streamable-http", url: "https://authichain.com/mcp" }],
+};
+
 const SERVER_INSTRUCTIONS =
   "Free verification: verify_attestation fetches a published v0.1 JWS and checks issuer trust, signature, lifecycle and expiry; verify_record checks the separate reference protocol. Agent Store: discover_services and quote_service are read-only and non-binding; a budget ceiling is not payment authorization. Paid verification: verify is an x402 seal-registry tool requiring separately authorized payment. query_provenance is registration-only. No tool proves physical authenticity. dpp_readiness_check is informational EU Digital Product Passport readiness scoring, not legal advice.";
 
@@ -161,9 +179,12 @@ export function dppPaidOption(inScope: boolean): {
 export const TOOLS = [
   {
     name: "get_pricing",
+    title: "Get Pricing",
+    outputSchema: { type: "object", additionalProperties: true },
     description:
       "Free. Read-only price discovery; never starts a checkout or authorizes payment. Lists the $2.99 one-completion first-engagement EU DPP Workspace Stripe link, the standard $299 DPP workspace checkout, the $29 Starter pack, and free verification tools.",
     annotations: {
+      idempotentHint: true,
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
@@ -172,9 +193,12 @@ export const TOOLS = [
   },
   {
     name: "get_dpp_workspace_checkout",
+    title: "Get Dpp Workspace Checkout",
+    outputSchema: { type: "object", additionalProperties: true },
     description:
       "Free, read-only checkout discovery for the one-completion $2.99 first-engagement EU DPP Workspace offer. Returns the hosted Stripe Payment Link and exact terms. Does not create a Checkout Session, initiate payment, authorize an agent wallet/card, or grant a workspace; a human completes Stripe Checkout and a verified Stripe webhook controls fulfillment.",
     annotations: {
+      idempotentHint: true,
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
@@ -187,6 +211,8 @@ export const TOOLS = [
   },
   {
     name: "verify",
+    title: "Verify",
+    outputSchema: { type: "object", additionalProperties: true },
     description: x402PaidVerifyStatus().bound
       ? "Legacy x402 seal verify for separately authorized paid seal UUID requests, not free discovery. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402. For free verification use verify_record."
       : "Legacy x402 seal verify, not answering; do not attempt to pay. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402 for discovery; a paid call is refused with 503 registry_not_bound before settlement, so no payment is taken. For free verification use verify_record.",
@@ -199,12 +225,8 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        sealId: {
-          type: "string",
-          format: "uuid",
-          description:
-            "Required seal UUID. productId and serial are not registry keys.",
-        },
+        sealId: { type: "string", format: "uuid", description: "Required seal UUID. productId and serial are not registry keys." },
+        seal_id: { type: "string", format: "uuid", description: "Snake-case alias for sealId." },
         tier: {
           type: "string",
           enum: ["ping", "verify", "evidence"],
@@ -216,9 +238,12 @@ export const TOOLS = [
   },
   {
     name: "query_provenance",
+    title: "Query Provenance",
+    outputSchema: { type: "object", additionalProperties: true },
     description:
       "Free registry and published-pack lookup for an assetId / seal / QR token; use for discovery, not proof of authenticity. Reads matching rows from the canonical auth_seals registry when public Supabase configuration is available, and also resolves published packs. A registry match means registered only; it does not verify a signature or prove a physical item is genuine. Use verify_attestation for a published v0.1 JWS; verify_record is the separate reference-protocol verifier.",
     annotations: {
+      idempotentHint: true,
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
@@ -230,15 +255,19 @@ export const TOOLS = [
           type: "string",
           description: "Seal, serial, or QR token identifier",
         },
+        asset_id: { type: "string", description: "Snake-case alias for assetId." },
       },
       required: ["assetId"],
     },
   },
   {
     name: "verify_attestation",
+    title: "Verify Attestation",
+    outputSchema: { type: "object", additionalProperties: true },
     description:
       "Free. Use when verifying a registry-published attestation, not a supplied offline protocol record. Fetch the exact published AuthiChain v0.1 JWS from the signed-record registry and pass it to the canonical edge-router verifier. Checks signature, issuer trust, durable revocation/status, expiry, and signed decision. Supply expectedObjectId to bind the record to a scanned object identifier. A valid signed claim alone does not prove physical authenticity.",
     annotations: {
+      idempotentHint: true,
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
@@ -250,19 +279,24 @@ export const TOOLS = [
           type: "string",
           description: "Unique attestation ID or exact seal/product identifier",
         },
+        asset_id: { type: "string", description: "Snake-case alias for assetId." },
         expectedObjectId: {
           type: "string",
           description:
             "Optional independently observed object ID to compare with the signed subject",
         },
+        expected_object_id: { type: "string", description: "Snake-case alias for expectedObjectId." },
       },
       required: ["assetId"],
     },
   },
   {
     name: "verify_record",
+    title: "Verify Record",
+    outputSchema: { type: "object", additionalProperties: true },
     description: `Free. Use for a supplied signed protocol record or demonstration record, not published JWS issuer-status checks. Verify an AuthiChain signed provenance record with the open reference verifier. Pass id "${"polygon-anchor-1"}" for the published demonstration record, or pass your own record and anchor JSON. Returns verified, valid-unanchored, or invalid, plus whether the transaction carries the record hash. It does not inspect a physical product.`,
     annotations: {
+      idempotentHint: true,
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
@@ -288,9 +322,12 @@ export const TOOLS = [
   },
   {
     name: "dpp_readiness_check",
+    title: "Dpp Readiness Check",
+    outputSchema: { type: "object", additionalProperties: true },
     description:
       "Free informational EU Digital Product Passport readiness questionnaire; this cannot issue a passport or certify compliance. Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice.",
     annotations: {
+      idempotentHint: true,
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
@@ -322,9 +359,12 @@ export const TOOLS = [
   },
   {
     name: "scan_living_qr",
+    title: "Scan Living Qr",
+    outputSchema: { type: "object", additionalProperties: true },
     description:
       "Free. Read an existing Living QR presentation, not a QR generator or x402 purchase. Scan a stored Living QR. GET https://authichain.com/qron/r/{object_id} returns AuthiChain Verification Decision v1. This host verifies the signature. A missing id is presentation_not_found. Not an x402 payment endpoint, and it does not inspect a physical product.",
     annotations: {
+      idempotentHint: true,
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
@@ -343,9 +383,12 @@ export const TOOLS = [
   },
   {
     name: "discover_services",
+    title: "Discover Services",
+    outputSchema: { type: "object", additionalProperties: true },
     description:
       "Free, read-only Agent Store catalog. Lists existing AuthiChain agent services, live x402 availability and terms, free tools, and human-reviewed offers. Does not create an order or authorize payment.",
     annotations: {
+      idempotentHint: true,
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
@@ -358,9 +401,12 @@ export const TOOLS = [
   },
   {
     name: "quote_service",
+    title: "Quote Service",
+    outputSchema: { type: "object", additionalProperties: true },
     description:
       "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
     annotations: {
+      idempotentHint: true,
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: false,
@@ -857,7 +903,14 @@ function discoveryBody(env?: X402Env) {
   return {
     protocol: "mcp",
     jsonrpc: "2.0",
-    serverInfo: { name: "authichain", version: SERVER_VERSION },
+    serverInfo: {
+        name: "authichain",
+        title: "AuthiChain",
+        description: "Trust and economic coordination infrastructure for autonomous software.",
+        websiteUrl: "https://authichain.com",
+        icons: [{ src: "https://authichain.com/favicon.svg", mimeType: "image/svg+xml", sizes: "any" }],
+        version: SERVER_VERSION,
+      },
     tools: mcpTools(env),
     pricing: mcpPricingDiscovery(env),
     pay: {
@@ -1577,7 +1630,8 @@ async function unpaidOrRefusedVerify(
   const resource = new URL(request.url).toString();
   // `tier` selects the price; it is not a seal argument, so strip it before
   // the seal-UUID checks (otherwise {tier:"ping"} would be refused as a bad seal).
-  const { tier: tierArg, ...args } = rawArgs;
+  const { tier: tierArg, ...inputArgs } = rawArgs;
+  const args = { ...inputArgs, sealId: inputArgs.sealId ?? inputArgs.seal_id };
   const verifyUsd = x402PriceUsd(env?.X402_PRICE_USD);
   const tierReq = resolveTierRequest(
     typeof tierArg === "string" ? tierArg : resource,
@@ -1714,7 +1768,14 @@ async function handleRpc(
     return rpcResult(id, {
       protocolVersion: negotiateProtocolVersion(body.params),
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "authichain", version: SERVER_VERSION },
+      serverInfo: {
+        name: "authichain",
+        title: "AuthiChain",
+        description: "Trust and economic coordination infrastructure for autonomous software.",
+        websiteUrl: "https://authichain.com",
+        icons: [{ src: "https://authichain.com/favicon.svg", mimeType: "image/svg+xml", sizes: "any" }],
+        version: SERVER_VERSION,
+      },
       instructions: SERVER_INSTRUCTIONS,
     });
   }
@@ -1795,7 +1856,7 @@ async function handleRpc(
     }
     if (name === "query_provenance" || name === "authichain_query_provenance") {
       const args = params.arguments ?? {};
-      const assetId = args.assetId ?? args.sealId ?? args.serial ?? args.id;
+      const assetId = args.assetId ?? args.asset_id ?? args.sealId ?? args.serial ?? args.id;
       return rpcResult(id, {
         content: [
           {
@@ -1812,8 +1873,8 @@ async function handleRpc(
     if (name === "verify_attestation") {
       const args = params.arguments ?? {};
       const result = await verifyPublishedAttestation(
-        args.assetId ?? args.sealId ?? args.id,
-        args.expectedObjectId,
+        args.assetId ?? args.asset_id ?? args.sealId ?? args.id,
+        args.expectedObjectId ?? args.expected_object_id,
         env
       );
       return rpcResult(id, {
@@ -2221,6 +2282,16 @@ async function tryHandleMcpUnchecked(
   if ((GLAMA_CONNECTOR_CLAIM_PATHS as readonly string[]).includes(pathname)) {
     return glamaClaimResponse(request.method);
   }
+  if (pathname === "/.well-known/mcp.json") {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: DISCOVERY_CORS_HEADERS });
+    if (request.method === "GET" || request.method === "HEAD") {
+      return new Response(request.method === "HEAD" ? null : JSON.stringify(MCP_SERVER_JSON), {
+        status: 200,
+        headers: { ...DISCOVERY_CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=300" },
+      });
+    }
+    return new Response("method not allowed", { status: 405, headers: { ...DISCOVERY_CORS_HEADERS, Allow: "GET, HEAD, OPTIONS" } });
+  }
   if (!isMcpPath(pathname)) return null;
 
   if (request.method === "OPTIONS") {
@@ -2260,6 +2331,10 @@ async function tryHandleMcpUnchecked(
      * registry crawler, a browser) still get the discovery JSON.
      */
     const accept = request.headers.get("Accept") ?? "";
+    if (pathname === "/mcp" && accept.toLowerCase().includes("text/html") && !accept.toLowerCase().includes("application/json")) {
+      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AuthiChain MCP</title><meta name="description" content="Connect an agent to AuthiChain's discovery and verification tools."></head><body><main><h1>AuthiChain MCP</h1><p>Trust and economic coordination infrastructure for autonomous software.</p><h2>Connect</h2><ul><li><a href="/mcp/install">MCP setup instructions</a></li><li><a href="/.well-known/mcp.json">MCP server metadata</a></li><li><a href="/.well-known/agent-card.json">A2A agent card</a></li><li><a href="/api/x402/catalog">x402 catalog</a></li></ul><h2>Tools</h2><ul><li>get_pricing</li><li>query_provenance</li><li>verify_attestation</li><li>verify_record</li><li>dpp_readiness_check</li><li>scan_living_qr</li><li>discover_services</li><li>quote_service</li><li>negotiate</li><li>verify (separately authorized x402 rail)</li></ul></main></body></html>`;
+      return new Response(html, { status: 200, headers: { ...DISCOVERY_CORS_HEADERS, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", Vary: "Accept" } });
+    }
     if (accept.includes("text/event-stream")) {
       return json(405, {
         error: "sse_stream_not_supported",
