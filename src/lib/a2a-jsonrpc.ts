@@ -127,7 +127,9 @@ function textOf(part: unknown): string | null | "unsupported" {
     return "unsupported";
   }
   if (typeof part.text === "string") return part.text;
-  if (isRecord(part.text) || typeof part.data === "string") return "unsupported";
+  if (typeof part.data === "string") return part.data;
+  if (isRecord(part.data)) return JSON.stringify(part.data);
+  if (isRecord(part.text)) return "unsupported";
   return null;
 }
 
@@ -385,6 +387,7 @@ function dispatch(
       return { ok: true, value: toV03Task(task) };
     }
     case "GetTask":
+    case "tasks/get":
       return getTask(params, store);
     case "ListTasks":
       return listTasks(params, store);
@@ -483,10 +486,14 @@ function oneCall(
   const id = call.id;
   const hasId = typeof id === "string" || typeof id === "number" || id === null;
   if (!hasId) return { id: null, body: failure(null, INVALID_REQUEST) };
-  const version = versionError(a2aVersion, call.method === "message/send");
+  const method = call.method === "tasks/get" ? "GetTask" : call.method;
+  const version = versionError(
+    a2aVersion,
+    call.method === "message/send" || call.method === "tasks/get"
+  );
   if (version) return { id, body: failure(id, version) };
   if (!("id" in call)) return null;
-  const outcome = dispatch(call.method, call.params, store, now);
+  const outcome = dispatch(method, call.params, store, now);
   if (!outcome.ok) return { id, body: failure(id, outcome.error) };
   return { id, body: result(id, outcome.value) };
 }
