@@ -7,7 +7,74 @@
 // Result objects retain session IDs for restricted local matching. ops-pulse
 // fingerprints them before writing public issues.
 
-/** Founder entries are exact emails, or "@domain" to cover smoke aliases. */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const excludedTestPayments = JSON.parse(
+  readFileSync(
+    join(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../ops/reconcile/excluded-test-payments.json"
+    ),
+    "utf8"
+  )
+);
+
+const EXCLUDED_TEST_IDS = new Set(
+  [
+    ...(excludedTestPayments.ids ?? []),
+    ...(excludedTestPayments.customer_ids ?? []),
+    ...(excludedTestPayments.visit_ids ?? []),
+  ]
+    .map(id => String(id).trim())
+    .filter(Boolean)
+);
+
+function stripeId(value) {
+  if (typeof value === "string") return value.trim();
+  if (value && typeof value === "object" && typeof value.id === "string") {
+    return value.id.trim();
+  }
+  return "";
+}
+
+/** Explicit owner/self-test rule: metadata flag or allowlisted Stripe/visit id. */
+export function isOwnerTestPayment(obj = {}) {
+  const meta =
+    obj.metadata && typeof obj.metadata === "object" ? obj.metadata : {};
+  if (
+    meta.test_payment === "owner" ||
+    meta.is_self_test === true ||
+    meta.is_self_test === "true" ||
+    meta.purpose === "paid_smoke_10" ||
+    meta.is_demo === true ||
+    meta.is_demo === "true" ||
+    meta.demo === true ||
+    meta.demo === "true"
+  ) {
+    return true;
+  }
+  const ids = [
+    stripeId(obj.id),
+    stripeId(obj.payment_intent),
+    stripeId(obj.customer),
+    stripeId(obj.customer_id),
+    stripeId(obj.prospect_id),
+    stripeId(obj.client_reference_id),
+    stripeId(meta.charge),
+    stripeId(meta.charge_id),
+    stripeId(meta.payment_intent),
+    stripeId(meta.customer),
+    stripeId(meta.customer_id),
+    stripeId(meta.visit_id),
+    stripeId(meta.prospect_id),
+    stripeId(meta.stripe_charge_id),
+  ];
+  return ids.some(id => id && EXCLUDED_TEST_IDS.has(id));
+}
+
+/** Founder entries are exact emails, or "@domain" to cover every smoke alias on a domain. */
 export function isFounder(email, founders) {
   const e = String(email ?? "").toLowerCase();
   if (!e) return false;
@@ -45,6 +112,7 @@ function eligibleSessions(sessions, { now, graceMs, founderEmails }) {
       now - s.created * 1000 > graceMs &&
       s.metadata?.is_demo !== "true" &&
       s.livemode !== false &&
+      !isOwnerTestPayment(s) &&
       !isFounder(s.customer_details?.email ?? s.customer_email, founders)
   );
 }
