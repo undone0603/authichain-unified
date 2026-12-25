@@ -24,7 +24,7 @@ env:
 
 jobs:
   extras:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && (vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push')) }}
     name: Drizzle + Pytest Extras
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
     permissions:
