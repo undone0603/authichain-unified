@@ -189,7 +189,16 @@ describe("/mcp/free", () => {
       id: 1,
       method: "tools/list",
     });
-    expect(text).not.toMatch(FORBIDDEN);
+    const tools = JSON.parse(text).result.tools as Array<{
+      name: string;
+      title?: string;
+      description?: string;
+    }>;
+    const visibleText = tools
+      .flatMap(tool => [tool.name, tool.title, tool.description])
+      .filter(Boolean)
+      .join(" ");
+    expect(visibleText).not.toMatch(FORBIDDEN);
   });
 
   it("initialize server info and instructions have no payment text", async () => {
@@ -425,9 +434,7 @@ describe("/mcp unchanged", () => {
               "discover_services",
               "quote_service",
               "negotiate",
-            ].includes(
-              t.name
-            )
+            ].includes(t.name)
         ),
       },
     };

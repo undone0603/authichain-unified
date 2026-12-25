@@ -114,9 +114,14 @@ test("RPC diagnostics fail closed without changing signed-record verdict", async
 
 
 test("Polygon defaults use the keyless historical-receipt RPC on both chain aliases", async () => {
-  const endpoint = "https://polygon.drpc.org";
-  assert.equal(PUBLIC_RPC["polygon:137"], endpoint);
-  assert.equal(PUBLIC_RPC["eip155:137"], endpoint);
+  const endpoints = [
+    "https://polygon-bor-rpc.publicnode.com",
+    "https://1rpc.io/matic",
+    "https://polygon.drpc.org",
+  ];
+  assert.deepEqual(PUBLIC_RPC["polygon:137"], endpoints);
+  assert.deepEqual(PUBLIC_RPC["eip155:137"], endpoints);
+  const endpoint = endpoints[0];
   const fx = load("valid-anchored-polygon.json");
   const methods = [];
   const fetchImpl = async (url, request) => {
@@ -157,7 +162,7 @@ test("a failing configured RPC falls back to the keyless public default", async 
   const out = await readAnchorOnChain(fx.record, fx.anchor, { rpcUrl: configured, fetchImpl });
   assert.equal(out.onChain, true);
   assert.equal(out.status, "tx_contains_record_hash");
-  assert.deepEqual([...new Set(seen)], [configured, PUBLIC_RPC["polygon:137"]]);
+  assert.deepEqual([...new Set(seen)], [configured, PUBLIC_RPC["polygon:137"][0]]);
 });
 
 test("a working configured RPC is used alone, and its chain answer is final", async () => {

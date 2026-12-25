@@ -1,4 +1,4 @@
-import { withMcpOrigin } from "./mcp-origin";
+import { MCP_CORS_HEADERS, withMcpOrigin } from "./mcp-origin";
 /**
  * Live /mcp and /api/mcp 404 today — landing 404s /mcp, APP_WORKER 404s
  * /api/mcp. Agents that probe those paths never see a pay rail.
@@ -126,7 +126,7 @@ const JSON_HEADERS = {
   "Cache-Control": "private, no-store",
   "CDN-Cache-Control": "no-store",
   "Content-Type": "application/json; charset=utf-8",
-  "Access-Control-Allow-Origin": "*",
+  ...MCP_CORS_HEADERS,
   "MCP-Protocol-Version": LATEST_PROTOCOL_VERSION,
 };
 
@@ -161,22 +161,32 @@ export function dppPaidOption(inScope: boolean): {
 export const TOOLS = [
   {
     name: "get_pricing",
+    title: "Get AuthiChain Pricing",
     description:
-      "Free. Read-only price discovery; never starts a checkout or authorizes payment. Lists the $2.99 one-completion first-engagement EU DPP Workspace Stripe link, the standard $299 DPP workspace checkout, the $29 Starter pack, and free verification tools.",
+      "Free. Read-only price discovery; does not start a checkout or authorize payment. Lists the $2.99 one-completion first-engagement EU DPP Workspace Stripe link, the standard $299 DPP workspace checkout, the $29 Starter pack, and free verification tools.",
     annotations: {
+      title: "Get AuthiChain Pricing",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
-    inputSchema: { type: "object", properties: {} },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {},
+    },
   },
   {
     name: "get_dpp_workspace_checkout",
+    title: "Create DPP Workspace Checkout",
     description:
-      "Free, read-only checkout discovery for the one-completion $2.99 first-engagement EU DPP Workspace offer. Returns the hosted Stripe Payment Link and exact terms. Does not create a Checkout Session, initiate payment, authorize an agent wallet/card, or grant a workspace; a human completes Stripe Checkout and a verified Stripe webhook controls fulfillment.",
+      "Free, read-only checkout discovery for the one-completion $2.99 first-engagement EU DPP Workspace offer. Only returns the hosted Stripe Payment Link without charging or initiating payment; no agent wallet/card is authorized and no workspace is granted. A human completes Stripe Checkout and a verified Stripe webhook controls fulfillment.",
     annotations: {
+      title: "Create DPP Workspace Checkout",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
     inputSchema: {
@@ -187,17 +197,20 @@ export const TOOLS = [
   },
   {
     name: "verify",
+    title: "Run Paid Verification (x402)",
     description: x402PaidVerifyStatus().bound
-      ? "Legacy x402 seal verify for separately authorized paid seal UUID requests, not free discovery. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402. For free verification use verify_record."
-      : "Legacy x402 seal verify, not answering; do not attempt to pay. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402 for discovery; a paid call is refused with 503 registry_not_bound before settlement, so no payment is taken. For free verification use verify_record.",
+      ? "x402 seal-registry lookup. Returns an HTTP 402 quote first and requires a caller-signed x402 payment capped at $10/day on Base; does not modify or remove records. Invalid non-UUID seal arguments return HTTP 400 before payment. Empty arguments return unpaid HTTP 402. For free verification use verify_record."
+      : "Legacy x402 seal-registry lookup (currently unbound; do not submit payment). Returns an HTTP 402 quote first; paid calls are capped at $10/day on Base and currently refused with HTTP 503 registry_not_bound before settlement, so no payment is taken. Invalid non-UUID seal arguments return HTTP 400. For free verification use verify_record.",
     annotations: {
+      title: "Run Paid Verification (x402)",
       readOnlyHint: false,
-      destructiveHint: true,
-      idempotentHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         sealId: {
           type: "string",
@@ -216,18 +229,25 @@ export const TOOLS = [
   },
   {
     name: "query_provenance",
+    title: "Query Provenance Record",
     description:
       "Free registry and published-pack lookup for an assetId / seal / QR token; use for discovery, not proof of authenticity. Reads matching rows from the canonical auth_seals registry when public Supabase configuration is available, and also resolves published packs. A registry match means registered only; it does not verify a signature or prove a physical item is genuine. Use verify_attestation for a published v0.1 JWS; verify_record is the separate reference-protocol verifier.",
     annotations: {
+      title: "Query Provenance Record",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         assetId: {
           type: "string",
+          minLength: 1,
+          maxLength: 180,
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,179}$",
           description: "Seal, serial, or QR token identifier",
         },
       },
@@ -236,22 +256,32 @@ export const TOOLS = [
   },
   {
     name: "verify_attestation",
+    title: "Verify Attestation",
     description:
       "Free. Use when verifying a registry-published attestation, not a supplied offline protocol record. Fetch the exact published AuthiChain v0.1 JWS from the signed-record registry and pass it to the canonical edge-router verifier. Checks signature, issuer trust, durable revocation/status, expiry, and signed decision. Supply expectedObjectId to bind the record to a scanned object identifier. A valid signed claim alone does not prove physical authenticity.",
     annotations: {
+      title: "Verify Attestation",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         assetId: {
           type: "string",
+          minLength: 1,
+          maxLength: 180,
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,179}$",
           description: "Unique attestation ID or exact seal/product identifier",
         },
         expectedObjectId: {
           type: "string",
+          minLength: 1,
+          maxLength: 240,
+          pattern: "^[\\x20-\\x7E]{1,240}$",
           description:
             "Optional independently observed object ID to compare with the signed subject",
         },
@@ -261,25 +291,85 @@ export const TOOLS = [
   },
   {
     name: "verify_record",
+    title: "Verify Anchored Record",
     description: `Free. Use for a supplied signed protocol record or demonstration record, not published JWS issuer-status checks. Verify an AuthiChain signed provenance record with the open reference verifier. Pass id "${"polygon-anchor-1"}" for the published demonstration record, or pass your own record and anchor JSON. Returns verified, valid-unanchored, or invalid, plus whether the transaction carries the record hash. It does not inspect a physical product.`,
     annotations: {
+      title: "Verify Anchored Record",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         id: {
           type: "string",
+          minLength: 1,
+          maxLength: 64,
+          enum: ["polygon-anchor-1"],
           description: 'Published record id. Only "polygon-anchor-1" exists.',
         },
         record: {
           type: "object",
+          additionalProperties: false,
+          required: ["issuer", "proof"],
+          properties: {
+            id: { type: "string", minLength: 1, maxLength: 240 },
+            type: { type: "string", minLength: 1, maxLength: 120 },
+            issuer: { type: "string", minLength: 1, maxLength: 240 },
+            validFrom: { type: "string", minLength: 1, maxLength: 64 },
+            credentialSubject: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                id: { type: "string", minLength: 1, maxLength: 240 },
+                productId: { type: "string", minLength: 1, maxLength: 180 },
+                batchId: { type: "string", minLength: 1, maxLength: 180 },
+                claim: { type: "string", minLength: 1, maxLength: 500 },
+              },
+            },
+            proof: {
+              type: "object",
+              additionalProperties: false,
+              required: ["type", "proofValue"],
+              properties: {
+                type: { type: "string", minLength: 1, maxLength: 80 },
+                verificationMethod: {
+                  type: "string",
+                  minLength: 1,
+                  maxLength: 240,
+                },
+                created: { type: "string", minLength: 1, maxLength: 64 },
+                proofValue: { type: "string", minLength: 1, maxLength: 512 },
+              },
+            },
+          },
           description: "A signed AuthiChain provenance record (JSON).",
         },
         anchor: {
           type: "object",
+          additionalProperties: false,
+          required: ["recordHash", "chain", "txHash"],
+          properties: {
+            recordHash: {
+              type: "string",
+              minLength: 64,
+              maxLength: 71,
+              pattern: "^(sha256:)?[0-9a-fA-F]{64}$",
+            },
+            chain: {
+              type: "string",
+              enum: ["polygon:137", "eip155:137"],
+            },
+            txHash: {
+              type: "string",
+              minLength: 66,
+              maxLength: 66,
+              pattern: "^0x[0-9a-fA-F]{64}$",
+            },
+          },
           description:
             'Anchor JSON: { recordHash, chain: "polygon:137", txHash }. Optional.',
         },
@@ -288,15 +378,19 @@ export const TOOLS = [
   },
   {
     name: "dpp_readiness_check",
+    title: "Check EU DPP Readiness",
     description:
       "Free informational EU Digital Product Passport readiness questionnaire; this cannot issue a passport or certify compliance. Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice.",
     annotations: {
+      title: "Check EU DPP Readiness",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         category: {
           type: "string",
@@ -322,18 +416,25 @@ export const TOOLS = [
   },
   {
     name: "scan_living_qr",
+    title: "Scan Living QR Code",
     description:
       "Free. Read an existing Living QR presentation, not a QR generator or x402 purchase. Scan a stored Living QR. GET https://authichain.com/qron/r/{object_id} returns AuthiChain Verification Decision v1. This host verifies the signature. A missing id is presentation_not_found. Not an x402 payment endpoint, and it does not inspect a physical product.",
     annotations: {
+      title: "Scan Living QR Code",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         object_id: {
           type: "string",
+          minLength: 17,
+          maxLength: 17,
+          pattern: "^qron:url:[0-9a-f]{8}$",
           description:
             "Stored presentation id. Canonical form is qron:url: plus 8 hex characters.",
         },
@@ -343,11 +444,14 @@ export const TOOLS = [
   },
   {
     name: "discover_services",
+    title: "Discover AuthiChain Services",
     description:
       "Free, read-only Agent Store catalog. Lists existing AuthiChain agent services, live x402 availability and terms, free tools, and human-reviewed offers. Does not create an order or authorize payment.",
     annotations: {
+      title: "Discover AuthiChain Services",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
     inputSchema: {
@@ -358,11 +462,14 @@ export const TOOLS = [
   },
   {
     name: "quote_service",
+    title: "Quote Service Price",
     description:
       "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
     annotations: {
+      title: "Quote Service Price",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
     inputSchema: {
@@ -743,7 +850,7 @@ function mcpTools(env?: X402Env) {
       return {
         ...tool,
         description:
-          "x402 paid seal-registry verification; use only after separate payment authorization, not for free lookup. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402. Paid calls are answered from the seal registry at $0.05 USDC on Base. For free verification use verify_record.",
+          "x402 paid seal-registry lookup; returns an HTTP 402 quote first and requires caller-signed x402 payment capped at $10/day on Base ($0.05 USDC per call). Does not modify or remove records. Invalid non-UUID seal arguments return HTTP 400 before payment. Empty arguments return unpaid HTTP 402. For free verification use verify_record.",
       };
     }
     return tool;
@@ -1704,7 +1811,7 @@ async function handleRpc(
       status: 202,
       headers: {
         "Cache-Control": "private, no-store",
-        "Access-Control-Allow-Origin": "*",
+        ...MCP_CORS_HEADERS,
         "MCP-Protocol-Version": LATEST_PROTOCOL_VERSION,
       },
     });
@@ -2227,15 +2334,7 @@ async function tryHandleMcpUnchecked(
     return new Response(null, {
       status: 204,
       headers: {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
-        // Accept and MCP-Protocol-Version are sent by spec-conformant
-        // clients on every call; omitting them here failed the preflight
-        // for any browser-side MCP client before the request was made.
-        "Access-Control-Allow-Headers":
-          "Content-Type, Accept, Authorization, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id, Last-Event-ID, X-PAYMENT, PAYMENT-SIGNATURE",
-        "Access-Control-Expose-Headers":
-          "MCP-Protocol-Version, Mcp-Session-Id, WWW-Authenticate",
+        ...MCP_CORS_HEADERS,
         "Access-Control-Max-Age": "86400",
       },
     });
@@ -2247,6 +2346,7 @@ async function tryHandleMcpUnchecked(
       headers: {
         "Cache-Control": "private, no-store",
         "CDN-Cache-Control": "no-store",
+        ...MCP_CORS_HEADERS,
       },
     });
   }

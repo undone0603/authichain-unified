@@ -161,6 +161,14 @@ export type X402Options = {
   caseManifest?: CaseManifestOptions;
 };
 
+const X402_CORS_HEADERS: Readonly<Record<string, string>> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers":
+    "Content-Type, Accept, Authorization, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id, Last-Event-ID, X-PAYMENT, PAYMENT-SIGNATURE",
+  "Access-Control-Expose-Headers":
+    "Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate, RateLimit, RateLimit-Policy",
+};
 /**
  * authichain-com's 402 discovery. The verify tier advertises the Drift
  * Witness body ({"url": ...}); ping and evidence keep the seal listing
@@ -184,6 +192,7 @@ const JSON_HEADERS = {
   "Cache-Control": "private, no-store",
   "CDN-Cache-Control": "no-store",
   "Content-Type": "application/json; charset=utf-8",
+  ...X402_CORS_HEADERS,
 };
 
 function json(
@@ -1023,7 +1032,7 @@ async function routeCaseManifest(
  * problem+json for non-402 errors, a 500 problem instead of an uncaught
  * throw, and RateLimit headers for the free verify allowance.
  */
-export async function tryHandleX402(
+async function tryHandleX402Unchecked(
   request: Request,
   env: X402Env = {},
   verifyApp?: X402VerifyBinding,
@@ -1031,6 +1040,15 @@ export async function tryHandleX402(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (!isX402Path(url.pathname)) return null;
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...X402_CORS_HEADERS,
+        "Access-Control-Max-Age": "86400",
+      },
+    });
+  }
   let res: Response | null;
   try {
     res = await routeX402(request, env, verifyApp, opts);
@@ -1064,6 +1082,16 @@ async function routeX402(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (!isX402Path(url.pathname)) return null;
+
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...X402_CORS_HEADERS,
+        "Access-Control-Max-Age": "86400",
+      },
+    });
+  }
 
   // Case Manifest ($0.50): its own price, discovery and ledger row.
   if (isCaseManifestPath(url.pathname)) {
@@ -1189,6 +1217,25 @@ async function routeX402(
   }
 
   return json(405, { error: "method not allowed" });
+}
+
+export async function tryHandleX402(
+  request: Request,
+  env: X402Env = {},
+  verifyApp?: X402VerifyBinding,
+  opts?: X402Options
+): Promise<Response | null> {
+  const response = await tryHandleX402Unchecked(request, env, verifyApp, opts);
+  if (!response) return null;
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(X402_CORS_HEADERS)) {
+    headers.set(key, value);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 /** Brand app host root — no SPA index.html, so / must not 404. */
