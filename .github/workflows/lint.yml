@@ -224,6 +224,9 @@ jobs:
           workers/authichain-verify-worker/src/published-record.test.mjs
           workers/signal-edge/test/signal-edge.test.mjs sing-security-mcp-fixture/test/determinism.test.mjs
           workers/authichain-signal/test/*.test.mjs
+          workers/first-dollar-desk/src/facilitator-match.test.mjs
+          workers/first-dollar-desk/src/onchain-cursor.test.mjs
+          workers/first-dollar-desk/src/receipt-merge.test.mjs
 
       # The vendored Signal suite spawns src/server.mjs by a cwd-relative
       # path, so it runs from its own directory. No package.json is added
