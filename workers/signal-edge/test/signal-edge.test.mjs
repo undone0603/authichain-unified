@@ -33,7 +33,7 @@ test("free docs served from snapshot with marker", async () => {
 });
 
 test("paid paths never get a 402 while offline", async () => {
-  for (const p of ["/api/x402/signal", "/api/x402/pass", "/api/x402/discovery", "/api/x402/token-verdict") {
+  for (const p of ["/api/x402/signal", "/api/x402/pass", "/api/x402/discovery", "/api/x402/token-verdict"]) {
     const r = mod.fallback(new Request("https://signal.authichain.com" + p));
     assert.equal(r.status, 503);
     assert.equal(r.headers.get("retry-after"), "300");
