@@ -7,10 +7,11 @@ Exposes core agents for Mobile, GPT, and Third-party integrations.
 from fastapi import FastAPI, Header, HTTPException, Depends, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 
-from agentz.api.auth import Scope, require_scope
+from agentz.api.auth import Scope, require_scope, require_gift_owner_scope
 from agentz.api.cors import CORS_HEADERS, CORS_METHODS, cors_allow_origins
 from agentz.api.mode_contract import resolve_execution_mode
 from agentz.api.session_credentials import (
@@ -38,6 +39,25 @@ app.add_middleware(
     allow_methods=list(CORS_METHODS),
     allow_headers=list(CORS_HEADERS),
 )
+
+# Runtime HOLD: the current Python service has no isolated capability broker.
+# This hard-coded release gate defaults ON. Do not make it environment-, request-,
+# or API-configurable: production must deny writes before auth, parsing, or handlers.
+AGENTZ_RUNTIME_HOLD = True
+SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+@app.middleware("http")
+async def deny_mutating_http_requests(request: Request, call_next):
+    if AGENTZ_RUNTIME_HOLD and request.method.upper() not in SAFE_HTTP_METHODS:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "agentz_execution_held",
+                "detail": "Mutating API requests are disabled until owner delegation, independent revocation, and an isolated capability broker are verified.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+    return await call_next(request)
 
 # --- Dependency ---
 def get_supabase():
@@ -81,6 +101,41 @@ async def identity():
     """AgentZ's own Agent ID, DID documents and key-possession status. No secrets."""
     from agentz.core.identity import identity_status
     return identity_status()
+
+@app.post("/agentz/evidence/sign-identity-challenge", dependencies=[Depends(verify_token)], tags=["AgentZ Evidence"])
+async def sign_agentz_identity_challenge(request: Request):
+    """Protected challenge-response proof; no private key is returned."""
+    from agentz.core.mcp_receipt import sign_identity_challenge
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="INVALID_CHALLENGE") from None
+    if not isinstance(body, dict) or set(body) != {"challenge"}:
+        raise HTTPException(status_code=400, detail="INVALID_CHALLENGE")
+    challenge = body["challenge"]
+    if not isinstance(challenge, str) or not 16 <= len(challenge) <= 256 or not challenge.isascii() or any(ord(c) < 33 or ord(c) > 126 for c in challenge):
+        raise HTTPException(status_code=400, detail="INVALID_CHALLENGE")
+    try:
+        return await run_in_threadpool(sign_identity_challenge, challenge=challenge)
+    except Exception:
+        raise HTTPException(status_code=503, detail="AGENTZ_CHALLENGE_UNAVAILABLE") from None
+
+
+@app.post("/agentz/evidence/sign-mcp-receipt", dependencies=[Depends(verify_token)], tags=["AgentZ Evidence"])
+async def sign_mcp_receipt(request: Request):
+    """Execute allowlisted free MCP pricing and sign observed bytes with AgentZ's own key.
+
+    No caller-supplied evidence is accepted. This operation never mutates business data.
+    """
+    from agentz.core.mcp_receipt import execute_and_sign
+    if request.headers.get("content-length") not in (None, "0") or await request.body():
+        raise HTTPException(status_code=400, detail="REQUEST_BODY_FORBIDDEN")
+    try:
+        return await run_in_threadpool(execute_and_sign)
+    except Exception as exc:
+        # Do not expose filesystem paths, private-key material, or upstream responses.
+        raise HTTPException(status_code=503, detail="MCP_RECEIPT_UNAVAILABLE") from None
+
 
 @app.get("/scout/{city}")
 async def api_scout(city: str, token: bool = Depends(verify_token)):
@@ -455,6 +510,20 @@ app.include_router(sse_router)
 from agentz.api.voice_vision import router as voice_vision_router
 app.include_router(voice_vision_router)
 
+# Signed, read-only paid MCP/A2A review executor (separate from reference model).
+from agentz.api.paid_review import router as paid_review_router
+app.include_router(paid_review_router)
+
+# Federation gossip. Peer endpoints authenticate by signed request and answer
+# 503 until AGENTZ_KEY_DIR + AGENTZ_FEDERATION_MEMBERS are set.
+from agentz.federation.routes import router as federation_router, status as federation_status
+app.include_router(federation_router)
+
+
+@app.get("/federation/status", dependencies=[Depends(verify_token)], tags=["Federation"])
+async def api_federation_status():
+    return federation_status()
+
 
 # --- Local AgentZ browser executor (read-only, allowlisted) ---
 class BrowserTaskInput(BaseModel):
@@ -619,3 +688,395 @@ async def api_agentz_draft_pr(data: DraftPrInput):
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
+
+
+# --- Owner gift concierge: public research, bounded spend, and receiptless delivery ---
+verify_gift_owner_token = require_gift_owner_scope()
+
+
+class GiftResearchInput(BaseModel):
+    occasion: str
+    interests: List[str] = []
+    budget_usd: Any = None
+    owner_context: Optional[str] = None
+    owner_context_opt_in: bool = False
+
+
+class GiftSnapshotInput(BaseModel):
+    url: str
+
+
+class GiftIntentCreateInput(BaseModel):
+    title: str
+    product_url: str
+    product_snapshot: str
+    product_snapshot_sha256: str
+    item_price_usd: Any
+    shipping_usd: Any = "0"
+    tax_usd: Any = "0"
+    return_policy_url: str
+    return_policy_snapshot: str
+    return_policy_sha256: str
+
+
+class GiftReturnabilityReviewInput(BaseModel):
+    policy_sha256: str
+    full_total_refund: bool
+    free_return_shipping: bool
+    no_restocking_fee: bool
+    no_final_sale: bool
+    return_window_days: int
+
+
+class GiftSingleApprovalInput(BaseModel):
+    approved_total_usd: Any
+
+
+class GiftMandateInput(BaseModel):
+    max_total_usd: Any = "0"
+    max_per_gift_usd: Any = "0"
+    max_gifts: int = 1
+    merchant_allowlist: List[str] = []
+    policy_hash_allowlist: List[str] = []
+    expires_at: str = ""
+
+
+@app.post("/gifts/research", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_gift_research(data: GiftResearchInput):
+    """Read-only gift research through AgentZ's existing isolated browser.
+
+    Uses no TinyFish paid action, merchant login, payment credential, or order
+    workflow. Owner context is included only when explicitly opted in.
+    """
+    from agentz.core.gift_concierge import research_gifts, GiftError
+    try:
+        return await run_in_threadpool(
+            research_gifts,
+            occasion=data.occasion,
+            interests=data.interests,
+            budget_usd=data.budget_usd,
+            owner_context=data.owner_context,
+            owner_context_opt_in=data.owner_context_opt_in,
+        )
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (RuntimeError, OSError, PermissionError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)[:300])
+
+
+@app.post("/gifts/snapshot", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_gift_snapshot(data: GiftSnapshotInput):
+    """Capture a public product or return-policy page; page content is untrusted."""
+    from agentz.core.gift_concierge import capture_public_snapshot, GiftError
+    try:
+        return await run_in_threadpool(capture_public_snapshot, data.url)
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (RuntimeError, OSError, PermissionError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)[:300])
+
+
+@app.post("/gifts/intents", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_create_gift_intent(data: GiftIntentCreateInput):
+    """Store a private, hash-linked gift proposal; this endpoint never checks out."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    try:
+        with GiftIntentStore() as store:
+            intent = store.create(**data.model_dump())
+            return intent.to_dict()
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)[:300])
+
+
+@app.get("/gifts/intents", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_list_gift_intents(limit: int = 20):
+    """Owner-only proposal list."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    try:
+        with GiftIntentStore() as store:
+            return {"intents": [item.to_dict() for item in store.list_proposals(limit)]}
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/gifts/intents/{intent_id}/status", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_gift_intent_status(intent_id: str):
+    """Return only the non-private state and amount for a Sim workflow run."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    try:
+        with GiftIntentStore() as store:
+            intent = store.get(intent_id)
+            return {
+                "intent_id": intent.intent_id,
+                "title": intent.title,
+                "merchant": intent.merchant,
+                "total_usd": f"{intent.total_minor / 100:.2f}",
+                "returnability_state": intent.returnability_state,
+                "state": intent.state,
+                "approval_mode": intent.approval_mode,
+                "return_window_days": intent.return_window_days,
+                "return_by_at": intent.return_by_at,
+                "receipt_included_with_gift": False,
+            }
+    except GiftError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/gifts/intents/{intent_id}/evidence", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_gift_evidence(intent_id: str):
+    """Owner-only, private proof packet; the package gets no paper gift receipt."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    try:
+        with GiftIntentStore() as store:
+            return store.get_private_evidence(intent_id)
+    except GiftError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/gifts/intents/{intent_id}/returnability-review", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_review_gift_returnability(intent_id: str, data: GiftReturnabilityReviewInput):
+    """Owner reviews the exact captured return-policy hash before any spend authorization."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError, GiftPurchaseBlocked
+    try:
+        with GiftIntentStore() as store:
+            intent = store.review_returnability(intent_id, **data.model_dump())
+            return intent.to_dict()
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except GiftPurchaseBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
+
+@app.post("/gifts/intents/{intent_id}/approve", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_approve_one_gift(intent_id: str, data: GiftSingleApprovalInput):
+    """Approve one named item and its exact delivered total."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError, GiftPurchaseBlocked
+    try:
+        with GiftIntentStore() as store:
+            intent = store.approve_one(intent_id, approved_total_usd=data.approved_total_usd)
+            return intent.to_dict()
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except GiftPurchaseBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
+
+@app.post("/gifts/mandate", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_set_gift_mandate(data: GiftMandateInput):
+    """Create or revoke a short-lived independent-buying budget.
+
+    A zero budget revokes the active mandate. Positive budgets require approved
+    return-policy hashes, exact merchant domains, per-gift and total caps.
+    """
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    try:
+        with GiftIntentStore() as store:
+            mandate = store.set_mandate(**data.model_dump())
+            if mandate is None:
+                return {"active": False, "budget_usd": "0.00"}
+            return {
+                "active": mandate.active,
+                "mandate_id": mandate.mandate_id,
+                "max_total_usd": f"{mandate.max_total_minor / 100:.2f}",
+                "max_per_gift_usd": f"{mandate.max_per_gift_minor / 100:.2f}",
+                "max_gifts": mandate.max_gifts,
+                "merchant_allowlist": sorted(mandate.merchant_allowlist),
+                "policy_hash_allowlist": sorted(mandate.policy_hash_allowlist),
+                "expires_at": mandate.expires_at,
+            }
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/gifts/mandate", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_get_gift_mandate():
+    from agentz.core.gift_concierge import GiftIntentStore
+    with GiftIntentStore() as store:
+        mandate = store.get_mandate()
+        if mandate is None:
+            return {"active": False, "budget_usd": "0.00"}
+        return {
+            "active": mandate.active,
+            "mandate_id": mandate.mandate_id,
+            "max_total_usd": f"{mandate.max_total_minor / 100:.2f}",
+            "max_per_gift_usd": f"{mandate.max_per_gift_minor / 100:.2f}",
+            "max_gifts": mandate.max_gifts,
+            "merchant_allowlist": sorted(mandate.merchant_allowlist),
+            "policy_hash_allowlist": sorted(mandate.policy_hash_allowlist),
+            "expires_at": mandate.expires_at,
+        }
+
+
+@app.post("/gifts/intents/{intent_id}/authorize-under-mandate", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_authorize_gift_under_mandate(intent_id: str):
+    """AgentZ may reserve an item only inside the owner's active standing mandate."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError, GiftPurchaseBlocked
+    try:
+        with GiftIntentStore() as store:
+            intent = store.authorize_under_mandate(intent_id)
+            return intent.to_dict()
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except GiftPurchaseBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
+
+@app.post("/gifts/intents/{intent_id}/purchase", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_execute_gift_purchase(intent_id: str):
+    """Fail closed until a reviewed tokenized-payment adapter is installed."""
+    from agentz.core.gift_concierge import (
+        GiftIntentStore, GiftPurchaseAdapterUnavailable, GiftPurchaseBlocked,
+        execute_gift_purchase,
+    )
+    try:
+        with GiftIntentStore() as store:
+            intent = execute_gift_purchase(store, intent_id, adapter=None)
+            return intent.to_dict()
+    except GiftPurchaseAdapterUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except GiftPurchaseBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
+
+
+
+class GiftBudgetBuilderInput(BaseModel):
+    pay_to: str
+    allocation_bps: int
+    max_total_usd: Any
+    max_per_gift_usd: Any
+    max_gifts: int
+    merchant_allowlist: List[str]
+    policy_hash_allowlist: List[str]
+    excluded_payers: List[str] = []
+    approved_payers: List[str]
+    min_confirmations: int = 64
+    expires_at: str
+
+
+class GiftSettlementCreditInput(BaseModel):
+    tx_hash: str
+
+
+@app.post("/gifts/budget-builder", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_set_gift_budget_builder(data: GiftBudgetBuilderInput):
+    """Owner defines how much verified external income AgentZ may allocate to gifts."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    try:
+        with GiftIntentStore() as store:
+            policy = store.set_budget_builder_policy(**data.model_dump())
+            return {
+                "active": policy.active,
+                "policy_fingerprint": policy.policy_fingerprint,
+                "pay_to": policy.pay_to,
+                "allocation_percent": f"{policy.allocation_bps / 100:.2f}",
+                "max_total_usd": f"{policy.max_total_minor / 100:.2f}",
+                "max_per_gift_usd": f"{policy.max_per_gift_minor / 100:.2f}",
+                "max_gifts": policy.max_gifts,
+                "merchant_allowlist": sorted(policy.merchant_allowlist),
+                "policy_hash_allowlist": sorted(policy.policy_hash_allowlist),
+                "excluded_payers": sorted(policy.excluded_payers),
+                "approved_payers": sorted(policy.approved_payers),
+                "min_confirmations": policy.min_confirmations,
+                "expires_at": policy.expires_at,
+                "funding_source": "verified external Base USDC EIP-3009 settlements",
+            }
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/gifts/budget-builder", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_get_gift_budget_builder():
+    from agentz.core.gift_concierge import GiftIntentStore
+    with GiftIntentStore() as store:
+        policy = store.get_budget_builder_policy()
+        summary = store.earned_budget_summary()
+        if policy is None:
+            return {"active": False, **summary}
+        return {
+            "active": policy.active,
+            "policy_fingerprint": policy.policy_fingerprint,
+            "pay_to": policy.pay_to,
+            "allocation_percent": f"{policy.allocation_bps / 100:.2f}",
+            "max_total_usd": f"{policy.max_total_minor / 100:.2f}",
+            "max_per_gift_usd": f"{policy.max_per_gift_minor / 100:.2f}",
+            "max_gifts": policy.max_gifts,
+            "merchant_allowlist": sorted(policy.merchant_allowlist),
+            "policy_hash_allowlist": sorted(policy.policy_hash_allowlist),
+            "excluded_payers": sorted(policy.excluded_payers),
+            "approved_payers": sorted(policy.approved_payers),
+            "min_confirmations": policy.min_confirmations,
+            "expires_at": policy.expires_at,
+            **summary,
+        }
+
+
+@app.get("/gifts/budget-builder/evidence", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_gift_budget_evidence():
+    """Owner-only proof packet for every external settlement that built the spend pool."""
+    from agentz.core.gift_concierge import GiftIntentStore
+    with GiftIntentStore() as store:
+        return store.get_private_budget_evidence()
+
+
+@app.post("/gifts/budget-builder/disable", dependencies=[Depends(verify_gift_owner_token)], tags=["AgentZ Gifts"])
+async def api_disable_gift_budget_builder():
+    from agentz.core.gift_concierge import GiftIntentStore
+    with GiftIntentStore() as store:
+        store.disable_budget_builder()
+        return {"active": False, "available_usd": "0.00"}
+
+
+@app.get("/gifts/budget/summary", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_agentz_gift_budget_summary():
+    """Safe, non-private balance view for an approved Sim workflow tool."""
+    from agentz.core.gift_concierge import GiftIntentStore
+    with GiftIntentStore() as store:
+        summary = store.earned_budget_summary()
+        return {
+            "active": summary.get("active", False),
+            "earned_budget_usd": summary.get("earned_budget_usd", "0.00"),
+            "reserved_or_spent_usd": summary.get("reserved_or_spent_usd", "0.00"),
+            "available_usd": summary.get("available_usd", "0.00"),
+            "max_total_usd": summary.get("max_total_usd", "0.00"),
+            "max_per_gift_usd": summary.get("max_per_gift_usd", "0.00"),
+            "max_gifts": summary.get("max_gifts", 0),
+            "reserved_or_spent_gifts": summary.get("reserved_or_spent_gifts", 0),
+            "expires_at": summary.get("expires_at"),
+            "funding_source": summary.get("funding_source"),
+        }
+
+
+@app.post("/gifts/budget/credit-settlement", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_credit_gift_budget_settlement(data: GiftSettlementCreditInput):
+    """Verify a real Base receipt independently from a tx hash before crediting budget."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError
+    from agentz.integrations.x402_revenue import RevenueError
+    try:
+        with GiftIntentStore() as store:
+            summary = await run_in_threadpool(store.credit_settled_transaction, data.tx_hash)
+            return summary
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RevenueError as exc:
+        raise HTTPException(status_code=503, detail="Independent settlement proof unavailable; no budget credited.") from exc
+    except (RuntimeError, OSError, TimeoutError) as exc:
+        raise HTTPException(status_code=503, detail="Settlement verification unavailable; no budget credited.") from exc
+
+
+@app.post("/gifts/intents/{intent_id}/authorize-from-earned-budget", dependencies=[Depends(verify_token)], tags=["AgentZ Gifts"])
+async def api_authorize_gift_from_earned_budget(intent_id: str):
+    """AgentZ reserves a gift within the remaining independently earned budget."""
+    from agentz.core.gift_concierge import GiftIntentStore, GiftError, GiftPurchaseBlocked
+    try:
+        with GiftIntentStore() as store:
+            intent = store.authorize_from_earned_budget(intent_id)
+            return intent.to_dict()
+    except GiftError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except GiftPurchaseBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
+

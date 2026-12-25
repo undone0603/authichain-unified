@@ -47,7 +47,11 @@ def test_child_env_is_minimal(monkeypatch):
     assert env["SAFE_FLAG"] == "1"
 
 
-def test_dry_run_runs_nothing(monkeypatch):
+def test_dry_run_runs_nothing(monkeypatch, tmp_path):
+    fake_node = tmp_path / "node"
+    fake_node.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_node.chmod(0o755)
+    monkeypatch.setenv("AGENTZ_NODE", str(fake_node))
     import subprocess
 
     def boom(*a, **k):
@@ -101,7 +105,7 @@ def test_cli_runner_reports_disabled_execution_as_failure(monkeypatch):
         risk_firewall, "assess_workflow",
         lambda **kwargs: risk_firewall.RiskAssessment(approved=True),
     )
-    assert runner.main(["--handler", "gha_port", "--mode", "auto"]) == 1
+    assert runner.main(["--handler", "gha_port", "--mode", "auto"]) == 2
 
 
 def test_registry_runner_reports_disabled_execution_as_failed(monkeypatch, tmp_path):
@@ -124,5 +128,5 @@ def test_registry_runner_reports_disabled_execution_as_failed(monkeypatch, tmp_p
 
     policy["allowed"].append({"workflow_id": workflow.id, "handler": workflow.handler})
     result = runner.execute(workflow, Mode.AUTO, audit_log_path=tmp_path / "runs.jsonl")
-    assert result.status == "failed"
-    assert "host execution disabled" in result.error
+    assert result.status == "blocked"
+    assert "owner delegation or revocation state unavailable" in result.notes

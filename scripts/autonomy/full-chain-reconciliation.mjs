@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Read-only, fail-closed Stripe -> Checkout -> webhook -> entitlement -> delivery audit.
 const DPP_PRICE_ID = "price_1TwmD8GqTruSqV8TpAF8dfyA";
+const DPP_INTRO_PRICE_ID = "price_1UovQpGqTruSqV8TZ6DEwjSI";
+const DPP_PRICE_IDS = new Set([DPP_PRICE_ID, DPP_INTRO_PRICE_ID]);
 const PAYMENT_EVENTS = new Set(["checkout.session.completed", "checkout.session.async_payment_succeeded"]);
 const SUCCESS_RECEIPTS = new Set(["success", "processed", "handled"]);
 const INTERNAL_TYPES = new Set(["founder", "internal", "demo"]);
@@ -67,7 +69,7 @@ export function normalizeFounderEmails(founderEmails) {
 }
 export function exactProduct(items) {
   const a=items?.data??[];
-  return a.length===1&&a[0]?.quantity===1&&a[0]?.price?.id===DPP_PRICE_ID&&
+  return a.length===1&&a[0]?.quantity===1&&DPP_PRICE_IDS.has(a[0]?.price?.id)&&
     a[0]?.price?.active===true&&a[0]?.price?.livemode===true&&
     Boolean(a[0]?.price?.product?.id||a[0]?.price?.product);
 }
@@ -192,7 +194,7 @@ export async function reconcileFullChain({stripeKey,supabaseUrl,supabaseKey,foun
     const ev={
       founders,
       product:{matches:s.mode==="payment"&&String(s.__lineItems.data[0].price.currency).toLowerCase()===String(s.currency).toLowerCase(),
-        priceId:DPP_PRICE_ID,productId:product.id||product,
+        priceId:s.__lineItems.data[0].price.id,productId:product.id||product,
         name:s.__lineItems.data[0].description??null,quantity:s.__lineItems.data[0].quantity},
       payment:{verified:paymentVerified,paymentIntentId:piId,chargeId:charge?.id??null,
         amountReceived:pi?.amount_received??null,amountCaptured:charge?.amount_captured??null,

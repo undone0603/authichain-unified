@@ -27,12 +27,11 @@
  *
  * Secrets / vars (service-worker globals):
  *   SUPABASE_ANON_KEY           (secret, required)
- *   SUPABASE_SERVICE_ROLE_KEY  (secret, optional) used only for
- *                               authichain_api_create_key and
- *                               authichain_api_capture_lead. Other calls stay
- *                               on the anon key. Falls back to anon until the
- *                               secret is bound; do not revoke anon execute
- *                               on those two functions before that.
+ *   SUPABASE_SERVICE_ROLE_KEY  (secret, required for create_key and
+ *                               capture_lead SECURITY DEFINER writes; if
+ *                               absent, those endpoints return 503. Other
+ *                               calls use the anon key and remain subject to
+ *                               RLS. No credential fallback is permitted.
  *   CERT_SIGNING_KEY            (secret, optional) Ed25519 private key; enables
  *                               signed verification certificates + JWKS
  *   CERT_SIGNING_KEY_ID         (optional) kid override; default RFC 7638 thumbprint
@@ -262,7 +261,7 @@ function supaHeaders(prefer, key) {
 // Service role only for the two SECURITY DEFINER writers. Every other
 // Supabase call keeps the anon key so RLS still applies.
 function privilegedWriteKey() {
-  return envVar("SUPABASE_SERVICE_ROLE_KEY") || SUPABASE_ANON_KEY;
+  return envVar("SUPABASE_SERVICE_ROLE_KEY");
 }
 
 async function supaGet(table, params) {
@@ -303,6 +302,18 @@ async function supaPost(table, body) {
 // SECURITY DEFINER functions from
 // supabase/migrations/20260925180000_authichain_api_self_serve_keys.sql.
 async function supaRpc(fn, args, key) {
+  // Only these two SECURITY DEFINER writers require service role. Lookup
+  // and other read RPCs intentionally continue through the anon/RLS path.
+  const requiresServiceRole =
+    fn === "authichain_api_create_key" ||
+    fn === "authichain_api_capture_lead";
+  if (requiresServiceRole && (typeof key !== "string" || key.length === 0)) {
+    return {
+      ok: false,
+      status: 503,
+      data: { message: "service_role_key_not_configured" },
+    };
+  }
   const res = await fetch(SUPA_URL + "/rest/v1/rpc/" + fn, {
     method: "POST",
     headers: supaHeaders(undefined, key),

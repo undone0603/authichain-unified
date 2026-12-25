@@ -43,6 +43,7 @@ import {
   x402Catalog,
   x402HealthReport,
   x402OpenApiDocument,
+  signalOpenApiOverlay,
   x402PriceUsd,
   type X402EnvVars,
   type X402HealthEnv,
@@ -57,7 +58,16 @@ import {
   memoryA2aStore,
 } from "../../../src/lib/a2a-jsonrpc";
 import { growthDiscovery, x402ListingPack } from "../../../src/lib/x402-growth";
-import { resolveTierRequest } from "../../../src/lib/x402-tiers";
+import {
+  EVIDENCE_PRICE_USD,
+  PING_PRICE_USD,
+  resolveTierRequest,
+} from "../../../src/lib/x402-tiers";
+import {
+  dppFirstEngagementOffer,
+  listedPlans,
+  planPaymentLink,
+} from "../../../src/lib/plans";
 import { sealBaseline } from "../../../src/lib/seal-baseline";
 import {
   readSeal,
@@ -80,9 +90,55 @@ import {
   supabaseFreeTierStore,
   type FreeTierStore,
 } from "../../../src/lib/x402-free-tier";
+import {
+  IDEMPOTENCY_HEADER,
+  isDryRun,
+  problemResponse,
+  toProblemResponse,
+  withIdempotency,
+  withRateLimitHeaders,
+  type IdempotencyStore,
+} from "./agent-readiness";
+import { enrichOpenApiForAgents } from "./openapi-agent-readiness";
+import {
+  DRIFT_WITNESS_DESCRIPTION,
+  DRIFT_WITNESS_TAGS,
+  driftWitnessDiscovery,
+  isWitnessReceiptPath,
+  paidWitnessHook,
+  parseWitnessRequest,
+  witnessDryRun,
+  witnessReceiptResponse,
+  WITNESS_ISSUER,
+  type WitnessEnv,
+  type WitnessOptions,
+} from "./drift-witness";
+import {
+  applyDriftWitnessAgentCard,
+  applyDriftWitnessOpenApi,
+  applyDriftWitnessCatalog,
+} from "./drift-witness-discovery";
+import {
+  CASE_MANIFEST_DESCRIPTION,
+  CASE_MANIFEST_LEDGER,
+  CASE_MANIFEST_PATH,
+  CASE_MANIFEST_PRICE_USD,
+  CASE_MANIFEST_TAGS,
+  caseManifestDiscovery,
+  caseManifestDryRun,
+  paidCaseManifestHook,
+  type CaseManifestOptions,
+} from "./case-manifest";
+import {
+  applyCaseManifestAgentCard,
+  applyCaseManifestCatalog,
+  applyCaseManifestListing,
+  applyCaseManifestOpenApi,
+} from "./case-manifest-discovery";
 
 export type X402Env = X402EnvVars &
-  SealLookupEnv & {
+  SealLookupEnv &
+  WitnessEnv & {
     X402_FREE_DAILY_CALLS?: string;
     X402_FREE_IP_SALT?: string;
     /** [vars] in wrangler.toml; edge router derives the same via paidVerifyPath. */
@@ -97,7 +153,32 @@ export type X402Options = {
   now?: Date;
   fetchImpl?: typeof fetch;
   replayStore?: ReplayStore | null;
+  /** Idempotency-Key answer cache; defaults to X402_REPLAY_KV (scoped). */
+  idempotencyStore?: IdempotencyStore | null;
+  /** Drift Witness seams: store, target fetch, DNS, signer, clock, ids. */
+  witness?: WitnessOptions;
+  /** Case Manifest seams: signer, clock, ids. */
+  caseManifest?: CaseManifestOptions;
 };
+
+/**
+ * authichain-com's 402 discovery. The verify tier advertises the Drift
+ * Witness body ({"url": ...}); ping and evidence keep the seal listing
+ * because they do not take a witness body. Price/payTo/asset unchanged.
+ */
+function discoveryFor(tier: string): {
+  description: string;
+  discovery?: ReturnType<typeof driftWitnessDiscovery>;
+  tags?: readonly string[];
+} {
+  return tier === "verify"
+    ? {
+        description: DRIFT_WITNESS_DESCRIPTION,
+        discovery: driftWitnessDiscovery(),
+        tags: DRIFT_WITNESS_TAGS,
+      }
+    : { description: X402_RESOURCE_DESCRIPTION };
+}
 
 const JSON_HEADERS = {
   "Cache-Control": "private, no-store",
@@ -168,10 +249,15 @@ export function isX402Path(pathname: string): boolean {
     p === "/api/x402/listing" ||
     p === "/api/x402/growth" ||
     p === "/api/v1/agent-verify" ||
+    p === CASE_MANIFEST_PATH ||
+    isWitnessReceiptPath(p) ||
     p === "/.well-known/x402" ||
     p === "/.well-known/x402.json" ||
     p === "/.well-known/agent-card.json" ||
     p === "/.well-known/agent.json" ||
+    p === "/.well-known/plans.json" ||
+    p === "/.well-known/rate-limits.json" ||
+    p === "/.well-known/openapi-overlay.json" ||
     p === A2A_RPC_PATH ||
     p === "/.well-known/lumi-monitor.txt" ||
     p === "/openapi.json"
@@ -201,7 +287,9 @@ function isGrowthPath(pathname: string): boolean {
 
 function isAgentCardPath(pathname: string): boolean {
   const p = normalizePath(pathname);
-  return p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json";
+  return (
+    p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json"
+  );
 }
 
 function isLumiMonitorPath(pathname: string): boolean {
@@ -225,6 +313,18 @@ function lumiMonitorResponse(method: string): Response {
 
 function isOpenApiPath(pathname: string): boolean {
   return normalizePath(pathname) === "/openapi.json";
+}
+
+function isPlansPath(pathname: string): boolean {
+  return normalizePath(pathname) === "/.well-known/plans.json";
+}
+
+function isRateLimitsPath(pathname: string): boolean {
+  return normalizePath(pathname) === "/.well-known/rate-limits.json";
+}
+
+function isOpenApiOverlayPath(pathname: string): boolean {
+  return normalizePath(pathname) === "/.well-known/openapi-overlay.json";
 }
 
 function isPaidPath(pathname: string): boolean {
@@ -251,7 +351,7 @@ function hydrateX402(env?: X402Env) {
   }
 }
 
-function healthEnv(env?: X402Env): X402HealthEnv {
+export function healthEnv(env?: X402Env): X402HealthEnv {
   return {
     X402_PAY_TO: env?.X402_PAY_TO || process.env.X402_PAY_TO,
     X402_FACILITATOR_URL:
@@ -302,7 +402,9 @@ async function catalogResponse(
   includeInstructions = false
 ): Promise<Response> {
   hydrateX402(env);
-  const catalog = await x402Catalog(healthEnv(env));
+  const catalog = applyCaseManifestCatalog(
+    applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)))
+  );
   return json(
     200,
     includeInstructions
@@ -314,7 +416,7 @@ async function catalogResponse(
 async function listingResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   const health = await x402HealthReport(healthEnv(env));
-  return json(200, x402ListingPack(health));
+  return json(200, applyCaseManifestListing(x402ListingPack(health)));
 }
 
 async function growthResponse(env?: X402Env): Promise<Response> {
@@ -322,17 +424,172 @@ async function growthResponse(env?: X402Env): Promise<Response> {
   const health = await x402HealthReport(healthEnv(env));
   return json(200, growthDiscovery(health));
 }
+const DISCOVERY_CORS_HEADERS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version" };
 
 async function agentCardResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402AgentCard(healthEnv(env)));
+  return json(
+    200,
+    applyCaseManifestAgentCard(
+      applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
+    ), DISCOVERY_CORS_HEADERS
+  );
 }
 
 async function openApiResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   const doc = await x402OpenApiDocument(healthEnv(env));
   // CD-23: POST /api/x402/receipt ($0.01) lives in x402-receipt.ts.
-  return json(200, { ...doc, paths: { ...doc.paths, ...receiptOpenApiPaths() } });
+  // Agent-readiness: problem+json errors, Idempotency-Key, dry_run,
+  // RateLimit headers, x402 security schemes and examples.
+  return json(
+    200,
+    (() => { const facilitatorUrl = env?.X402_FACILITATOR_URL?.trim(); const enriched = applyCaseManifestOpenApi(
+      applyDriftWitnessOpenApi(
+        enrichOpenApiForAgents(
+          {
+            ...doc,
+            paths: { ...doc.paths, ...receiptOpenApiPaths() },
+          },
+          { freeDailyCalls: x402FreeCallsHealth(env).limit }
+        )
+      )
+    ); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })()
+  );
+}
+
+async function rateLimitsResponse(env?: X402Env): Promise<Response> {
+  hydrateX402(env);
+  const health = await x402HealthReport(healthEnv(env));
+  const free = x402FreeCallsHealth(env);
+  return json(200, {
+    schema: "https://authichain.com/schemas/rate-limits/v1",
+    version: "1.0.0",
+    generatedAt: health.timestamp,
+    policies: [
+      {
+        id: "agent-verify-free-daily-allowance",
+        endpoint: "POST /api/v1/agent-verify",
+        scope: "free calls only",
+        configuredLimitPerClient: freeDailyCalls(env?.X402_FREE_DAILY_CALLS),
+        effectiveLimitPerClient: free.limit,
+        unit: "calls",
+        window: "utc_day",
+        armed: free.armed,
+        clientKey:
+          "CF-Connecting-IP; IPv6 reduced to /64; SHA-256 hashed with a per-UTC-day salt",
+        requirements: [
+          "X402_FREE_IP_SALT configured",
+          "Supabase service-role registry credentials configured",
+          "positive X402_FREE_DAILY_CALLS limit",
+        ],
+        exhaustedBehavior: "HTTP 402 (normal paid challenge)",
+        failClosed: true,
+      },
+      {
+        id: "x402-per-payer-daily-spend-cap",
+        endpoint: "paid x402 verification",
+        scope: "per payer",
+        maximumSpend: { amount: health.dailyCapUsd, currency: "USD" },
+        window: "rolling_24h",
+        configuredBy: "X402_DAILY_CAP_USD",
+        enforcement: "paid verification path",
+      },
+      ...["signal", "pass"].map(name => ({
+        id: "signal-" + name + "-per-call-payment",
+        endpoint: "GET https://signal.authichain.com/api/x402/" + name,
+        scope: "per accepted request",
+        requestFrequencyLimit: null,
+        paymentRequiredPerAcceptedCall: true,
+        quoteAuthority: "live HTTP 402 challenge",
+        note: "No fixed request-frequency quota is published in the Signal OpenAPI; each accepted resource call is separately payable.",
+      })),
+    ],
+    disclosure:
+      "A null requestFrequencyLimit means no fixed request-count cap is published here; it is not a guarantee that the operator has no abuse controls. Current paid amounts are always taken from the live challenge.",
+  });
+}
+
+function openApiOverlayResponse(): Response {
+  return json(200, signalOpenApiOverlay());
+}
+
+async function plansResponse(env?: X402Env): Promise<Response> {
+  hydrateX402(env);
+  const health = await x402HealthReport(healthEnv(env));
+  const brands = ["qron", "strainchain", "musa"] as const;
+  const plans = brands.flatMap(brand =>
+    listedPlans(brand).map(plan => ({
+      id: plan.id,
+      name: plan.name,
+      brand,
+      description: plan.description,
+      price: {
+        amount: plan.price,
+        currency: "USD",
+        billing:
+          plan.price === 0
+            ? "free"
+            : plan.stripe_mode === "subscription"
+              ? "subscription"
+              : "one_time",
+        suffix: plan.price_suffix ?? null,
+      },
+      entitlements: { generations: plan.generations },
+      checkoutUrl: planPaymentLink(plan.id) ?? null,
+      features: [...plan.features],
+    }))
+  );
+  return json(200, {
+    schema: "https://authichain.com/schemas/plans/v1",
+    version: "1.0.0",
+    generatedAt: health.timestamp,
+    currency: "USD",
+    source: "src/lib/plans.ts",
+    plans,
+    introductoryOffers: [dppFirstEngagementOffer()],
+    apiServices: [
+      {
+        id: "authichain.x402.verify",
+        endpoint: "https://authichain.com/api/v1/agent-verify",
+        method: "POST",
+        payment: {
+          protocol: "x402",
+          network: health.network,
+          asset: health.asset,
+          priceSource: "live HTTP 402 challenge",
+          tiers: {
+            ping: { amount: PING_PRICE_USD, currency: "USD" },
+            verify: { amount: health.pricePerCall.usd, currency: "USD" },
+            evidence: { amount: EVIDENCE_PRICE_USD, currency: "USD" },
+          },
+        },
+        availability: health.paidVerify,
+      },
+      {
+        id: "authichain.signal.tape",
+        endpoint: "https://signal.authichain.com/api/x402/signal",
+        method: "GET",
+        payment: {
+          protocol: "x402",
+          quoteRequiredAtCallTime: true,
+          quoteSource: "HTTP 402 challenge",
+        },
+      },
+      {
+        id: "authichain.signal.pass",
+        endpoint: "https://signal.authichain.com/api/x402/pass",
+        method: "GET",
+        payment: {
+          protocol: "x402",
+          quoteRequiredAtCallTime: true,
+          quoteSource: "HTTP 402 challenge",
+        },
+      },
+    ],
+    paymentDisclosure:
+      "Discovery metadata is not authorization to pay. The live HTTP 402 challenge controls exact amount, network, asset, recipient and settlement terms.",
+  });
 }
 
 function parseJsonObject(text: string): Record<string, unknown> {
@@ -377,7 +634,8 @@ async function tryFreeCall(
   }
   const limit = freeDailyCalls(env?.X402_FREE_DAILY_CALLS);
   const creds = sealLookupCredentials(env);
-  if (!creds || limit <= 0) return { response: null, remaining: limit <= 0 ? 0 : null };
+  if (!creds || limit <= 0)
+    return { response: null, remaining: limit <= 0 ? 0 : null };
   const fetchImpl = opts?.fetchImpl ?? fetch;
   const store =
     opts && "freeStore" in opts
@@ -446,9 +704,89 @@ function unpaidQuote(request: Request, env?: X402Env): Response {
     resource,
     priceUsd,
     payTo,
-    description: X402_RESOURCE_DESCRIPTION,
+    ...discoveryFor(tierReq.tier),
   });
   return json(402, required.v2, required.headers);
+}
+
+/**
+ * POST ...?dry_run=true: validate the body and quote the price. Never reads
+ * the registry, never claims a free call, never settles (a payment proof on
+ * the request is ignored and not consumed).
+ */
+async function dryRunVerify(
+  request: Request,
+  env?: X402Env,
+  opts?: X402Options
+): Promise<Response> {
+  hydrateX402(env);
+  const payTo = (env?.X402_PAY_TO || process.env.X402_PAY_TO || "").trim();
+  const url = new URL(request.url);
+  url.searchParams.delete("dry_run");
+  const resource = url.toString();
+  const tierReq = resolveTierRequest(
+    resource,
+    x402PriceUsd(env?.X402_PRICE_USD)
+  );
+  if (!tierReq.ok) return json(tierReq.status, tierReq.body);
+  if (!payTo) {
+    return json(503, {
+      error: "payments_not_configured",
+      status: "not_configured",
+      health: "/api/x402/health",
+    });
+  }
+  const raw = coerceSealBody(parseJsonObject(await request.clone().text()));
+  const refusal = unpaidSealRefusal(raw);
+  if (refusal) return json(refusal.status, refusal.body);
+  const parsed = parseSealRequest(raw);
+  const required = buildPaymentRequired({
+    resource,
+    priceUsd: tierReq.priceUsd,
+    payTo,
+    ...discoveryFor(tierReq.tier),
+  });
+  const proofAttached = Boolean(
+    readPaymentProofHeader(name => request.headers.get(name))
+  );
+  const witness =
+    tierReq.tier === "verify"
+      ? parseWitnessRequest(raw)
+      : { kind: "none" as const };
+  if (witness.kind !== "none") {
+    // Drift Witness dry run. url: validation only (SSRF + DNS checks, never
+    // fetched; the paid call fetches). sha256: previews what WOULD be
+    // recorded. Nothing persisted, signed or settled.
+    const preview = await witnessDryRun(witness, env, opts?.witness);
+    if (preview.status !== 200) return json(preview.status, preview.body);
+    return json(200, {
+      dryRun: true,
+      charged: false,
+      settled: false,
+      registryRead: false,
+      tier: tierReq.tier,
+      priceUsd: tierReq.priceUsd,
+      sealId: null,
+      sealIdValid: false,
+      paymentProofIgnored: proofAttached,
+      ...preview.body,
+      accepts: required.v2.accepts,
+      next: "Send the same request without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE to fetch (url mode), record the observation and get a signed receipt.",
+    });
+  }
+  return json(200, {
+    dryRun: true,
+    charged: false,
+    settled: false,
+    registryRead: false,
+    tier: tierReq.tier,
+    priceUsd: tierReq.priceUsd,
+    sealId: parsed.ok ? parsed.sealId : null,
+    sealIdValid: parsed.ok,
+    paymentProofIgnored: proofAttached,
+    accepts: required.v2.accepts,
+    next: "Send the same request without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE.",
+  });
 }
 
 async function agentVerify(
@@ -472,11 +810,12 @@ async function agentVerify(
     });
   }
 
+  const listing = discoveryFor(tierReq.tier);
   const required = buildPaymentRequired({
     resource,
     priceUsd,
     payTo,
-    description: X402_RESOURCE_DESCRIPTION,
+    ...listing,
   });
   const proofHeader = readPaymentProofHeader(name => request.headers.get(name));
   const proof = parsePaymentHeader(proofHeader);
@@ -497,6 +836,10 @@ async function agentVerify(
   }
 
   const bodyText = await request.text();
+  const witnessReq =
+    tierReq.tier === "verify"
+      ? parseWitnessRequest(coerceSealBody(parseJsonObject(bodyText)))
+      : { kind: "none" as const };
   const decision = await resolvePaidSealVerify({
     hasVerifyApp: Boolean(verifyApp),
     proofHeader,
@@ -506,9 +849,19 @@ async function agentVerify(
     tier: tierReq.tier,
     verifyPriceUsd: verifyUsd,
     payTo,
-    description: X402_RESOURCE_DESCRIPTION,
+    ...listing,
     env,
     fetchImpl: opts?.fetchImpl,
+    ...(witnessReq.kind === "none"
+      ? {}
+      : {
+          witness: paidWitnessHook(
+            witnessReq,
+            env,
+            opts?.witness,
+            WITNESS_ISSUER
+          ),
+        }),
     replayStore:
       opts?.replayStore ??
       scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
@@ -533,6 +886,144 @@ async function agentVerify(
   return json(503, X402_REGISTRY_NOT_BOUND);
 }
 
+// ------------------------------------------------------------ Case Manifest
+
+function isCaseManifestPath(pathname: string): boolean {
+  return normalizePath(pathname) === CASE_MANIFEST_PATH;
+}
+
+function caseManifestRequired(request: Request, env?: X402Env) {
+  hydrateX402(env);
+  const payTo = (env?.X402_PAY_TO || process.env.X402_PAY_TO || "").trim();
+  if (!payTo) return null;
+  const url = new URL(request.url);
+  url.searchParams.delete("dry_run");
+  return {
+    payTo,
+    resource: url.toString(),
+    required: buildPaymentRequired({
+      resource: url.toString(),
+      priceUsd: CASE_MANIFEST_PRICE_USD,
+      payTo,
+      description: CASE_MANIFEST_DESCRIPTION,
+      discovery: caseManifestDiscovery(),
+      tags: CASE_MANIFEST_TAGS,
+    }),
+  };
+}
+
+const NOT_CONFIGURED = {
+  error: "payments_not_configured",
+  status: "not_configured",
+  health: "/api/x402/health",
+};
+
+/** Unpaid: the plain 402, whatever the body (probe bodies included). */
+function caseManifestQuote(request: Request, env?: X402Env): Response {
+  const q = caseManifestRequired(request, env);
+  if (!q) return json(503, NOT_CONFIGURED);
+  return json(402, q.required.v2, q.required.headers);
+}
+
+async function caseManifestDry(
+  request: Request,
+  env?: X402Env
+): Promise<Response> {
+  const q = caseManifestRequired(request, env);
+  if (!q) return json(503, NOT_CONFIGURED);
+  const proofAttached = Boolean(
+    readPaymentProofHeader(name => request.headers.get(name))
+  );
+  const preview = caseManifestDryRun(await request.clone().text());
+  if (preview.status !== 200) return json(preview.status, preview.body);
+  return json(200, {
+    dryRun: true,
+    charged: false,
+    settled: false,
+    priceUsd: CASE_MANIFEST_PRICE_USD,
+    paymentProofIgnored: proofAttached,
+    ...preview.body,
+    accepts: q.required.v2.accepts,
+    next: "Send the same request without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE to get the signed manifest.",
+  });
+}
+
+async function caseManifestPaid(
+  request: Request,
+  env?: X402Env,
+  opts?: X402Options
+): Promise<Response> {
+  const q = caseManifestRequired(request, env);
+  if (!q) return json(503, NOT_CONFIGURED);
+  const proofHeader = readPaymentProofHeader(name => request.headers.get(name));
+  const proof = parsePaymentHeader(proofHeader);
+  if (!proof || !proofHeader) {
+    return json(402, q.required.v2, q.required.headers);
+  }
+  const bodyText = await request.text();
+  const decision = await resolvePaidSealVerify({
+    hasVerifyApp: false,
+    proofHeader,
+    bodyText,
+    resource: q.resource,
+    priceUsd: CASE_MANIFEST_PRICE_USD,
+    tier: "verify",
+    verifyPriceUsd: x402PriceUsd(env?.X402_PRICE_USD),
+    payTo: q.payTo,
+    description: CASE_MANIFEST_DESCRIPTION,
+    discovery: caseManifestDiscovery(),
+    tags: CASE_MANIFEST_TAGS,
+    env,
+    fetchImpl: opts?.fetchImpl,
+    witness: paidCaseManifestHook(bodyText, env, opts?.caseManifest),
+    ledgerName: CASE_MANIFEST_LEDGER,
+    replayStore:
+      opts?.replayStore ??
+      scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com"),
+  });
+  if (decision.action === "answer") {
+    return json(decision.status, decision.body, decision.headers);
+  }
+  // A witness-hooked call never forwards; fail closed before settlement.
+  return json(503, { error: "spend_ledger_unavailable", settled: false });
+}
+
+async function routeCaseManifest(
+  request: Request,
+  env: X402Env,
+  opts?: X402Options
+): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method === "HEAD") {
+    const quote = caseManifestQuote(request, env);
+    return new Response(null, { status: quote.status, headers: quote.headers });
+  }
+  if (method === "GET") return caseManifestQuote(request, env);
+  if (method !== "POST") return json(405, { error: "method not allowed" });
+  const url = new URL(request.url);
+  if (isDryRun(url)) return caseManifestDry(request, env);
+  const idempotencyKey = request.headers.get(IDEMPOTENCY_HEADER);
+  if (idempotencyKey !== null) {
+    const store =
+      opts && "idempotencyStore" in opts
+        ? (opts.idempotencyStore ?? null)
+        : scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com");
+    return withIdempotency(
+      request,
+      idempotencyKey,
+      store,
+      readPaymentProofHeader(name => request.headers.get(name)),
+      () => caseManifestPaid(request, env, opts)
+    );
+  }
+  return caseManifestPaid(request, env, opts);
+}
+
+/**
+ * Routes the x402 paths, then applies the agent-readiness rails: RFC 9457
+ * problem+json for non-402 errors, a 500 problem instead of an uncaught
+ * throw, and RateLimit headers for the free verify allowance.
+ */
 export async function tryHandleX402(
   request: Request,
   env: X402Env = {},
@@ -540,7 +1031,50 @@ export async function tryHandleX402(
   opts?: X402Options
 ): Promise<Response | null> {
   const url = new URL(request.url);
+  if (!isX402Path(url.pathname)) return null; if (request.method === "OPTIONS" && (isAgentCardPath(url.pathname) || isCatalogPath(url.pathname) || normalizePath(url.pathname) === A2A_RPC_PATH)) { return new Response(null, { status: 204, headers: { ...DISCOVERY_CORS_HEADERS, ...(normalizePath(url.pathname) === A2A_RPC_PATH ? { "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS" } : {}), "Access-Control-Max-Age": "86400" } }); }
+  let res: Response | null;
+  try {
+    res = await routeX402(request, env, verifyApp, opts);
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        evt: "x402_route_error",
+        path: url.pathname,
+        message: err instanceof Error ? err.message : String(err),
+      })
+    );
+    res = problemResponse(500, { error: "internal_error" });
+  }
+  if (!res) return null;
+  res = await toProblemResponse(res);
+  if (isPaidPath(url.pathname)) {
+    const tierReq = resolveTierRequest(url.toString(), 0.05);
+    const free = x402FreeCallsHealth(env);
+    if (tierReq.ok && tierReq.tier === "verify" && free.armed) {
+      res = withRateLimitHeaders(res, free.limit, opts?.now);
+    }
+  }
+  return res;
+}
+
+async function routeX402(
+  request: Request,
+  env: X402Env,
+  verifyApp?: X402VerifyBinding,
+  opts?: X402Options
+): Promise<Response | null> {
+  const url = new URL(request.url);
   if (!isX402Path(url.pathname)) return null;
+
+  // Case Manifest ($0.50): its own price, discovery and ledger row.
+  if (isCaseManifestPath(url.pathname)) {
+    return routeCaseManifest(request, env, opts);
+  }
+
+  // Drift Witness receipts: free, public lookup (GET/HEAD only).
+  if (isWitnessReceiptPath(normalizePath(url.pathname))) {
+    return witnessReceiptResponse(request, env, opts?.witness);
+  }
 
   if (isLumiMonitorPath(url.pathname)) {
     if (request.method === "GET" || request.method === "HEAD") {
@@ -579,6 +1113,18 @@ export async function tryHandleX402(
     return growthResponse(env);
   }
 
+  if (request.method === "GET" && isPlansPath(url.pathname)) {
+    return plansResponse(env);
+  }
+
+  if (request.method === "GET" && isRateLimitsPath(url.pathname)) {
+    return rateLimitsResponse(env);
+  }
+
+  if (request.method === "GET" && isOpenApiOverlayPath(url.pathname)) {
+    return openApiOverlayResponse();
+  }
+
   if (normalizePath(url.pathname) === A2A_RPC_PATH) {
     if (request.method === "GET") return json(200, a2aMethodList());
     if (request.method === "POST") {
@@ -614,7 +1160,7 @@ export async function tryHandleX402(
     return healthResponse(env);
   }
 
-  if (request.method === "GET" && isPaidPath(url.pathname)) {
+  if (request.method === "GET" && isPaidPath(url.pathname)) { if (isDryRun(url)) { const targetUrl = url.searchParams.get("url"); return json(200, { ok: true, dry_run: true, charged: false, path: url.pathname, ...(targetUrl ? { url: targetUrl } : {}), network: "eip155:8453", currency: "USDC", note: "Dry run only. No payment was requested or settled. Use POST with dry_run=true for full tier validation and pricing." }); }
     const proofHeader = readPaymentProofHeader(name =>
       request.headers.get(name)
     );
@@ -625,6 +1171,21 @@ export async function tryHandleX402(
   }
 
   if (request.method === "POST" && isPaidPath(url.pathname)) {
+    if (isDryRun(url)) return dryRunVerify(request, env, opts);
+    const idempotencyKey = request.headers.get(IDEMPOTENCY_HEADER);
+    if (idempotencyKey !== null) {
+      const store =
+        opts && "idempotencyStore" in opts
+          ? (opts.idempotencyStore ?? null)
+          : scopedReplayStore(env?.X402_REPLAY_KV, "authichain-com");
+      return withIdempotency(
+        request,
+        idempotencyKey,
+        store,
+        readPaymentProofHeader(name => request.headers.get(name)),
+        () => agentVerify(request, env, verifyApp, opts)
+      );
+    }
     return agentVerify(request, env, verifyApp, opts);
   }
 
