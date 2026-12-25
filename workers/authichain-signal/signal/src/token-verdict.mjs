@@ -158,8 +158,6 @@ export function tokenVerdictExample() {
 export function tokenVerdictBazaarExtension() {
   return {
     bazaar: {
-      serviceName: SIGNAL_SERVICE_NAME,
-      discoverable: true,
       info: {
         input: { type: 'http', method: 'GET', queryParams: { token: TOKEN_VERDICT_EXAMPLE_TOKEN } },
         output: { type: 'json', example: tokenVerdictExample() },
