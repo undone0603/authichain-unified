@@ -1632,7 +1632,7 @@ export function receiptCdpSettleBody(
     extensions: { ...clientExt, bazaar: quote.extensions.bazaar },
   };
   if (paymentPayload.accepted && typeof paymentPayload.accepted === "object") {
-    const accepted = {
+    const accepted: Record<string, unknown> = {
       ...(paymentPayload.accepted as Record<string, unknown>),
       network: RECEIPT_NETWORK,
     };
