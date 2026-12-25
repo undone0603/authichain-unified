@@ -229,7 +229,7 @@ const CONFIG = {
   HOST: process.env.HOST || '127.0.0.1',
   BASE_RPC_URL: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
   STARTING_EQUITY: Number(process.env.START_EQUITY || 133.7),
-  MIN_KELLY_PCT: 0.1,
+  MIN_KELLY_PCT: 0.01,
   // 5% cap per paper trade until the strategy shows a sustained positive record
   // (was 0.38: one rug cost 28% of the balance on 2026-11-07).
   MAX_KELLY_PCT: 0.05,
@@ -2331,9 +2331,14 @@ const server = http.createServer((req, res) => {
     res.end(hash + '\n');
     return;
   }
+  const DISCOVERY_CORS_HEADERS = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+    'access-control-allow-headers': 'Content-Type, Accept, MCP-Protocol-Version',
+  };
   if (url.pathname === '/llms.txt' || url.pathname === '/.well-known/llms.txt') {
     const text = agentLlmsTxt({ publicUrl: publicBaseUrl() || 'https://signal.authichain.com', hasSetup: alphaShopReady(), signalQuote: signalUrlQuote({ hasSetup: alphaShopReady(), revenue: state.revenue }), allTiers: ALL_TIERS, staleTape: tapeStatus(), payTo: CONFIG.X402_RECEIVER });
-    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+    res.writeHead(200, {...DISCOVERY_CORS_HEADERS,  'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
     res.end(text);
     return;
   }
@@ -2678,11 +2683,11 @@ const server = http.createServer((req, res) => {
       stale: freshness.stale,
       allTiers: ALL_TIERS,
       version: CONFIG.VERSION,
-    }));
+    }), DISCOVERY_CORS_HEADERS);
     return;
   }
   if (isSignalMcpDocPath(url.pathname)) {
-    send(res, 200, SIGNAL_MCP_SERVER_JSON);
+    send(res, 200, SIGNAL_MCP_SERVER_JSON, DISCOVERY_CORS_HEADERS);
     return;
   }
   if (isSignalMcpPath(url.pathname)) {
@@ -2740,13 +2745,41 @@ const server = http.createServer((req, res) => {
     res.end(req.method === 'HEAD' ? undefined : FAVICON_ICO);
     return;
   }
+  if (url.pathname === '/rss.xml') {
+    const base = publicBaseUrl() || 'https://signal.authichain.com';
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>AuthiChain Signal</title>
+    <link>${base}/</link>
+    <description>Base launchpad paper-tape JSON via x402. Paper signal only; not financial advice.</description>
+    <atom:link href="${base}/rss.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>AuthiChain Signal x402 Catalog</title>
+      <link>${base}/.well-known/x402</link>
+      <guid isPermaLink="true">${base}/.well-known/x402</guid>
+      <description>Live x402 resource catalog for discovery, signal, pass, and token-verdict endpoints.</description>
+    </item>
+    <item>
+      <title>AuthiChain Signal A2A Agent Card</title>
+      <link>${base}/.well-known/agent-card.json</link>
+      <guid isPermaLink="true">${base}/.well-known/agent-card.json</guid>
+      <description>A2A 1.0 agent card with x402 Base payment security requirements.</description>
+    </item>
+  </channel>
+</rss>
+`;
+    res.writeHead(200, { ...DISCOVERY_CORS_HEADERS, 'content-type': 'application/rss+xml; charset=utf-8', 'cache-control': 'public, max-age=3600' });
+    res.end(req.method === 'HEAD' ? undefined : xml);
+    return;
+  }
   if (url.pathname === '/sitemap.xml') {
-    res.writeHead(200, { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' });
+    res.writeHead(200, {...DISCOVERY_CORS_HEADERS,  'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' });
     res.end(sitemapXml(publicBaseUrl() || 'https://signal.authichain.com'));
     return;
   }
   if (url.pathname === '/robots.txt') {
-    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' });
+    res.writeHead(200, { ...DISCOVERY_CORS_HEADERS, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' });
     res.end(robotsTxt(publicBaseUrl() || 'https://signal.authichain.com'));
     return;
   }

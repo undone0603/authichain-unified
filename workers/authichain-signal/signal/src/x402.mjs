@@ -933,7 +933,7 @@ export function assertCheckoutInvariants() {
   }
   if (String(mixedTillDoc.till?.lastPayer || '').startsWith('0x92dd')) throw new Error('till_house_payer');
   if (mixedTillDoc.extensions?.bazaar?.info?.output?.example?.signal?.symbol !== 'EXAMPLE') throw new Error('bazaar_example_symbol');
-  if (mixedTillDoc.extensions?.bazaar?.serviceName !== SIGNAL_SERVICE_NAME) throw new Error('bazaar_service_name');
+  if (mixedTillDoc.resource?.serviceName !== SIGNAL_SERVICE_NAME || 'serviceName' in (mixedTillDoc.extensions?.bazaar || {}) || 'discoverable' in (mixedTillDoc.extensions?.bazaar || {})) throw new Error('bazaar_service_name');
   if (checkoutNextAction({ hasSetup: true }) !== 'acquire independent $0.05 WATCH buyers; hold surplus') throw new Error('next_action_watch');
   if (checkoutNextAction({ hasSetup: false }) !== 'acquire independent $0.01 tape buyers; hold surplus') throw new Error('next_action_tape');
   const liveSpec = agentOpenApi({ publicUrl: base, version: '9.9.9-paper', hasSetup: true });
@@ -1829,8 +1829,6 @@ export function bazaarExtension({ sku = 'discovery', symbol = '' } = {}) {
   };
   return {
     bazaar: {
-      serviceName: SIGNAL_SERVICE_NAME,
-      discoverable: true,
       info,
       schema: {
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -2081,7 +2079,6 @@ export function paymentRequiredDocument({ resourceUrl, payTo, error, lastRejecti
   if (named) {
     doc.resource.serviceName = SIGNAL_SERVICE_NAME;
     doc.resource.tags = SIGNAL_RESOURCE_TAGS;
-    if (doc.extensions?.bazaar) doc.extensions.bazaar.serviceName = SIGNAL_SERVICE_NAME;
   }
   if (resourceKind === 'pass' || asPass) {
     const passLive = shopPassLive(liveCard, tape, (passUnsold(revenue) || passShop) ? lastClear : null, limits);
@@ -2203,7 +2200,6 @@ export function paymentRequiredDocument({ resourceUrl, payTo, error, lastRejecti
     if (route) route.transfer = passFallback;
   }
   if (route) doc.extensions = { ...doc.extensions, settlement: route };
-  if (doc.extensions?.bazaar && named) doc.extensions.bazaar.serviceName = SIGNAL_SERVICE_NAME;
   return omitPublicPayerFields(doc, { payTo, asset: BASE_USDC });
 }
 
@@ -2988,7 +2984,6 @@ export function compactPaymentRequired(doc) {
   const extensions = {};
   if (bazaar) {
     extensions.bazaar = {
-      discoverable: bazaar.discoverable !== false,
       info: bazaar.info,
       schema: bazaar.schema,
     };

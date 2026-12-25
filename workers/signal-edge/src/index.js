@@ -26,8 +26,10 @@ export const SNAPSHOT_TAKEN = "2026-12-25T11:50:00Z";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 const TEXT_TYPE = "text/plain; charset=utf-8";
+const ROOT_OVERVIEW = JSON.stringify({ service: "AuthiChain Signal", status: "ok", links: { agentCard: "https://signal.authichain.com/.well-known/agent-card.json", x402Catalog: "https://signal.authichain.com/.well-known/x402", health: "https://signal.authichain.com/api/health", discovery: "https://signal.authichain.com/api/x402/discovery", pass: "https://signal.authichain.com/api/x402/pass", signal: "https://signal.authichain.com/api/x402/signal" } });
 
 export const SNAPSHOTS = {
+  "/": [ROOT_OVERVIEW, JSON_TYPE],
   "/offer": [offer, JSON_TYPE],
   "/.well-known/x402": [x402, JSON_TYPE],
   "/openapi.json": [openapi, JSON_TYPE],

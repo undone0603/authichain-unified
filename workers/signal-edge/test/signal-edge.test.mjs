@@ -24,10 +24,16 @@ test("free docs served from snapshot with marker", async () => {
   assert.deepEqual(await r.json(), { x: 1 });
   const l = mod.fallback(new Request("https://signal.authichain.com/llms.txt/"));
   assert.equal(await l.text(), "LLMS");
+  const root = mod.fallback(new Request("https://signal.authichain.com/"));
+  assert.equal(root.status, 200);
+  assert.equal(root.headers.get("x-signal-origin"), "offline");
+  const rootBody = await root.json();
+  assert.equal(rootBody.status, "ok");
+  assert.ok(rootBody.links.agentCard);
 });
 
 test("paid paths never get a 402 while offline", async () => {
-  for (const p of ["/api/x402/signal", "/api/x402/pass", "/api/x402/discovery", "/api/x402/token-verdict", "/"]) {
+  for (const p of ["/api/x402/signal", "/api/x402/pass", "/api/x402/discovery", "/api/x402/token-verdict"]) {
     const r = mod.fallback(new Request("https://signal.authichain.com" + p));
     assert.equal(r.status, 503);
     assert.equal(r.headers.get("retry-after"), "300");

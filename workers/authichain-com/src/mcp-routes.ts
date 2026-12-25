@@ -161,24 +161,32 @@ export function dppPaidOption(inScope: boolean): {
 export const TOOLS = [
   {
     name: "get_pricing",
+    title: "Get Pricing",
     description:
       "Free. Read-only price discovery; never starts a checkout or authorizes payment. Lists the $2.99 one-completion first-engagement EU DPP Workspace Stripe link, the standard $299 DPP workspace checkout, the $29 Starter pack, and free verification tools.",
     annotations: {
+      title: "Get Pricing",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
+    outputSchema: { type: "object", properties: { currency: { type: "string" }, free_tools: { type: "array", items: { type: "string" } }, offers: { type: "array", items: { type: "object" } } } },
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "get_dpp_workspace_checkout",
+    title: "Get EU DPP Workspace Checkout",
     description:
       "Free, read-only checkout discovery for the one-completion $2.99 first-engagement EU DPP Workspace offer. Returns the hosted Stripe Payment Link and exact terms. Does not create a Checkout Session, initiate payment, authorize an agent wallet/card, or grant a workspace; a human completes Stripe Checkout and a verified Stripe webhook controls fulfillment.",
     annotations: {
+      title: "Get EU DPP Workspace Checkout",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
+    outputSchema: { type: "object", properties: { offer: { type: "string" }, checkout_url: { type: "string" }, price_usd: { type: "number" } } },
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -187,15 +195,18 @@ export const TOOLS = [
   },
   {
     name: "verify",
+    title: "Verify Seal (x402)",
     description: x402PaidVerifyStatus().bound
       ? "Legacy x402 seal verify for separately authorized paid seal UUID requests, not free discovery. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402. For free verification use verify_record."
       : "Legacy x402 seal verify, not answering; do not attempt to pay. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402 for discovery; a paid call is refused with 503 registry_not_bound before settlement, so no payment is taken. For free verification use verify_record.",
     annotations: {
+      title: "Verify Seal (x402)",
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: false,
       openWorldHint: true,
     },
+    outputSchema: { type: "object", properties: { status: { type: "string" }, verified: { type: "boolean" }, sealId: { type: "string" }, tier: { type: "string" }, error: { type: "string" } } },
     inputSchema: {
       type: "object",
       properties: {
@@ -205,6 +216,7 @@ export const TOOLS = [
           description:
             "Required seal UUID. productId and serial are not registry keys.",
         },
+        seal_id: { type: "string", format: "uuid", description: "Snake_case alias for sealId." },
         tier: {
           type: "string",
           enum: ["ping", "verify", "evidence"],
@@ -216,13 +228,17 @@ export const TOOLS = [
   },
   {
     name: "query_provenance",
+    title: "Query Provenance",
     description:
       "Free registry and published-pack lookup for an assetId / seal / QR token; use for discovery, not proof of authenticity. Reads matching rows from the canonical auth_seals registry when public Supabase configuration is available, and also resolves published packs. A registry match means registered only; it does not verify a signature or prove a physical item is genuine. Use verify_attestation for a published v0.1 JWS; verify_record is the separate reference-protocol verifier.",
     annotations: {
+      title: "Query Provenance",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
+    outputSchema: { type: "object", properties: { assetId: { type: ["string", "null"] }, found: { type: "boolean" }, status: { type: "string" }, source: { type: "string" } } },
     inputSchema: {
       type: "object",
       properties: {
@@ -230,19 +246,24 @@ export const TOOLS = [
           type: "string",
           description: "Seal, serial, or QR token identifier",
         },
+        asset_id: { type: "string", description: "Snake_case alias for assetId." },
       },
       required: ["assetId"],
     },
   },
   {
     name: "verify_attestation",
+    title: "Verify Published Attestation",
     description:
       "Free. Use when verifying a registry-published attestation, not a supplied offline protocol record. Fetch the exact published AuthiChain v0.1 JWS from the signed-record registry and pass it to the canonical edge-router verifier. Checks signature, issuer trust, durable revocation/status, expiry, and signed decision. Supply expectedObjectId to bind the record to a scanned object identifier. A valid signed claim alone does not prove physical authenticity.",
     annotations: {
+      title: "Verify Published Attestation",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
+    outputSchema: { type: "object", properties: { verified: { type: "boolean" }, status: { type: "string" }, assetId: { type: "string" }, issuer: { type: "string" }, error: { type: "string" } } },
     inputSchema: {
       type: "object",
       properties: {
@@ -250,23 +271,29 @@ export const TOOLS = [
           type: "string",
           description: "Unique attestation ID or exact seal/product identifier",
         },
+        asset_id: { type: "string", description: "Snake_case alias for assetId." },
         expectedObjectId: {
           type: "string",
           description:
             "Optional independently observed object ID to compare with the signed subject",
         },
+        expected_object_id: { type: "string", description: "Snake_case alias for expectedObjectId." },
       },
       required: ["assetId"],
     },
   },
   {
     name: "verify_record",
+    title: "Verify Signed Record",
     description: `Free. Use for a supplied signed protocol record or demonstration record, not published JWS issuer-status checks. Verify an AuthiChain signed provenance record with the open reference verifier. Pass id "${"polygon-anchor-1"}" for the published demonstration record, or pass your own record and anchor JSON. Returns verified, valid-unanchored, or invalid, plus whether the transaction carries the record hash. It does not inspect a physical product.`,
     annotations: {
+      title: "Verify Signed Record",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
+    outputSchema: { type: "object", properties: { status: { type: "string" }, verified: { type: "boolean" }, anchored: { type: "boolean" }, recordHash: { type: "string" }, error: { type: "string" } } },
     inputSchema: {
       type: "object",
       properties: {
@@ -288,13 +315,17 @@ export const TOOLS = [
   },
   {
     name: "dpp_readiness_check",
+    title: "EU DPP Readiness Check",
     description:
       "Free informational EU Digital Product Passport readiness questionnaire; this cannot issue a passport or certify compliance. Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice.",
     annotations: {
+      title: "EU DPP Readiness Check",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
+    outputSchema: { type: "object", properties: { score: { type: "number" }, inScope: { type: "boolean" }, gaps: { type: "array", items: { type: "string" } }, obligation: { type: "string" }, web: { type: "string" } } },
     inputSchema: {
       type: "object",
       properties: {
@@ -322,13 +353,17 @@ export const TOOLS = [
   },
   {
     name: "scan_living_qr",
+    title: "Scan Living QR",
     description:
       "Free. Read an existing Living QR presentation, not a QR generator or x402 purchase. Scan a stored Living QR. GET https://authichain.com/qron/r/{object_id} returns AuthiChain Verification Decision v1. This host verifies the signature. A missing id is presentation_not_found. Not an x402 payment endpoint, and it does not inspect a physical product.",
     annotations: {
+      title: "Scan Living QR",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
+    outputSchema: { type: "object", properties: { status: { type: "string" }, object_id: { type: "string" }, verified: { type: "boolean" }, error: { type: "string" } } },
     inputSchema: {
       type: "object",
       properties: {
@@ -343,13 +378,17 @@ export const TOOLS = [
   },
   {
     name: "discover_services",
+    title: "Discover Agent Store Services",
     description:
       "Free, read-only Agent Store catalog. Lists existing AuthiChain agent services, live x402 availability and terms, free tools, and human-reviewed offers. Does not create an order or authorize payment.",
     annotations: {
+      title: "Discover Agent Store Services",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
+    outputSchema: { type: "object", properties: { services: { type: "array", items: { type: "object" } } } },
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -358,13 +397,17 @@ export const TOOLS = [
   },
   {
     name: "quote_service",
+    title: "Quote Agent Store Service",
     description:
       "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
     annotations: {
+      title: "Quote Agent Store Service",
       readOnlyHint: true,
       destructiveHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
+    outputSchema: { type: "object", properties: { service_id: { type: "string" }, available: { type: "boolean" }, binding: { type: "boolean" }, currency: { type: "string" }, error: { type: "string" } } },
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -1785,17 +1828,19 @@ async function handleRpc(
       });
     }
     if (name === "verify" || name === "authichain_verify_product") {
+      const rawArgs = params.arguments ?? {};
+      const args = rawArgs.sealId === undefined && rawArgs.seal_id !== undefined ? { ...rawArgs, sealId: rawArgs.seal_id } : rawArgs;
       return unpaidOrRefusedVerify(
         request,
         env,
-        params.arguments ?? {},
+        args,
         id,
         verifyApp
       );
     }
     if (name === "query_provenance" || name === "authichain_query_provenance") {
       const args = params.arguments ?? {};
-      const assetId = args.assetId ?? args.sealId ?? args.serial ?? args.id;
+      const assetId = args.assetId ?? args.asset_id ?? args.sealId ?? args.seal_id ?? args.serial ?? args.id;
       return rpcResult(id, {
         content: [
           {
@@ -1812,8 +1857,8 @@ async function handleRpc(
     if (name === "verify_attestation") {
       const args = params.arguments ?? {};
       const result = await verifyPublishedAttestation(
-        args.assetId ?? args.sealId ?? args.id,
-        args.expectedObjectId,
+        args.assetId ?? args.asset_id ?? args.sealId ?? args.seal_id ?? args.id,
+        args.expectedObjectId ?? args.expected_object_id,
         env
       );
       return rpcResult(id, {
