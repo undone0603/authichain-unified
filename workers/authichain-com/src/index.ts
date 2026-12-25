@@ -3619,7 +3619,7 @@ async function handleAuthichainCom(
     }
     if (p === '/robots.txt') {
       const agents = ['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot', 'Bytespider'];
-      const body = ['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /dashboard', 'Disallow: /admin', 'Disallow: /login', 'Disallow: /auth/', 'Disallow: /success', ...agents.flatMap(agent => [`User-agent: ${agent}`, 'Allow: /']), 'Sitemap: https://authichain.com/sitemap.xml', '# https://authichain.com/llms.txt', '# https://authichain.com/openapi.json', '# https://authichain.com/.well-known/x402', ''].join('\\n');
+      const body = ['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /dashboard', 'Disallow: /admin', 'Disallow: /login', 'Disallow: /auth/', 'Disallow: /success', ...agents.flatMap(agent => [`User-agent: ${agent}`, 'Allow: /']), 'Sitemap: https://authichain.com/sitemap.xml', '# https://authichain.com/llms.txt', '# https://authichain.com/openapi.json', '# https://authichain.com/.well-known/x402', ''].join('\n');
       return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...DISCOVERY_CORS_HEADERS } });
     }
     const llms = tryHandleLlmsTxt(request);
