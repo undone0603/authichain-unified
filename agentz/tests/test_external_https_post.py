@@ -39,8 +39,9 @@ def test_post_arbitrary_path_body_and_query_with_hash_preservation(tmp_path):
     body = b'{"jsonrpc":"2.0","method":"SendMessage","id":"demo-1"}'
     fake = FakeTransport(response=b'{"jsonrpc":"2.0","id":"demo-1","result":{"message":{}}}')
 
+    request_url = URL + "&api_token=secret-value"
     result = post_https(
-        URL,
+        request_url,
         body,
         headers={"Content-Type": "application/json", "Authorization": "Bearer secret-test"},
         confirm_external_post=True,
@@ -54,7 +55,7 @@ def test_post_arbitrary_path_body_and_query_with_hash_preservation(tmp_path):
     assert result["ok"] is True
     assert result["http_status"] == 200
     assert fake.calls[0][0] == "POST"
-    assert fake.calls[0][1] == URL
+    assert fake.calls[0][1] == request_url
     assert fake.calls[0][3] == body
     assert fake.calls[0][5] == "93.184.216.34"
 
@@ -66,6 +67,8 @@ def test_post_arbitrary_path_body_and_query_with_hash_preservation(tmp_path):
     assert hashlib.sha256(req).hexdigest() == manifest["request"]["body_sha256"]
     assert hashlib.sha256(resp).hexdigest() == manifest["response"]["body_sha256"]
     assert manifest["request"]["headers"]["Authorization"] == "[REDACTED]"
+    assert "secret-value" not in manifest["url"]
+    assert manifest["url_sha256"] == hashlib.sha256(request_url.encode("utf-8")).hexdigest()
     assert verify_post_evidence(evidence)["ok"] is True
 
 
