@@ -223,6 +223,24 @@ export function analyzeFacePreservation(reference, candidate, options = {}) {
     return inconclusive("detector_confidence_below_threshold", reference, candidate);
   }
 
+  const referenceOrientation = Math.sign(
+    reference.landmarks.faceRight.x - reference.landmarks.faceLeft.x,
+  );
+  const candidateOrientation = Math.sign(
+    candidate.landmarks.faceRight.x - candidate.landmarks.faceLeft.x,
+  );
+  if (
+    referenceOrientation === 0 ||
+    candidateOrientation === 0 ||
+    referenceOrientation !== candidateOrientation
+  ) {
+    return inconclusive(
+      "image_orientation_or_mirroring_changed",
+      reference,
+      candidate,
+    );
+  }
+
   const poseDelta = {
     yaw: round(Math.abs(reference.pose.yaw - candidate.pose.yaw)),
     pitch: round(Math.abs(reference.pose.pitch - candidate.pose.pitch)),
