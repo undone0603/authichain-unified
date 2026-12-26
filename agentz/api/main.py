@@ -19,6 +19,8 @@ from agentz.api.session_credentials import (
     session_credential_status,
 )
 
+from agentz.api.spend_mandates import router as spend_mandates_router
+
 from agentz.core.credentials import get
 from supabase import create_client, Client
 
@@ -58,6 +60,8 @@ async def deny_mutating_http_requests(request: Request, call_next):
             headers={"Cache-Control": "no-store"},
         )
     return await call_next(request)
+
+app.include_router(spend_mandates_router)
 
 # --- Dependency ---
 def get_supabase():

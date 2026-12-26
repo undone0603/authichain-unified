@@ -42,7 +42,7 @@ jobs:
         timeout-minutes: 15
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install --disable-pip-version-check 'mcp>=1,<2' pytest 'fastapi>=0.136,<0.137' 'supabase>=2.31,<3'
+          .venv/bin/pip install --disable-pip-version-check 'mcp>=1,<2' pytest 'fastapi>=0.136,<0.137' 'supabase>=2.31,<3' 'cryptography>=48,<49'
       - name: Run AgentZ focused tests
         run: |
           .venv/bin/python -m pytest -q agentz/tests/test_agentz_capability_policy.py
@@ -53,6 +53,9 @@ jobs:
           .venv/bin/python -m pytest -q agentz/tests/test_ping_claw_agentz.py
           .venv/bin/python -m pytest -q agentz/tests/test_gift_concierge.py
           .venv/bin/python -m pytest -q agentz/tests/test_gift_concierge_api.py
+          .venv/bin/python -m pytest -q agentz/tests/test_spend_mandate.py
+          .venv/bin/python -m pytest -q agentz/tests/test_spend_mandate_api.py
+          .venv/bin/python -m pytest -q agentz/tests/test_tinyfish_spend_executor.py
       - name: AgentZ edge and scheduler Node integration tests
         run: |
           node --test agentz/cloudflare-mcp/worker-runtime.test.mjs agentz/cloudflare-mcp/automation-integration.test.mjs

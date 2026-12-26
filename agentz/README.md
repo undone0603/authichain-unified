@@ -323,3 +323,15 @@ proposals at that merchant may inherit that same reviewed returnability
 decision only if the exact policy hash is unchanged and the active owner policy
 still allowlists the merchant/hash pair. Any policy change requires a new
 owner review and removes the prior per-item approval.
+
+
+## General AgentZ spend authority
+
+The separate owner-signed spend mandate and reservation ledger are documented
+in [spend-authority.md](../docs/agentz/spend-authority.md). This is distinct
+from the gift-only mandate. A dedicated Ed25519 owner public key and separate
+owner/executor credentials are required. AgentZ may reserve funds within exact
+provider, purpose and amount limits without per-transaction approval, but only
+a provider-specific executor can make the payment. The API does not top up,
+transfer, or execute purchases by itself. TinyFish remains a separate wallet
+until a reviewed adapter is connected to the same funded account.
