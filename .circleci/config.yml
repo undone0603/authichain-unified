@@ -235,6 +235,9 @@ jobs:
 
 workflows:
   quality-gate:
+    # Preserve the complete existing workflow on every other branch.
+    # The dedicated smoke branch below runs only the small, credential-free test.
+    when: pipeline.git.branch != "ci/circleci-free-smoke-20261216"
     jobs:
       # Fail early before starting the other five large executors.
       - test-workers:
@@ -269,7 +272,6 @@ workflows:
       # AgentZ does not wait on AuthiChain's test-workers.
       - agentz:
           filters: *quality-branches
-      # Fast focused feedback runs concurrently with the comprehensive AgentZ suite.
       - agentz-buyer-response:
           filters: *quality-branches
       - authichain-quality-gate:
@@ -285,8 +287,6 @@ workflows:
             - contracts
           filters: *quality-branches
       - agentz-quality-gate:
-          # AgentZ has its own fast and comprehensive checks. The final
-          # main-quality-gate still waits for authichain-quality-gate too.
           requires:
             - agentz
             - agentz-buyer-response
@@ -296,3 +296,10 @@ workflows:
             - authichain-quality-gate
             - agentz-quality-gate
           filters: *quality-branches
+
+  # One bounded free-tier smoke run. It uses the existing small executor,
+  # performs no deployment, and receives no production contexts or secrets.
+  free-tier-smoke:
+    when: pipeline.git.branch == "ci/circleci-free-smoke-20261216"
+    jobs:
+      - agentz-buyer-response
