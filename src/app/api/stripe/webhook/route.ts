@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import Stripe from "stripe";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getWebhookSupabase as getSupabase } from "./supabase";
 import { provisionPurchase } from "@/lib/provisioning";
 import { renderBillingEmail } from "@/lib/billing-emails";
 import { getBrandIdFromMetadata } from "@/lib/brand-billing";
 import { sendEmail } from "@/lib/email";
-import { dppActivateUrl, isDppOffer, recordDppLoopEvent } from "@/lib/dpp-loop";
+import { dppActivateUrl, recordDppLoopEvent } from "@/lib/dpp-loop";
+import { isDppCheckoutCandidate } from "@/lib/dpp-payment-eligibility";
 import { fulfillDppPaidSession } from "@/lib/dpp-fulfill-checkout";
 import {
   anchorStripeReversal,
@@ -14,7 +16,11 @@ import {
   resolveSku,
 } from "@/lib/ledger-service";
 import { constructStripeEventAsync } from "@/lib/stripe-construct-event";
-import { AFFILIATE_BASE_RATE } from "../../../../lib/affiliate-rate";
+import { accrueAffiliateCommission } from "../../../../lib/affiliate-accrual";
+import {
+  resolveCheckoutPlanId,
+  starterAmountFallbackRefusals,
+} from "../../../../lib/billing/live-catalog";
 
 // Never anchor test-mode objects from a production deployment.
 function isAnchorable(event: Stripe.Event): boolean {
@@ -147,15 +153,58 @@ function getStripe(): Stripe {
   return _stripe;
 }
 
-let _supabase: AdminSupabase | null = null;
-function getSupabase(): AdminSupabase {
-  if (!_supabase) {
-    _supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+async function claimStripeEvent(
+  supabase: AdminSupabase,
+  event: Stripe.Event
+): Promise<"claimed" | "duplicate" | "in_progress"> {
+  const { error: insertError } = await supabase.from("stripe_events").insert({
+    event_id: event.id,
+    event_type: event.type,
+    processed_at: new Date().toISOString(),
+    status: "processing",
+  });
+  if (!insertError) return "claimed";
+  if (insertError.code !== "23505") throw insertError;
+
+  const { data: existing, error: readError } = await supabase
+    .from("stripe_events")
+    .select("status, processed_at")
+    .eq("event_id", event.id)
+    .maybeSingle();
+  if (readError) throw readError;
+  if (
+    !existing ||
+    existing.status === "success" ||
+    existing.status === "reconciliation_required" ||
+    !existing.status
+  ) {
+    return "duplicate";
   }
-  return _supabase;
+
+  const processedAt = existing.processed_at
+    ? new Date(existing.processed_at).getTime()
+    : 0;
+  const staleProcessing =
+    existing.status === "processing" &&
+    (!Number.isFinite(processedAt) || Date.now() - processedAt > 5 * 60_000);
+  if (existing.status !== "error" && !staleProcessing) return "in_progress";
+
+  let reclaim = supabase
+    .from("stripe_events")
+    .update({
+      status: "processing",
+      processed_at: new Date().toISOString(),
+      error: null,
+    })
+    .eq("event_id", event.id)
+    .eq("status", existing.status);
+  if (existing.processed_at) {
+    reclaim = reclaim.eq("processed_at", existing.processed_at);
+  }
+  const { data: reclaimed, error: reclaimError } =
+    await reclaim.select("event_id");
+  if (reclaimError) throw reclaimError;
+  return reclaimed?.length ? "claimed" : "in_progress";
 }
 
 export async function POST(req: NextRequest) {
@@ -192,25 +241,47 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Idempotency: Stripe retries deliveries. Skip events we've already recorded
-  // so commission accrual and other side effects run at most once per event.
+  // Atomically claim the event using stripe_events.event_id's primary key.
+  // Never fail open here: concurrent delivery must not run financial side effects twice.
   try {
-    const { data: seen } = await getSupabase()
-      .from("stripe_events")
-      .select("event_id")
-      .eq("event_id", event.id)
-      .maybeSingle();
-    if (seen) {
+    const claim = await claimStripeEvent(getSupabase(), event);
+    if (claim === "duplicate") {
       return NextResponse.json({ received: true, duplicate: true });
     }
-  } catch {
-    // Dedup check unavailable — fall through and process (at-least-once).
+    if (claim === "in_progress") {
+      return NextResponse.json(
+        { error: "Webhook event is already being processed" },
+        { status: 500 }
+      );
+    }
+  } catch (err) {
+    console.error("[webhook] Stripe event claim failed:", err);
+    return NextResponse.json(
+      { error: "Could not claim Stripe event" },
+      { status: 500 }
+    );
   }
 
   try {
     switch (event.type) {
-      case "checkout.session.completed": {
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded": {
         const session = event.data.object;
+        // Delayed methods emit completed while payment_status is still unpaid.
+        // Granting there would provision Launch before the money arrives.
+        // async_payment_succeeded is the paid event for those methods.
+        // A missing or no_payment_required status is not proof of settlement.
+        // The general paid-checkout guard below rejects both fail-closed.
+        if (session.payment_status === "unpaid") {
+          console.log(
+            JSON.stringify({
+              evt: "stripe_grant_held_unpaid",
+              session: session.id,
+              type: event.type,
+            })
+          );
+          break;
+        }
         const md = session.metadata || {};
         const userId = md.user_id;
         const plan = md.plan;
@@ -231,28 +302,132 @@ export async function POST(req: NextRequest) {
           (typeof session.metadata?.stripe_price_id === "string"
             ? session.metadata.stripe_price_id
             : null);
-        const dppOffer = isDppOffer(md as Record<string, unknown>, linePriceId);
+        const dppOffer = isDppCheckoutCandidate(session);
         const visitId =
           md.visit_id || md.prospect_id || session.client_reference_id || null;
 
         if (dppOffer) {
-          await fulfillDppPaidSession(getSupabase(), session, linePriceId);
+          // Signed events omit expanded line items. Retrieve the actual
+          // Stripe Session before treating any metadata as a paid product.
+          const verified = await stripe.checkout.sessions.retrieve(session.id, {
+            expand: ["line_items"],
+          });
+          const verifiedPrice =
+            verified.line_items?.data?.[0]?.price?.id ?? null;
+          const grant = await fulfillDppPaidSession(
+            getSupabase(),
+            verified,
+            verifiedPrice
+          );
+          if (grant.refused) {
+            // Permanent money refusal: nothing was granted and Stripe must not
+            // retry, but the event must never be recorded as success. Persist
+            // an actionable hold; fail closed (500, retry) if that fails.
+            const { data: held, error: holdError } = await getSupabase()
+              .from("stripe_events")
+              .update({
+                status: "reconciliation_required",
+                processed_at: new Date().toISOString(),
+                error: "dpp_ineligible_settlement",
+              })
+              .eq("event_id", event.id)
+              .select("event_id");
+            if (holdError || !held?.length) {
+              throw new Error(
+                "Could not persist DPP ineligible-settlement hold"
+              );
+            }
+            return NextResponse.json({
+              received: true,
+              type: event.type,
+              handled: false,
+              reconciliationRequired: true,
+            });
+          }
+          if (verified.payment_status === "paid" && !grant.handled) {
+            throw new Error(
+              "DPP payment requires product and entitlement reconciliation"
+            );
+          }
+          break;
+        }
+
+        // A signed completion is not proof of a paid purchase. Zero-dollar
+        // sessions (including forged plan/grant metadata) must never reach
+        // general paid provisioning. Authorized DPP smoke grants are handled
+        // only in the separately verified DPP branch above.
+        if (
+          session.mode !== "payment" ||
+          session.status !== "complete" ||
+          session.payment_status !== "paid" ||
+          !Number.isSafeInteger(session.amount_total) ||
+          session.amount_total <= 0
+        ) {
+          console.warn("[webhook] general checkout paid grant refused", {
+            sessionId: session.id,
+            eventId: event.id,
+            reason: "ineligible_payment",
+          });
           break;
         }
 
         // Hands-off provisioning for BOTH authenticated and guest checkouts.
         // Guests get a profile created/resolved by email so the purchase is
         // never lost.
+        // Amount-only Starter fallback: paid + livemode + USD + exactly
+        // $29.00 undiscounted. Anything else grants nothing from the amount.
+        const fallbackRefusals = starterAmountFallbackRefusals(
+          session,
+          event.livemode
+        );
+        const resolvedPlan = resolveCheckoutPlanId({
+          plan,
+          priceId: linePriceId,
+          amountTotal: session.amount_total,
+          allowAmountFallback: fallbackRefusals.length === 0,
+        });
+        if (!resolvedPlan && fallbackRefusals.length > 0) {
+          console.warn("[webhook] starter amount fallback refused", {
+            sessionId: session.id,
+            eventId: event.id,
+            reasons: fallbackRefusals,
+          });
+        }
         const prov = await provisionPurchase(getSupabase(), {
           email,
           userId,
-          plan: plan || (dppOffer ? "dpp_readiness" : plan),
+          plan: resolvedPlan ?? undefined,
           brand,
           stripeCustomerId: customerId,
           stripeSubscriptionId: subscriptionId,
           isTrial,
           generationsGrant,
+          sessionId: session.id,
         });
+
+        if (prov.status === "upsert_failed") {
+          throw new Error(
+            `Provision failed: ${prov.error || "profiles upsert failed"}`
+          );
+        }
+
+        if (
+          resolvedPlan === "qron_launch_annual" &&
+          prov.status === "provisioned" &&
+          !prov.skippedIdempotent
+        ) {
+          console.log(
+            JSON.stringify({
+              evt: "checkout_paid_qron_annual",
+              plan_id: "qron_launch_annual",
+              session_id: session.id,
+              amount_usd: 190,
+              generations: 1200,
+              brand,
+              ts: Date.now(),
+            })
+          );
+        }
 
         if (prov.profileId) {
           await getSupabase()
@@ -275,11 +450,11 @@ export async function POST(req: NextRequest) {
             });
           }
 
-          // Brand-aware welcome email (replaces the cross-call to /api/email).
-          if (email) {
+          // A replay of the same checkout session already sent access.
+          if (email && !prov.skippedIdempotent) {
             const mail = dppOffer
               ? renderBillingEmail("dpp_audit_provisioned", brand, {
-                  planName: "EU DPP Readiness Audit",
+                  planName: "EU DPP Workspace",
                   activateUrl: dppActivateUrl(
                     session.id,
                     visitId ? String(visitId) : null
@@ -336,35 +511,16 @@ export async function POST(req: NextRequest) {
           typeof session.amount_total === "number" &&
           session.amount_total > 0
         ) {
-          try {
-            const { data: aff } = await getSupabase()
-              .from("affiliates")
-              .select(
-                "id, pending_payout, total_referrals, total_conversions, commission_rate, status"
-              )
-              .eq("affiliatecode", affiliateCode)
-              .maybeSingle();
-
-            if (aff && aff.status === "active") {
-              const gross = session.amount_total / 100;
-              const rate = Number(aff.commission_rate ?? AFFILIATE_BASE_RATE);
-              const commission = Math.round(gross * rate * 100) / 100;
-              if (commission > 0) {
-                await getSupabase()
-                  .from("affiliates")
-                  .update({
-                    pending_payout:
-                      Number(aff.pending_payout ?? 0) + commission,
-                    total_referrals: Number(aff.total_referrals ?? 0) + 1,
-                    total_conversions: Number(aff.total_conversions ?? 0) + 1,
-                    updated_at: new Date().toISOString(),
-                  })
-                  .eq("id", aff.id)
-                  .eq("pending_payout", aff.pending_payout ?? 0);
-              }
-            }
-          } catch (e) {
-            console.error("[webhook] affiliate accrual failed:", e);
+          const accrual = await accrueAffiliateCommission(getSupabase(), {
+            affiliateCode,
+            amountCents: session.amount_total,
+            conversion: true,
+            eventId: event.id,
+          });
+          if (!accrual.credited) {
+            throw new Error(
+              `Affiliate commission not recorded: ${accrual.reason}`
+            );
           }
         }
 
@@ -436,34 +592,20 @@ export async function POST(req: NextRequest) {
           subscriptionId &&
           invoice.amount_paid > 0
         ) {
-          try {
-            const sub = await stripe.subscriptions.retrieve(subscriptionId);
-            const affiliateCode = sub.metadata?.affiliate_code;
-            if (affiliateCode) {
-              const { data: aff } = await getSupabase()
-                .from("affiliates")
-                .select("id, pending_payout, commission_rate, status")
-                .eq("affiliatecode", affiliateCode)
-                .maybeSingle();
-              if (aff && aff.status === "active") {
-                const rate = Number(aff.commission_rate ?? AFFILIATE_BASE_RATE);
-                const commission =
-                  Math.round((invoice.amount_paid / 100) * rate * 100) / 100;
-                if (commission > 0) {
-                  await getSupabase()
-                    .from("affiliates")
-                    .update({
-                      pending_payout:
-                        Number(aff.pending_payout ?? 0) + commission,
-                      updated_at: new Date().toISOString(),
-                    })
-                    .eq("id", aff.id)
-                    .eq("pending_payout", aff.pending_payout ?? 0);
-                }
-              }
+          const sub = await stripe.subscriptions.retrieve(subscriptionId);
+          const affiliateCode = sub.metadata?.affiliate_code;
+          if (affiliateCode) {
+            const accrual = await accrueAffiliateCommission(getSupabase(), {
+              affiliateCode,
+              amountCents: invoice.amount_paid,
+              conversion: false,
+              eventId: event.id,
+            });
+            if (!accrual.credited) {
+              throw new Error(
+                `Affiliate commission not recorded: ${accrual.reason}`
+              );
             }
-          } catch (e) {
-            console.error("[webhook] recurring affiliate accrual failed:", e);
           }
         }
 
@@ -643,19 +785,33 @@ export async function POST(req: NextRequest) {
         console.log(`Unhandled Stripe event: ${event.type}`);
     }
 
-    // Log all events
-    await getSupabase()
+    const { error: completeError } = await getSupabase()
       .from("stripe_events")
-      .insert({
-        event_id: event.id,
-        event_type: event.type,
+      .update({
+        status: "success",
         processed_at: new Date().toISOString(),
       })
-      .select();
+      .eq("event_id", event.id);
+    if (completeError) throw completeError;
 
     return NextResponse.json({ received: true, type: event.type });
   } catch (err) {
     console.error("Webhook processing error:", err);
+    try {
+      const { error: markError } = await getSupabase()
+        .from("stripe_events")
+        .update({
+          status: "error",
+          processed_at: new Date().toISOString(),
+          error: getErrorMessage(err).slice(0, 1000),
+        })
+        .eq("event_id", event.id);
+      if (markError) {
+        console.error("[webhook] Failed to mark event error:", markError);
+      }
+    } catch (markError) {
+      console.error("[webhook] Failed to mark event error:", markError);
+    }
     return NextResponse.json({ error: getErrorMessage(err) }, { status: 500 });
   }
 }

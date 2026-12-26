@@ -16,6 +16,11 @@ from unittest.mock import patch, AsyncMock
 
 import pytest
 
+@pytest.fixture(autouse=True)
+def synthetic_broker_for_unit_tests(monkeypatch):
+    # Stripe and DocuSign are mocked in this module.
+    monkeypatch.setattr("agentz.core.execution_boundary.require_isolated_capability_broker", lambda *a, **k: None)
+
 from agentz.core import closer
 
 

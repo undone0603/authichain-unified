@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { selectAutoDeployWorkers } from "./select-autodeploy-workers.mjs";
+import { readFileSync } from "node:fs";
+import {
+  selectAutoDeployWorkers,
+  AUTO_DEPLOY_ALLOWLIST,
+  expandSharedWorkerDirs,
+} from "./select-autodeploy-workers.mjs";
 
 // This is the Review Focus case from
 // docs/superpowers/plans/2026-09-30-gs1-resolver-autonomous-ops.md: a push
@@ -49,4 +54,70 @@ test("selectAutoDeployWorkers preserves allowlist order, not changed-dirs order"
     ["worker-a", "worker-b"]
   );
   assert.deepEqual(result, ["worker-a", "worker-b"]);
+});
+
+test("a workers/_shared-only change redeploys sister sites but not protected authichain-com", () => {
+  const expanded = expandSharedWorkerDirs(["_shared"]);
+  const shipped = selectAutoDeployWorkers(expanded, AUTO_DEPLOY_ALLOWLIST);
+  assert.deepEqual(shipped, [
+    "qron-space",
+    "strainchain-io",
+    "govchain-us",
+  ]);
+});
+
+test("expandSharedWorkerDirs leaves a normal worker diff alone", () => {
+  assert.deepEqual(expandSharedWorkerDirs(["gs1-resolver"]), ["gs1-resolver"]);
+});
+
+test("the production allowlist ships the public workers and not paid or archived ones", () => {
+  for (const worker of [
+    "authichain-api",
+    "authichain-api-gateway",
+    "qron-space",
+    "strainchain-io",
+    "govchain-us",
+    "gs1-resolver",
+    "dpp-fulfillment",
+  ]) {
+    assert.equal(AUTO_DEPLOY_ALLOWLIST.includes(worker), true, worker);
+  }
+  assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("authichain-agentz"), false);
+  assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("authichain-verify-worker"), false);
+  assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("passport-demo"), false);
+  const shipped = selectAutoDeployWorkers(
+    ["authichain-com", "passport-demo", "gs1-resolver"],
+    AUTO_DEPLOY_ALLOWLIST
+  );
+  assert.deepEqual(shipped, ["gs1-resolver"]);
+  assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("authichain-com"), false);
+});
+
+// A payment-fix merge may not publish the Stripe Worker by itself.
+test("stripe-webhook is not in the push auto-deploy allowlist", () => {
+  assert.equal(AUTO_DEPLOY_ALLOWLIST.includes("stripe-webhook"), false);
+  assert.deepEqual(selectAutoDeployWorkers(["stripe-webhook"], AUTO_DEPLOY_ALLOWLIST), []);
+});
+
+test("generic worker deployment is manual-only and requires one exact-main target", () => {
+  const source = readFileSync(
+    new URL("../../.github/workflows/deploy-workers.yml", import.meta.url),
+    "utf8"
+  );
+  const newline = String.fromCharCode(10);
+  const onStart = source.indexOf("on:" + newline);
+  const onEnd = source.indexOf(newline + "concurrency:", onStart);
+  assert.ok(onStart >= 0 && onEnd > onStart);
+  const onBlock = source.slice(onStart, onEnd);
+  assert.ok(onBlock.includes("  workflow_dispatch:"));
+  assert.equal(onBlock.includes("  push:"), false);
+  assert.ok(source.includes("expected_sha:"));
+  assert.ok(source.includes('test "${REF}" = "refs/heads/main"'));
+  assert.ok(source.includes("REF_PROTECTED"));
+  assert.ok(source.includes("worker is required; broad matrix deployment is disabled"));
+  assert.ok(source.includes("verifyLive"));
+  assert.ok(source.includes("name: production-cloudflare"));
+  assert.ok(source.includes("authichain-verify-worker"));
+  assert.ok(source.includes("authichain-agentz"));
+  assert.equal(source.includes("deploy_agentz_containers"), false);
 });

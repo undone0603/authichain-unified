@@ -5,6 +5,8 @@
  * activate POST are not handled here — they fall through to APP_PREFIXES.
  */
 
+import { PLANS, PLAN_CREDITS } from "../../../src/lib/plans";
+
 const HTML_HEADERS: Record<string, string> = {
   "Cache-Control": "private, no-store, no-cache, must-revalidate",
   "CDN-Cache-Control": "no-store",
@@ -37,17 +39,117 @@ function pageShell(title: string, body: string): string {
 </html>`;
 }
 
-function thanksHtml(sessionId: string, visitId: string): string {
+function esc(value: unknown): string {
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    c =>
+      (
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        }) as Record<string, string>
+      )[c] as string
+  );
+}
+
+/**
+ * A Stripe redirect is not a signed receipt. URL query parameters are fully
+ * user-controlled; they can select informational copy, NEVER payment status,
+ * a generation grant, or verified access. Do not imply delivery here.
+ *
+ * A missing `plan` is expected for the live Starter Payment Link return.
+ * Treat that route as a generic unverified checkout return; do not infer DPP.
+ * The explicit /dpp/thanks route can offer activation navigation, but its
+ * server-side payment and durable-fulfillment checks remain authoritative.
+ */
+function thanksHtml(
+  sessionId: string,
+  visitId: string,
+  planId: string
+): string {
+  if (!sessionId) {
+    return pageShell(
+      "Checkout status unavailable | AuthiChain",
+      `<p class="kicker">Checkout status unavailable</p>
+       <h1>No checkout reference provided</h1>
+       <p>This page cannot verify a payment or grant access. Open the link from
+       your Stripe checkout confirmation or contact support with your receipt.</p>
+       <a class="btn" href="/pricing">View plans</a>`
+    );
+  }
+
   const qs = new URLSearchParams({ session_id: sessionId });
   if (visitId) qs.set("visit_id", visitId);
+
+  // The live Starter Payment Link redirects to /success?session_id=... with
+  // NO plan parameter. Do not infer DPP merely because plan is absent.
+  if (!planId) {
+    return pageShell(
+      "Checkout return | AuthiChain",
+      `<p class="kicker">Checkout return</p>
+       <h1>Checkout status needs verification</h1>
+       <p>This redirect does not identify which product was purchased or verify
+       that Stripe collected payment. Customer access is provided only after
+       a signed webhook and a persisted entitlement or operator-reviewed order.</p>
+       <a class="btn" href="/generate">Check generation balance</a>
+       <p>If you purchased another product, use your receipt or contact support
+       for the correct next steps.</p>`
+    );
+  }
+
+  if (planId !== "dpp_readiness") {
+    const plan = PLANS.find(p => p.id === planId);
+    const credits = plan ? PLAN_CREDITS[plan.id] : 0;
+
+    if (plan && credits > 0) {
+      return pageShell(
+        "Checkout return | AuthiChain",
+        `<p class="kicker">Checkout return</p>
+         <h1>${esc(plan.name)} checkout returned</h1>
+         <p>A return link cannot prove payment or delivery.
+         Your generation balance is available only after the signed Stripe webhook
+         confirms payment and the credit grant has been persisted.</p>
+         <p>If you paid, sign in to check your balance. If it has not updated,
+         contact support with your Stripe receipt.</p>
+         <a class="btn" href="/generate">Check generation balance</a>`
+      );
+    }
+
+    return pageShell(
+      "Checkout return | AuthiChain",
+      `<p class="kicker">Checkout return</p>
+       <h1>Checkout status is not verified</h1>
+       <p>${plan ? `For ${esc(plan.name)}: ` : ""}This return link
+       does not verify payment, delivery, or operator approval.
+       Check your Stripe receipt and contact support about next steps.</p>
+       <a class="btn" href="/pricing">View plans</a>`
+    );
+  }
+
   return pageShell(
-    "Payment received | AuthiChain",
-    `<p class="kicker">Payment received</p>
-     <h1>DPP audit provisioned</h1>
-     <p>Your workspace access is being granted automatically. Activate now to complete merchant setup — no need to wait for an email reply.</p>
-     <a class="btn" href="/dpp/activate?${qs.toString()}">Activate merchant</a>
-     <p style="margin-top:1.5rem;font-size:.875rem">A confirmation email with the same link is also on the way.</p>`
+    "Checkout return | AuthiChain",
+    `<p class="kicker">Checkout return</p>
+     <h1>Verify before workspace activation</h1>
+     <p>Returning from checkout does not confirm payment or an open workspace.
+     Access requires a verified Stripe payment and persisted fulfillment.
+     Activating the workspace is a separate step; its server checks still apply.</p>
+     <a class="btn" href="/dpp/activate?${qs.toString()}">Continue to activation</a>
+     <p style="margin-top:1.5rem;font-size:.875rem">If you did not complete
+     payment, return to the checkout or contact support.</p>`
   );
+}
+
+/** JSON for an inline <script>: escape characters that can end or confuse the script block. */
+function jsonForScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 
 function activateHtml(sessionId: string, visitId: string): string {
@@ -60,10 +162,10 @@ function activateHtml(sessionId: string, visitId: string): string {
     );
   }
   return pageShell(
-    "Activate DPP audit | AuthiChain",
+    "Activate workspace | AuthiChain",
     `<p class="kicker">Self-serve activation</p>
-     <h1>Activate your DPP audit</h1>
-     <p>Complete this once. Humans are only notified for exceptions — routine fulfillment is automatic.</p>
+     <h1>Activate your workspace</h1>
+     <p>Complete this once. This records merchant activation for this workspace. It does not include a written assessment or a scheduled call. After it saves, you can download a field file of what you typed and what is still missing. That file is not a battery passport, not a certificate, and not EU registry filing.</p>
      <form id="f">
        <label>Product categories / SKU families in scope
          <textarea name="categories" rows="3" required></textarea></label>
@@ -71,9 +173,12 @@ function activateHtml(sessionId: string, visitId: string): string {
          <textarea name="markets" rows="2" required></textarea></label>
        <label>Current labeling / QR / NFC setup (or "none")
          <textarea name="labeling" rows="2" required></textarea></label>
-       <label>Preferred call windows (optional)
-         <textarea name="call_windows" rows="2" placeholder="Timezone + 2–3 options"></textarea></label>
-       <button class="btn" type="submit">Activate</button>
+       <p style="margin:1rem 0 0.5rem;color:#94a3b8;font-size:0.9rem">Optional pack figures (same as the free /battery-passport gap map). Leave blank if unknown.</p>
+       <label>Pack model <input name="pack_model" type="text" /></label>
+       <label>Stated energy (Wh) <input name="stated_wh" type="number" step="any" min="0" /></label>
+       <label>Rated capacity (Ah) <input name="ah" type="number" step="any" min="0" /></label>
+       <label>Nominal voltage (V) <input name="nominal_v" type="number" step="any" min="0" /></label>
+       <button class="btn" type="submit">Activate workspace</button>
        <p id="msg" style="margin-top:1rem"></p>
      </form>
      <script>
@@ -87,18 +192,30 @@ function activateHtml(sessionId: string, visitId: string): string {
              method: 'POST',
              headers: { 'Content-Type': 'application/json' },
              body: JSON.stringify({
-               session_id: ${JSON.stringify(sessionId)},
-               visit_id: ${JSON.stringify(visitId)},
+               session_id: ${jsonForScript(sessionId)},
+               visit_id: ${jsonForScript(visitId)},
                categories: fd.get('categories'),
                markets: fd.get('markets'),
                labeling: fd.get('labeling'),
-               call_windows: fd.get('call_windows')
+               pack_model: fd.get('pack_model') || undefined,
+               stated_wh: fd.get('stated_wh') || undefined,
+               ah: fd.get('ah') || undefined,
+               nominal_v: fd.get('nominal_v') || undefined
              })
            });
            var data = await res.json().catch(function () { return {}; });
            if (!res.ok) throw new Error(data.error || data.detail || ('HTTP ' + res.status));
-           msg.textContent = 'Activated. Opening dashboard…';
-           location.href = data.next || '/dashboard';
+           msg.textContent = 'Activated.';
+           if (data.importer_file) {
+             var blob = new Blob([JSON.stringify(data.importer_file, null, 2)], { type: 'application/json' });
+             var url = URL.createObjectURL(blob);
+             var a = document.createElement('a');
+             a.href = url;
+             a.download = 'authichain-dpp-importer-file.json';
+             a.textContent = 'Download field file (JSON)';
+             msg.appendChild(document.createElement('br'));
+             msg.appendChild(a);
+           }
          } catch (err) {
            msg.textContent = err.message || 'Activation failed';
          }
@@ -109,6 +226,21 @@ function activateHtml(sessionId: string, visitId: string): string {
 
 function html(body: string): Response {
   return new Response(body, { headers: HTML_HEADERS });
+}
+
+/**
+ * Checkout-return pages carry the buyer's session_id in links, so they are
+ * never cached or indexed and never leak it through the Referer header.
+ */
+function returnHtml(request: Request, body: string): Response {
+  return new Response(request.method === "HEAD" ? null : body, {
+    headers: {
+      ...HTML_HEADERS,
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
 }
 
 /** Thanks/activate HTML, or null so the worker's existing dispatcher continues. */
@@ -124,10 +256,15 @@ export function tryHandleDppRoute(request: Request): Response | null {
     p === "/success" ||
     p.startsWith("/success/")
   ) {
-    return html(
+    return returnHtml(
+      request,
       thanksHtml(
         url.searchParams.get("session_id") || "",
-        url.searchParams.get("visit_id") || ""
+        url.searchParams.get("visit_id") || "",
+        url.searchParams.get("plan") ||
+          (p === "/dpp/thanks" || p.startsWith("/dpp/thanks/")
+            ? "dpp_readiness"
+            : "")
       )
     );
   }

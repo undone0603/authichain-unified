@@ -5,6 +5,7 @@
   import { notifyOwner } from "./_core/notification";
   import { getDb,logActivity } from "./db";
   import { getCRMStats,isHubSpotConfigured,syncLeadToHubSpot } from "./hubspot-service";
+  import { formatUnverifiedSubscriptionMetrics } from "./subscription-reporting";
 
 // ─── Job Registry ───────────────────────────────────────────────────────────
 interface JobDefinition {
@@ -328,7 +329,7 @@ registerJob({
 registerJob({
   name: "weekly-analytics-digest",
   description: "Compile weekly platform stats and notify owner",
-  schedule: "0 8 * * 1",
+  schedule: "0 9 * * 1",
   enabled: true,
   handler: async (): Promise<JobResult> => {
     const db = await getDb();
@@ -360,7 +361,9 @@ registerJob({
       .where(gte(payments.createdAt, oneWeekAgo));
     const newPayments = paymentsResult?.count || 0;
 
-    // Total active subscriptions
+    // Internal access state is not proof of payment. Some legitimate
+    // admin/seed grants have no provider subscription or billing period.
+    // Do not use this count for MRR, paid-customer or renewal milestones.
     const [activeSubs] = await db.select({ count: count() })
       .from(subscriptions)
       .where(eq(subscriptions.status, "active"));
@@ -380,8 +383,10 @@ registerJob({
 New Users: ${newUsers}
 Authentications: ${newAuths}
 New Leads: ${newLeads}
-Payments: ${newPayments}
-Active Subscriptions: ${totalActiveSubs}
+${formatUnverifiedSubscriptionMetrics({
+  paymentRecordCount: newPayments,
+  internalActiveCount: totalActiveSubs,
+})}
 
 HubSpot CRM: ${crmStats.contacts} contacts | ${crmStats.companies} companies | ${crmStats.deals} deals`;
 
@@ -392,7 +397,10 @@ HubSpot CRM: ${crmStats.contacts} contacts | ${crmStats.companies} companies | $
 
     return {
       itemsProcessed: 1,
-      details: { newUsers, newAuths, newLeads, newPayments, totalActiveSubs, crmStats },
+      details: {
+        newUsers, newAuths, newLeads, newPayments, totalActiveSubs, crmStats,
+        subscriptionCountBasis: "internal_status_only_not_payment_verified",
+      },
     };
   },
 });
@@ -509,7 +517,7 @@ registerJob({
 registerJob({
   name: "fraud-detection-sweep",
   description: "Detect suspicious authentication patterns and flag potential fraud",
-  schedule: "0 */6 * * *",
+  schedule: "0 1,10,16,22 * * *",
   enabled: true,
   handler: async (): Promise<JobResult> => {
     const db = await getDb();
@@ -660,16 +668,18 @@ registerJob({
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// JOB 11: StrainChain METRC Sync (Runs every 1 hour)
+// JOB 11: StrainChain METRC Sync is off. It does not call the network.
 // ═══════════════════════════════════════════════════════════════════════════
 registerJob({
   name: "strainchain-metrc-sync",
-  description: "Sync METRC transfers and auto-anchor to the Truth Layer",
+  description: "METRC sync is off. This job does not call the network or anchor.",
   schedule: "0 * * * *",
-  enabled: true,
+  enabled: false,
   handler: async (): Promise<JobResult> => {
-    const { runStrainChainSync } = await import("./jobs/strainchain-sync");
-    return await runStrainChainSync();
+    return {
+      itemsProcessed: 0,
+      details: { status: "metrc_unavailable" },
+    };
   },
 });
 

@@ -12,7 +12,8 @@ on:
       - "scripts/verify-supabase-baseline.mjs"
       - "scripts/check-schema-drift.mjs"
   schedule:
-    - cron: "0 8 * * 1"
+    # Monday 08:10 UTC. AgentZ orchestration stays at 08:00.
+    - cron: "10 8 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -20,11 +21,16 @@ permissions:
 
 jobs:
   baseline:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     name: Remote history coverage
-    runs-on: ubuntu-latest
+    # Fork PRs stay on ubuntu-24.04; same-repo PRs keep WSL.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }} # pragma: allowlist secret
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -32,23 +38,31 @@ jobs:
         run: node scripts/verify-supabase-baseline.mjs --run
 
   drift:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     name: Schema drift (read-only)
     needs: baseline
-    runs-on: ubuntu-latest
+    # Fork PRs stay on ubuntu-24.04; same-repo PRs keep WSL.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }} # pragma: allowlist secret
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 15
         with:
           version: "10.28.2"
       - uses: actions/setup-node@v7
+        timeout-minutes: 15
         with:
           node-version: "22"
           cache: pnpm
       - run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
+        timeout-minutes: 15
       - name: Compare schema to database
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ github.event_name != 'pull_request' && secrets.DATABASE_URL || '' }} # CFA-215: empty on pull_request
         run: |
           set -euo pipefail
           if [ -z "${DATABASE_URL:-}" ]; then

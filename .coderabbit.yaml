@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+
+reviews:
+  profile: assertive
+  path_instructions:
+    - path: "worker-app/**"
+      instructions: |
+        Treat Supabase writes as a privilege boundary. Verify that growth RPC
+        writers require SUPABASE_SERVICE_ROLE_KEY and never fall back to anon
+        or publishable keys. Distinguish sb_secret_* API keys from legacy
+        service_role JWTs: do not send non-JWT secret keys as Authorization
+        Bearer tokens. Trace every caller, including shared helpers and all
+        request surfaces. Check failure behavior, logging, PII exposure,
+        waitUntil lifetimes, and whether dropped writes can be detected.
+    - path: "workers/**"
+      instructions: |
+        Independently trace every growth_record_event caller, including
+        checkout workers and Stripe webhooks. Verify that purchase-success
+        events originate only from verified server-side payment processing,
+        that webhook signature verification and retry behavior remain intact,
+        and that server credentials are bound in every deployed worker.
+        Check key/header compatibility for sb_secret_* versus legacy JWT
+        credentials. Never infer live deployment or secret presence from
+        source code alone.
+    - path: "src/app/api/growth/**"
+      instructions: |
+        Treat this endpoint as public and caller-controlled. Verify that it
+        rejects all purchase-success event names and caller-supplied
+        founder=true, derives the loop from event and SKU, validates hashes
+        and timestamps, and writes only with a server-side admin credential.
+        Check whether a caller can spoof attribution, inject malformed data,
+        or cause raw email or credentials to be logged.
+    - path: "supabase/migrations/**"
+      instructions: |
+        Verify exact PostgreSQL function signatures and schema qualification.
+        Check grants for PUBLIC, anon, authenticated, and service_role
+        separately. Ensure revocation is ordered only after every production
+        writer has been deployed and successful server-credential RPC traffic
+        is independently observed. Do not treat source inspection, test
+        success, or historical traffic as post-release evidence.
+    - path: ".github/workflows/**"
+      instructions: |
+        Verify exact-SHA deployment gates, protected manual release workflow
+        boundaries, required independent review and CI checks, and that no
+        workflow deploys an unmerged PR head or bypasses owner authorization.
+  auto_review:
+    drafts: false

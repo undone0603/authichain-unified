@@ -1,15 +1,13 @@
 /**
  * Growth loop event ingest — POST /api/growth
  *
- * Receives the payload built by src/lib/growth/emit.ts and appends it to
- * public.growth_loop_events. Contract and kill criteria:
- * docs/growth/2026-09-28-first-dollar-loops.md
+ * Receives validated public telemetry and appends it to
+ * public.growth_loop_events. The database write uses the server-side admin
+ * client; caller-supplied event data is still untrusted.
  *
- * Validation is re-done here rather than trusted from the client: this endpoint
- * is public (anonymous visitors fire generate_view), so a bad or spoofed event
- * must not reach the table that every kill decision is read from.
- *
- * Mirrors the service-role rail used by /api/funnel.
+ * Purchase-success events are accepted only from verified payment processing
+ * (for example the signed Stripe webhook), never from this public endpoint.
+ * A public caller also cannot assert founder attribution.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { isGrowthEvent, loopForEvent, type GrowthSku } from "@/lib/growth/emit";
@@ -19,6 +17,11 @@ export const runtime = "nodejs";
 
 const SKUS: readonly GrowthSku[] = ["starter", "dpp_readiness", "strainchain_passport"];
 const EMAIL_HASH_RE = /^[0-9a-f]{64}$/;
+const SERVER_ONLY_PURCHASE_EVENTS: ReadonlySet<string> = new Set([
+  "purchase_starter_succeeded",
+  "purchase_dpp_succeeded",
+  "purchase_passport_succeeded",
+]);
 
 interface Body {
   event?: unknown;
@@ -46,6 +49,9 @@ export async function POST(request: NextRequest) {
   if (typeof event !== "string" || !isGrowthEvent(event)) {
     return bad("Unknown or missing event");
   }
+  if (SERVER_ONLY_PURCHASE_EVENTS.has(event)) {
+    return bad("Purchase-success events are recorded only by verified server-side payment processing");
+  }
   if (typeof sku !== "string" || !SKUS.includes(sku as GrowthSku)) {
     return bad(`sku must be one of: ${SKUS.join(", ")}`);
   }
@@ -59,6 +65,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (typeof founder !== "boolean") return bad("founder must be a boolean");
+  if (founder) return bad("Public growth events cannot assert founder attribution");
 
   if (emailHash != null && (typeof emailHash !== "string" || !EMAIL_HASH_RE.test(emailHash))) {
     return bad("email_hash must be a SHA-256 hex digest");
@@ -80,14 +87,13 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    // getSupabaseAdmin() is lazy on purpose: constructing the client at module
-    // scope breaks `next build` wherever the env vars are absent.
+    // getSupabaseAdmin() uses SUPABASE_SERVICE_ROLE_KEY only.
     const { error } = await getSupabaseAdmin().from("growth_loop_events").insert({
       event,
       loop: derived,
       sku,
       email_hash: typeof emailHash === "string" ? emailHash : null,
-      founder,
+      founder: false,
       occurred_at: occurred,
     });
 
@@ -96,7 +102,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to record event" }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, event, loop: derived, sku, founder }, { status: 201 });
+    return NextResponse.json({ success: true, event, loop: derived, sku, founder: false }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     console.error("[growth] error:", message);
@@ -112,11 +118,11 @@ export async function GET() {
       method: "POST",
       endpoint: "/api/growth",
       body: {
-        event: "one of the GrowthEvent names in src/lib/growth/loops.ts",
+        event: "non-purchase event name declared by src/lib/growth/loops.ts",
         sku: SKUS,
         loop: "optional; derived from event+sku and must agree if sent",
         email_hash: "optional SHA-256 hex; raw addresses are rejected",
-        founder: "boolean, required",
+        founder: "false for public telemetry; founder attribution is reserved for verified server-side payment processing",
         occurred_at: "optional ISO-8601; defaults to now",
       },
     },

@@ -2,9 +2,17 @@ name = "authichain-edge-router"
 main = "index.ts"
 compatibility_date = "2026-08-01"
 compatibility_flags = ["nodejs_compat"]
+# PM-330: no public *.workers.dev address. This Worker serves authichain.com
+# through the routes below; wrangler 4 already resolves a missing value to
+# false when routes exist (live check Oct 9 2026: 404), so this is explicit,
+# not a behaviour change. scripts/ci/check-deploy-invariants.mjs enforces it.
+# Rollback: delete this line.
+workers_dev = false
 
 # Secrets (wrangler secret put --name authichain-edge-router, not committed):
-# STRIPE_SECRET_KEY is required for GET /api/checkout/dpp.
+# STRIPE_SECRET_KEY is required for an authorized DPP smoke checkout.
+# DPP_SMOKE_SECRET (16+ chars) gates GET /api/checkout/dpp?promo=DPP-SMOKE-E2E
+# via the x-dpp-smoke-secret header. Unset fails closed to the confirm page.
 # Live Dashboard endpoint we_1UGTCSGqTruSqV8ThM9bXVWp posts here. Bind the
 # current Reveal signing secret as STRIPE_WEBHOOK_AUTHICHAIN_SECRET (and
 # STRIPE_WEBHOOK_SECRET as fallback). GitHub Actions deploy-cloudflare.yml
@@ -18,14 +26,9 @@ compatibility_flags = ["nodejs_compat"]
 # https://qron-image-gen.undone-k.workers.dev). Generate credits need
 # SUPABASE_SERVICE_ROLE_KEY. SUPABASE_ANON_KEY is the paid seal read only.
 
-# NOTE: services/worker-app/wrangler.toml declares the same worker name and
-# KV/Hyperdrive/Durable Object bindings as this file (only the assets
-# directory and alias differ). Keep the [[kv_namespaces]], [[hyperdrive]],
-# [[durable_objects.bindings]] and [[migrations]] blocks below in sync with
-# that file — a divergence here previously caused the RateLimiter Durable
-# Object migration to use new_classes in one file and new_sqlite_classes in
-# the other. scripts/check-wrangler-durable-objects.mjs (run in CI) will
-# catch a `new_classes` regression in either file.
+# Durable Object migrations must use new_sqlite_classes (free plan).
+# scripts/check-wrangler-durable-objects.mjs (run in CI) catches a
+# `new_classes` regression here.
 
 [observability]
 enabled = true
@@ -54,23 +57,9 @@ not_found_handling = "single-page-application"
 # speed - correctness for those paths does not depend on the manifest.
 run_worker_first = ["/*", "!/_next/*", "!/assets/*"]
 
-# More specific than authichain-com's authichain.com/* glob so JWKS is not
-# swallowed by landing HTML. Requires AUTHICHAIN_ATTESTATION_PRIVATE_KEY_B64
-# (and optional AUTHICHAIN_ATTESTATION_KEY_ID) as Worker secrets.
-[[routes]]
-pattern = "authichain.com/.well-known/jwks.json"
-zone_name = "authichain.com"
-
-# Never-cached launch alias. /.well-known/jwks.json is a CF HIT of landing HTML
-# and the token cannot purge (401/10000).
-[[routes]]
-pattern = "authichain.com/protocol/jwks.json"
-zone_name = "authichain.com"
-
-[[routes]]
-pattern = "authichain.com/protocol/issuer.json"
-zone_name = "authichain.com"
-
+# JWKS and issuer.json moved to authichain-com (landing worker can still
+# deploy from authichain-wsl; this 8.8 MiB Worker cannot). launch-proof
+# stays here because it needs AUTHICHAIN_ATTESTATION_PRIVATE_KEY_B64.
 [[routes]]
 pattern = "authichain.com/protocol/launch-proof"
 zone_name = "authichain.com"
@@ -93,19 +82,22 @@ zone_name = "authichain.com"
 pattern = "authichain.com/api/v1/attestation/*"
 zone_name = "authichain.com"
 
+# Living QR scan URL encoded in the image. More specific than the landing
+# worker's authichain.com/* so GET /qron/r/{object_id} is Decision v1, not
+# marketing 404 HTML. The handler is worker-app/index.ts app.all("/qron/r/*").
+[[routes]]
+pattern = "authichain.com/qron/r*"
+zone_name = "authichain.com"
+
 # More specific than the landing worker's /api/* glob so B2B/qron-outreach
 # check+record do not 404 on the apex if APP_WORKER is unbound.
 [[routes]]
 pattern = "authichain.com/api/guardrail/*"
 zone_name = "authichain.com"
 
-[[routes]]
-pattern = "authichain.com/api/v1/agent-verify*"
-zone_name = "authichain.com"
-
-[[routes]]
-pattern = "authichain.com/api/x402*"
-zone_name = "authichain.com"
+# agent-verify* and api/x402* (including ?query) are on authichain-com so
+# unpaid GET/HEAD/POST is 402. Do not re-add those authichain.com patterns
+# here — a deploy would steal query-string crawlers back to GET health 200.
 
 [[routes]]
 pattern = "authichain.com/api/checkout"
@@ -113,6 +105,14 @@ zone_name = "authichain.com"
 
 [[routes]]
 pattern = "authichain.com/api/checkout/*"
+zone_name = "authichain.com"
+
+# Proof-of-Support coffee checkout. More specific than authichain-com's
+# authichain.com/* glob. Keep the wildcard only — an exact /api/coffee
+# route 404s on this worker (handler is /api/coffee/checkout).
+# Rollback: delete this [[routes]] block.
+[[routes]]
+pattern = "authichain.com/api/coffee/*"
 zone_name = "authichain.com"
 
 # More specific than landing authichain.com/* so POST /api/generate is not
@@ -182,20 +182,8 @@ zone_name = "authichain.com"
 pattern = "app.authichain.com/*"
 zone_name = "authichain.com"
 
-# Mirrors of the apex path routes on the primary host authichain.govchain.us
-# (govchain.us zone; attached live 2026-09-25 via the API).
-[[routes]]
-pattern = "authichain.govchain.us/.well-known/jwks.json"
-zone_name = "govchain.us"
-
-[[routes]]
-pattern = "authichain.govchain.us/protocol/jwks.json"
-zone_name = "govchain.us"
-
-[[routes]]
-pattern = "authichain.govchain.us/protocol/issuer.json"
-zone_name = "govchain.us"
-
+# Mirrors of the apex path routes on authichain.govchain.us. JWKS/issuer
+# live on authichain-com. launch-proof stays here (private key).
 [[routes]]
 pattern = "authichain.govchain.us/protocol/launch-proof"
 zone_name = "govchain.us"
@@ -210,6 +198,10 @@ zone_name = "govchain.us"
 
 [[routes]]
 pattern = "authichain.govchain.us/api/v1/attestation/*"
+zone_name = "govchain.us"
+
+[[routes]]
+pattern = "authichain.govchain.us/qron/r*"
 zone_name = "govchain.us"
 
 [[routes]]
@@ -230,6 +222,10 @@ zone_name = "govchain.us"
 
 [[routes]]
 pattern = "authichain.govchain.us/api/checkout/*"
+zone_name = "govchain.us"
+
+[[routes]]
+pattern = "authichain.govchain.us/api/coffee/*"
 zone_name = "govchain.us"
 
 [[routes]]
@@ -297,6 +293,16 @@ class_name = "RateLimiter"
 tag = "v1"
 new_sqlite_classes = ["RateLimiter"]
 
+# L402 (Lightning) one-payment-one-call claims, one instance per payment hash.
+# Inert until L402 is enabled (docs/strategy/LIGHTNING_L402.md, owner gates).
+[[durable_objects.bindings]]
+name = "L402_CLAIMS"
+class_name = "L402Claims"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["L402Claims"]
+
 # ─── Cron Triggers ────────────────────────────────────
 # ONE trigger, ten jobs. Cloudflare caps cron triggers PER ACCOUNT at five on
 # the free plan, and three are already spent (qron-automation,
@@ -339,11 +345,11 @@ new_sqlite_classes = ["RateLimiter"]
 #   "0 6 * * *",   # subscription-health-check — in-app expiry notices, marks past-due, resets quotas (internal)
 #   "0 7 * * *",   # certificate-expiry-check — notifies cert owners of expiry (transactional)
 #   "0 8 * * *",   # dunning-escalation — transactional payment-failed/past-due emails to affected customers (standard billing recovery)
-#   "0 8 * * 1",   # weekly-analytics-digest — Monday internal stats report to the owner
+#   "0 9 * * 1",   # weekly-analytics-digest — Monday internal stats report, off the 08:00 dunning tick
 #   "0 11 * * *",  # live-systems-check — read-only ping of Stripe/HubSpot/Gmail/PostHog/GA4 liveness
 #   "0 12 * * *",  # token-metrics — read-only on-chain $QRON supply/gas snapshot
 #   "0 13 * * *",  # ecosystem-health — read-only external uptime check across product domains
-#   "0 */6 * * *", # fraud-detection-sweep — inserts fraud_alerts flags only (defensive; no revocation/outreach)
+#   "0 1,10,16,22 * * *", # fraud-detection-sweep — fraud_alerts flags only; off the maintenance hours
 # ]
 #
 # ── GROUP B — HELD: do NOT enable without an explicit, per-job decision ──────
@@ -373,3 +379,8 @@ new_sqlite_classes = ["RateLimiter"]
 [[services]]
 binding = "VERIFY_APP"
 service = "authichain-app"
+
+# x402 replay guard (CFA-366). Shared namespace; keys are site-scoped in code.
+[[kv_namespaces]]
+binding = "X402_REPLAY_KV"
+id = "ab391dc529884161bd84707d7627a9f0"

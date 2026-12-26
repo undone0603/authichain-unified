@@ -1,0 +1,623 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AuthiChain Signal",
+    "version": "2.2.8-paper",
+    "description": "The payable SKU is the idle tape at 0.01 USDC on /api/x402/discovery. No live WATCH is listed. Settle with X-Payment-Tx. No API key.",
+    "x-guidance": "GET /offer first; the 402 response is authoritative.",
+    "contact": {
+      "email": "authichain@mail.grokbot.com"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://signal.authichain.com"
+    }
+  ],
+  "paths": {
+    "/offer": {
+      "get": {
+        "summary": "Currently payable SKU, amount, payTo, and X-Payment-Tx settlement",
+        "operationId": "offer",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Offer card"
+          }
+        }
+      }
+    },
+    "/api/x402/signal": {
+      "get": {
+        "summary": "Signal URL stays payable",
+        "description": "This URL stays payable when the shop is idle. The quote is 10000 atomic USDC (0.01). Settle with PAYMENT-SIGNATURE or X-Payment-Tx.",
+        "operationId": "signal",
+        "x-payment-info": {
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ],
+          "price": {
+            "mode": "dynamic",
+            "currency": "USD",
+            "min": "0.01",
+            "max": "0.10"
+          },
+          "asset": "USDC",
+          "network": "eip155:8453"
+        },
+        "parameters": [
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 x402 v2 payment payload. Send it on the retry after the 402.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Payment-Tx",
+            "in": "header",
+            "required": false,
+            "description": "Hash of a confirmed Base USDC transfer to payTo, where the 402 offers that fallback.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paid tape JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "protocol",
+                    "mode",
+                    "sku",
+                    "amount"
+                  ],
+                  "properties": {
+                    "protocol": {
+                      "type": "string",
+                      "const": "x402-base-v2"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "const": "paper"
+                    },
+                    "sku": {
+                      "type": "string",
+                      "enum": [
+                        "discovery",
+                        "alpha",
+                        "pass"
+                      ]
+                    },
+                    "tx": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "txHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "amount": {
+                      "type": "string",
+                      "description": "Atomic USDC (6 decimals) settled."
+                    },
+                    "verifiedLedgerHead": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "payer": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "passUntil": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "signal": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "repeat": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required"
+          },
+          "503": {
+            "description": "Sales paused: stale tape (closedReason stale_tape). Free JSON, nothing charged; honour Retry-After."
+          }
+        }
+      }
+    },
+    "/api/x402/discovery": {
+      "get": {
+        "summary": "Ranked Base launchpad tape snapshot",
+        "description": "Payable at 10000 atomic USDC (0.01) when idle. HTTP 410 while a live WATCH is listed and the tiers flag is off.",
+        "operationId": "discoveryTape",
+        "x-payment-info": {
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ],
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.01"
+          },
+          "asset": "USDC",
+          "network": "eip155:8453"
+        },
+        "parameters": [
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 x402 v2 payment payload. Send it on the retry after the 402.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Payment-Tx",
+            "in": "header",
+            "required": false,
+            "description": "Hash of a confirmed Base USDC transfer to payTo, where the 402 offers that fallback.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paid tape JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "protocol",
+                    "mode",
+                    "sku",
+                    "amount"
+                  ],
+                  "properties": {
+                    "protocol": {
+                      "type": "string",
+                      "const": "x402-base-v2"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "const": "paper"
+                    },
+                    "sku": {
+                      "type": "string",
+                      "enum": [
+                        "discovery",
+                        "alpha",
+                        "pass"
+                      ]
+                    },
+                    "tx": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "txHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "amount": {
+                      "type": "string",
+                      "description": "Atomic USDC (6 decimals) settled."
+                    },
+                    "verifiedLedgerHead": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "payer": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "passUntil": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "signal": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "repeat": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required"
+          },
+          "410": {
+            "description": "Hidden while a live WATCH is listed"
+          },
+          "503": {
+            "description": "Sales paused: stale tape (closedReason stale_tape). Free JSON, nothing charged; honour Retry-After."
+          }
+        }
+      }
+    },
+    "/api/x402/pass": {
+      "get": {
+        "summary": "60-minute tape pass plus one alpha credit if a WATCH goes live within the hour",
+        "description": "Payable at 100000 atomic USDC (0.10). A 60-minute pass. HTTP 410 pass_active while one is active, and HTTP 410 alpha_live while a live WATCH is listed and the tiers flag is off. Settle with PAYMENT-SIGNATURE or X-Payment-Tx.",
+        "operationId": "tapePass",
+        "x-payment-info": {
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ],
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.10"
+          },
+          "asset": "USDC",
+          "network": "eip155:8453"
+        },
+        "parameters": [
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 x402 v2 payment payload. Send it on the retry after the 402.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Payment-Tx",
+            "in": "header",
+            "required": false,
+            "description": "Hash of a confirmed Base USDC transfer to payTo, where the 402 offers that fallback.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paid pass JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "protocol",
+                    "mode",
+                    "sku",
+                    "amount"
+                  ],
+                  "properties": {
+                    "protocol": {
+                      "type": "string",
+                      "const": "x402-base-v2"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "const": "paper"
+                    },
+                    "sku": {
+                      "type": "string",
+                      "enum": [
+                        "discovery",
+                        "alpha",
+                        "pass"
+                      ]
+                    },
+                    "tx": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "txHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "amount": {
+                      "type": "string",
+                      "description": "Atomic USDC (6 decimals) settled."
+                    },
+                    "verifiedLedgerHead": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "payer": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "passUntil": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "signal": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "repeat": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required"
+          },
+          "410": {
+            "description": "pass_active: another pass is already active"
+          },
+          "503": {
+            "description": "Sales paused: stale tape (closedReason stale_tape). Free JSON, nothing charged; honour Retry-After."
+          }
+        }
+      }
+    },
+    "/api/x402/token-verdict": {
+      "get": {
+        "summary": "Paper bytecode verdict for one Base token (0.05 USDC per call)",
+        "description": "Pass ?token=<Base token contract address>. 50000 atomic USDC (0.05) per call, fixed. Invalid input answers HTTP 400 and nothing is charged. The 402 is authoritative. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+        "operationId": "tokenVerdict",
+        "x-payment-info": {
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ],
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.05"
+          },
+          "asset": "USDC",
+          "network": "eip155:8453"
+        },
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "Base token contract address to check.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            },
+            "example": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+          },
+          {
+            "name": "chain",
+            "in": "query",
+            "required": false,
+            "description": "Only base.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "base"
+              ],
+              "default": "base"
+            }
+          },
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 x402 v2 payment payload for exactly 50000 atomic USDC. Send it on the retry after the 402.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paid token verdict JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "protocol",
+                    "mode",
+                    "sku",
+                    "amount",
+                    "verdict"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "protocol": {
+                      "type": "string",
+                      "const": "x402-base-v2"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "const": "paper"
+                    },
+                    "sku": {
+                      "type": "string",
+                      "const": "verdict"
+                    },
+                    "tx": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "txHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "amount": {
+                      "type": "string",
+                      "const": "50000",
+                      "description": "Atomic USDC (6 decimals) settled."
+                    },
+                    "verifiedLedgerHead": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "verdict": {
+                      "type": "object",
+                      "required": [
+                        "token",
+                        "chain",
+                        "network",
+                        "verdict",
+                        "badge",
+                        "detail",
+                        "proxy",
+                        "checkedAt",
+                        "mode",
+                        "disclaimer"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "token": {
+                          "type": "string",
+                          "pattern": "^0x[0-9a-f]{40}$",
+                          "description": "The token you asked about, lowercased."
+                        },
+                        "chain": {
+                          "type": "string",
+                          "const": "base"
+                        },
+                        "network": {
+                          "type": "string",
+                          "const": "eip155:8453"
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "PASS",
+                            "FAIL"
+                          ]
+                        },
+                        "badge": {
+                          "type": "string",
+                          "description": "Short label, e.g. RPC OK 4.1KB, PROXY 0.0KB, SELFDESTRUCT, BLACKLIST, BLACKLIST_TRAP, EOA/EMPTY, TRUNCATED."
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "proxy": {
+                          "type": "object",
+                          "required": [
+                            "followed",
+                            "implementation"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "followed": {
+                              "type": "boolean"
+                            },
+                            "implementation": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^0x[0-9a-f]{40}$"
+                            }
+                          }
+                        },
+                        "checkedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "mode": {
+                          "type": "string",
+                          "const": "paper"
+                        },
+                        "disclaimer": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "repeat": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid token or chain. Free; nothing charged."
+          },
+          "402": {
+            "description": "Payment required"
+          },
+          "405": {
+            "description": "Only GET (and HEAD, which never settles)."
+          },
+          "503": {
+            "description": "Base RPC could not read the bytecode, or sales are paused. Free; nothing charged; honour Retry-After."
+          }
+        }
+      }
+    }
+  }
+}

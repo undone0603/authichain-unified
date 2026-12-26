@@ -10,9 +10,9 @@
  * `$QRON` and any governance token stay off this rail (see
  * docs/strategy/AGENT_TOKENOMICS_x402.md). Wallets vs rails:
  * docs/strategy/WEB3_IDENTITY.md. Do not rebind X402_PAY_TO away from
- * the owner-authorized treasury 0xaebf…e437.
+ * the owner-authorized treasury 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2.
  * Do not rebind X402_FACILITATOR_URL or X402_USDC_ASSET. payTo is the
- * tokenomics EOA (0xaebf…e437), not the $QRON holder EOA (0x5db5…), not
+ * owner's tokenomics EOA (0x5db511706FB6317cd23A7655F67450c5AC6e6AA2, also the $QRON holder), not
  * the NFT deployer EOA (0xbad4…), and not the Coinbase Smart Wallet.
  *
  * Pure helpers here are fully unit-tested; settlement verification has a single
@@ -21,7 +21,16 @@
  */
 
 import { BASE_USDC, TOKENOMICS_PAY_TO } from "../../scripts/lib/evm-chains";
-import { planPaymentLink, planUsd } from "./plans";
+import {
+  DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
+  DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+  DPP_INTRO_PRICE_ID,
+  dppFirstEngagementOffer,
+  planPaymentLink,
+  planUsd,
+  type CatalogOffer,
+} from "./plans";
+import { openCatalogOffers } from "./retired-plans";
 
 export interface PaymentRequirement {
   scheme: "exact";
@@ -38,33 +47,78 @@ export interface PaymentRequirement {
   outputSchema?: X402BazaarInfo;
 }
 
+/**
+ * HTTP 200 body after a paid missing-seal check (the advertised bazaar
+ * example UUID). Crawlers that walk `accepts[0].outputSchema.output` as
+ * the response template compare these keys to the JSON they paid for.
+ * Never include `authenticityScore`. A valid signature is not claimed.
+ */
+export type X402PaidHttpBodyExample = {
+  registered: boolean;
+  status: string;
+  checks: {
+    registry: string;
+    signature: string;
+    revocation: string;
+  };
+  details: {
+    verdict: string;
+    reasons: string[];
+  };
+  verified: false;
+  baseline: {
+    version: "1";
+    scope: "signature-and-validity";
+    checkedAt: string;
+    verdict: string;
+    reasons: string[];
+    checks: Record<string, unknown>;
+    evidence: { record: null; anchor: null };
+    unknowns: string[];
+  };
+  subject: string;
+  settlement: {
+    payer: string;
+    amountAtomic: string;
+    txHash: string;
+    trustless: boolean;
+  };
+  timestamp: string;
+};
+
 /** Bazaar discovery `info` (HTTP POST skill). Schema must validate this object. */
 export type X402BazaarInfo = {
   input: {
     type: "http";
     method: "POST";
     bodyType: "json";
+    /**
+     * Listing example body. The default advertises a seal UUID; a worker
+     * that serves another body shape (authichain-com Drift Witness: url or
+     * sha256) passes its own discovery to buildPaymentRequired.
+     */
     body: {
-      sealId: string;
-      productId?: string;
-      serial?: string;
+      sealId?: string;
+      url?: string;
+      sha256?: string;
+      label?: string;
     };
   };
   output: {
     type: "json";
-    example: {
-      verified: boolean;
-      authenticityScore: number;
-      subject: string | null;
-      details: Record<string, unknown>;
-      settlement: {
-        payer: string;
-        amountAtomic: string;
-        txHash: string;
-        trustless: boolean;
-      };
-    };
+    example: X402PaidHttpBodyExample | Record<string, unknown>;
   };
+};
+
+/**
+ * v2 `accepts[0].outputSchema`. Keep `input` so PayAI can catalog the
+ * skill. Put the unwrapped HTTP body on `output` so field-check crawlers
+ * (Settled `basis=example`) do not treat bazaar `{type, example}` wrapper
+ * keys as promised response fields.
+ */
+export type X402V2OutputSchema = {
+  input: X402BazaarInfo["input"];
+  output: X402PaidHttpBodyExample | Record<string, unknown>;
 };
 
 export type X402BazaarExtension = {
@@ -73,6 +127,81 @@ export type X402BazaarExtension = {
     schema: Record<string, unknown>;
   };
 };
+
+/**
+ * Placeholder UUID in 402 bazaar/example bodies. Discovery crawlers POST this
+ * as the listing example. It is not a real seal and must not take the free
+ * daily allowance — a 200 on this UUID is classified as payability=free.
+ */
+export const X402_DISCOVERY_EXAMPLE_SEAL_ID =
+  "00000000-0000-4000-8000-000000000000";
+
+/**
+ * PayAI still lists `/api/v1/agent-verify` with `sealId: "demo"` (cached
+ * 2026-10-17). Crawlers POST that body and treat HTTP 400 as "POST does not
+ * pay". Accept it as a listing sample only: unpaid 402, paid missing-seal
+ * evidence, never a free 200. Do not advertise `demo` on new 402s.
+ */
+export const X402_STALE_DISCOVERY_SEAL_ID = "demo";
+
+/** Lumi Watch-trial domain proof. Public verification string, not a secret. */
+export const LUMI_MONITOR_VERIFY_LINE =
+  "lumi-monitor-verify=a3d5185455e49db093ba4e9b37f7e460";
+
+export function isDiscoveryExampleSealId(sealId: string): boolean {
+  const id = sealId.trim().toLowerCase();
+  return (
+    id === X402_DISCOVERY_EXAMPLE_SEAL_ID || id === X402_STALE_DISCOVERY_SEAL_ID
+  );
+}
+
+/** Stable ISO-ms timestamp in the advertised sample (length matches live). */
+export const X402_PAID_OUTPUT_EXAMPLE_CHECKED_AT = "2026-01-01T00:00:00.000Z";
+
+/**
+ * Paid missing-seal JSON the Worker actually returns (plus settlement
+ * receipt). Used as bazaar `output.example` and as v2 `outputSchema.output`.
+ */
+export function x402PaidOutputExample(): X402PaidHttpBodyExample {
+  return {
+    registered: false,
+    status: "not_registered",
+    checks: {
+      registry: "not_found",
+      signature: "not_checked",
+      revocation: "not_available",
+    },
+    details: {
+      verdict: "unsigned",
+      reasons: ["seal_not_found"],
+    },
+    verified: false,
+    baseline: {
+      version: "1",
+      scope: "signature-and-validity",
+      checkedAt: X402_PAID_OUTPUT_EXAMPLE_CHECKED_AT,
+      verdict: "unsigned",
+      reasons: ["seal_not_found"],
+      checks: {},
+      evidence: { record: null, anchor: null },
+      unknowns: [
+        "issuer_identity_not_authenticated",
+        "registry_subject_binding_not_verified",
+        "revocation_not_checked",
+        "anchor_not_queried",
+        "physical_authenticity_not_inspected",
+      ],
+    },
+    subject: X402_DISCOVERY_EXAMPLE_SEAL_ID,
+    settlement: {
+      payer: "0x0000000000000000000000000000000000000000",
+      amountAtomic: "50000",
+      txHash: "0x",
+      trustless: true,
+    },
+    timestamp: X402_PAID_OUTPUT_EXAMPLE_CHECKED_AT,
+  };
+}
 
 /**
  * Discovery metadata for PayAI / x402 Bazaar. Declared on the unpaid 402 so a
@@ -85,22 +214,11 @@ export function x402BazaarDiscovery(): X402BazaarExtension {
       type: "http",
       method: "POST",
       bodyType: "json",
-      body: { sealId: "demo" },
+      body: { sealId: "00000000-0000-4000-8000-000000000000" },
     },
     output: {
       type: "json",
-      example: {
-        verified: false,
-        authenticityScore: 0,
-        subject: "demo",
-        details: {},
-        settlement: {
-          payer: "0x0000000000000000000000000000000000000000",
-          amountAtomic: "50000",
-          txHash: "0x",
-          trustless: true,
-        },
-      },
+      example: x402PaidOutputExample(),
     },
   };
   return {
@@ -131,10 +249,10 @@ export function x402BazaarDiscovery(): X402BazaarExtension {
                 properties: {
                   sealId: {
                     type: "string",
-                    description: "Optional seal id to verify",
+                    format: "uuid",
+                    description:
+                      "Required seal UUID. productId and serial are not registry keys.",
                   },
-                  productId: { type: "string" },
-                  serial: { type: "string" },
                 },
               },
             },
@@ -169,8 +287,8 @@ export const BASE_USDC_ASSET = BASE_USDC;
 
 /**
  * Live published X402_PAY_TO — owner-authorized treasury / tokenomics EOA
- * 0xaebf…e437. Distinct from the $QRON
- * holder EOA (0x5db5…) and the NFT deployer EOA (0xbad4…). Canonical map:
+ * 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2. Never the $QRON
+ * ERC-20 contract (0xAebf…E437) or the NFT deployer EOA (0xbad4…). Canonical map:
  * docs/strategy/WEB3_IDENTITY.md. Do not rebind away from this address.
  * Runtime health still reads the Worker/env binding; this constant
  * documents the live value. It is NOT a fallback when X402_PAY_TO is
@@ -243,22 +361,128 @@ export type PaymentRequiredV2 = {
     asset: string;
     payTo: string;
     maxTimeoutSeconds: number;
-    extra?: { name?: string; version?: string };
-    /** PayAI / CDP Bazaar catalog the skill from the unpaid 402 accepts row. */
-    outputSchema: X402BazaarInfo;
+    extra?: { name?: string; version?: string; facilitator?: string };
+    /** PayAI catalogs `input`; Settled walks `output` as the HTTP body sample. */
+    outputSchema: X402V2OutputSchema;
   }>;
-  extensions: X402BazaarExtension;
+  /** bazaar plus optional worker extensions (e.g. authichain-retention). */
+  extensions: X402BazaarExtension & Record<string, unknown>;
 };
+
+/**
+ * Public facilitator advertised in every 402 challenge as
+ * `accepts[].extra.facilitator` (same value as root `x-facilitator` in
+ * /openapi.json). Buyer tooling (e.g. X402AgentPay) reads it to pick the
+ * verify/settle endpoint. Advertising it does not change who settles.
+ */
+export const X402_PUBLIC_FACILITATOR_URL = "https://facilitator.payai.network";
+
+/** Facilitator to advertise: the bound X402_FACILITATOR_URL, else PayAI. */
+export function x402AdvertisedFacilitator(): string {
+  const bound =
+    typeof process !== "undefined"
+      ? process.env?.X402_FACILITATOR_URL?.trim()
+      : undefined;
+  return bound || X402_PUBLIC_FACILITATOR_URL;
+}
+
+/**
+ * Node fetch (undici) rejects responses whose header block exceeds 16 KiB
+ * (UND_ERR_HEADERS_OVERFLOW). Keep the PAYMENT-REQUIRED header far below
+ * that budget: it carries what a buyer needs to sign (x402Version, error,
+ * resource, accepts[] terms incl. extra) plus a bounded `extensions.bazaar`.
+ * `accepts[].outputSchema` always stays in the JSON body only.
+ */
+export const X402_HEADER_BUDGET_BYTES = 8 * 1024;
+
+/**
+ * Ceiling for the base64 PAYMENT-REQUIRED value once bazaar is included.
+ * x402 v2 SDK buyers read only this header (not the JSON body), so without
+ * bazaar here they never see the input example/schema that top sellers
+ * advertise. The largest bazaar variant that fits is kept: the full one,
+ * then input-only (example + input schema), then input example only, then
+ * none. Terms (amount, payTo, asset, network, facilitator) never change.
+ */
+export const X402_HEADER_BAZAAR_BUDGET_BYTES = 6 * 1024;
+
+function plainObject(v: unknown): Record<string, unknown> | undefined {
+  return v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
+}
+
+/** Bazaar variants for the header, largest first. Never invents content. */
+export function headerBazaarCandidates(bazaar: unknown): unknown[] {
+  const bz = plainObject(bazaar);
+  const info = plainObject(bz?.info);
+  if (!bz || !info || !info.input) return [];
+  const flags =
+    bz.discoverable !== undefined ? { discoverable: bz.discoverable } : {};
+  const { output: _output, ...inputInfo } = info;
+  void _output;
+  const schema = plainObject(bz.schema);
+  const props = plainObject(schema?.properties);
+  const inputSchema =
+    schema && props && props.input
+      ? { ...schema, properties: { input: props.input }, required: ["input"] }
+      : undefined;
+  const out: unknown[] = [bz];
+  if (inputSchema) out.push({ ...flags, info: inputInfo, schema: inputSchema });
+  out.push({ ...flags, info: inputInfo });
+  return out;
+}
+
+export function compactPaymentRequiredForHeader<
+  T extends { accepts?: unknown; extensions?: unknown },
+>(v2: T): T {
+  const { extensions, ...rest } = v2 as T & { extensions?: unknown };
+  const accepts = Array.isArray(rest.accepts)
+    ? (rest.accepts as Array<Record<string, unknown>>).map(row => {
+        if (!row || typeof row !== "object") return row;
+        const { outputSchema: _schema, ...terms } = row;
+        void _schema;
+        return terms;
+      })
+    : rest.accepts;
+  let kept: Record<string, unknown> | undefined;
+  let bazaar: unknown;
+  const ext = plainObject(extensions);
+  if (ext) {
+    const { bazaar: b, ...others } = ext;
+    bazaar = b;
+    if (Object.keys(others).length > 0) kept = others;
+  }
+  const base = { ...rest, accepts, ...(kept ? { extensions: kept } : {}) };
+  for (const candidate of headerBazaarCandidates(bazaar)) {
+    const trial = {
+      ...rest,
+      accepts,
+      extensions: { ...(kept ?? {}), bazaar: candidate },
+    };
+    if (encodeX402HeaderJson(trial).length <= X402_HEADER_BAZAAR_BUDGET_BYTES) {
+      return trial as unknown as T;
+    }
+  }
+  return base as T;
+}
 
 export function encodeX402HeaderJson(value: unknown): string {
   return Buffer.from(JSON.stringify(value), "utf8").toString("base64");
+}
+
+/** Base64 PAYMENT-REQUIRED value for a v2 challenge, compacted (see above). */
+export function encodePaymentRequiredHeader(v2: {
+  accepts?: unknown;
+  extensions?: unknown;
+}): string {
+  return encodeX402HeaderJson(compactPaymentRequiredForHeader(v2));
 }
 
 export function paymentRequiredHeaders(
   v2: PaymentRequiredV2
 ): Record<string, string> {
   return {
-    "PAYMENT-REQUIRED": encodeX402HeaderJson(v2),
+    "PAYMENT-REQUIRED": encodePaymentRequiredHeader(v2),
     "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
   };
 }
@@ -288,6 +512,16 @@ export function readPaymentProofHeader(
   return raw && raw.trim() ? raw.trim() : null;
 }
 
+/** PayAI Bazaar indexes description + tags. Keep "evidence" so search matches. */
+export const X402_RESOURCE_DESCRIPTION =
+  "Paid evidence check for agents: signed record, machine-readable verification result, explicit unknowns, and a settlement receipt. A valid signature is not real-world truth.";
+
+export const X402_RESOURCE_TAGS = [
+  "verification",
+  "authenticity",
+  "evidence",
+] as const;
+
 function buildPaymentRequiredV2(opts: {
   resource: string;
   description: string;
@@ -296,8 +530,18 @@ function buildPaymentRequiredV2(opts: {
   asset: string;
   amountAtomic: string;
   extra?: { name?: string; version?: string };
+  facilitator?: string;
   extensions: X402BazaarExtension;
+  extraExtensions?: Record<string, unknown>;
+  tags?: readonly string[];
 }): PaymentRequiredV2 {
+  const extra =
+    opts.extra || opts.facilitator
+      ? {
+          ...(opts.extra ?? {}),
+          ...(opts.facilitator ? { facilitator: opts.facilitator } : {}),
+        }
+      : undefined;
   return {
     x402Version: 2,
     error: "X-PAYMENT or PAYMENT-SIGNATURE header is required",
@@ -306,9 +550,9 @@ function buildPaymentRequiredV2(opts: {
       description: opts.description,
       mimeType: "application/json",
       serviceName: "AuthiChain",
-      tags: ["verification", "authenticity"],
+      tags: [...(opts.tags ?? X402_RESOURCE_TAGS)],
     },
-    accepts: [
+    accepts: dedupeAccepts( [
       {
         scheme: "exact",
         network: x402Caip2Network(opts.network),
@@ -316,12 +560,33 @@ function buildPaymentRequiredV2(opts: {
         asset: opts.asset,
         payTo: opts.payTo,
         maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
-        outputSchema: opts.extensions.bazaar.info,
-        ...(opts.extra ? { extra: opts.extra } : {}),
+        outputSchema: {
+          input: opts.extensions.bazaar.info.input,
+          output: opts.extensions.bazaar.info.output.example,
+        },
+        ...(extra ? { extra } : {}),
       },
-    ],
-    extensions: opts.extensions,
+    ]),
+    extensions: { ...(opts.extraExtensions ?? {}), ...opts.extensions },
   };
+}
+
+function dedupeAccepts<
+  T extends {
+    scheme?: string;
+    network?: string;
+    asset?: string;
+    payTo?: string;
+    amount?: string;
+  },
+>(rows: T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter(r => {
+    const key = [r.scheme, r.network, r.asset, r.payTo, r.amount].join(":");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
@@ -331,7 +596,9 @@ function buildPaymentRequiredV2(opts: {
  * `x402Version`; a v1 body is rejected as "expected 2"). The unpaid
  * `accepts[0]` carries `outputSchema.input` (`type` + `method`) so Bazaar
  * can catalog from the 402 body, not only from a later `/settle`.
- * `body` stays the v1 requirement PayAI `/settle` still posts.
+ * v2 `outputSchema.output` is the unwrapped paid HTTP body sample.
+ * `body` stays the v1 requirement PayAI `/settle` still posts
+ * (`outputSchema` = bazaar.info, including `{type, example}`).
  * Do not rebind `X402_FACILITATOR_URL` to chase CDP listing.
  */
 export function buildPaymentRequired(opts: {
@@ -341,6 +608,26 @@ export function buildPaymentRequired(opts: {
   network?: string;
   asset?: string;
   description?: string;
+  /**
+   * Optional per-worker discovery (bazaar input/output example + schema).
+   * Default: the seal UUID listing. Price, payTo, asset and network are not
+   * affected by this option.
+   */
+  discovery?: X402BazaarExtension;
+  /** Optional per-worker resource tags. Default X402_RESOURCE_TAGS. */
+  tags?: readonly string[];
+  /**
+   * Facilitator advertised as v2 `accepts[].extra.facilitator` (opt-in per
+   * worker; omitted = not advertised). The v1 settle requirement (`body`)
+   * is not changed.
+   */
+  facilitator?: string;
+  /**
+   * Extra top-level v2 `extensions` entries (opt-in per worker), e.g.
+   * `authichain-retention`. They ride in the JSON body and, being small,
+   * in the compact PAYMENT-REQUIRED header. `bazaar` cannot be replaced.
+   */
+  extraExtensions?: Record<string, unknown>;
 }): {
   status: 402;
   body: {
@@ -354,8 +641,8 @@ export function buildPaymentRequired(opts: {
   const network = opts.network ?? process.env.X402_NETWORK ?? "base";
   const asset = resolveX402Asset(network, opts.asset);
   const extra = requirementExtra(network, asset);
-  const extensions = x402BazaarDiscovery();
-  const description = opts.description ?? "AuthiChain verification";
+  const extensions = opts.discovery ?? x402BazaarDiscovery();
+  const description = opts.description ?? X402_RESOURCE_DESCRIPTION;
   const amountAtomic = usdToAtomic(opts.priceUsd);
   const requirement: PaymentRequirement = {
     scheme: "exact",
@@ -378,7 +665,10 @@ export function buildPaymentRequired(opts: {
     asset,
     amountAtomic,
     extra,
+    facilitator: opts.facilitator,
     extensions,
+    extraExtensions: opts.extraExtensions,
+    tags: opts.tags,
   });
   return {
     status: 402,
@@ -554,6 +844,88 @@ export function attachResourceToPaymentPayload(
   return { ...raw, resource };
 }
 
+function base64UrlBytes(data: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < data.byteLength; i++)
+    binary += String.fromCharCode(data[i]);
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+/**
+ * PayAI merchant JWT (EdDSA over the PKCS#8 Ed25519 API key secret), matching
+ * @payai/facilitator 2.4.x. Without it, settlement draws on the payTo's free
+ * allowance and the shared pool for Cloudflare egress IPs, and /settle answers
+ * HTTP 403 free_tier_exhausted once that runs out. PayAI consumes the `jti` on
+ * /verify and /settle, so every call gets a fresh token; nothing is cached.
+ */
+export async function payaiAuthorization(
+  apiKeyId: string | undefined = process.env.PAYAI_API_KEY_ID,
+  apiKeySecret: string | undefined = process.env.PAYAI_API_KEY_SECRET,
+  nowSeconds: number = Math.floor(Date.now() / 1000)
+): Promise<string | null> {
+  const id = apiKeyId?.trim();
+  const secret = apiKeySecret?.trim().replace(/^payai_sk_/, "");
+  if (!id || !secret) return null;
+  const enc = new TextEncoder();
+  const header = base64UrlBytes(
+    enc.encode(JSON.stringify({ alg: "EdDSA", typ: "JWT", kid: id }))
+  );
+  const payload = base64UrlBytes(
+    enc.encode(
+      JSON.stringify({
+        sub: id,
+        iss: "payai-merchant",
+        iat: nowSeconds,
+        exp: nowSeconds + 120,
+        jti: crypto.randomUUID(),
+      })
+    )
+  );
+  const message = `${header}.${payload}`;
+  const raw = atob(secret.replace(/-/g, "+").replace(/_/g, "/"));
+  const keyBytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) keyBytes[i] = raw.charCodeAt(i);
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    keyBytes,
+    { name: "Ed25519" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign(
+    "Ed25519",
+    key,
+    enc.encode(message)
+  );
+  return `Bearer ${message}.${base64UrlBytes(new Uint8Array(signature))}`;
+}
+
+/**
+ * Short machine code from a facilitator error body, e.g. ":free_tier_exhausted".
+ * PayAI answers /settle failures with JSON `errorReason` (or RFC 9457 `title`).
+ * Without it a 403 for exhausted credits and a 403 from an edge block look the
+ * same. Only a sanitized token is kept; the body is never echoed.
+ */
+export async function facilitatorErrorSuffix(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    const j = JSON.parse(text) as { errorReason?: unknown; title?: unknown };
+    const raw = typeof j.errorReason === "string" ? j.errorReason : j.title;
+    if (typeof raw !== "string") return "";
+    const code = raw
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_.-]+/g, "_")
+      .slice(0, 80);
+    return code ? `:${code}` : "";
+  } catch {
+    return ":non_json_body";
+  }
+}
+
 export async function settlePayment(
   paymentHeaderB64: string,
   requirement: PaymentRequirement
@@ -571,9 +943,15 @@ export async function settlePayment(
       toFacilitatorV1Payload(decodeFacilitatorPaymentPayload(paymentHeaderB64)),
       requirement.resource
     );
+    const authorization = await payaiAuthorization().catch(() => null);
     const res = await fetch(`${facilitator.replace(/\/$/, "")}/settle`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent":
+          "authichain-x402-merchant/1 (+https://authichain.com/x402)",
+        ...(authorization ? { Authorization: authorization } : {}),
+      },
       body: JSON.stringify({
         x402Version: 1,
         paymentPayload,
@@ -584,7 +962,7 @@ export async function settlePayment(
       return {
         settled: false,
         trustless: true,
-        reason: `facilitator_http_${res.status}`,
+        reason: `facilitator_http_${res.status}${await facilitatorErrorSuffix(res)}`,
       };
     const j = (await res.json()) as {
       success?: boolean;
@@ -657,6 +1035,11 @@ export const X402_REGISTRY_NOT_BOUND = {
  * same change that proves that. Health.ready still means "rail configured".
  */
 export const X402_PAID_VERIFY_BOUND: boolean = false;
+
+/** True only for the two registry paths the paid route really implements. */
+export function x402PaidVerifyPathBound(path?: string): boolean {
+  return path === "seal_lookup" || path === "verify_app";
+}
 
 export type X402PaidVerifyStatus = {
   bound: boolean;
@@ -775,11 +1158,20 @@ export function x402PriceUsd(raw?: string): number {
 export type X402HealthEnv = {
   X402_PAY_TO?: string;
   X402_FACILITATOR_URL?: string;
+  /** PayAI merchant credentials (Worker secrets). Never reported by health. */
+  PAYAI_API_KEY_ID?: string;
+  PAYAI_API_KEY_SECRET?: string;
   X402_NETWORK?: string;
   X402_CHAIN_ID?: string;
   X402_USDC_ASSET?: string;
   X402_PRICE_USD?: string;
   X402_DAILY_CAP_USD?: string;
+  /**
+   * Runtime-derived, never a configured secret: the worker sets this per
+   * request to "seal_lookup" or "verify_app" when it actually holds a registry
+   * path for paid verify. Absent = registry_not_bound.
+   */
+  X402_PAID_VERIFY_PATH?: string;
   // Index signature so Node's ProcessEnv (the default arg) stays assignable.
   // Types-only: no runtime behavior change.
   [key: string]: string | undefined;
@@ -798,6 +1190,8 @@ export type X402EnvVars = Pick<
   | "X402_USDC_ASSET"
   | "X402_PRICE_USD"
   | "X402_DAILY_CAP_USD"
+  | "PAYAI_API_KEY_ID"
+  | "PAYAI_API_KEY_SECRET"
 >;
 
 export type X402FacilitatorStatus = {
@@ -892,7 +1286,9 @@ export async function x402HealthReport(
   if (facilitator.configured && !facilitator.reachable) {
     warnings.push("Facilitator configured but unreachable.");
   }
-  const paidVerify = x402PaidVerifyStatus();
+  const paidVerify = x402PaidVerifyStatus(
+    X402_PAID_VERIFY_BOUND || x402PaidVerifyPathBound(env.X402_PAID_VERIFY_PATH)
+  );
   if (!paidVerify.bound) warnings.push(paidVerify.detail);
 
   return {
@@ -920,6 +1316,15 @@ export async function x402HealthReport(
   };
 }
 
+export type X402CatalogAccept = {
+  scheme: "exact";
+  network: string;
+  payTo: string;
+  asset: string;
+  amount: string;
+  extra?: { name?: string; version?: string };
+};
+
 export type X402CatalogEndpoint = {
   method: "GET" | "POST";
   path: string;
@@ -929,6 +1334,11 @@ export type X402CatalogEndpoint = {
   priceAtomic: string | null;
   unpaidStatus?: number;
   answersPaidCalls?: boolean;
+  /** Absolute URL so Saylor/CDP well-known parsers can list this endpoint. */
+  url?: string;
+  resource?: string;
+  accepts?: X402CatalogAccept[];
+  tags?: string[];
 };
 
 export type X402CatalogBody = {
@@ -958,10 +1368,18 @@ export type X402CatalogBody = {
     rail: "stripe";
     passportUsd: number;
     dppUsd: number;
-    farmUsd: number;
+    starterUsd: number;
+    creatorUsd: number;
     passportPaymentLink?: string;
     dppPaymentLink?: string;
-    farmPaymentLink?: string;
+    /** Direct hosted Stripe link for the one-completion first-engagement offer. */
+    dppFirstEngagementUsd?: number;
+    dppFirstEngagementPriceId?: string;
+    dppFirstEngagementPaymentLink?: string;
+    dppFirstEngagementMaxCompletedSessions?: number;
+    starterPaymentLink?: string;
+    creatorPaymentLink?: string;
+    offers: CatalogOffer[];
     source: string;
   };
   discovery: {
@@ -982,18 +1400,42 @@ export async function x402Catalog(
 ): Promise<X402CatalogBody> {
   const health = await x402HealthReport(env);
   const bound = health.paidVerify.bound;
-  const paid = (path: string, description: string): X402CatalogEndpoint => ({
-    method: "POST",
-    path,
-    paid: true,
-    description: bound
-      ? description
-      : `${description}. Not answering yet: a paid call is refused with 503 registry_not_bound before settlement; no payment is taken.`,
-    priceUsd: health.pricePerCall.usd,
-    priceAtomic: health.pricePerCall.atomic,
-    unpaidStatus: 402,
-    answersPaidCalls: bound,
-  });
+  const origin = "https://authichain.com";
+  const paid = (
+    path: string,
+    description: string,
+    method: "GET" | "POST" = "POST"
+  ): X402CatalogEndpoint => {
+    const url = `${origin}${path}`;
+    const accepts: X402CatalogAccept[] | undefined = health.payTo
+      ? [
+          {
+            scheme: "exact",
+            network: x402Caip2Network(health.network),
+            payTo: health.payTo,
+            asset: health.asset,
+            amount: health.pricePerCall.atomic,
+            extra: { name: "USD Coin", version: "2" },
+          },
+        ]
+      : undefined;
+    return {
+      method,
+      path,
+      paid: true,
+      description: bound
+        ? description
+        : `${description}. Not answering yet: a paid call is refused with 503 registry_not_bound before settlement; no payment is taken.`,
+      priceUsd: health.pricePerCall.usd,
+      priceAtomic: health.pricePerCall.atomic,
+      unpaidStatus: 402,
+      answersPaidCalls: bound,
+      url,
+      resource: url,
+      accepts,
+      tags: [...X402_RESOURCE_TAGS],
+    };
+  };
   const free = (path: string, description: string): X402CatalogEndpoint => ({
     method: "GET",
     path,
@@ -1027,20 +1469,28 @@ export async function x402Catalog(
     mode: health.mode,
     endpoints: [
       free("/api/x402/health", "Public rail health (no secrets)"),
-      free("/api/x402", "Health alias"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents and MCP"),
       free("/.well-known/x402.json", "Well-known catalog document"),
-      free("/.well-known/x402", "x402scan fan-out (version + resources)"),
-      free("/openapi.json", "OpenAPI 3.1 with x-payment-info for x402scan"),
       free(
-        "/api/v1/agent-verify",
-        "Health alias on GET; POST is the paid skill"
+        "/.well-known/x402",
+        "Well-known catalog document (same body as /.well-known/x402.json)"
       ),
-      paid("/api/x402", "AuthiChain agent verification (seal / product)"),
+      free("/.well-known/plans.json", "Machine-readable public plans"),
+      free("/.well-known/rate-limits.json", "Machine-readable API limits"),
+      free("/.well-known/openapi-overlay.json", "Signal OpenAPI Overlay 1.0.0"),
+      free("/openapi.json", "OpenAPI 3.1 with x-payment-info for x402scan"),
+      paid(
+        "/api/x402",
+        `${X402_RESOURCE_DESCRIPTION} Unpaid GET is 402.`,
+        "GET"
+      ),
       paid(
         "/api/v1/agent-verify",
-        "AuthiChain agent verification (seal / product)"
+        `${X402_RESOURCE_DESCRIPTION} Unpaid GET is 402.`,
+        "GET"
       ),
+      paid("/api/x402", X402_RESOURCE_DESCRIPTION),
+      paid("/api/v1/agent-verify", X402_RESOURCE_DESCRIPTION),
       paid("/mcp", "MCP tools/call verify (GET is free discovery)"),
       paid("/api/mcp", "MCP tools/call verify alias"),
     ],
@@ -1048,10 +1498,18 @@ export async function x402Catalog(
       rail: "stripe",
       passportUsd: planUsd("strainchain_passport"),
       dppUsd: planUsd("dpp_readiness"),
-      farmUsd: planUsd("strainchain_farm"),
+      starterUsd: planUsd("starter"),
+      creatorUsd: planUsd("creator"),
       passportPaymentLink: planPaymentLink("strainchain_passport"),
       dppPaymentLink: planPaymentLink("dpp_readiness"),
-      farmPaymentLink: planPaymentLink("strainchain_farm"),
+      dppFirstEngagementUsd: dppFirstEngagementOffer().price_usd,
+      dppFirstEngagementPriceId: DPP_INTRO_PRICE_ID,
+      dppFirstEngagementPaymentLink: DPP_FIRST_ENGAGEMENT_PAYMENT_LINK,
+      dppFirstEngagementMaxCompletedSessions:
+        DPP_FIRST_ENGAGEMENT_COMPLETED_LIMIT,
+      starterPaymentLink: planPaymentLink("starter"),
+      creatorPaymentLink: planPaymentLink("creator"),
+      offers: openCatalogOffers(),
       source: "src/lib/plans.ts",
     },
     discovery: {
@@ -1064,10 +1522,158 @@ export async function x402Catalog(
   };
 }
 
+export type X402AgentCardSkill = {
+  id: string;
+  name: string;
+  description: string;
+  tags: string[];
+  examples?: string[];
+};
+
+export type X402AgentCard = {
+  protocolVersion: "1.0";
+  authorization: "authorized";
+  name: "AuthiChain";
+  description: string;
+  url: string;
+  version: string;
+  documentationUrl: string;
+  provider: { organization: "AuthiChain"; url: string };
+  capabilities: {
+    streaming: false;
+    pushNotifications: false;
+    extendedAgentCard: false;
+    extensions?: Array<{ uri: string; description?: string; required?: boolean; params?: Record<string, unknown> }>;
+  };
+  defaultInputModes: string[];
+  defaultOutputModes: string[];
+  securitySchemes?: Record<string, Record<string, unknown>>;
+  securityRequirements?: Array<Record<string, string[]>>;
+  supportedInterfaces: Array<{
+    url: string;
+    protocolBinding: string;
+    protocolVersion: string;
+  }>;
+  additionalInterfaces: Array<{ url: string; transport: string }>;
+  skills: X402AgentCardSkill[];
+  x402: {
+    scheme: "exact";
+    network: string;
+    payTo: string | null;
+    asset: string;
+    amount: string;
+    priceUsd: number;
+    extra: { name: "USD Coin"; version: "2" };
+    accepts?: X402CatalogAccept[];
+    resources: string[];
+  };
+};
+
 /**
- * x402scan compatibility fan-out (`GET /.well-known/x402`). Keep this
- * document tiny — scanners expect `version` + `resources`, not the catalog.
- * Rich catalog stays at `/.well-known/x402.json`.
+ * A2A Agent Card at `/.well-known/agent-card.json`.
+ * Identity + skills + x402 payment metadata for Trust Passport probes.
+ * JSON-RPC 1.0 is POST /api/a2a. There is no ERC-8004 registration.
+ * A valid signature is not real-world truth. Do not add contact email.
+ */
+export async function x402AgentCard(
+  env: X402HealthEnv = process.env
+): Promise<X402AgentCard> {
+  const catalog = await x402Catalog(env);
+  const paid = catalog.endpoints.filter(e => e.paid);
+  const resources = [
+    ...new Set(
+      paid.map(e => e.url || e.resource).filter((u): u is string => Boolean(u))
+    ),
+  ];
+  const accepts = paid.find(e => e.accepts && e.accepts.length > 0)?.accepts;
+  return {
+    protocolVersion: "1.0",
+    authorization: "authorized",
+    name: "AuthiChain",
+    description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
+    url: "https://authichain.com/api/a2a",
+    version: "1.3.3",
+    documentationUrl: "https://authichain.com/x402",
+    provider: {
+      organization: "AuthiChain",
+      url: "https://authichain.com",
+    },
+    capabilities: {
+      streaming: false,
+      pushNotifications: false,
+      extendedAgentCard: false,
+      extensions: [{ uri: "https://a2a-registry.org/extensions/registry/v1", description: "Base eip155:8453 x402 payment terms.", required: false, params: { protocol: "x402", network: catalog.network, asset: catalog.asset, payTo: catalog.payTo, amount: catalog.pricePerCall.atomic } }],
+    },
+    defaultInputModes: ["application/json"],
+    defaultOutputModes: ["application/json"],
+    securitySchemes: { x402: { type: "http", scheme: "x402", description: "Pay-per-call Base USDC (eip155:8453) via X-PAYMENT or PAYMENT-SIGNATURE header." } },
+    securityRequirements: [{ x402: [] }],
+    supportedInterfaces: [
+      {
+        url: "https://authichain.com/api/a2a",
+        protocolBinding: "JSONRPC",
+        protocolVersion: "1.0",
+      },
+    ],
+    additionalInterfaces: [
+      { url: "https://authichain.com/mcp", transport: "HTTP+JSON" },
+      {
+        url: "https://authichain.com/api/v1/agent-verify",
+        transport: "HTTP+JSON",
+      },
+    ],
+    skills: [
+      {
+        id: "dpp-readiness-check",
+        name: "EU DPP readiness check (free)",
+        description:
+          "Free, informational EU Digital Product Passport readiness score by product category: 0-100, concrete gaps, and the dated obligation (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice and not a certification.",
+        tags: ["dpp", "espr", "battery-passport", "compliance", "free"],
+        examples: [
+          'POST https://authichain.com/mcp tools/call dpp_readiness_check {"category":"battery_passport","sells_in_eu":true}',
+          "https://authichain.com/dpp-check",
+        ],
+      },
+      {
+        id: "dpp-workspace-first-engagement",
+        name: "EU DPP Workspace — first engagement ($2.99)",
+        description:
+          "One-time $2.99 first-engagement Stripe checkout for one EU DPP readiness workspace. This hosted payment link is limited to one completed checkout in total. A human buyer must review and complete Stripe Checkout; A2A discovery does not authorize a charge. A verified Stripe webhook is required before workspace fulfillment. Not an audit, certification, issued passport, or legal advice.",
+        tags: ["dpp", "workspace", "stripe", "first-engagement", "one-time"],
+        examples: [
+          "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l",
+          'POST https://authichain.com/api/a2a method SendMessage with text "dpp.workspace.checkout"',
+        ],
+      },
+      {
+        id: "paid-evidence-check",
+        name: "Paid evidence check",
+        description: `${X402_RESOURCE_DESCRIPTION} The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result.`,
+        tags: [...X402_RESOURCE_TAGS],
+        examples: [
+          "POST https://authichain.com/api/v1/agent-verify with an X-PAYMENT header",
+          "Run the independent verifier on the signed record; leftover unknowns stay unknown",
+        ],
+      },
+    ],
+    x402: {
+      scheme: "exact",
+      network: catalog.network,
+      payTo: catalog.payTo,
+      asset: catalog.asset,
+      amount: catalog.pricePerCall.atomic,
+      priceUsd: catalog.pricePerCall.usd,
+      extra: { name: "USD Coin", version: "2" },
+      accepts,
+      resources,
+    },
+  };
+}
+
+/**
+ * Legacy x402scan fan-out document (`version` + `resources`). Kept as a
+ * helper for existing unit tests. Public `GET /.well-known/x402` now serves
+ * the same v2 catalog as `/.well-known/x402.json` (see x402Catalog).
  */
 export type X402ScanFanout = {
   version: 1;
@@ -1080,13 +1686,119 @@ export function x402ScanFanout(
   const base = origin.replace(/\/+$/, "") || "https://authichain.com";
   return {
     version: 1,
-    resources: [`${base}/api/x402`],
+    resources: [`${base}/api/v1/agent-verify`, `${base}/api/x402`],
+  };
+}
+
+export function signalPaidOpenApiPaths(): Record<string, unknown> {
+  const servers = [{ url: "https://signal.authichain.com" }];
+  const paymentHeaders = [
+    {
+      name: "PAYMENT-SIGNATURE",
+      in: "header",
+      required: false,
+      description:
+        "x402 v2 payment payload; use only after reviewing the live 402 challenge.",
+      schema: { type: "string" },
+    },
+    {
+      name: "X-Payment-Tx",
+      in: "header",
+      required: false,
+      description:
+        "Confirmed Base USDC transaction hash, only if offered by the live challenge.",
+      schema: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" },
+    },
+  ];
+  return {
+    "/api/x402/signal": {
+      servers,
+      get: {
+        operationId: "signalTape",
+        summary: "AuthiChain Signal paid tape",
+        description:
+          "Paid paper-signal tape. Each accepted call requires its own x402 payment. The live HTTP 402 challenge controls exact payment terms. Informational only; no order is placed and this is not financial advice.",
+        "x-payment-info": {
+          protocols: ["x402"],
+          price: { mode: "dynamic", currency: "USD", min: "0.01", max: "0.10" },
+          asset: "USDC",
+          network: "eip155:8453",
+          quoteSource: "live HTTP 402 challenge",
+        },
+        parameters: paymentHeaders,
+        responses: {
+          "200": {
+            description: "Paid paper tape JSON",
+            content: {
+              "application/json": {
+                example: { ok: true, mode: "paper_tape", live: true },
+              },
+            },
+          },
+          "402": {
+            description:
+              "Payment Required; inspect the live challenge for exact amount, network, asset and recipient.",
+          },
+        },
+      },
+    },
+    "/api/x402/pass": {
+      servers,
+      get: {
+        operationId: "signalTapePass",
+        summary: "AuthiChain Signal 60-minute pass",
+        description:
+          "Paid 60-minute paper-tape pass plus one alpha credit when the described WATCH condition is live. Availability can be closed; check https://signal.authichain.com/api/x402/health and the live HTTP 402 challenge before treating it as purchasable. The currently observed quote is 0.10 USDC; the live challenge controls. No order is placed; not financial advice.",
+        "x-payment-info": {
+          protocols: ["x402"],
+          price: { mode: "fixed", currency: "USD", amount: "0.10" },
+          amountAtomic: "100000",
+          asset: "USDC",
+          network: "eip155:8453",
+          quoteSource: "live HTTP 402 challenge",
+        },
+        parameters: paymentHeaders,
+        responses: {
+          "200": {
+            description: "Paid pass JSON",
+            content: {
+              "application/json": {
+                example: { ok: true, passMinutes: 60, mode: "paper_tape" },
+              },
+            },
+          },
+          "402": {
+            description:
+              "Payment Required; confirm exact live terms before payment.",
+          },
+        },
+      },
+    },
+  };
+}
+
+export function signalOpenApiOverlay(): Record<string, unknown> {
+  return {
+    overlay: "1.0.0",
+    info: {
+      title: "AuthiChain Signal x402 discovery overlay",
+      version: "1.0.0",
+      "x-description":
+        "Adds the paid pass route and normalizes x-payment-info for both Signal paid resources. The live 402 challenge remains authoritative.",
+    },
+    extends: "https://signal.authichain.com/openapi.json",
+    actions: [{ target: "$.paths", update: signalPaidOpenApiPaths() }],
   };
 }
 
 type X402OpenApiDocument = {
   openapi: "3.1.0";
-  info: { title: string; version: string; description: string };
+  info: {
+    title: string;
+    version: string;
+    description: string;
+    contact: { email: string };
+  };
   servers: Array<{ url: string }>;
   paths: Record<string, unknown>;
 };
@@ -1094,6 +1806,9 @@ type X402OpenApiDocument = {
 /**
  * OpenAPI-first discovery for x402scan. Price comes from the same health
  * report as the catalog — never a second schedule. Do not list GET checkout.
+ * GET /api/x402 and GET /api/v1/agent-verify are the paid paywall (HTTP 402);
+ * free health is GET /api/x402/health. The Living QR scan is a free Decision
+ * v1 GET and has no x-payment-info.
  */
 export async function x402OpenApiDocument(
   env: X402HealthEnv = process.env,
@@ -1108,10 +1823,29 @@ export async function x402OpenApiDocument(
   const jsonBody = {
     type: "object",
     properties: {
-      sealId: { type: "string" },
-      productId: { type: "string" },
-      serial: { type: "string" },
+      sealId: {
+        type: "string",
+        format: "uuid",
+        description:
+          "Required seal UUID. productId and serial are not registry keys.",
+      },
     },
+  };
+  const paidResponses = {
+    "402": { description: "Payment required (x402)" },
+    ...(health.paidVerify.bound
+      ? { "200": { description: "Paid verification result" } }
+      : {
+          "503": {
+            description:
+              "registry_not_bound: a paid call is refused before settlement; no payment is taken",
+          },
+        }),
+  };
+  const paidGet = {
+    summary: "AuthiChain agent verification",
+    "x-payment-info": paymentInfo,
+    responses: paidResponses,
   };
   const paidPost = {
     operationId: "agentVerify",
@@ -1122,15 +1856,11 @@ export async function x402OpenApiDocument(
       content: { "application/json": { schema: jsonBody } },
     },
     responses: {
-      "402": { description: "Payment required (x402)" },
-      ...(health.paidVerify.bound
-        ? { "200": { description: "Paid verification result" } }
-        : {
-            "503": {
-              description:
-                "registry_not_bound: a paid call is refused before settlement; no payment is taken",
-            },
-          }),
+      "400": {
+        description:
+          "A sealId that is not a UUID is refused before payment. Quote JSON without sealId is HTTP 402.",
+      },
+      ...paidResponses,
     },
   };
   return {
@@ -1139,32 +1869,54 @@ export async function x402OpenApiDocument(
       title: "AuthiChain x402",
       version: "1.0.0",
       description: health.paidVerify.bound
-        ? "Agent verification on Base USDC. Unpaid POST returns HTTP 402. Human SKUs are Stripe Payment Links on /pricing."
-        : `Agent verification on Base USDC. Unpaid POST returns HTTP 402. ${health.paidVerify.detail} Human SKUs are Stripe Payment Links on /pricing.`,
+        ? "Canonical paid verify is POST /api/v1/agent-verify ($0.05 USDC on Base). sealId must be a UUID. An empty body or quote JSON without sealId is HTTP 402. A sealId that is not a UUID is HTTP 400 before payment. The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result. Human SKUs are Stripe Payment Links on /pricing."
+        : `Canonical paid verify is POST /api/v1/agent-verify. sealId must be a UUID. An empty body or quote JSON without sealId is HTTP 402. A sealId that is not a UUID is HTTP 400 before payment. ${health.paidVerify.detail} Human SKUs are Stripe Payment Links on /pricing.`,
+      contact: { email: "authichain@mail.grokbot.com" },
     },
     servers: [{ url: origin.replace(/\/+$/, "") || "https://authichain.com" }],
     paths: {
       "/api/x402": {
-        get: {
-          summary: "Rail health (free)",
-          responses: { "200": { description: "Health" } },
-        },
+        get: { ...paidGet, operationId: "agentVerifyGet" },
         post: paidPost,
       },
       "/api/v1/agent-verify": {
-        get: {
-          summary: "Rail health alias (free)",
-          responses: { "200": { description: "Health" } },
-        },
+        get: { ...paidGet, operationId: "agentVerifyGetAlias" },
         post: { ...paidPost, operationId: "agentVerifyAlias" },
       },
+      ...signalPaidOpenApiPaths(),
       "/battery-passport": {
         get: {
           summary: "Battery passport gap map (free)",
           description:
             "E-bike and other light means of transport (LMT) batteries, plus industrial and EV batteries over 2 kWh, need a battery passport from 18 February 2027 under Regulation (EU) 2023/1542. This page is that gap map, with a worked example on a fictional e-bike pack at /battery-passport/sample-audit.",
           responses: {
-            "200": { description: "HTML gap map. Not an x402 payment endpoint." },
+            "200": {
+              description: "HTML gap map. Not an x402 payment endpoint.",
+            },
+          },
+        },
+      },
+      "/qron/r/{object_id}": {
+        get: {
+          operationId: "livingQrScan",
+          summary:
+            "Living QR Decision v1. This host verifies the signature. Not an x402 payment endpoint.",
+          parameters: [
+            {
+              name: "object_id",
+              in: "path",
+              required: true,
+              schema: { type: "string" },
+              description:
+                "Stored presentation id. Canonical form is qron:url: plus 8 hex characters.",
+            },
+          ],
+          responses: {
+            "200": {
+              description:
+                "AuthiChain Verification Decision v1 when the presentation verifies.",
+            },
+            "404": { description: "presentation_not_found" },
           },
         },
       },

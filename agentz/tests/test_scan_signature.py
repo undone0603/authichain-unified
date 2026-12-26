@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,7 +18,12 @@ import agentz.api.main as api
 from agentz.core import signature as sig
 from agentz.tests.test_scan_redeem_auth import SECRET, _secret, _supabase
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+_NODE = os.environ.get("AGENTZ_NODE_BIN") or shutil.which("node")
+_NODE_PERMISSION_RUNTIME_READY = bool(_NODE and sig._node_permission_runtime_supported(_NODE))
+pytestmark = pytest.mark.skipif(
+    not _NODE_PERMISSION_RUNTIME_READY,
+    reason="requires pinned Node 26.15.0+ network-isolated permission-model runtime",
+)
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "protocol" / "conformance" / "fixtures"
@@ -43,6 +49,12 @@ rec.proof.verificationMethod = did + '#key-1';
 rec.proof.proofValue = 'z' + b58(sign(null, signingBytes(rec), key));
 process.stdout.write(JSON.stringify(rec));
 """
+
+
+@pytest.fixture(autouse=True)
+def _test_app_runs_route_contracts(monkeypatch):
+    # This fixture exists only in pytest. The production app defaults to HOLD.
+    monkeypatch.setattr(api, "AGENTZ_RUNTIME_HOLD", False)
 
 
 @pytest.fixture

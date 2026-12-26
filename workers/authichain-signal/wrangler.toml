@@ -1,0 +1,84 @@
+name = "authichain-signal"
+main = "src/index.mjs"
+compatibility_date = "2026-08-01"
+# nodejs_compat: Buffer, process.env (populated from vars/secrets),
+# node:crypto (createHash sha256, createPrivateKey/sign for the CDP JWT),
+# node:path, node:url, node:fs and node:http (only imported; the Durable
+# Object routes both to its own runtime, see src/runtime/).
+compatibility_flags = ["nodejs_compat"]
+# No public *.workers.dev address. Traffic arrives only through the route below.
+workers_dev = false
+preview_urls = false
+
+# AuthiChain Signal (moved off the home PC tunnel, Dec 2026).
+#
+# CUTOVER: this route is more specific than any DNS record, so once deployed
+# the Worker answers signal.authichain.com and the cloudflared tunnel behind
+# the proxied CNAME stops receiving traffic. The CNAME stays as it is.
+# ROLLBACK: delete this route (dashboard: Workers & Pages > authichain-signal
+# > Settings > Domains & Routes, or `npx wrangler delete --name
+# authichain-signal`) and the tunnel CNAME serves again as soon as the PC's
+# cloudflared connector is up. No DNS change either way.
+[[routes]]
+pattern = "signal.authichain.com/*"
+zone_name = "authichain.com"
+
+# Track record (src/track-record.mjs): every 15 minutes, score the outcomes of
+# logged paid calls whose 1h / 24h / 7d horizon has come due, reading free
+# DexScreener prices in one small batch (at most 20 outcomes, 30 tokens).
+# Never trades and never places an order. One cron trigger (Workers Free
+# allows 5 per account).
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+# One SQLite-backed Durable Object holds the whole shop: book, paid ledger,
+# receipt chain, pass challenges. SQLite classes are the only kind on the
+# Workers Free plan and cost $0 inside its daily limits (100k requests, 13k
+# GB-s duration, 5M rows read, 100k rows written, 5 GB stored).
+[[durable_objects.bindings]]
+name = "SIGNAL_SHOP"
+class_name = "SignalShop"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignalShop"]
+
+[vars]
+# Same values the PC process ran with (start-signal-stack.ps1 set
+# PUBLIC_BASE_URL and PORT=3099; HOST was the 127.0.0.1 default). They are
+# echoed in quotes, catalogs and /api/x402/health, so they must not change.
+PUBLIC_BASE_URL = "https://signal.authichain.com"
+PORT = "3099"
+HOST = "127.0.0.1"
+# Scanner + payer-cover loops run from the Durable Object alarm at this
+# cadence (the PC ran the scanner every 9 s). 60 s keeps the free-plan
+# request, duration and row-write budgets with a wide margin.
+SIGNAL_TICK_SECONDS = "60"
+# 402 Index ownership hash for signal.authichain.com, as the PC served it at
+# /.well-known/402index-verify.txt (read back 2026-12-25). Public by design:
+# it is the SHA-256 of the claim token, not the token.
+INDEX402_VERIFICATION_HASH = "67858825de60aaacbf5ff52f587ea9ca0d7358a32ca7a8cbfa8d4b250a93f468"
+
+# Secrets (never committed). Set once with `npx wrangler secret put <NAME>`:
+#   SIGNAL_ADMIN_TOKEN    32+ random chars; gates /__signal-admin/* (state import/export).
+#                         Unset = those paths are a plain 404.
+#   CDP_API_KEY_ID        Coinbase CDP facilitator key id (from the PC's x402-payer/.env)
+#   CDP_API_KEY_SECRET    Coinbase CDP facilitator key secret (same file)
+# Optional, only if they were set on the PC:
+#   PAYAI_API_KEY_ID, PAYAI_API_KEY_SECRET  (PayAI merchant JWT)
+#   X402_FACILITATOR_URL                    (PC default: https://facilitator.payai.network)
+#   BASE_RPC_URL                            (PC default: https://mainnet.base.org)
+# Optional, track record:
+#   SIGNAL_RECEIPT_PRIVATE_JWK  Ed25519 private key as a JWK (kty OKP, crv Ed25519, d, x;
+#                               optional kid). Signs every paid-answer receipt; its public
+#                               half is served at /.well-known/jwks.json. Unset = receipts
+#                               are still logged and hash-chained, marked unsigned, and
+#                               /track-record says so.
+
+[observability]
+enabled = true

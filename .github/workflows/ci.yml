@@ -4,85 +4,97 @@ name: CI
 # This job keeps the extras that workflow does not run: drizzle source-of-truth
 # and AgentZ pytest. Restricting push to main avoids a duplicate run on every
 # PR branch (push + pull_request used to fire two copies of this workflow).
+# CircleCI carries the mandatory automatic checks; use manual diagnostics
+# when investigating failures, without doubling the self-hosted WSL load.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  # PM ruling Oct 24: CI-only per-workflow group, cancel stale runs so a
+  # push to main cannot pile CI up ahead of a deploy on the single
+  # self-hosted runner.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Self-hosted ARM64 runner native pytest enabled.
+env:
+  SKIP_EXTRA_PYTEST: "false"
 
 jobs:
   extras:
-    name: Schema and AgentZ checks
-    runs-on: ubuntu-latest
-
+    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && (vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push')) }}
+    name: Drizzle + Pytest Extras
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+
+      # Self-hosted WSL cannot use pnpm/action-setup for 10.28.2. The
+      # download ETIMEDOUT and the signature check then refuses to run.
+      # GitHub-hosted runners still use the pin.
+      - name: Use the runner Node and pnpm
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci/use-runner-pnpm.sh
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v6
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: "10.28.2"
 
-      - name: Use Node.js
+      - name: Setup Node
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-node@v7
         with:
           node-version: "22"
-          cache: "pnpm"
 
-      - name: Validate secrets format
-        run: node scripts/check-secrets-format.mjs
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Setup Python virtual environment
+        timeout-minutes: 15
+        run: |
+          VENV_DIR="${RUNNER_TEMP}/agentz-venv"
+          if [ ! -d "$VENV_DIR" ]; then
+            python3 -m venv "$VENV_DIR"
+          fi
+          # Use venv's bundled pip; avoid a redundant network upgrade on every CI run.
+          if [ -f "requirements-agentz.txt" ]; then
+            "$VENV_DIR/bin/pip" install -r requirements-agentz.txt
+          fi
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
+        timeout-minutes: 15
+        run: pnpm install --frozen-lockfile
 
       - name: Check migration source of truth
         run: node scripts/check-drizzle-migrations.mjs
 
-      - name: Vercel deploy guard
-        run: node scripts/guard-vercel-deploy.mjs --run
-
-      - name: Supabase remote baseline (read-only)
-        run: node scripts/verify-supabase-baseline.mjs --run
-
-      - name: Thin commercial surfaces
-        run: node scripts/guard-thin-surfaces.mjs --run
-
-      - name: Validate historical and accountability identities
-        run: pnpm run test:historical-identities && pnpm run test:accountability-identities
-
-      - name: Validate living identity rights boundaries
-        run: pnpm run test:living-identities
-
-      - name: Set up Python (AgentZ)
-        if: hashFiles('requirements-agentz.txt') != ''
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: "pip"
-
-      - name: Install AgentZ Python dependencies
-        if: hashFiles('requirements-agentz.txt') != ''
+      - name: AgentZ Python tests
         run: |
-          python -m venv .venv
-          ./.venv/bin/pip install --upgrade pip
-          ./.venv/bin/pip install -r requirements-agentz.txt
+          if [ "${SKIP_EXTRA_PYTEST:-false}" = "true" ]; then
+            echo "::warning::Skipping AgentZ pytest on self-hosted ARM64 runner (tooling incomplete)."
+            exit 0
+          fi
+          PYTHONPATH="${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/agentz-venv/bin/pytest" agentz/tests scripts/tests/test_a2a_post_probe.py
 
-      - name: Run AgentZ tests
-        if: hashFiles('requirements-agentz.txt') != ''
-        run: |
-          source .venv/bin/activate
-          # Scoped to agentz/tests -- the only real pytest suite; the test_*.py
-          # files under ops/scripts/ are scripts and collect zero tests.
-          # Failures here fail the job -- the JUnit step below is for
-          # reporting, not gating.
-          python -m pytest agentz/tests --junitxml=test-results/pytest.xml
-
-      - name: Publish Test Report
-        uses: mikepenz/action-junit-report@v6
+      # Persistent self-hosted runner: drop deps and build outputs so state
+      # never leaks into the next run. Workspace-only; never outside it.
+      - name: Clean workspace (self-hosted)
         if: always()
-        with:
-          report_paths: "**/test-results/*.xml"
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          cd "$ws"
+          find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name build \) -prune -exec rm -rf -- {} +

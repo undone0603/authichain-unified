@@ -7,6 +7,7 @@
 import { evaluate } from "./evaluate";
 import { libraryPageFor, lookupFixture } from "./fixtures";
 import { verifySubmitted, readAnchorOnChain } from "./protocol-verify.mjs";
+import { publishedRecord } from "./published-record.mjs";
 
 export interface Env {
   SUPABASE_URL: string;
@@ -22,7 +23,75 @@ const CORS_HEADERS = {
 };
 
 const JWKS_URL = "https://authichain.com/.well-known/jwks.json";
-const POLYGON_CONTRACT = "0x4da4D2675e52374639C9c954f4f653887A9972BE";
+
+// Free /verify lead magnet: upgrade CTA on every /verify response.
+export const ONBOARD_URL = "https://authichain.com/onboard";
+export const UPGRADE_CTA = {
+  url: ONBOARD_URL,
+  track_url: "/api/verify/cta",
+  // Copy approved for the existing /onboard pilot-request destination on 2026-11-14.
+  label: "Set up AuthiChain for your products",
+} as const;
+
+const EMAIL_TABLE = "verify_email_captures";
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@.]{2,63}$/;
+
+export function normalizeEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const email = value.trim().toLowerCase();
+  if (email.length > 254 || !EMAIL_RE.test(email)) return null;
+  return email;
+}
+
+function logEvent(evt: string, fields: Record<string, unknown> = {}): void {
+  console.log(JSON.stringify({ evt, ts: new Date().toISOString(), worker: "authichain-verify-worker", ...fields }));
+}
+
+type EmailCaptureStatus = "not_requested" | "consent_missing" | "invalid_email" | "stored" | "store_failed";
+
+async function captureEmail(
+  email: unknown,
+  consent: unknown,
+  identifier: string,
+  decision: string | null,
+  env: Env,
+): Promise<EmailCaptureStatus> {
+  if (email === undefined || email === null || email === "") return "not_requested";
+  if (consent !== true) return "consent_missing"; // never store without explicit consent=true
+  const normalized = normalizeEmail(email);
+  if (!normalized) return "invalid_email";
+  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return "store_failed";
+  try {
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/${EMAIL_TABLE}`, {
+      method: "POST",
+      headers: {
+        apikey: env.SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${env.SUPABASE_ANON_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify({
+        email: normalized,
+        consent: true,
+        consented_at: new Date().toISOString(),
+        source: "verify",
+        qron_id: identifier || null,
+        decision,
+      }),
+    });
+    if (!res.ok) {
+      logEvent("verify_email_capture_error", { status: res.status });
+      return "store_failed";
+    }
+    // Never log the address itself; only the domain.
+    logEvent("verify_email_captured", { qron_id: identifier || null, email_domain: normalized.split("@")[1] });
+    return "stored";
+  } catch (err) {
+    logEvent("verify_email_capture_error", { err: String(err) });
+    return "store_failed";
+  }
+}
+// polygon.contract is null: no one has shown AuthiChain controls that address (RES-145).
 
 function json(body: unknown, status = 200, extra?: Record<string, string>): Response {
   return Response.json(body, {
@@ -112,7 +181,7 @@ function kernelEnvelope(
     qron_id: identifier,
     anchored,
     polygon: {
-      contract: POLYGON_CONTRACT,
+      contract: null,
       queried: false,
       status: anchored ? "hash_accepted_tx_not_queried" : "in_development",
     },
@@ -128,6 +197,8 @@ type Submission = {
   raw: string;
   record: Record<string, unknown> | null;
   anchor: Record<string, unknown> | null;
+  email?: unknown;
+  consent?: unknown;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -157,14 +228,45 @@ async function parseSubmission(request: Request, url: URL): Promise<Submission> 
     raw: String(body.input || body.id || body.qrCode || ""),
     record: isRecord(body.record) ? body.record : null,
     anchor: isRecord(body.anchor) ? body.anchor : null,
+    email: body.email,
+    consent: body.consent,
   };
 }
 
 async function handleVerify(request: Request, env: Env, url: URL): Promise<Response> {
   const submitted = await parseSubmission(request, url);
+  logEvent("verify_started", { method: request.method, has_record: !!submitted.record });
+  const res = await verifyCore(submitted, env);
+  let body: Record<string, unknown>;
+  try {
+    body = (await res.json()) as Record<string, unknown>;
+  } catch {
+    return res;
+  }
+  const decision = typeof body.decision === "string" ? body.decision : null;
+  const identifier = typeof body.qron_id === "string" ? body.qron_id : "";
+  if (res.status === 200) {
+    logEvent("verify_success", { qron_id: identifier || null, decision, source: body.source ?? null });
+  }
+  const emailCapture = res.status === 200
+    ? await captureEmail(submitted.email, submitted.consent, identifier, decision, env)
+    : "not_requested";
+  const headers = new Headers(res.headers);
+  return new Response(JSON.stringify({ ...body, emailCapture, cta: UPGRADE_CTA }), {
+    status: res.status,
+    headers,
+  });
+}
+
+async function verifyCore(submitted: Submission, env: Env): Promise<Response> {
   if (submitted.invalid) return json({ error: "Invalid JSON body" }, 400);
 
-  const protocol = verifySubmitted(submitted.record, submitted.anchor);
+  const published = submitted.record ? null : publishedRecord(submitted.raw);
+  const record = submitted.record ?? published?.record ?? null;
+  const anchor = submitted.anchor ?? published?.anchor ?? null;
+  const source = published ? published.source : "submitted_record";
+
+  const protocol = verifySubmitted(record, anchor);
   if (protocol) {
     const identifier = submitted.raw.trim()
       ? deriveInputIdentifier(submitted.raw)
@@ -181,12 +283,13 @@ async function handleVerify(request: Request, env: Env, url: URL): Promise<Respo
       revocation: "clear" as const,
       freshness: "unknown" as const,
     };
-    const chainName = String(submitted.anchor?.chain || "");
+    const chainName = String(anchor?.chain || "");
     const polygonChain = chainName === "polygon:137" || chainName === "eip155:137";
-    const chain = await readAnchorOnChain(submitted.record, submitted.anchor, {
+    const chain = await readAnchorOnChain(record, anchor, {
       rpcUrl: polygonChain ? env.POLYGON_RPC_URL : undefined,
     });
-    console.log(JSON.stringify({ evt: "verify", identifier, decision: protocol.decision, source: "submitted_record", chain: chain.status }));
+    const subject = isRecord(record?.credentialSubject) ? record.credentialSubject : null;
+    console.log(JSON.stringify({ evt: "verify", identifier, decision: protocol.decision, source, chain: chain.status }));
     return json(
       {
         verdict: protocol.verdict,
@@ -199,12 +302,13 @@ async function handleVerify(request: Request, env: Env, url: URL): Promise<Respo
           : ["physical_binding_not_inspected", "anchor_transaction_not_on_chain"],
         depthUsed: "protocol",
         qron_id: identifier || null,
-        anchored: protocol.anchored,
+        // Anchoring is an on-chain fact, independent of signature validity.
+        anchored: chain.onChain,
         anchorTransactionQueried: chain.queried,
         anchorOnChain: chain.onChain,
         anchorChainStatus: chain.status,
         polygon: {
-          contract: POLYGON_CONTRACT,
+          contract: null,
           queried: chain.queried,
           status: chain.status,
           block: chain.block ?? null,
@@ -212,7 +316,11 @@ async function handleVerify(request: Request, env: Env, url: URL): Promise<Respo
         jwks: { url: JWKS_URL, live: keysLive },
         verifiedAt: new Date().toISOString(),
         input: submitted.raw,
-        source: "submitted_record",
+        source,
+        demonstration: source === "published_example",
+        subject: subject
+          ? { id: subject.id ?? null, name: subject.name ?? null }
+          : null,
         product: null,
         tokenId: null,
       },
@@ -338,6 +446,17 @@ export default {
       });
     }
 
+    if (path === "/verify/cta" || path === "/api/verify/cta") {
+      logEvent("verify_cta_clicked", {
+        qron_id: url.searchParams.get("id") || null,
+        ref: url.searchParams.get("ref") || null,
+      });
+      return new Response(null, {
+        status: 302,
+        headers: { ...CORS_HEADERS, Location: ONBOARD_URL, "Cache-Control": "no-store" },
+      });
+    }
+
     if (path === "/verify" || path === "/api/verify") {
       return handleVerify(request, env, url);
     }
@@ -345,3 +464,16 @@ export default {
     return new Response("Not found", { status: 404, headers: CORS_HEADERS });
   },
 };
+
+
+// Canonical Agent Trust contracts and verification
+export * from "./agent-types";
+export * from "./agent-message";
+export * from "./agent-store";
+export * from "./agent-verifier";
+export * from "./agent-issuer";
+export * from "./outbound-types";
+export * from "./acquisition-ledger";
+export * from "./outbound-gate";
+export * from "./scout";
+export * from "./agent-dogfood";

@@ -15,8 +15,10 @@
 //      CLOUDFLARE_API_TOKEN (Analytics read) + optional CLOUDFLARE_ZONE_ID,
 //      DIGEST_FORCE=true to send regardless of day, DIGEST_DRY_RUN=true to print only.
 
-import { isFounder } from "./revenue-watch.mjs";
+import { pathToFileURL } from "node:url";
+import { isFounder, isOwnerTestPayment } from "./revenue-watch.mjs";
 import { flatten, loadManifest } from "./reconcile.mjs";
+import { pickLatestCompletedRun } from "./ops-pulse.mjs";
 
 const usd = c =>
   "$" +
@@ -44,9 +46,18 @@ export function summarize(
   const paid = charges.filter(
     c => c.status === "succeeded" && c.paid && !c.refunded
   );
-  const ext = paid.filter(
-    c => !isFounder(c.billing_details?.email ?? c.receipt_email, founders)
-  );
+  // A charge with no attributable buyer is not proof of a non-founder sale.
+  // Trim billing email before falling back to the receipt address, so a
+  // whitespace-only billing field cannot hide an attributable founder.
+  const buyerEmail = c =>
+    String(c.billing_details?.email ?? "").trim() ||
+    String(c.receipt_email ?? "").trim();
+  const unattributedPayments = paid.filter(c => !buyerEmail(c)).length;
+  const ext = paid.filter(c => {
+    if (isOwnerTestPayment(c)) return false;
+    const email = buyerEmail(c);
+    return email && !isFounder(email, founders);
+  });
   const mrr = subs.reduce((n, s) => {
     for (const it of s.items?.data ?? []) {
       const p = it.price ?? {};
@@ -69,6 +80,7 @@ export function summarize(
       0
     ),
     payments: ext.length,
+    unattributedPayments,
     mrr: Math.round(mrr),
     subs: subs.length,
     abandoned: sessions.filter(
@@ -107,6 +119,7 @@ export function hasBuyerEmail(s) {
  */
 export function isRealCheckout(s, founders) {
   if (s.livemode === false) return false;
+  if (isOwnerTestPayment(s)) return false;
   const m = s.metadata ?? {};
   if (m.is_demo === "true") return false;
   const tags = [
@@ -192,10 +205,34 @@ export function sumVisitors(groups) {
   return groups.reduce((n, g) => n + (g?.uniq?.uniques ?? 0), 0);
 }
 
+async function countSupabaseRows(env, table, filters, select = "id") {
+  const url = new URL(
+    `${env.SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/${table}`
+  );
+  url.searchParams.set("select", select);
+  for (const [key, value] of Object.entries(filters))
+    url.searchParams.set(key, value);
+
+  const response = await fetch(url, {
+    method: "HEAD",
+    headers: {
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+      ["Authorization"]: ["Bearer", env.SUPABASE_SERVICE_ROLE_KEY].join(" "),
+      Prefer: "count=exact",
+    },
+  });
+  if (!response.ok) throw new Error(`Supabase ${table} ${response.status}`);
+
+  const total = response.headers.get("content-range")?.split("/").at(-1);
+  if (!total || total === "*")
+    throw new Error(`Supabase ${table} count missing`);
+  return Number(total);
+}
+
 /**
  * Pure. Decide whether to send and render the email.
  * d = {date, money|null, leads7|null, approvals:[{title,url}], alerts:[{title,url}], prs:[{title,url,draft}], setup:[text],
- *      board?: {visitors|null, checkouts|null, campaigns:{[c]:{started,paid}}|null, replies|null, failing:[{title,url}]|null}}
+ *      board?: {visitors|null, checkouts|null, campaigns:{[c]:{started,paid}}|null, starterFunnel|null, checkoutWebhookFailures|null, replies|null, failing:[{title,url}]|null}}
  */
 export function buildDigest(d, { force = false } = {}) {
   const waiting = d.approvals.length + d.alerts.length;
@@ -249,11 +286,26 @@ export function buildDigest(d, { force = false } = {}) {
       Object.entries(b.campaigns).forEach(([c, v]) =>
         item(`${c} page: ${v.started} checkouts started, ${v.paid} paid`)
       );
+    if (b.starterFunnel == null)
+      item("QRON Starter funnel events: not connected");
+    else
+      item(
+        `QRON Starter funnel, last 7 days: ${b.starterFunnel.views} views, ${b.starterFunnel.unauthenticated} unauthenticated attempts, ${b.starterFunnel.sessions} checkout sessions, ${b.starterFunnel.abandoned} abandoned, ${b.starterFunnel.purchases} non-founder fulfilled purchase${b.starterFunnel.purchases === 1 ? "" : "s"}`
+      );
+    item(
+      b.checkoutWebhookFailures == null
+        ? "Checkout webhook failures: not connected"
+        : `Checkout webhook failures, last 7 days: ${b.checkoutWebhookFailures}`
+    );
     item(
       d.money
         ? `Paid by customers: ${usd(d.money.revenue)} (Stripe-confirmed)`
         : "Paid by customers: not connected"
     );
+    if (d.money?.unattributedPayments)
+      item(
+        `Paid charges missing buyer identity: ${d.money.unattributedPayments} (excluded from customer revenue; reconcile)`
+      );
     item(
       n(b.replies, "Replies") ??
         `Replies received: ${b.replies} ("Re:" emails from outside the company; read them before counting them as interest)`
@@ -317,6 +369,8 @@ async function collect(env) {
       visitors: null,
       checkouts: null,
       campaigns: null,
+      starterFunnel: null,
+      checkoutWebhookFailures: null,
       replies: null,
       failing: null,
     },
@@ -379,6 +433,52 @@ async function collect(env) {
           Number((r.headers.get("content-range") ?? "*/0").split("/")[1]) || 0;
     } catch (e) {
       console.log(`leads skipped: ${e.message}`);
+    }
+    const occurred = new Date(since * 1000).toISOString();
+    const eventCount = event =>
+      countSupabaseRows(env, "growth_loop_events", {
+        loop: "eq.loop_03_qron_starter",
+        event: `eq.${event}`,
+        occurred_at: `gte.${occurred}`,
+      });
+    try {
+      const [views, unauthenticated, sessions, abandoned, purchases] =
+        await Promise.all([
+          eventCount("generate_view"),
+          eventCount("generate_submit_anon"),
+          eventCount("checkout_session_started"),
+          eventCount("checkout_abandoned"),
+          countSupabaseRows(env, "growth_loop_events", {
+            loop: "eq.loop_03_qron_starter",
+            event: "eq.purchase_starter_succeeded",
+            founder: "eq.false",
+            occurred_at: `gte.${occurred}`,
+          }),
+        ]);
+      d.board.starterFunnel = {
+        views,
+        unauthenticated,
+        sessions,
+        abandoned,
+        purchases,
+      };
+    } catch (e) {
+      console.log(`Starter funnel skipped: ${e.message}`);
+    }
+    try {
+      d.board.checkoutWebhookFailures = await countSupabaseRows(
+        env,
+        "stripe_events",
+        {
+          event_type:
+            "in.(checkout.session.completed,checkout.session.async_payment_succeeded)",
+          status: "eq.error",
+          processed_at: `gte.${occurred}`,
+        },
+        "event_id"
+      );
+    } catch (e) {
+      console.log(`checkout webhook failures skipped: ${e.message}`);
     }
   }
   if (env.CLOUDFLARE_API_TOKEN) {
@@ -451,10 +551,10 @@ async function collect(env) {
       const latest = await Promise.all(
         files.map(f =>
           getJson(
-            `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/${f}/runs?branch=main&status=completed&per_page=1`,
+            `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/${f}/runs?per_page=100`,
             gh
           )
-            .then(j => j.workflow_runs?.[0])
+            .then(j => pickLatestCompletedRun(j.workflow_runs))
             .catch(() => undefined)
         )
       );
@@ -570,7 +670,7 @@ export async function sendViaResend(keys, payload, fetchImpl = fetch) {
   throw new Error(last);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main().catch(e => {
     console.error(e);
     process.exit(1);

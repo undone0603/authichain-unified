@@ -62,8 +62,11 @@ type SealRow = {
   chain: string | null;
   contract: string | null;
   tx_hash: string | null;
+  fingerprint_sha256: string | null;
   status: string;
   status_reason: string | null;
+  revoked_at: number | null;
+  revoke_reason: string | null;
   first_country: string | null;
   first_activated_at: number | null;
   scan_count: number;
@@ -122,9 +125,17 @@ function geoOf(request: Request): {
 }
 
 async function loadSeal(env: Env, key: string): Promise<SealRow | null> {
-  return await env.DB.prepare("SELECT * FROM seals WHERE lookup_key = ?1")
+  const seal = await env.DB.prepare("SELECT * FROM seals WHERE lookup_key = ?1")
     .bind(key)
     .first<SealRow>();
+  if (seal || !key.startsWith("cert:")) return seal;
+
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM seals WHERE cert_id = ?1 COLLATE NOCASE LIMIT 2"
+  )
+    .bind(key.slice("cert:".length))
+    .all<SealRow>();
+  return results?.length === 1 ? results[0] : null;
 }
 
 async function recentScans(
@@ -251,6 +262,15 @@ function passportPayload(
       : null,
     anchor: seal?.tx_hash
       ? { chain: seal.chain, contract: seal.contract, txHash: seal.tx_hash }
+      : null,
+    fingerprint: seal?.fingerprint_sha256
+      ? {
+          digest: `sha256:${seal.fingerprint_sha256}`,
+          source: "issuer_supplied",
+          verified: false,
+          caveat:
+            "The resolver stores this digest as supplied. It does not verify the source bytes, what they cover, or when they existed.",
+        }
       : null,
     history: seal
       ? {
@@ -846,6 +866,10 @@ export default {
       return handleIssue(request, env);
     }
 
+    if (url.pathname === "/revoke" && request.method === "POST") {
+      return handleRevoke(request, env);
+    }
+
     // Read-only passport lookup, for surfaces that render a passport without a
     // person having scanned anything.
     //
@@ -928,6 +952,67 @@ export default {
   },
 };
 
+/**
+ * Public cert IDs are `/cert/{id}` path segments. Caller-supplied values stay
+ * printable ASCII and bounded so they round-trip; omitted values get a UUID.
+ */
+function resolveCertId(
+  value: unknown
+): { ok: true; certId: string } | { ok: false } {
+  if (value === undefined || value === null) {
+    return { ok: true, certId: crypto.randomUUID() };
+  }
+  if (typeof value !== "string") return { ok: false };
+  if (value.length < 1 || value.length > 128) return { ok: false };
+  if (/[\s/?#%]/.test(value)) return { ok: false };
+  if (!/^[\x21-\x7e]+$/.test(value)) return { ok: false };
+  return { ok: true, certId: value };
+}
+
+/**
+ * GS1 AI 21 (serial) is X..20. Ten CSPRNG bytes as hex is 80 bits, fits the
+ * syntax, and is not derived from the destination URL or a reused GTIN.
+ */
+function generateSerial(): string {
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  let hex = "";
+  for (const b of bytes) hex += b.toString(16).padStart(2, "0");
+  return hex;
+}
+
+function resolveSerial(
+  value: unknown
+): { ok: true; serial: string; supplied: boolean } | { ok: false } {
+  if (value === undefined || value === null) {
+    return { ok: true, serial: generateSerial(), supplied: false };
+  }
+  if (typeof value !== "string" || value.length < 1) return { ok: false };
+  return { ok: true, serial: value, supplied: true };
+}
+
+async function serialTakenOnGtin(
+  env: Env,
+  gtin: string,
+  serial: string
+): Promise<boolean> {
+  const row = await env.DB.prepare(
+    "SELECT lookup_key FROM seals WHERE gtin = ?1 AND serial = ?2 LIMIT 1"
+  )
+    .bind(gtin, serial)
+    .first<{ lookup_key: string }>();
+  return Boolean(row);
+}
+
+async function certIdTaken(env: Env, certId: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    "SELECT lookup_key FROM seals WHERE cert_id = ?1 COLLATE NOCASE LIMIT 1"
+  )
+    .bind(certId)
+    .first<{ lookup_key: string }>();
+  return Boolean(row);
+}
+
 /** Register a seal. Requires ISSUE_SECRET; refuses outright if unset. */
 async function handleIssue(request: Request, env: Env): Promise<Response> {
   if (!env.ISSUE_SECRET) {
@@ -936,8 +1021,8 @@ async function handleIssue(request: Request, env: Env): Promise<Response> {
       503
     );
   }
-  const auth = request.headers.get("authorization") || "";
-  if (auth !== `Bearer ${env.ISSUE_SECRET}`) {
+
+  if (!hasIssueAuthorization(request, env.ISSUE_SECRET)) {
     return json({ error: "unauthorized" }, 401);
   }
 
@@ -948,8 +1033,25 @@ async function handleIssue(request: Request, env: Env): Promise<Response> {
     return json({ error: "invalid_json" }, 400);
   }
 
-  const certId = typeof body.certId === "string" ? body.certId : null;
-  if (!certId) return json({ error: "certId_required" }, 400);
+  const cert = resolveCertId(body.certId);
+  if (!cert.ok) return json({ error: "invalid_cert_id" }, 400);
+  const { certId } = cert;
+
+  const serialResult = resolveSerial(body.serial);
+  if (!serialResult.ok) return json({ error: "invalid_serial" }, 400);
+  const { serial, supplied: serialSupplied } = serialResult;
+
+  const fingerprintInput = body.fingerprintSha256;
+  let fingerprintSha256: string | null = null;
+  if (fingerprintInput != null) {
+    if (
+      typeof fingerprintInput !== "string" ||
+      !/^(?:sha256:)?[a-f0-9]{64}$/i.test(fingerprintInput)
+    ) {
+      return json({ error: "invalid_fingerprint_sha256" }, 400);
+    }
+    fingerprintSha256 = fingerprintInput.replace(/^sha256:/i, "").toLowerCase();
+  }
 
   // A seal whose GTIN, lot or serial is not valid Digital Link syntax could
   // never be resolved (the resolver answers 400), so refuse it here.
@@ -957,8 +1059,7 @@ async function handleIssue(request: Request, env: Env): Promise<Response> {
     let path = `/01/${encodeURIComponent(body.gtin)}`;
     if (typeof body.lot === "string")
       path += `/10/${encodeURIComponent(body.lot)}`;
-    if (typeof body.serial === "string")
-      path += `/21/${encodeURIComponent(body.serial)}`;
+    path += `/21/${encodeURIComponent(serial)}`;
     const check = parseDigitalLink(new URL(path, env.RESOLVER_ORIGIN));
     if (!check.ok) {
       return json({ error: "invalid_identifier", detail: check.detail }, 400);
@@ -970,8 +1071,22 @@ async function handleIssue(request: Request, env: Env): Promise<Response> {
     ""
   );
   if (typeof body.lot === "string") fields.lot = body.lot;
-  if (typeof body.serial === "string") fields.serial = body.serial;
+  fields.serial = serial;
   if (!fields.certId) fields.certId = certId;
+
+  if (
+    serialSupplied &&
+    fields.gtin &&
+    (await serialTakenOnGtin(env, fields.gtin, serial))
+  ) {
+    return json({ error: "serial_collision", gtin: fields.gtin, serial }, 409);
+  }
+
+  // Duplicate cert_id makes /cert/{id} ambiguous (loadSeal returns null).
+  // Check on every issue, including caller-supplied serials.
+  if (await certIdTaken(env, certId)) {
+    return json({ error: "already_issued", certId }, 409);
+  }
 
   const key = lookupKey(fields);
   const id = crypto.randomUUID();
@@ -979,8 +1094,9 @@ async function handleIssue(request: Request, env: Env): Promise<Response> {
   try {
     await env.DB.prepare(
       `INSERT INTO seals (id, lookup_key, gtin, lot, serial, cert_id, brand, product_name,
-                          issuer, chain, contract, tx_hash, status, metadata_json, created_at)
-       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'issued',?13,?14)`
+                          issuer, chain, contract, tx_hash, fingerprint_sha256, status,
+                          metadata_json, created_at)
+       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'issued',?14,?15)`
     )
       .bind(
         id,
@@ -995,6 +1111,7 @@ async function handleIssue(request: Request, env: Env): Promise<Response> {
         (body.chain as string) ?? "polygon",
         (body.contract as string) ?? null,
         (body.txHash as string) ?? null,
+        fingerprintSha256,
         body.metadata ? JSON.stringify(body.metadata) : null,
         Date.now()
       )
@@ -1013,9 +1130,93 @@ async function handleIssue(request: Request, env: Env): Promise<Response> {
       id,
       lookupKey: key,
       certId,
+      serial,
       status: "issued",
       digitalLink: toDigitalLink(env.RESOLVER_ORIGIN, fields),
     },
     201
   );
+}
+
+function hasIssueAuthorization(request: Request, secret: string): boolean {
+  const actual = request.headers.get("authorization") || "";
+  const expected = "Bearer " + secret;
+  if (actual.length !== expected.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < expected.length; i++) {
+    mismatch |= actual.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return mismatch === 0;
+}
+
+/** Revoke an issued seal. Requires ISSUE_SECRET and the lookup key returned by /issue. */
+async function handleRevoke(request: Request, env: Env): Promise<Response> {
+  if (!env.ISSUE_SECRET) {
+    return json(
+      { error: "issuing_disabled", detail: "ISSUE_SECRET is not configured." },
+      503
+    );
+  }
+  if (!hasIssueAuthorization(request, env.ISSUE_SECRET)) {
+    return json({ error: "unauthorized" }, 401);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+
+  const lookupKey =
+    typeof body.lookupKey === "string" ? body.lookupKey.trim() : "";
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (!lookupKey) return json({ error: "lookupKey_required" }, 400);
+  if (!reason || reason.length > 500) {
+    return json({ error: "reason_required", maxLength: 500 }, 400);
+  }
+
+  try {
+    const seal = await loadSeal(env, lookupKey);
+    if (!seal) return json({ error: "seal_not_found" }, 404);
+    if (seal.status === "revoked") {
+      return json({
+        id: seal.id,
+        lookupKey: seal.lookup_key,
+        certId: seal.cert_id,
+        status: "revoked",
+        revokedAt: seal.revoked_at,
+        reason: seal.revoke_reason ?? seal.status_reason,
+        alreadyRevoked: true,
+      });
+    }
+
+    await env.DB.prepare(
+      `UPDATE seals
+          SET status = 'revoked',
+              status_reason = ?1,
+              revoked_at = ?2,
+              revoke_reason = ?1
+        WHERE lookup_key = ?3 AND status != 'revoked'`
+    )
+      .bind(reason, Date.now(), lookupKey)
+      .run();
+
+    const revoked = await loadSeal(env, lookupKey);
+    if (!revoked || revoked.status !== "revoked") {
+      return json({ error: "revoke_not_applied" }, 409);
+    }
+    return json({
+      id: revoked.id,
+      lookupKey: revoked.lookup_key,
+      certId: revoked.cert_id,
+      status: "revoked",
+      revokedAt: revoked.revoked_at,
+      reason: revoked.revoke_reason ?? reason,
+      alreadyRevoked: false,
+    });
+  } catch (err) {
+    console.error("revoke failed", String(err));
+    return json({ error: "revoke_failed" }, 500);
+  }
 }

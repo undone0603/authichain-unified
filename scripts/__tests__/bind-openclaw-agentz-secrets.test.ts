@@ -67,14 +67,20 @@ exit ${wranglerExit}
 }
 
 describe("deploy-workers openclaw AGENT_SECRET bind", () => {
-  it("keeps authichain-openclaw on the $0 matrix and omits authichain-agentz until opt-in", () => {
+  it("keeps authichain-openclaw on the $0 matrix and never deploys authichain-agentz", () => {
     const yml = readFileSync(workflowPath, "utf8");
     const buildStart = yml.indexOf("workers=$(jq -nc '[");
     const buildEnd = yml.indexOf("]')", buildStart);
     const defaultList = yml.slice(buildStart, buildEnd + 2);
     expect(defaultList).toContain('"authichain-openclaw"');
     expect(defaultList).not.toContain("authichain-agentz");
-    expect(yml).toMatch(/\$w \+ \["authichain-agentz"\]/);
+    // AgentZ has a dedicated protected release path: the generic workflow has
+    // no opt-in that appends it, and an explicit dispatch of it is refused.
+    expect(yml).not.toMatch(/\$w \+ \["authichain-agentz"\]/);
+    expect(yml).not.toMatch(/deploy_agentz/);
+    expect(yml).toMatch(
+      /^\s*[a-z0-9|-]*\bauthichain-agentz\b[a-z0-9|-]*\)\n\s*echo "::error::\$\{target\} has a dedicated protected release path; generic deployment is forbidden"\n\s*exit 1/m
+    );
   });
 
   it("promotes money-path workers with wrangler deploy, not versions upload", () => {
@@ -92,7 +98,8 @@ describe("deploy-workers openclaw AGENT_SECRET bind", () => {
     expect(defaultList).toContain('"qron-space"');
     expect(defaultList).toContain('"govchain-us"');
     expect(defaultList).toContain('"strainchain-io"');
-    expect(defaultList).toContain('"authichain-com"');
+    expect(defaultList).not.toContain('"authichain-com"');
+    expect(yml).toContain("authichain-com is only released through the protected dedicated workflow");
   });
 
   it("does not hard-fail the claw bind when AGENT_SECRET is empty", () => {

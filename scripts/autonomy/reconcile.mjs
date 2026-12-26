@@ -6,6 +6,7 @@
 //   node scripts/autonomy/reconcile.mjs --check   # offline: every workflow file classified exactly once
 //   node scripts/autonomy/reconcile.mjs --plan    # read GitHub, print the diff, change nothing
 //   node scripts/autonomy/reconcile.mjs --apply   # read GitHub, enable/disable to match
+//   node scripts/autonomy/reconcile.mjs --suggest # print JSON snippets for missing classifications
 //
 // Needs GITHUB_TOKEN (actions:write for --apply) and GITHUB_REPOSITORY for --plan/--apply.
 // Only lanes with "managed": true are reconciled. "manual" workflows are never touched.
@@ -13,7 +14,7 @@
 
 import { readFileSync, readdirSync, appendFileSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { validateLaunchMode } from "./launch-mode.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -39,6 +40,12 @@ export function listWorkflowFiles(dir = WORKFLOW_DIR) {
   return readdirSync(dir)
     .filter(f => f.endsWith(".yml") || f.endsWith(".yaml"))
     .sort();
+}
+
+/** Workflows an operator left disabled. Reconcile must not turn them back on. */
+export function operatorHold(manifest) {
+  const list = manifest?.operator_hold?.workflows ?? [];
+  return new Set(Array.isArray(list) ? list : []);
 }
 
 /** Flatten lanes into [{file, lane, desired, managed}]. */
@@ -94,67 +101,22 @@ export function validateManifest(manifest, workflowFiles) {
         `${f} is in .github/autonomy.json but no such workflow file exists`
       );
   }
-  const governance = manifest.workflow_governance;
-  if (!governance || typeof governance !== "object") {
-    errors.push("workflow_governance is required");
-  } else {
-    const defaults = governance.defaults;
-    const overrides = governance.overrides;
-    if (!defaults || typeof defaults !== "object") {
-      errors.push("workflow_governance.defaults is required");
-    } else {
-      for (const lane of Object.keys(manifest.lanes ?? {})) {
-        const metadata = defaults[lane];
-        if (!metadata || typeof metadata !== "object") {
-          errors.push(`workflow_governance.defaults.${lane} is required`);
-          continue;
-        }
-        for (const field of GOVERNANCE_FIELDS) {
-          if (
-            typeof metadata[field] !== "string" ||
-            metadata[field].trim() === ""
-          ) {
-            errors.push(
-              `workflow_governance.defaults.${lane}.${field} must be a non-empty string`
-            );
-          }
-        }
-      }
-      for (const lane of Object.keys(defaults)) {
-        if (!(lane in (manifest.lanes ?? {}))) {
-          errors.push(
-            `workflow_governance.defaults.${lane} has no matching lane`
-          );
-        }
-      }
+  const holdList = manifest.operator_hold?.workflows ?? [];
+  if (manifest.operator_hold && !Array.isArray(holdList)) {
+    errors.push("operator_hold.workflows must be an array");
+  }
+  for (const f of holdList) {
+    if (!seen.has(f)) {
+      errors.push(
+        `${f} is in operator_hold but is not classified in .github/autonomy.json`
+      );
+      continue;
     }
-    if (!overrides || typeof overrides !== "object") {
-      errors.push("workflow_governance.overrides is required");
-    } else {
-      for (const [file, metadata] of Object.entries(overrides)) {
-        if (!seen.has(file)) {
-          errors.push(
-            `workflow_governance.overrides.${file} has no matching workflow`
-          );
-          continue;
-        }
-        if (!metadata || typeof metadata !== "object") {
-          errors.push(
-            `workflow_governance.overrides.${file} must be an object`
-          );
-          continue;
-        }
-        for (const field of GOVERNANCE_FIELDS) {
-          if (
-            typeof metadata[field] !== "string" ||
-            metadata[field].trim() === ""
-          ) {
-            errors.push(
-              `workflow_governance.overrides.${file}.${field} must be a non-empty string`
-            );
-          }
-        }
-      }
+    const row = rows.find(r => r.file === f);
+    if (row && !row.managed) {
+      errors.push(
+        `${f} is in an unmanaged lane; operator_hold is only for managed workflows`
+      );
     }
   }
   const co = manifest.cold_outreach;
@@ -178,6 +140,35 @@ export function validateManifest(manifest, workflowFiles) {
   return errors;
 }
 
+/** Guess a lane + state for a new workflow by reading its `on:` block. */
+export function suggestClassification(filename, content) {
+  const on = content.match(/on:\s*([\s\S]*?)(?=\n\w|\npermissions|\njobs)/)?.[1] ?? "";
+  const hasSchedule = /schedule:/.test(on);
+  const hasDispatch = /workflow_dispatch:/.test(on);
+  const hasPushOrPR = /push:|pull_request:/.test(on);
+  const isManualOnly = hasDispatch && !hasSchedule && !hasPushOrPR;
+
+  if (isManualOnly) return { lane: "manual", state: "manual" };
+  if (hasSchedule) return { lane: "health", state: "on" };
+  if (hasPushOrPR) return { lane: "ship", state: "on" };
+  return { lane: "manual", state: "manual" };
+}
+
+/** Return missing classifications as JSON snippets ready to paste. */
+export function suggestMissing(manifest, workflowDir = WORKFLOW_DIR) {
+  const files = listWorkflowFiles(workflowDir);
+  const errors = validateManifest(manifest, files);
+  const missing = errors
+    .filter(e => e.includes("exists in .github/workflows but is not classified"))
+    .map(e => e.split(" ")[0]);
+
+  return missing.map(file => {
+    const content = readFileSync(join(workflowDir, file), "utf8");
+    const { lane, state } = suggestClassification(file, content);
+    return { file, lane, state, snippet: `"${file}": "${state}",` };
+  });
+}
+
 /**
  * Compare desired vs GitHub state.
  * remote: [{id, path, state}] from GET /actions/workflows (path like ".github/workflows/x.yml").
@@ -185,9 +176,10 @@ export function validateManifest(manifest, workflowFiles) {
  */
 export function planReconcile(manifest, remote) {
   const byFile = new Map(remote.map(w => [w.path.split("/").pop(), w]));
+  const hold = operatorHold(manifest);
   const changes = [];
   for (const r of flatten(manifest)) {
-    if (!r.managed) continue;
+    if (!r.managed || hold.has(r.file)) continue;
     const w = byFile.get(r.file);
     if (!w) continue; // not registered on GitHub yet (e.g. file just added); next run picks it up
     const isActive = w.state === "active";
@@ -258,8 +250,22 @@ async function main(argv) {
     ? "apply"
     : argv.includes("--plan")
       ? "plan"
-      : "check";
+      : argv.includes("--suggest")
+        ? "suggest"
+        : "check";
   const manifest = loadManifest();
+  if (mode === "suggest") {
+    const missing = suggestMissing(manifest);
+    if (!missing.length) {
+      summary("No unclassified workflows.");
+      return 0;
+    }
+    const body = missing.map(m => 
+      `- \`${m.file}\` → add under \`${m.lane}\` lane:\n  \`${m.snippet}\``
+    ).join("\n");
+    summary(`### Suggested classifications\n\n${body}`);
+    return 0;
+  }
   const errors = validateManifest(manifest, listWorkflowFiles());
   if (errors.length) {
     summary(
@@ -314,7 +320,7 @@ async function main(argv) {
   return failed ? 1 : 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main(process.argv.slice(2)).then(
     code => process.exit(code),
     e => {

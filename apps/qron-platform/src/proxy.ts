@@ -4,9 +4,9 @@
  * @author AuthiChain Legal Ops
  * @copyright (c) 2026 AuthiChain Inc. All rights reserved.
  * 
- * This source code is proprietary and confidential. Unauthorized copying, 
- * distribution, or modification is strictly prohibited under the 
- * AuthiChain Software License (LICENSE.md).
+ * Licensed under the PolyForm Small Business License 1.0.0 or the PolyForm
+ * Noncommercial License 1.0.0, at your choice; see the repository root
+ * LICENSE, LICENSE-NONCOMMERCIAL, NOTICE and COMMERCIAL-LICENSE.md.
  */
 
 import { NextResponse } from 'next/server';
@@ -34,7 +34,6 @@ export function proxy(request: NextRequest) {
     url.pathname.startsWith('/success') ||
     url.pathname.startsWith('/terms') ||
     url.pathname.startsWith('/privacy') ||
-    url.pathname.startsWith('/governance') ||
     url.pathname.startsWith('/digital-product-passport') ||
     url.pathname.startsWith('/authichain') ||
     url.pathname.startsWith('/p/') || 
@@ -48,12 +47,6 @@ export function proxy(request: NextRequest) {
   // Rewrite the ROOT path ('/') and all sub-paths for branded domains.
   const hostname = host.toLowerCase().split(':')[0];
   
-  // GovChain.us
-  if (hostname.includes('govchain.us')) {
-    const path = url.pathname === '/' ? '/governance' : `/governance${url.pathname}`;
-    return NextResponse.rewrite(new URL(path, request.url));
-  }
-
   // StrainChain.io
   if (hostname.includes('strainchain.io')) {
     const path = url.pathname === '/' ? '/digital-product-passport' : `/digital-product-passport${url.pathname}`;
