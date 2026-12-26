@@ -168,7 +168,11 @@ function detectOneFace(bitmap, label) {
 
   const landmarkResult = landmarker.detect(bitmap);
   try {
-    return createMediaPipeFaceObservation(landmarkResult, confidence);
+    return createMediaPipeFaceObservation(
+      landmarkResult,
+      confidence,
+      bitmap.width / bitmap.height,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`${label}: ${message}`);
