@@ -96,7 +96,7 @@ export async function generateLivingQR({
   // forwarded to the image-generation model and is not written to storage.
   let referenceBuffer: Buffer | null = null;
   if (referenceImageDataUrl) {
-    const match = /^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(
+    const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(
       referenceImageDataUrl,
     );
     if (!match || referenceImageDataUrl.length > 18 * 1024 * 1024) {
