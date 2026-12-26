@@ -257,6 +257,52 @@ def cmd_openclaw(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_remote(args: argparse.Namespace) -> int:
+    """Use one guarded protocol-neutral entry point for A2A SendMessage or MCP tools/call."""
+    from agentz.integrations.remote_protocol_client import (
+        RemoteProtocolClient,
+        RemoteProtocolClientError,
+    )
+
+    client = RemoteProtocolClient()
+    try:
+        if args.remote_action == "discover":
+            result = client.discover(args.protocol, args.descriptor_url)
+        elif args.remote_action == "invoke":
+            try:
+                payload = json.loads(args.payload)
+            except json.JSONDecodeError as exc:
+                print(json.dumps({
+                    "ok": False,
+                    "error": "invalid_payload_json",
+                    "message": str(exc),
+                }, indent=2))
+                return 2
+            if not isinstance(payload, dict):
+                print(json.dumps({
+                    "ok": False,
+                    "error": "invalid_payload_json",
+                    "message": "payload must be a JSON object",
+                }, indent=2))
+                return 2
+            result = client.invoke(
+                args.protocol,
+                args.descriptor_url,
+                args.operation,
+                payload,
+                confirm=args.invoke,
+                confirmation=args.confirmation or "",
+            )
+        else:
+            return 2
+    except RemoteProtocolClientError as exc:
+        print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)}, indent=2))
+        return 1
+
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("ok") else 1
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     """Discover an external MCP server or call one exact allowlisted tool."""
     from agentz.integrations.mcp_client import (
@@ -430,6 +476,46 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write run results to a JSON file",
     )
 
+    remote = sub.add_parser(
+        "remote",
+        help="Unified guarded client for A2A SendMessage and MCP Streamable HTTP tools/call",
+    )
+    remote_sub = remote.add_subparsers(dest="remote_action", required=True)
+    remote_discover = remote_sub.add_parser(
+        "discover",
+        help="Discover an A2A Agent Card or MCP Server Card without invoking a remote operation",
+    )
+    remote_discover.add_argument("protocol", choices=["a2a", "mcp"])
+    remote_discover.add_argument(
+        "descriptor_url",
+        help="A2A: HTTPS origin. MCP: canonical HTTPS Server Card resource URL.",
+    )
+    remote_invoke = remote_sub.add_parser(
+        "invoke",
+        help="Invoke one allowlisted A2A skill message or MCP tool call",
+    )
+    remote_invoke.add_argument("protocol", choices=["a2a", "mcp"])
+    remote_invoke.add_argument(
+        "descriptor_url",
+        help="A2A: HTTPS origin. MCP: canonical HTTPS Server Card resource URL.",
+    )
+    remote_invoke.add_argument("operation", help="A2A skill ID or exact MCP tool name")
+    remote_invoke.add_argument(
+        "--payload",
+        required=True,
+        help='A2A JSON object {"message":"..."} or MCP tool argument JSON object',
+    )
+    remote_invoke.add_argument(
+        "--invoke",
+        action="store_true",
+        help="Confirm this one outbound invocation where the protocol requires confirmation",
+    )
+    remote_invoke.add_argument(
+        "--confirmation",
+        default=None,
+        help="A2A: SEND_ONE_A2A_MESSAGE; MCP non-read-only tool: CALL_ONE_MCP_TOOL",
+    )
+
     mcp = sub.add_parser(
         "mcp",
         help="Discover external MCP servers and invoke exact allowlisted tools",
@@ -600,6 +686,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.all and not args.workflow_id:
             parser.error("run requires a workflow id or --all")
         return cmd_run(args)
+    if args.command == "remote":
+        return cmd_remote(args)
     if args.command == "mcp":
         return cmd_mcp(args)
     if args.command == "a2a":
