@@ -10,6 +10,7 @@ import {
 import {
   PROTOCOL_ISSUER,
   PROTOCOL_JWKS_KEYS,
+  WELL_KNOWN_JWKS_KEYS,
   A2A_CARD_PUBLIC_KID,
   A2A_CARD_PUBLIC_X,
   RECEIPT_PUBLIC_KID,
@@ -60,10 +61,23 @@ describe("protocol JWKS on the landing worker", () => {
     }
   });
 
-  it("serves /.well-known/jwks.json with the same keys", async () => {
+  it("publishes the dedicated Agent Card key only at /.well-known/jwks.json", async () => {
     const wellKnown = call("/.well-known/jwks.json");
     const protocol = call("/protocol/jwks.json");
-    expect(await wellKnown!.json()).toEqual(await protocol!.json());
+    const wellKnownBody = await wellKnown!.json() as { keys: Array<{ kid: string; d?: string }> };
+    const protocolBody = await protocol!.json() as { keys: Array<{ kid: string; d?: string }> };
+
+    expect(wellKnownBody.keys.map(key => key.kid)).toEqual([
+      ...PROTOCOL_JWKS_KEYS.map(key => key.kid),
+      A2A_CARD_PUBLIC_KID,
+    ]);
+    expect(protocolBody.keys.map(key => key.kid)).toEqual(
+      PROTOCOL_JWKS_KEYS.map(key => key.kid)
+    );
+    expect(wellKnownBody.keys).toEqual(WELL_KNOWN_JWKS_KEYS);
+    expect(wellKnownBody.keys.some(key => key.kid === A2A_CARD_PUBLIC_KID)).toBe(true);
+    expect(protocolBody.keys.some(key => key.kid === A2A_CARD_PUBLIC_KID)).toBe(false);
+    expect(wellKnownBody.keys.every(key => key.d === undefined)).toBe(true);
     expect(wellKnown!.headers.get("cache-control")).toMatch(/max-age=300/);
   });
 
