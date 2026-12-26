@@ -5,15 +5,19 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "authichain-verify"
 version = "0.1.0"
-description = "Offline verifier for AuthiChain provenance records and Ed25519 attestation seals (Python port of the npm authichain-verify package)."
+description = "Offline AuthiChain verifier with an opt-in experimental FIPS 204 ML-DSA prototype."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Zachary Kietzman (AuthiChain)" }]
-dependencies = ["cryptography>=3.4"]
+dependencies = ["cryptography>=48,<49", "rfc8785>=0.1.4,<0.2"]
+
+[project.optional-dependencies]
+interop = ["pqcrypto==1.0.0"]
 keywords = [
-  "authichain", "verifier", "provenance", "verifiable-credentials", "did-key",
-  "ed25519", "jws", "jwks", "digital-product-passport", "gs1", "anti-counterfeiting",
+  "authichain", "verifier", "provenance", "verifiable-credentials", "did:key",
+  "ed25519", "ML-DSA", "post-quantum", "jws", "jwks", "digital-product-passport",
+  "gs1", "anti-counterfeiting",
 ]
 classifiers = [
   "License :: OSI Approved :: Apache Software License",

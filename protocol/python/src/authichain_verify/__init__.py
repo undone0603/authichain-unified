@@ -14,5 +14,13 @@ from .verifier import (  # noqa: F401
     verify_attestation_jws,
     verify_record,
 )
+from .pq_mldsa import (  # noqa: F401
+    AUTHICHAIN_MLDSA_CONTEXT,
+    AUTHICHAIN_MLDSA_PROOF_TYPE,
+    SUPPORTED_ML_DSA_ALGORITHMS,
+    UnsupportedMLDSAAlgorithm,
+    verify_ml_dsa_signature,
+    verify_mldsa_record,
+)
 
 __version__ = "0.1.0"
