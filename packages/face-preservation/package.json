@@ -1,0 +1,21 @@
+{
+  "name": "@authichain/face-preservation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Detector-agnostic facial geometry integrity checks and anti-warp transform policy.",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "types": "./index.d.ts",
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "scripts": {
+    "test": "node --test index.test.mjs",
+    "check": "node --check index.js && node --test index.test.mjs"
+  }
+}
