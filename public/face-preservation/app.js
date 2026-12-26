@@ -5,6 +5,10 @@ import {
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs";
 
 import { analyzeFacePreservation } from "./geometry.js";
+import {
+  createMediaPipeFaceObservation,
+  getMediaPipeDetectionConfidence,
+} from "./mediapipe-adapter.js";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm";
 const DETECTOR_MODEL =
@@ -148,77 +152,6 @@ async function initializeVision() {
   }
 }
 
-function matrixCell(matrix, row, column) {
-  if (matrix && typeof matrix.at === "function") {
-    return Number(matrix.at(row, column));
-  }
-  const data = matrix && matrix.data ? matrix.data : matrix;
-  if (Array.isArray(data) && Array.isArray(data[0])) {
-    return Number(data[row][column]);
-  }
-  // MediaPipe's packed 4×4 transform matrix uses column-major ordering.
-  if (data && data.length >= 16) {
-    return Number(data[column * 4 + row]);
-  }
-  return Number.NaN;
-}
-
-function poseFromMatrix(matrix) {
-  if (!matrix) return null;
-  const r00 = matrixCell(matrix, 0, 0);
-  const r10 = matrixCell(matrix, 1, 0);
-  const r21 = matrixCell(matrix, 2, 1);
-  const r22 = matrixCell(matrix, 2, 2);
-  const r20 = matrixCell(matrix, 2, 0);
-  if (![r00, r10, r20, r21, r22].every(Number.isFinite)) return null;
-  const degrees = 180 / Math.PI;
-  return {
-    yaw: Math.asin(Math.max(-1, Math.min(1, -r20))) * degrees,
-    pitch: Math.atan2(r21, r22) * degrees,
-    roll: Math.atan2(r10, r00) * degrees,
-  };
-}
-
-function toPoint(landmarks, index) {
-  const point = landmarks[index];
-  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-    throw new Error("The face landmark detector returned incomplete geometry.");
-  }
-  return { x: point.x, y: point.y };
-}
-
-function mapLandmarks(landmarks) {
-  if (!Array.isArray(landmarks) || landmarks.length < 478) {
-    throw new Error("A complete 478-point face mesh was not returned.");
-  }
-  // MediaPipe Face Mesh indices. Left/right mean image-left/image-right here;
-  // the same convention is applied to both files.
-  return {
-    faceLeft: toPoint(landmarks, 234),
-    faceRight: toPoint(landmarks, 454),
-    foreheadCenter: toPoint(landmarks, 10),
-    chin: toPoint(landmarks, 152),
-    leftEyeOuter: toPoint(landmarks, 33),
-    leftEyeInner: toPoint(landmarks, 133),
-    leftEyeTop: toPoint(landmarks, 159),
-    leftEyeBottom: toPoint(landmarks, 145),
-    leftPupil: toPoint(landmarks, 468),
-    rightEyeInner: toPoint(landmarks, 362),
-    rightEyeOuter: toPoint(landmarks, 263),
-    rightEyeTop: toPoint(landmarks, 386),
-    rightEyeBottom: toPoint(landmarks, 374),
-    rightPupil: toPoint(landmarks, 473),
-    noseRoot: toPoint(landmarks, 168),
-    noseTip: toPoint(landmarks, 1),
-    noseWingLeft: toPoint(landmarks, 98),
-    noseWingRight: toPoint(landmarks, 327),
-    mouthCornerLeft: toPoint(landmarks, 61),
-    mouthCornerRight: toPoint(landmarks, 291),
-    upperLipCenter: toPoint(landmarks, 13),
-    lowerLipCenter: toPoint(landmarks, 14),
-  };
-}
-
 function detectOneFace(bitmap, label) {
   const detectionResult = detector.detect(bitmap);
   const detections = detectionResult?.detections ?? [];
@@ -228,26 +161,18 @@ function detectOneFace(bitmap, label) {
     );
   }
   const detection = detections[0];
-  const confidence = Number(detection.categories?.[0]?.score);
-  if (!Number.isFinite(confidence)) {
-    throw new Error(`${label}: face detector did not return a confidence score.`);
+  const confidence = getMediaPipeDetectionConfidence(detection);
+  if (confidence === null) {
+    throw new Error(`${label}: face detector did not return a valid confidence score.`);
   }
 
   const landmarkResult = landmarker.detect(bitmap);
-  const faces = landmarkResult?.faceLandmarks ?? [];
-  if (faces.length !== 1) {
-    throw new Error(`${label}: landmark model did not return exactly one face.`);
+  try {
+    return createMediaPipeFaceObservation(landmarkResult, confidence);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${label}: ${message}`);
   }
-  const pose = poseFromMatrix(landmarkResult.facialTransformationMatrixes?.[0]);
-  if (!pose) {
-    throw new Error(`${label}: could not derive head pose from the face transformation matrix.`);
-  }
-
-  return {
-    confidence,
-    pose,
-    landmarks: mapLandmarks(faces[0]),
-  };
 }
 
 function labelForMetric(metric) {
