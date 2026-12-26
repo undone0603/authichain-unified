@@ -244,11 +244,11 @@ describe("A2A Agent Card JWS signer abstraction", () => {
   });
 
   it("rejects non-JSON values during JCS canonicalization", () => {
-    expect(() => canonicalizeAgentCard({ invalid: Number.NaN }))
+    expect(() => canonicalizeAgentCard({ ...fixture, invalid: Number.NaN }))
       .toThrow("non-finite numbers");
-    expect(() => canonicalizeAgentCard({ invalid: undefined }))
+    expect(() => canonicalizeAgentCard({ ...fixture, invalid: undefined }))
       .toThrow("undefined object values");
-    expect(() => canonicalizeAgentCard({ invalid: [1, undefined, 2] }))
+    expect(() => canonicalizeAgentCard({ ...fixture, invalid: [1, undefined, 2] }))
       .toThrow("undefined array items");
   });
 });
