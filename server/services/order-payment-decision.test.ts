@@ -43,7 +43,64 @@ describe("decideOrderPaymentAction", () => {
         status: "paid",
         stripePaymentIntentId: "pi_test_001",
         paidAmountCents: 19900,
+        grossAmountCents: 19900,
+        taxAmountCents: 0,
       },
+    });
+  });
+
+  it("accepts tax added above the fixed service subtotal and separates the amounts", () => {
+    const result = decideOrderPaymentAction(pending, {
+      ...settled,
+      amount_subtotal: 19900,
+      amount_total: 20200,
+      total_details: { amount_tax: 300 },
+    });
+    expect(result).toEqual({
+      action: "mark-paid",
+      updates: {
+        status: "paid",
+        stripePaymentIntentId: "pi_test_001",
+        paidAmountCents: 19900,
+        grossAmountCents: 20200,
+        taxAmountCents: 300,
+      },
+    });
+  });
+
+  it.each([
+    [
+      "negative tax",
+      {
+        amount_subtotal: 19900,
+        amount_total: 19800,
+        total_details: { amount_tax: -100 },
+      },
+    ],
+    [
+      "inconsistent gross and tax",
+      {
+        amount_subtotal: 19900,
+        amount_total: 20200,
+        total_details: { amount_tax: 200 },
+      },
+    ],
+    [
+      "wrong subtotal despite matching gross",
+      {
+        amount_subtotal: 19800,
+        amount_total: 19900,
+        total_details: { amount_tax: 100 },
+      },
+    ],
+  ])("refuses %s", (_name, override) => {
+    const result = decideOrderPaymentAction(pending, {
+      ...settled,
+      ...override,
+    });
+    expect(result).toEqual({
+      action: "ignore",
+      reason: SERVICE_ORDER_AMOUNT_MISMATCH_REASON,
     });
   });
 
@@ -66,6 +123,8 @@ describe("decideOrderPaymentAction", () => {
         status: "paid",
         stripePaymentIntentId: "pi_test_002",
         paidAmountCents: 19900,
+        grossAmountCents: 19900,
+        taxAmountCents: 0,
       },
     });
   });
