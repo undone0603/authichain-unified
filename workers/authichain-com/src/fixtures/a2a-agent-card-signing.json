@@ -1,0 +1,23 @@
+{
+  "protocolVersion": "1.0",
+  "name": "AuthiChain signing fixture",
+  "description": "Offline fixture for A2A v1.0 Agent Card JWS signing tests.",
+  "url": "https://example.invalid/a2a",
+  "version": "0.0.0-test",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false
+  },
+  "defaultInputModes": ["application/json"],
+  "defaultOutputModes": ["application/json"],
+  "skills": [
+    {
+      "id": "fixture",
+      "name": "Fixture",
+      "description": "Test-only card; not a production identity.",
+      "tags": ["test"],
+      "examples": ["hello"]
+    }
+  ],
+  "fixtureNumber": 1
+}
