@@ -69,6 +69,10 @@ function validateObservation(observation, label) {
   if (observation.confidence < 0 || observation.confidence > 1) {
     throw new RangeError(`${label}.confidence must be between 0 and 1`);
   }
+  assertFiniteNumber(observation.imageAspectRatio, `${label}.imageAspectRatio`);
+  if (observation.imageAspectRatio <= 0 || observation.imageAspectRatio > 10) {
+    throw new RangeError(`${label}.imageAspectRatio must be greater than 0 and at most 10`);
+  }
   if (!isRecord(observation.pose)) {
     throw new TypeError(`${label}.pose is required (yaw, pitch, roll in degrees)`);
   }
@@ -116,7 +120,16 @@ function round(value) {
 }
 
 function deriveMetrics(observation, label) {
-  const p = observation.landmarks;
+  // MediaPipe normalizes x by image width and y by image height. Convert x
+  // into height-relative units before measuring ratios, otherwise portrait
+  // and landscape inputs produce aspect-ratio-dependent false positives.
+  const aspectRatio = observation.imageAspectRatio;
+  const p = Object.fromEntries(
+    Object.entries(observation.landmarks).map(([key, point]) => [
+      key,
+      { x: point.x * aspectRatio, y: point.y },
+    ]),
+  );
   const horizontal = normalize(
     subtract(p.faceRight, p.faceLeft),
     `${label}.faceWidth`,
