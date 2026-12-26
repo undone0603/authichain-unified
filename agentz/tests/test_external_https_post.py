@@ -43,7 +43,13 @@ def test_post_arbitrary_path_body_and_query_with_hash_preservation(tmp_path):
     result = post_https(
         request_url,
         body,
-        headers={"Content-Type": "application/json", "Authorization": "Bearer secret-test"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer secret-test",
+            "X-Amz-Security-Token": "aws-test-token",
+            "X-Custom-Signature": "signature-test",
+            "Api-Key": "partner-key-test",
+        },
         confirm_external_post=True,
         confirmation=CONFIRMATION_TOKEN,
         evidence_dir=evidence,
@@ -67,6 +73,10 @@ def test_post_arbitrary_path_body_and_query_with_hash_preservation(tmp_path):
     assert hashlib.sha256(req).hexdigest() == manifest["request"]["body_sha256"]
     assert hashlib.sha256(resp).hexdigest() == manifest["response"]["body_sha256"]
     assert manifest["request"]["headers"]["Authorization"] == "[REDACTED]"
+    assert manifest["request"]["headers"]["X-Amz-Security-Token"] == "[REDACTED]"
+    assert manifest["request"]["headers"]["X-Custom-Signature"] == "[REDACTED]"
+    assert manifest["request"]["headers"]["Api-Key"] == "[REDACTED]"
+    assert manifest["request"]["headers"]["Content-Type"] == "application/json"
     assert "secret-value" not in manifest["url"]
     assert manifest["url_sha256"] == hashlib.sha256(request_url.encode("utf-8")).hexdigest()
     assert verify_post_evidence(evidence)["ok"] is True
