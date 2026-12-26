@@ -13,6 +13,7 @@ Usage:
     python -m agentz.cli openclaw command agents
     python -m agentz.cli remote discover <a2a|mcp> <descriptor_url>
     python -m agentz.cli remote invoke <a2a|mcp> <descriptor_url> <operation> --payload '<json>'
+    python -m agentz.cli remote post <https_url> --body-file request.bin --evidence-dir evidence/run-001 --send --confirmation POST_ONE_HTTPS_REQUEST
 
 `run` dispatches through the registry runner (credential preflight,
 risk firewall, audit log). Default mode is confirm — never auto.
@@ -268,7 +269,31 @@ def cmd_remote(args: argparse.Namespace) -> int:
 
     client = RemoteProtocolClient()
     try:
-        if args.remote_action == "discover":
+        if args.remote_action == "post":
+            from agentz.integrations.external_https_post import (
+                CONFIRMATION_TOKEN,
+                ExternalHTTPSPostError,
+                post_https,
+            )
+            try:
+                body = open(args.body_file, "rb").read()
+                headers = json.loads(open(args.headers_file, encoding="utf-8").read()) if args.headers_file else None
+            except (OSError, json.JSONDecodeError) as exc:
+                print(json.dumps({"ok": False, "error": "input_file_error", "message": str(exc)}, indent=2))
+                return 2
+            try:
+                result = post_https(
+                    args.url,
+                    body,
+                    headers=headers,
+                    confirm_external_post=args.send,
+                    confirmation=args.confirmation or "",
+                    evidence_dir=__import__("pathlib").Path(args.evidence_dir),
+                )
+            except ExternalHTTPSPostError as exc:
+                print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)}, indent=2))
+                return 1
+        elif args.remote_action == "discover":
             result = client.discover(args.protocol, args.descriptor_url)
         elif args.remote_action == "invoke":
             try:
@@ -491,6 +516,20 @@ def build_parser() -> argparse.ArgumentParser:
     remote_discover.add_argument(
         "descriptor_url",
         help="A2A: HTTPS origin. MCP: canonical HTTPS Server Card resource URL.",
+    )
+    remote_post = remote_sub.add_parser(
+        "post",
+        help="Send one exact byte body to a caller-selected HTTPS URL on an explicitly allowlisted host",
+    )
+    remote_post.add_argument("url", help="Full HTTPS URL, including the remote path/query")
+    remote_post.add_argument("--body-file", required=True, help="File containing exact outbound body bytes")
+    remote_post.add_argument("--headers-file", help="Optional JSON file containing application headers")
+    remote_post.add_argument("--evidence-dir", required=True, help="New evidence directory; existing paths are refused")
+    remote_post.add_argument("--send", action="store_true", help="Authorize exactly one external POST")
+    remote_post.add_argument(
+        "--confirmation",
+        default=None,
+        help="Must equal POST_ONE_HTTPS_REQUEST",
     )
     remote_invoke = remote_sub.add_parser(
         "invoke",
