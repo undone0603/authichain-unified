@@ -18,6 +18,12 @@ function decodeBase64url(value: string): Uint8Array {
   return Uint8Array.from(atob(padded), char => char.charCodeAt(0));
 }
 
+function encodeBase64url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+}
+
 function protectedHeader(signature: { protected: string }) {
   return JSON.parse(new TextDecoder().decode(decodeBase64url(signature.protected)));
 }
