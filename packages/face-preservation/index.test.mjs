@@ -231,6 +231,9 @@ test("MediaPipe adapter derives pose from nested and column-major matrices", () 
   ).flat();
   const flat = poseFromMediaPipeMatrix({ data: columnMajor, rows: 4, columns: 4 });
   assert.ok(Math.abs(flat.yaw - 15) < 1e-6);
+
+  const typed = poseFromMediaPipeMatrix(new Float32Array(columnMajor));
+  assert.ok(Math.abs(typed.yaw - 15) < 1e-4);
 });
 
 test("MediaPipe adapter requires a detector score and a single face", () => {
