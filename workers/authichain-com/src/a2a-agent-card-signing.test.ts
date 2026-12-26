@@ -125,8 +125,9 @@ describe("A2A Agent Card JWS signer abstraction", () => {
       async () => pair.privateKey,
       true
     );
-    const payload = btoa(canonicalizeAgentCard(fixture))
-      .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+    const payload = encodeBase64url(
+      new TextEncoder().encode(canonicalizeAgentCard(fixture))
+    );
     const signingInput = new TextEncoder().encode(
       `${signature!.protected}.${payload}`
     );
