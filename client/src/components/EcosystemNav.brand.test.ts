@@ -22,3 +22,11 @@ describe("EcosystemNav requires a mounted BrandProvider", () => {
     expect(html).toContain("QRON");
   });
 });
+
+import { BrandBoundary } from "../contexts/BrandContext";
+it("standalone route boundary supplies the missing provider", () => {
+  expect(renderToStaticMarkup(createElement(BrandBoundary, null, createElement(EcosystemNav)))).toContain("AuthiChain");
+});
+it("boundary also works inside the existing provider", () => {
+  expect(renderToStaticMarkup(createElement(BrandProvider, null, createElement(BrandBoundary, null, createElement(EcosystemNav))))).toContain("AuthiChain");
+});
