@@ -16,6 +16,8 @@ const DETECTOR_MODEL =
 const LANDMARKER_MODEL =
   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_IMAGE_PIXELS = 16 * 1024 * 1024;
+const MAX_IMAGE_EDGE = 8192;
 
 const referenceInput = document.getElementById("reference");
 const candidateInput = document.getElementById("candidate");
@@ -234,6 +236,20 @@ async function analyze() {
       createImageBitmap(fileState.reference),
       createImageBitmap(fileState.candidate),
     ]);
+    for (const [label, bitmap] of [
+      ["Original image", referenceBitmap],
+      ["Processed image", candidateBitmap],
+    ]) {
+      if (
+        bitmap.width > MAX_IMAGE_EDGE ||
+        bitmap.height > MAX_IMAGE_EDGE ||
+        bitmap.width * bitmap.height > MAX_IMAGE_PIXELS
+      ) {
+        throw new Error(
+          `${label}: image dimensions exceed this browser tool's safety limit (16 megapixels / 8192 px per edge). Resize the image locally and retry.`,
+        );
+      }
+    }
 
     setStatus("Detecting one face in each image…");
     const reference = detectOneFace(referenceBitmap, "Original image");
