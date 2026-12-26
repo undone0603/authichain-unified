@@ -1341,6 +1341,77 @@ export type X402CatalogEndpoint = {
   tags?: string[];
 };
 
+/**
+ * Ontario-compatible service entry published from the same health-derived
+ * facts as the HTTP 402 challenge. Keep each paid REST route explicit so
+ * manifest consumers can compare the endpoint, method and payment tuple.
+ */
+export type X402ManifestAccept = X402CatalogAccept & {
+  resource: string;
+  maxTimeoutSeconds: number;
+};
+
+export type X402ManifestCatalogMetadata = {
+  version: "1.0";
+  url: string;
+  manifest_url: string;
+  health_url: string;
+  openapi_url: string;
+  docs_url: string;
+  updated_at: string;
+};
+
+export type X402ManifestService = {
+  id: string;
+  name: string;
+  description: string;
+  category: "trust";
+  buyer_query: string;
+  endpoint: string;
+  method: "POST";
+  price_usdc: string;
+  price_atomic: number;
+  network: string;
+  network_id: string;
+  chain_id: string;
+  asset: string;
+  pay_to: string | null;
+  owner_url: string;
+  owner_contact: string;
+  owner: { name: "AuthiChain"; url: string; contact: string };
+  tags: string[];
+  source: "direct_or_unknown";
+  catalog_url: string;
+  health_url: string;
+  manifest_url: string;
+  openapi_url: string;
+  docs_url: string;
+  catalog_metadata: X402ManifestCatalogMetadata;
+  accepts: X402ManifestAccept[];
+  facilitator: {
+    configured: boolean;
+    reachable: boolean;
+    http_status: number | null;
+    supported: unknown;
+  };
+  settlement: {
+    scheme: "exact";
+    challenge_header: "PAYMENT-REQUIRED";
+    signature_header: "PAYMENT-SIGNATURE";
+    receipt_header: "PAYMENT-RESPONSE";
+    max_timeout_seconds: number;
+  };
+  availability: {
+    health_ready: boolean;
+    registry_bound: boolean;
+    ready_for_paid_fulfillment: boolean;
+  };
+};
+
+function formatX402UsdcPrice(usd: number): string {
+  return usd.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+}
+
 export type X402CatalogBody = {
   protocol: "x402";
   /** Unpaid HTTP JSON version (v2). PayAI /settle still uses the v1 requirement. */
@@ -1364,6 +1435,27 @@ export type X402CatalogBody = {
   paidVerify: X402PaidVerifyStatus;
   mode: X402HealthBody["mode"];
   endpoints: X402CatalogEndpoint[];
+  /** Ontario Protocol manifest-compatible paid REST endpoints. */
+  manifest_version: "1.0";
+  services: X402ManifestService[];
+  owner_url: string;
+  owner_contact: string;
+  owner: { name: "AuthiChain"; url: string; contact: string };
+  catalog_metadata: X402ManifestCatalogMetadata;
+  /** Public facilitator capability/status metadata; never includes its URL or credentials. */
+  facilitator: {
+    configured: boolean;
+    reachable: boolean;
+    http_status: number | null;
+    supported: unknown;
+  };
+  settlement: {
+    scheme: "exact";
+    challenge_header: "PAYMENT-REQUIRED";
+    signature_header: "PAYMENT-SIGNATURE";
+    receipt_header: "PAYMENT-RESPONSE";
+    max_timeout_seconds: number;
+  };
   humanCheckout: {
     rail: "stripe";
     passportUsd: number;
@@ -1444,6 +1536,101 @@ export async function x402Catalog(
     priceUsd: null,
     priceAtomic: null,
   });
+  const ownerUrl = origin;
+  const ownerContact = "hello@authichain.com";
+  const catalogMetadata: X402ManifestCatalogMetadata = {
+    version: "1.0",
+    url: `${origin}/api/x402/catalog`,
+    manifest_url: `${origin}/.well-known/x402.json`,
+    health_url: `${origin}/api/x402/health`,
+    openapi_url: `${origin}/openapi.json`,
+    docs_url: `${origin}/x402`,
+    updated_at: health.timestamp,
+  };
+  const manifestAccept = (resource: string): X402ManifestAccept[] =>
+    health.payTo
+      ? [
+          {
+            scheme: "exact",
+            network: x402Caip2Network(health.network),
+            payTo: health.payTo,
+            asset: health.asset,
+            amount: health.pricePerCall.atomic,
+            extra: { name: "USD Coin", version: "2" },
+            resource,
+            maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
+          },
+        ]
+      : [];
+  const manifestRoutes = [
+    {
+      id: "authichain.agent-verify",
+      name: "AuthiChain Agent Verification",
+      path: "/api/v1/agent-verify",
+      description:
+        "Paid x402 REST endpoint for a seal verification request and structured evidence result.",
+    },
+    {
+      id: "authichain.x402",
+      name: "AuthiChain x402 Verification Alias",
+      path: "/api/x402",
+      description:
+        "Paid x402 REST alias for the AuthiChain agent verification service.",
+    },
+  ] as const;
+  const services: X402ManifestService[] = manifestRoutes.map(route => {
+    const endpoint = `${origin}${route.path}`;
+    return {
+      id: route.id,
+      name: route.name,
+      description: route.description,
+      category: "trust",
+      buyer_query:
+        "Verify a seal identifier and return structured registry evidence for an AI agent.",
+      endpoint,
+      method: "POST",
+      price_usdc: formatX402UsdcPrice(health.pricePerCall.usd),
+      price_atomic: Number(health.pricePerCall.atomic),
+      network:
+        health.network.toLowerCase() === "eip155:8453"
+          ? "base"
+          : health.network,
+      network_id: x402Caip2Network(health.network),
+      chain_id: health.chainId,
+      asset: health.asset,
+      pay_to: health.payTo,
+      owner_url: ownerUrl,
+      owner_contact: ownerContact,
+      owner: { name: "AuthiChain", url: ownerUrl, contact: ownerContact },
+      tags: [...X402_RESOURCE_TAGS, "ai-agent", "seal-verification"],
+      source: "direct_or_unknown",
+      catalog_url: catalogMetadata.url,
+      health_url: catalogMetadata.health_url,
+      manifest_url: catalogMetadata.manifest_url,
+      openapi_url: catalogMetadata.openapi_url,
+      docs_url: catalogMetadata.docs_url,
+      catalog_metadata: catalogMetadata,
+      accepts: manifestAccept(endpoint),
+      facilitator: {
+        configured: health.facilitator.configured,
+        reachable: health.facilitator.reachable,
+        http_status: health.facilitator.httpStatus ?? null,
+        supported: health.facilitator.supported ?? null,
+      },
+      settlement: {
+        scheme: "exact",
+        challenge_header: "PAYMENT-REQUIRED",
+        signature_header: "PAYMENT-SIGNATURE",
+        receipt_header: "PAYMENT-RESPONSE",
+        max_timeout_seconds: X402_MAX_TIMEOUT_SECONDS,
+      },
+      availability: {
+        health_ready: health.ready,
+        registry_bound: bound,
+        ready_for_paid_fulfillment: health.ready && bound,
+      },
+    };
+  });
   return {
     protocol: "x402",
     x402Version: 2,
@@ -1467,6 +1654,25 @@ export async function x402Catalog(
     ready: health.ready,
     paidVerify: health.paidVerify,
     mode: health.mode,
+    manifest_version: "1.0",
+    services,
+    owner_url: ownerUrl,
+    owner_contact: ownerContact,
+    owner: { name: "AuthiChain", url: ownerUrl, contact: ownerContact },
+    catalog_metadata: catalogMetadata,
+    facilitator: {
+      configured: health.facilitator.configured,
+      reachable: health.facilitator.reachable,
+      http_status: health.facilitator.httpStatus ?? null,
+      supported: health.facilitator.supported ?? null,
+    },
+    settlement: {
+      scheme: "exact",
+      challenge_header: "PAYMENT-REQUIRED",
+      signature_header: "PAYMENT-SIGNATURE",
+      receipt_header: "PAYMENT-RESPONSE",
+      max_timeout_seconds: X402_MAX_TIMEOUT_SECONDS,
+    },
     endpoints: [
       free("/api/x402/health", "Public rail health (no secrets)"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents and MCP"),

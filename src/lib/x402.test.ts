@@ -973,6 +973,86 @@ describe("x402Catalog", () => {
   });
 });
 
+describe("x402 Ontario manifest", () => {
+  it("publishes both paid REST routes as Ontario-compatible manifest services", async () => {
+    const env = {
+      X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
+      X402_PRICE_USD: "0.05",
+      X402_NETWORK: "base",
+    };
+    const catalog = await x402Catalog(env);
+    expect(catalog.manifest_version).toBe("1.0");
+    expect(catalog.services).toHaveLength(2);
+    expect(
+      catalog.services.map(service => `${service.method} ${new URL(service.endpoint).pathname}`)
+    ).toEqual([
+      "POST /api/v1/agent-verify",
+      "POST /api/x402",
+    ]);
+
+    for (const service of catalog.services) {
+      expect(service.name).toBeTruthy();
+      expect(service.description).toBeTruthy();
+      expect(service.category).toBe("trust");
+      expect(service.buyer_query).toBeTruthy();
+      expect(service.price_usdc).toBe("0.05");
+      expect(service.price_atomic).toBe(50000);
+      expect(service.network).toBe("base");
+      expect(service.network_id).toBe("eip155:8453");
+      expect(service.chain_id).toBe("8453");
+      expect(service.asset).toBe(BASE_USDC_ASSET);
+      expect(service.pay_to).toBe(env.X402_PAY_TO);
+      expect(service.owner_url).toBe("https://authichain.com");
+      expect(service.owner_contact).toBe("hello@authichain.com");
+      expect(service.owner).toEqual({
+        name: "AuthiChain",
+        url: "https://authichain.com",
+        contact: "hello@authichain.com",
+      });
+      expect(service.tags.length).toBeGreaterThan(0);
+      expect(service.catalog_url).toBe(
+        "https://authichain.com/api/x402/catalog"
+      );
+      expect(service.health_url).toBe(
+        "https://authichain.com/api/x402/health"
+      );
+      expect(service.manifest_url).toBe(
+        "https://authichain.com/.well-known/x402.json"
+      );
+      expect(service.catalog_metadata.updated_at).toBe(catalog.timestamp);
+      expect(service.accepts).toHaveLength(1);
+      expect(service.accepts[0]).toMatchObject({
+        scheme: "exact",
+        network: "eip155:8453",
+        asset: BASE_USDC_ASSET,
+        payTo: env.X402_PAY_TO,
+        amount: "50000",
+        resource: service.endpoint,
+        maxTimeoutSeconds: 60,
+      });
+      expect(service.settlement).toEqual({
+        scheme: "exact",
+        challenge_header: "PAYMENT-REQUIRED",
+        signature_header: "PAYMENT-SIGNATURE",
+        receipt_header: "PAYMENT-RESPONSE",
+        max_timeout_seconds: 60,
+      });
+      expect(service.facilitator).toMatchObject({
+        configured: false,
+        reachable: false,
+        http_status: null,
+      });
+    }
+
+    expect(catalog.owner_url).toBe("https://authichain.com");
+    expect(catalog.owner_contact).toBe("hello@authichain.com");
+    expect(catalog.catalog_metadata.manifest_url).toBe(
+      "https://authichain.com/.well-known/x402.json"
+    );
+    expect(catalog.settlement.challenge_header).toBe("PAYMENT-REQUIRED");
+  });
+});
+
 describe("x402AgentCard", () => {
   it("publishes an A2A Agent Card with skills and live x402 payment metadata", async () => {
     const env = {
