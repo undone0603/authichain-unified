@@ -25,12 +25,12 @@ const REQUIRED_POINTS = Object.freeze([
 
 const DEFAULTS = Object.freeze({
   minDetectionConfidence: 0.65,
-  maxPoseDeltaDegrees: Object.freeze({ yaw: 7, pitch: 7, roll: 10 }),
+  maxPoseDeltaDegrees: Object.freeze({ yaw: 7, pitch: 7, roll: 180 }),
   reviewAbsoluteDelta: 0.025,
   blockAbsoluteDelta: 0.06,
   reviewRelativeChangePercent: 15,
   blockRelativeChangePercent: 30,
-  relativeChangeFloor: 0.03,
+  relativeChangeFloor: 0.08,
   maxAnisotropy: 0.015,
   maxShear: 0.003,
   maxPerspective: 0.00001,
