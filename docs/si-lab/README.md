@@ -154,6 +154,7 @@ A public partnership register must label each relationship as prospective, invit
 ## Additional operating documents
 
 - [Public risk register](RISK-REGISTER.md)
+- [Initial public decision log](DECISIONS.md)
 - [Decision and reasoning transparency policy](DECISION-AND-REASONING-TRANSPARENCY.md)
 - [U.S. and global partnership framework](PARTNERSHIPS-AND-GLOBAL-TRUST.md)
 - [SI-001 bounded invocation protocol](SI-001-BOUNDED-AGENT-INVOCATION.md)
