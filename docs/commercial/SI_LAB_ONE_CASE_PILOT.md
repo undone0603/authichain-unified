@@ -93,3 +93,25 @@ SI Lab is a proof-first evaluation service for teams building or deploying MCP a
 ## Status
 
 This file defines the offer only. No buyer has accepted this scope, no payment is recorded, no test has been delivered, and no independent reviewer is currently appointed.
+
+
+## Safety and public-interest commitments
+
+- Every pilot is scoped to a sandbox or otherwise explicitly authorized endpoint and one harmless, read-only operation.
+- Authorization, target, tool, arguments, expiry, operation count, and human stop conditions are frozen before execution. Agent-generated text cannot grant itself new authority.
+- Remote tool responses and retrieved content are treated as untrusted data. The pilot does not follow unapproved redirects or execute instructions/code returned by a tool.
+- No production mutations, purchases, transfers, outbound communications, regulated records, sensitive personal data, or customer secrets are accepted in this base scope.
+- The buyer and Lab agree on data location, retention, redaction, and publication before any evidence is captured. Cross-border data transfer is out of scope for the base pilot.
+- Risk controls, limitations, failed negative tests, unavailable evidence, and unresolved issues are included in the report. A material stop condition yields HOLD or FAIL, not an adjusted pass.
+- Reports distinguish actual request/response artifacts from human interpretation and any model-generated explanation. Raw private chain-of-thought, hidden system prompts, credentials, or personal data are not requested as proof.
+- The Lab welcomes qualified reviewers and research partners across U.S. and international universities, community colleges, HBCUs, Tribal institutions, independent research labs, civil-society groups, and open-source communities. Participation, endorsements, and affiliations are never implied without documented agreement and permission.
+
+## Framework and affiliation statement
+
+This pilot may map relevant controls to public references such as NIST's risk-management publications, NIST agent-standardization materials, NSF open-source ecosystem priorities, OECD/GPAI principles, UNESCO's Recommendation on the Ethics of AI, and ISO/IEC 42001. Such mapping is an internal method reference only. It is not NIST or NSF approval, a grant, a consortium membership, ISO certification, accreditation, or endorsement by any institution. The current NIST SI RMF 2.0 draft uses “SI” to mean “super intelligence”; AuthiChain's use of “Sovereign Intelligence” is a separate project name.
+
+## Transparency and explanation
+
+The findings report records the test question, responsible decision owner, predeclared criteria, evidence and provenance, assumptions, alternatives, concise rationale, risk impact, conflicts, dissent, and limitations. Operational traces and artifacts take precedence over a model's narrative about what it did. Any model explanation is labeled non-authoritative; the Lab does not promise access to private hidden chain-of-thought or treat it as a verified explanation of internal cognition.
+
+The Lab aims to publish non-confidential methods and results, including negative and inconclusive results. Any redaction must have a stated privacy, safety, legal, or contractual reason. A sponsor cannot require the Lab to convert a failure into a pass or suppress a material safety finding.
