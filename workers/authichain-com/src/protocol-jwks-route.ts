@@ -27,6 +27,10 @@ const RETIRED_OCT31_X = "T36jnq2kRJRxGBhtyGG3PSboG_Vb6f-l8TixLr95vG0";
 export const RECEIPT_PUBLIC_KID = "1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI";
 export const RECEIPT_PUBLIC_X = "sPAYuvnPZ94k7XZfvXG4IOG8NvH8DC9Gxz37CG8X7vg";
 
+/** Dedicated Agent Card signing key; never reuse the receipt-signing key. */
+export const A2A_CARD_PUBLIC_KID = "Kye8EB2ZDSjHwvWc847QKVvHpr9PHbKxjev585kNc0w";
+export const A2A_CARD_PUBLIC_X = "zSDjm6pgsW6g0zBdZJzfnb2voxkLD0T8IUY_JSCtfaU";
+
 const JWKS_PATHS = new Set([
   "/.well-known/jwks.json",
   "/protocol/jwks.json",
@@ -55,6 +59,12 @@ export const PROTOCOL_JWKS_KEYS = [
   okp(PRODUCTION_ISSUER_KID, CURRENT_X),
   okp(RETIRED_OCT31_ISSUER_KID, RETIRED_OCT31_X),
   okp(RECEIPT_PUBLIC_KID, RECEIPT_PUBLIC_X),
+];
+
+/** The dedicated Agent Card key is published only at /.well-known/jwks.json. */
+export const WELL_KNOWN_JWKS_KEYS = [
+  ...PROTOCOL_JWKS_KEYS,
+  okp(A2A_CARD_PUBLIC_KID, A2A_CARD_PUBLIC_X),
 ];
 
 export const PROTOCOL_ISSUER = {
@@ -116,7 +126,11 @@ export function tryHandleProtocolJwks(request: Request): Response | null {
       ? "private, no-store"
       : "public, max-age=300, stale-while-revalidate=86400";
   return jsonResponse(
-    { keys: PROTOCOL_JWKS_KEYS },
+    {
+      keys: path === "/.well-known/jwks.json"
+        ? WELL_KNOWN_JWKS_KEYS
+        : PROTOCOL_JWKS_KEYS,
+    },
     { "Cache-Control": cache },
     request.method
   );

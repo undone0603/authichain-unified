@@ -4,9 +4,26 @@
   "description": "Offline fixture for A2A v1.0 Agent Card JWS signing tests.",
   "url": "https://example.invalid/a2a",
   "version": "0.0.0-test",
+  "supportedInterfaces": [
+    {
+      "url": "https://example.invalid/a2a",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0",
+      "tenant": ""
+    }
+  ],
   "capabilities": {
     "streaming": false,
-    "pushNotifications": false
+    "pushNotifications": false,
+    "extendedAgentCard": false,
+    "extensions": [
+      {
+        "uri": "https://example.invalid/extensions/demo",
+        "description": "Explicit false default fixture.",
+        "required": false,
+        "params": {}
+      }
+    ]
   },
   "defaultInputModes": ["application/json"],
   "defaultOutputModes": ["application/json"],
