@@ -26,6 +26,7 @@ import argparse
 import json
 import sys
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from agentz.core.modes import Mode, parse_mode
@@ -261,7 +262,41 @@ def cmd_openclaw(args: argparse.Namespace) -> int:
 
 
 def cmd_remote(args: argparse.Namespace) -> int:
-    """Use one guarded protocol-neutral entry point for A2A SendMessage or MCP tools/call."""
+    """Use the guarded protocol façade or one-shot external HTTPS POST."""
+    if args.remote_action == "post":
+        from agentz.integrations.external_https_post import (
+            ExternalHTTPSPostError,
+            post_https,
+        )
+
+        try:
+            body = Path(args.body_file).read_bytes()
+            headers = (
+                json.loads(Path(args.headers_file).read_text(encoding="utf-8"))
+                if args.headers_file else None
+            )
+        except (OSError, json.JSONDecodeError) as exc:
+            print(json.dumps({
+                "ok": False,
+                "error": "input_file_error",
+                "message": str(exc),
+            }, indent=2))
+            return 2
+        try:
+            result = post_https(
+                args.url,
+                body,
+                headers=headers,
+                confirm_external_post=args.send,
+                confirmation=args.confirmation or "",
+                evidence_dir=Path(args.evidence_dir),
+            )
+        except ExternalHTTPSPostError as exc:
+            print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)}, indent=2))
+            return 1
+        print(json.dumps(result, indent=2))
+        return 0 if result.get("ok") else 1
+
     from agentz.integrations.remote_protocol_client import (
         RemoteProtocolClient,
         RemoteProtocolClientError,
@@ -269,31 +304,7 @@ def cmd_remote(args: argparse.Namespace) -> int:
 
     client = RemoteProtocolClient()
     try:
-        if args.remote_action == "post":
-            from agentz.integrations.external_https_post import (
-                CONFIRMATION_TOKEN,
-                ExternalHTTPSPostError,
-                post_https,
-            )
-            try:
-                body = open(args.body_file, "rb").read()
-                headers = json.loads(open(args.headers_file, encoding="utf-8").read()) if args.headers_file else None
-            except (OSError, json.JSONDecodeError) as exc:
-                print(json.dumps({"ok": False, "error": "input_file_error", "message": str(exc)}, indent=2))
-                return 2
-            try:
-                result = post_https(
-                    args.url,
-                    body,
-                    headers=headers,
-                    confirm_external_post=args.send,
-                    confirmation=args.confirmation or "",
-                    evidence_dir=__import__("pathlib").Path(args.evidence_dir),
-                )
-            except ExternalHTTPSPostError as exc:
-                print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)}, indent=2))
-                return 1
-        elif args.remote_action == "discover":
+        if args.remote_action == "discover":
             result = client.discover(args.protocol, args.descriptor_url)
         elif args.remote_action == "invoke":
             try:
@@ -328,7 +339,6 @@ def cmd_remote(args: argparse.Namespace) -> int:
 
     print(json.dumps(result, indent=2))
     return 0 if result.get("ok") else 1
-
 
 def cmd_mcp(args: argparse.Namespace) -> int:
     """Discover an external MCP server or call one exact allowlisted tool."""
