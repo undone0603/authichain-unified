@@ -1538,6 +1538,7 @@ export type X402AgentCard = {
   url: string;
   version: string;
   documentationUrl: string;
+  iconUrl?: string;
   provider: { organization: "AuthiChain"; url: string };
   capabilities: {
     streaming: false;
@@ -1594,6 +1595,7 @@ export async function x402AgentCard(
     url: "https://authichain.com/api/a2a",
     version: "1.3.3",
     documentationUrl: "https://authichain.com/x402",
+    iconUrl: "https://authichain.com/favicon.svg",
     provider: {
       organization: "AuthiChain",
       url: "https://authichain.com",
