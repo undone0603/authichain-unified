@@ -257,7 +257,15 @@ def capture_a2a_send_message(
         encoding="utf-8",
     )
 
-    verification = verify_exchange_manifest(evidence_dir)
+    try:
+        verification = verify_exchange_manifest(evidence_dir)
+    except EvidenceCaptureError as exc:
+        verification = {
+            "ok": False,
+            "error": "evidence_verification_failed",
+            "message": str(exc),
+            "verified_at": _now(),
+        }
     (evidence_dir / "verification.json").write_text(
         json.dumps(verification, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
