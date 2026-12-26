@@ -1,0 +1,183 @@
+{
+  "record_type": "authichain.public_score_and_milestone_checkpoint",
+  "schema_version": "1.0.0",
+  "checkpoint_id": "2026-12-26/public-scores-and-milestones/01",
+  "recorded_at": "2026-12-26T10:34:32-05:00",
+  "recorded_at_utc": "2026-12-26T15:34:32Z",
+  "subject": {
+    "name": "AuthiChain",
+    "domain": "authichain.com",
+    "repository": "undone0603/authichain-unified",
+    "repository_main_sha": "a665408b735feb1f9b0e693ebecced916c23eae7"
+  },
+  "classification_policy": {
+    "external_score": "A score reported by an external evaluator; preserve its own scored_at and rubric version.",
+    "external_observation": "A public service or endpoint was observed by an external system or direct retrieval; this does not prove all underlying behavior.",
+    "owner_reported_test": "A test result described by the repository owner; retain scope and do not upgrade it to third-party verification.",
+    "independent_verification": "A separately controlled verifier reproduces the result against identified source bytes and publishes its own evidence.",
+    "cryptographic_timestamp": "A detached timestamp proof binds a digest to an external timestamping system; it does not prove the content is true or who authored it."
+  },
+  "observations": [
+    {
+      "id": "KIN-001",
+      "type": "external_score",
+      "source": "https://apis.io/badge/authichain-com.json",
+      "source_scored_at": "2026-12-20",
+      "source_rubric": "0.42.1",
+      "kin_score": 25.9,
+      "kin_band": "emerging",
+      "agent_readiness": 16,
+      "agent_readiness_band": "agent-aware",
+      "status": "observed",
+      "limit": "This is the latest structured badge snapshot retrieved in this checkpoint, not a score recomputed after the 2026-12-21 rubric 0.43.0 release or the latest 2026-12-26 live OpenAPI inspection."
+    },
+    {
+      "id": "KIN-002",
+      "type": "external_score",
+      "source": "https://apis.io/providers/authichain-com/",
+      "source_scored_at": "2026-12-12",
+      "source_rubric": "0.35.0",
+      "kin_score": 25.7,
+      "agent_readiness": 15,
+      "status": "stale_public_html_observation",
+      "limit": "The provider HTML page returned an older snapshot than the structured badge. Do not mix this with KIN-001 or present it as current."
+    },
+    {
+      "id": "KIN-003",
+      "type": "rubric_change",
+      "source": "https://github.com/api-evangelist/kin-score/blob/main/rubric/scoring-0.43.0.yml",
+      "source_effective_date": "2026-12-21",
+      "rubric": "0.43.0",
+      "changes": [
+        {
+          "dimension": "per_operation_cost_declared",
+          "agent_readiness_points": 2,
+          "predicate": "First-party OpenAPI publishes machine-readable cost, price, credit, quota or x402 payment data with a value on at least half of operations."
+        },
+        {
+          "dimension": "ratelimit_headers_declared",
+          "agent_readiness_points": 2,
+          "predicate": "First-party OpenAPI declares IETF RateLimit or RateLimit-Policy response headers on at least one operation."
+        }
+      ],
+      "status": "published_rubric_observed",
+      "limit": "Passing predicates in the published contract are candidate evidence only; only the evaluator's subsequent scored snapshot establishes awarded points."
+    },
+    {
+      "id": "API-001",
+      "type": "external_observation",
+      "source": "https://authichain.com/openapi.json",
+      "observed_at": "2026-12-26T10:34:32-05:00",
+      "openapi_version": "3.1.0",
+      "operation_count": 15,
+      "operations_with_machine_readable_price": 10,
+      "price_coverage": "10/15",
+      "operations_with_ietf_rate_limit_headers": 4,
+      "rate_limit_coverage": "4/15",
+      "status": "candidate_rubric_0.43_coverage",
+      "limit": "The ten priced operations include fixed, dynamic and per-plan x-payment-info structures with numeric or numeric-string values. This is a direct parse of the live document, not an API Evangelist scoring response."
+    },
+    {
+      "id": "API-002",
+      "type": "external_observation",
+      "source": "https://authichain.com/apis.yml",
+      "source_modified": "2026-12-22",
+      "status": "published",
+      "limit": "First-party API catalog metadata is live; ingestion into the external AuthiChain provider record has not been independently confirmed."
+    },
+    {
+      "id": "API-003",
+      "type": "external_observation",
+      "source": "https://authichain.com/.well-known/api-catalog",
+      "observed_at": "2026-12-26T10:34:32-05:00",
+      "status": "published",
+      "limit": "The catalog advertises OpenAPI, API onboarding, A2A Agent Card, AI Catalog and MCP discovery resources. Presence does not prove a third-party index has ingested each resource."
+    },
+    {
+      "id": "API-004",
+      "type": "external_observation",
+      "source": "https://authichain.com/.well-known/api-onboarding",
+      "observed_at": "2026-12-26T10:34:32-05:00",
+      "status": "published",
+      "limit": "Machine-readable onboarding describes self-serve discovery, x402 payment, a free dry-run path and the human checkout boundary. No payment or transaction was initiated."
+    },
+    {
+      "id": "MCP-001",
+      "type": "external_score",
+      "source": "https://glama.ai/mcp/connectors/com.authichain/authichain",
+      "source_scored_at": "2026-12-25T19:25",
+      "tdqs": 3.9,
+      "tdqs_max": 5.0,
+      "tools_assessed": 11,
+      "subscores": {
+        "disambiguation": "3/5",
+        "naming_consistency": "4/5",
+        "tool_count": "5/5",
+        "completeness": "3/5"
+      },
+      "status": "latest_direct_scrape_observation",
+      "limit": "The public page also returned an older cached view in another retrieval (3.7/5, scored 2026-12-04, eight tools). Treat 3.9/5 as the newer observed snapshot but re-check the publisher page after reindexing."
+    },
+    {
+      "id": "MCP-002",
+      "type": "external_observation",
+      "source": "https://glama.ai/mcp/connectors/com.authichain/authichain",
+      "source_last_tested": "2026-12-26 09:18",
+      "status": "healthy",
+      "uptime_24h": "100.0%",
+      "ownership": "verified",
+      "tools_reported": 11,
+      "transport": "Streamable HTTP",
+      "result_type": "latest_direct_scrape_observation",
+      "limit": "This is Glama's public health observation, not a guarantee of continuous availability or a paid-call or fulfillment test."
+    },
+    {
+      "id": "A2A-001",
+      "type": "owner_reported_test",
+      "source": "https://github.com/undone0603/authichain-unified/pull/3005",
+      "source_head_sha": "6e9e7f1c2b822a2a11bd80cbf5cefee7805c9f47",
+      "observed_at": "2026-12-26",
+      "status": "staging_only",
+      "staging_card_sha256": "64569a88e972576b42e0fcee3f0b4989ccc731a23562ab6998a44ad1c3995f4e",
+      "staging_jwks_sha256": "8c33b0ccbf5555869425fc5a7006f7b839ca0e643548afdfacb1b15fa0d624bb",
+      "verification_method": "Separate Node/WebCrypto signer and Python verifier exercised bytes served by a loopback staging server.",
+      "limit": "This is owner-reported staging evidence. It is not production-served-byte verification or independent verification by an outside operator."
+    },
+    {
+      "id": "A2A-002",
+      "type": "release_control",
+      "source": "https://github.com/undone0603/authichain-unified/pull/3005",
+      "status": "held",
+      "production_signing_enabled": false,
+      "production_agent_card": "unsigned_as_of_pr_description",
+      "public_jwk_deployed": false,
+      "worker_secret_provisioned": false,
+      "production_deployment_performed": false,
+      "limit": "Do not claim production Agent Card signing or independent production verification until the public JWK is deployed and the actual served Agent Card and JWKS bytes are independently verified."
+    }
+  ],
+  "ranking_goal": {
+    "target": "Rank #1 on relevant public API and agent-readiness scoreboards",
+    "status": "aspirational_not_achieved",
+    "constraints": [
+      "Scores are evaluator-owned; no result is guaranteed by publishing, outreach or payment.",
+      "Do not optimize by creating redundant tools, misleading labels, fabricated verification claims or unsafe write surfaces.",
+      "Benchmark only within the same evaluator, rubric version and leaderboard cohort."
+    ]
+  },
+  "cryptographic_timestamp": {
+    "standard": "OpenTimestamps detached proof (Bitcoin)",
+    "target_artifact": "docs/evidence/checkpoints/2026-12-26-public-scores-and-milestones.json",
+    "proof_path": "docs/evidence/checkpoints/2026-12-26-public-scores-and-milestones.json.ots",
+    "status": "pending_not_submitted",
+    "proof_sha256": null,
+    "bitcoin_confirmation": "not_verified",
+    "reason": "This chat execution environment cannot reach the public OpenTimestamps calendars. No .ots proof was created. The GitHub commit time is not represented as a cryptographic timestamp.",
+    "required_verification": [
+      "Run ots stamp on this exact JSON file from a network-enabled, credential-isolated executor.",
+      "Commit the detached .ots proof beside the record.",
+      "After Bitcoin confirmation is available, run ots upgrade and ots verify against the exact JSON file.",
+      "Record the proof SHA-256, calendar/Bitcoin attestation details, verification time and verifier identity in a new append-only checkpoint."
+    ]
+  }
+}
