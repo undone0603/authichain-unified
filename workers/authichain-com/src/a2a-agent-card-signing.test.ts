@@ -99,9 +99,36 @@ describe("A2A Agent Card JWS signer abstraction", () => {
     ]);
   });
 
-  it("excludes the signatures property from the JCS payload", () => {
-    expect(canonicalizeAgentCard({ b: 2, a: 1, signatures: [{ signature: "ignored" }] }))
-      .toBe('{"a":1,"b":2,"signatures":[{"signature":"ignored"}]}');
+  it("excludes an existing signatures property from the signed payload", async () => {
+    const pair = await crypto.subtle.generateKey(
+      { name: "Ed25519" }, true, ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const cardWithPriorSignature = {
+      ...fixture,
+      signatures: [{ protected: "ignored", signature: "ignored" }],
+    };
+    const descriptor: AgentCardSigningKeyDescriptor = {
+      kid: "agent-card-exclusion-test",
+      alg: "EdDSA",
+      privateKeyPath: "/fixture/exclusion.pk8",
+    };
+    const [signature] = await createAgentCardSignatures(
+      cardWithPriorSignature,
+      [descriptor],
+      async () => pair.privateKey,
+      true
+    );
+    const payload = btoa(canonicalizeAgentCard(fixture))
+      .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+    const signingInput = new TextEncoder().encode(
+      `${signature!.protected}.${payload}`
+    );
+    expect(await crypto.subtle.verify(
+      { name: "Ed25519" },
+      pair.publicKey,
+      decodeBase64url(signature!.signature),
+      signingInput
+    )).toBe(true);
   });
 
   it("rejects duplicate kids and unsupported algorithms when enabled", async () => {
