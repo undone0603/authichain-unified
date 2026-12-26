@@ -277,3 +277,14 @@ test("uses each image aspect ratio when comparing portrait and landscape frames"
     ) < 1e-10,
   );
 });
+
+test("returns inconclusive when one image is horizontally mirrored", () => {
+  const reference = makeFace();
+  const candidate = makeFace();
+  for (const point of Object.values(candidate.landmarks)) {
+    point.x = 1 - point.x;
+  }
+  const result = analyzeFacePreservation(reference, candidate);
+  assert.equal(result.decision, "inconclusive");
+  assert.equal(result.reason, "image_orientation_or_mirroring_changed");
+});
