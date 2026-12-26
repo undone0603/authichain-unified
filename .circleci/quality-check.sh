@@ -176,7 +176,17 @@ case "$task" in
     # Executes its actual embedded probe against fake HTTP responses: no network,
     # production credentials, Cloudflare calls, or external service dependencies.
     /tmp/agentz-ci-venv/bin/python scripts/ops/test_agentz_health_only_workflow.py
-    /tmp/agentz-ci-venv/bin/python -m pytest -q agentz/tests --junitxml=/tmp/pytest-results/agentz.xml
+    /tmp/agentz-ci-venv/bin/python -m pytest -q agentz/tests tests/test_agentz_*.py --junitxml=/tmp/pytest-results/agentz.xml
+    # Run the multi-UID socket and key-isolation test as root ONLY inside
+    # CircleCI's disposable Docker executor; never on an untrusted WSL runner.
+    # The ordinary suite above executes all negative/offline tests; this
+    # explicit root run prevents the SO_PEERCRED test from being silently skipped.
+    test "$(sudo -n id -u)" = 0
+    sudo -n env PYTHONPATH="$PWD" \
+      /tmp/agentz-ci-venv/bin/python -m pytest -q \
+      agentz/tests/test_treasury_signer_review.py \
+      -k test_real_socket_different_uid_group_and_restart \
+      --junitxml=/tmp/pytest-results/treasury-socket-root.xml
     # compliance-audit.yml: dry-run must be refused while the isolated capability broker is absent.
     if /tmp/agentz-ci-venv/bin/python -m agentz.workflows.runner --handler authichain_compliance_audit --mode dry-run; then
       echo "FAIL: compliance audit dry-run reached a handler without the isolated capability broker" >&2
