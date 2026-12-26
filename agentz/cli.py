@@ -11,6 +11,8 @@ Usage:
     python -m agentz.cli openclaw status
     python -m agentz.cli openclaw notify "message" [--dry-run|--send]
     python -m agentz.cli openclaw command agents
+    python -m agentz.cli remote discover <a2a|mcp> <descriptor_url>
+    python -m agentz.cli remote invoke <a2a|mcp> <descriptor_url> <operation> --payload '<json>'
 
 `run` dispatches through the registry runner (credential preflight,
 risk firewall, audit log). Default mode is confirm — never auto.
