@@ -24,7 +24,15 @@ Required points are exported as `FACE_PRESERVATION_LANDMARK_KEYS`. The adapter m
 - `confidence`: detector confidence in `[0, 1]`.
 - `pose.yaw`, `pose.pitch`, `pose.roll`: head pose in degrees, using the same convention and detector for both images.
 
-No detector is bundled in this package. This keeps the core zero-dependency, model-agnostic, and usable in browsers, Node.js and edge runtimes. A detector-specific adapter can be added separately without coupling the core logic to a model vendor.
+The geometry package has no detector dependency and remains model-agnostic. The browser tool ships a MediaPipe adapter at `public/face-preservation/mediapipe-adapter.js`; it maps the detector's 478-point output and pose matrix into this contract.
+
+## Browser tool
+
+A local upload-and-compare screen is available at `/face-preservation/` when this repository is served. Choose an original image and a processed image, then run the analysis. It requires exactly one face in each image; it will not guess which face belongs to whom when multiple people appear.
+
+The browser page loads MediaPipe Tasks Vision 1.5.0 WebAssembly and its published Face Detector / Face Landmarker models from jsDelivr and Google-hosted model assets. The images themselves are decoded and analyzed in the browser and are not uploaded to AuthiChain. The package core is shared with the browser page; no third-party image processing API is called.
+
+The adapter maps MediaPipe's documented face-mesh landmarks (cheeks, forehead, chin, eye corners/iris, nose, and lips) and uses the facial transformation matrix for pose comparison. Keep detector and model versions pinned when recording or comparing results.
 
 ## Example
 
@@ -84,4 +92,4 @@ For a production image pipeline:
 
 ## Limitations
 
-This first milestone does **not** detect faces directly from image bytes, restore a distorted face, or guarantee an image generator will obey a prompt. It is the auditable policy/measurement layer. A detector adapter and user-facing upload UI are separate integration milestones and need their own tests and privacy controls.
+The browser tool detects and compares faces, but it does **not** restore a distorted face or guarantee an image generator will obey a prompt. It is a local detector plus an auditable policy/measurement layer. A production generation pipeline still needs to call the transform gate before processing and the geometry check after generation; this PR does not change the existing QRON generation pipeline.
