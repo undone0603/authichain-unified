@@ -2645,7 +2645,7 @@ function handleRequest(req, res) {
       passActive: shopPassActive(state.passes),
       limits: { decisions: state.decisions, soldUntil: state.soldUntil },
       allTiers: ALL_TIERS,
-    }), { publicUrl: catalogBase, payTo: CONFIG.X402_RECEIVER }), tapeStatus()));
+    }), { publicUrl: catalogBase, payTo: CONFIG.X402_RECEIVER }), tapeStatus()), DISCOVERY_CORS_HEADERS);
     return;
   }
   if (url.pathname === '/api/x402/pass-challenge') {
