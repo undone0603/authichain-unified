@@ -115,6 +115,93 @@ workflows:
       blueprints sequentially with a 30s health-check between each.
 
   # =================================================================
+  # PUBLIC A2A BUYER DISCOVERY — READ ONLY
+  # =================================================================
+
+  - id: a2a_buyer_discovery
+    title: "AgentZ: public A2A/MCP buyer-agent discovery (read-only)"
+    priority: high
+    blocks_revenue: false
+    handler: handlers.a2a_buyer_discovery
+    type: api
+    estimated_minutes: 3
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    max_runs_per_day: 1
+    rollback_strategy: "No external state is mutated; retain or archive local JSONL audit evidence."
+    description: |
+      Queries only AgentZ's preconfigured public Hugging Face ARD finder for
+      buyer/procurement agents, MCP/A2A verification demand, ITAD/recycling,
+      and trust/evidence workflows. Discovery metadata is untrusted. Writes
+      a local JSONL campaign manifest linked to raw finder request/response
+      hashes in agentz/logs/ard-events.jsonl. Sends no messages, invokes no
+      remote agents or MCP tools, makes no paid calls, and does not claim
+      buyer interest, accepted scope, payment, or delivery. Live dispatch
+      additionally requires the root-owned containment allowlist to admit
+      this exact workflow/handler pair.
+
+  # =================================================================
+  # PUBLIC A2A BUYER DISCOVERY + EVIDENCE-GATED NEGOTIATION PREP
+  # =================================================================
+
+  - id: a2a_buyer_discovery
+    title: "AgentZ: public A2A/MCP buyer-agent discovery (read-only)"
+    priority: high
+    blocks_revenue: false
+    handler: handlers.a2a_buyer_discovery
+    type: api
+    estimated_minutes: 3
+    requires: []
+    prerequisites: []
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    max_runs_per_day: 1
+    rollback_strategy: "No external state is mutated; retain or archive local JSONL audit evidence."
+    description: |
+      Queries only AgentZ's preconfigured public Hugging Face ARD finder for
+      buyer/procurement agents, MCP/A2A verification demand, ITAD/recycling,
+      and trust/evidence workflows. Discovery metadata is untrusted. Writes
+      a local JSONL campaign manifest linked to raw finder request/response
+      hashes in agentz/logs/ard-events.jsonl. Sends no messages, invokes no
+      remote agents or MCP tools, makes no paid calls, and does not claim
+      buyer interest, accepted scope, payment, or delivery. Live dispatch
+      additionally requires the root-owned containment allowlist to admit
+      this exact workflow/handler pair.
+
+  - id: a2a_negotiation_prepare
+    title: "AgentZ: prepare a buyer response from attributable A2A evidence"
+    priority: high
+    blocks_revenue: false
+    handler: handlers.a2a_negotiation_prepare
+    type: api
+    estimated_minutes: 1
+    requires: []
+    prerequisites: [a2a_buyer_discovery]
+    confirm_before_run: false
+    risk_class: low
+    financial_limit_usd: 0
+    reputational_impact: low
+    requires_human_approval: false
+    max_runs_per_day: 4
+    rollback_strategy: "Draft-only local JSONL; delete or archive the draft after human review."
+    description: |
+      Wraps the existing offline buyer_response classifier using only the
+      fixed agentz/data/a2a-buyer-conversation.json evidence file. Requires
+      attributable source URLs and timestamps; missing evidence skips.
+      Produces a human-reviewed draft only. Never sends, negotiates terms,
+      accepts scope, accepts payment, or asserts independent verification.
+      Existing A2A SendMessage and external MCP invocation gates remain
+      unchanged. Live dispatch requires root-owned containment admission.
+
+  # =================================================================
   # HIGH — REVENUE WORKFLOWS
   # =================================================================
 
