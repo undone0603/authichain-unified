@@ -41,6 +41,7 @@ function makeFace() {
 
 function transformFace(face, { scale = 1, rotation = 0, tx = 0, ty = 0 } = {}) {
   const output = structuredClone(face);
+  output.pose.roll += rotation;
   const angle = (rotation * Math.PI) / 180;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
