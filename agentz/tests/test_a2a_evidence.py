@@ -34,14 +34,22 @@ class FakeTransport:
     def __call__(self, method, url, headers, body, timeout, pinned_ip):
         self.calls.append((method, url, headers, body, timeout, pinned_ip))
         if method == "GET":
-            return 200, {"content-type": "application/json"}, json.dumps(CARD).encode()
+            return 200, {
+                "content-type": "application/json",
+                "X-Amz-Security-Token": "fake-provider-token",
+                "X-Custom-Signature": "fake-signature",
+            }, json.dumps(CARD).encode()
         request = json.loads(body)
         response = self.response_factory(request) if self.response_factory else {
             "jsonrpc": "2.0",
             "id": request["id"],
             "result": {"message": {"messageId": "fixture-1", "role": "ROLE_AGENT"}},
         }
-        return 200, {"content-type": "application/json"}, json.dumps(response).encode()
+        return 200, {
+            "content-type": "application/json",
+            "X-Amz-Security-Token": "fake-provider-token",
+            "X-Custom-Signature": "fake-signature",
+        }, json.dumps(response).encode()
 
 
 def env():
@@ -76,6 +84,9 @@ def test_capture_saves_request_response_bytes_and_verifies_correlation(tmp_path)
     assert [call[0] for call in fake.calls] == ["GET", "POST"]
 
     manifest = json.loads((evidence_dir / "manifest.json").read_text())
+    get = next(item for item in manifest["exchanges"] if item["method"] == "GET")
+    assert get["response_headers"]["x-amz-security-token"] == "[REDACTED]"
+    assert get["response_headers"]["x-custom-signature"] == "[REDACTED]"
     post = next(item for item in manifest["exchanges"] if item["method"] == "POST")
     request_body = (evidence_dir / post["request_body_file"]).read_bytes()
     response_body = (evidence_dir / post["response_body_file"]).read_bytes()
@@ -135,3 +146,28 @@ def test_capture_refuses_existing_evidence_directory(tmp_path):
             audit_path=tmp_path / "agentic-events.jsonl",
         )
     assert fake.calls == []
+
+
+
+def test_manifest_does_not_echo_credentials_from_rejected_agent_origin(tmp_path):
+    evidence_dir = tmp_path / "redacted-origin"
+    fake = FakeTransport()
+    result = capture_a2a_send_message(
+        "https://user:origin-password@partner.example/?access_token=query-secret",
+        "review_supplier_demo",
+        "compare",
+        confirm_external_send=True,
+        confirmation=a2a_client.CONFIRMATION_TOKEN,
+        evidence_dir=evidence_dir,
+        env=env(),
+        transport=fake,
+        resolver=resolver,
+        audit_path=tmp_path / "agentic-events.jsonl",
+    )
+
+    manifest_text = (evidence_dir / "manifest.json").read_text()
+    assert result["ok"] is False
+    assert fake.calls == []
+    assert "https://partner.example" in manifest_text
+    assert "origin-password" not in manifest_text
+    assert "query-secret" not in manifest_text
