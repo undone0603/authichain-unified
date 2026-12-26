@@ -18,6 +18,7 @@ import {
 function makeFace() {
   return {
     confidence: 0.98,
+    imageAspectRatio: 1,
     pose: { yaw: 0, pitch: 0, roll: 0 },
     landmarks: {
       faceLeft: { x: 0.2, y: 0.2 },
@@ -252,12 +253,27 @@ test("MediaPipe adapter requires a detector score and a single face", () => {
     faceLandmarks: [landmarks],
     facialTransformationMatrixes: [[[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]],
   };
-  const observation = createMediaPipeFaceObservation(result, 0.91);
+  const observation = createMediaPipeFaceObservation(result, 0.91, 1);
   assert.equal(observation.confidence, 0.91);
   assert.equal(observation.pose.yaw, 0);
   assert.equal(observation.landmarks.noseTip.x, 0.01);
   assert.throws(
-    () => createMediaPipeFaceObservation({ faceLandmarks: [landmarks, landmarks] }, 0.91),
+    () => createMediaPipeFaceObservation({ faceLandmarks: [landmarks, landmarks] }, 0.91, 1),
     /exactly one face/,
+  );
+});
+
+test("uses each image aspect ratio when comparing portrait and landscape frames", () => {
+  const reference = makeFace();
+  const candidate = makeFace();
+  reference.imageAspectRatio = 0.75;
+  candidate.imageAspectRatio = 1.5;
+  const result = analyzeFacePreservation(reference, candidate);
+  assert.equal(result.decision, "pass");
+  assert.ok(
+    Math.abs(
+      result.metrics.reference.face_height_to_width -
+      result.metrics.candidate.face_height_to_width,
+    ) < 1e-10,
   );
 });
