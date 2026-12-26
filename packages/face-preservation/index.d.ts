@@ -28,6 +28,8 @@ export interface FaceLandmarks {
 export interface FaceObservation {
   /** Detector confidence, from 0 to 1. */
   confidence: number;
+  /** Input image width divided by height; required for correct aspect-ratio normalization. */
+  imageAspectRatio: number;
   /** Head pose in degrees, from the same detector for both observations. */
   pose: { yaw: number; pitch: number; roll: number };
   /** Semantic face landmarks mapped from any compatible detector. */
