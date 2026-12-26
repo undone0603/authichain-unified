@@ -133,9 +133,9 @@ function combineDecision(artwork, candidate) {
   return "pass";
 }
 
-function maximumChange(result) {
+function maximumChange(result, field) {
   if (!result?.changes?.length) return 0;
-  return Math.max(...result.changes.map((change) => change.relativeChangePercent));
+  return Math.max(...result.changes.map((change) => change[field]));
 }
 
 function buildReport({
@@ -151,6 +151,8 @@ function buildReport({
   candidateDecision = "inconclusive",
   maxArtworkChangePercent = null,
   maxCandidateChangePercent = null,
+  maxArtworkChangeAbsolute = null,
+  maxCandidateChangeAbsolute = null,
 }) {
   return {
     schema: "AuthiChain Face Preservation Client Report v1",
@@ -169,6 +171,8 @@ function buildReport({
     candidateDecision,
     maxArtworkChangePercent,
     maxCandidateChangePercent,
+    maxArtworkChangeAbsolute,
+    maxCandidateChangeAbsolute,
     thresholds: thresholdRecord(),
   };
 }
@@ -257,8 +261,10 @@ export async function analyzeFacePreservationArtifacts({
       candidateConfidence: candidate.confidence,
       artworkDecision: artworkComparison.decision,
       candidateDecision: candidateComparison.decision,
-      maxArtworkChangePercent: maximumChange(artworkComparison),
-      maxCandidateChangePercent: maximumChange(candidateComparison),
+      maxArtworkChangePercent: maximumChange(artworkComparison, "relativeChangePercent"),
+      maxCandidateChangePercent: maximumChange(candidateComparison, "relativeChangePercent"),
+      maxArtworkChangeAbsolute: maximumChange(artworkComparison, "absoluteDelta"),
+      maxCandidateChangeAbsolute: maximumChange(candidateComparison, "absoluteDelta"),
     });
   } catch (error) {
     return buildReport({
