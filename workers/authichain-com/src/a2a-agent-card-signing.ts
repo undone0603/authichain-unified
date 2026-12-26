@@ -56,6 +56,26 @@ function requireString(record: Record<string, unknown>, field: string, label: st
   }
 }
 
+function normalizeSecurityRequirements(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((item, index) => {
+    if (!isRecord(item)) throw new Error("SecurityRequirement is invalid at index " + index);
+    const requirement = { ...item };
+    if (isRecord(requirement.schemes)) {
+      const schemes: Record<string, unknown> = { ...requirement.schemes };
+      for (const [name, rawList] of Object.entries(schemes)) {
+        if (!isRecord(rawList)) continue;
+        const list = { ...rawList };
+        omitEmptyRepeated(list, "list");
+        schemes[name] = list;
+      }
+      if (Object.keys(schemes).length === 0) delete requirement.schemes;
+      else requirement.schemes = schemes;
+    }
+    return requirement;
+  });
+}
+
 /**
  * Apply A2A v1.0 Protobuf field-presence rules before RFC 8785 JCS.
  * Explicit optional defaults remain; non-optional scalar defaults and empty
@@ -116,12 +136,25 @@ export function normalizeAgentCardForSigning(input: Record<string, unknown>): Re
     for (const field of ["examples", "inputModes", "outputModes", "securityRequirements"]) {
       omitEmptyRepeated(value, field);
     }
+    if (Array.isArray(value.securityRequirements)) {
+      value.securityRequirements = normalizeSecurityRequirements(value.securityRequirements);
+    }
     return value;
   });
 
   omitEmptyRepeated(card, "securityRequirements");
+  if (Array.isArray(card.securityRequirements)) {
+    card.securityRequirements = normalizeSecurityRequirements(card.securityRequirements);
+  }
   if (isRecord(card.securitySchemes) && Object.keys(card.securitySchemes).length === 0) {
     delete card.securitySchemes;
+  }
+  if (card.provider !== undefined) {
+    if (!isRecord(card.provider)) throw new Error("AgentProvider must be a JSON object");
+    const provider = { ...card.provider };
+    requireString(provider, "url", "AgentProvider");
+    requireString(provider, "organization", "AgentProvider");
+    card.provider = provider;
   }
   return card;
 }
