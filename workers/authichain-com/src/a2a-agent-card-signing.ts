@@ -35,11 +35,7 @@ function base64url(bytes: Uint8Array): string {
   return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
-/**
- * RFC 8785-compatible canonical JSON for JSON data values.
- * JSON.stringify supplies ECMAScript number serialization; object keys are
- * sorted by UTF-16 code units as required by JCS.
- */
+/** Narrow guard for Protobuf JSON object values. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -165,6 +161,10 @@ export function canonicalizeAgentCard(value: unknown): string {
   return canonicalizeJson(normalizeAgentCardForSigning(value));
 }
 
+/**
+ * RFC 8785 JCS serialization: ECMAScript JSON number/string serialization and
+ * lexicographic property ordering by UTF-16 code units.
+ */
 function canonicalizeJson(value: unknown): string {
   if (value === null || typeof value === "string" || typeof value === "boolean") {
     return JSON.stringify(value);
