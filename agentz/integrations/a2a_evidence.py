@@ -40,9 +40,35 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _is_sensitive_header_name(name: str) -> bool:
+    normalized = name.lower().replace("_", "-")
+    return (
+        normalized in SENSITIVE_HEADERS
+        or normalized.startswith("x-api-")
+        or any(marker in normalized for marker in (
+            "authorization", "authentication", "cookie", "token", "api-key",
+            "apikey", "secret", "signature", "credential", "password",
+        ))
+    )
+
+
+def _safe_agent_origin(value: str) -> str:
+    """Keep only the HTTPS host in manifests; never echo URL credentials or parameters."""
+    try:
+        parsed = urlsplit(value)
+        host = parsed.hostname
+        if not host:
+            return "[REDACTED_INVALID_URL]"
+        if ":" in host:
+            host = f"[{host}]"
+        return f"{parsed.scheme.lower()}://{host.lower().rstrip('.')}"
+    except ValueError:
+        return "[REDACTED_INVALID_URL]"
+
+
 def _safe_headers(headers: dict[str, str]) -> dict[str, str]:
     return {
-        str(key).lower(): ("[REDACTED]" if str(key).lower() in SENSITIVE_HEADERS else str(value))
+        str(key).lower(): ("[REDACTED]" if _is_sensitive_header_name(str(key)) else str(value))
         for key, value in headers.items()
     }
 
@@ -257,7 +283,7 @@ def capture_a2a_send_message(
         "schema_version": 1,
         "protocol": "A2A",
         "created_at": _now(),
-        "agent_base_url": agent_base_url,
+        "agent_base_url": _safe_agent_origin(agent_base_url),
         "host": host,
         "skill_id": skill_id,
         "message": message,
