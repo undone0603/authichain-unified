@@ -130,6 +130,8 @@ export async function POST(request: Request) {
     candidate_confidence: report.candidateConfidence,
     max_artwork_change_percent: report.maxArtworkChangePercent,
     max_candidate_change_percent: report.maxCandidateChangePercent,
+    max_artwork_change_absolute: report.maxArtworkChangeAbsolute,
+    max_candidate_change_absolute: report.maxCandidateChangeAbsolute,
     thresholds: report.thresholds,
     reference_digest: report.referenceDigest,
     artwork_digest: report.artworkDigest,
