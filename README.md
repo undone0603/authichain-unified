@@ -83,6 +83,12 @@ A positive status is therefore scoped to the evidence and policy being evaluated
 
 The domains are commercial and presentation surfaces over the same underlying trust architecture. The canonical customer paths are `/onboard`, `/dapp`, and `/verify`.
 
+## Face Preservation Guard
+
+The browser-local [Face Preservation Guard](/face-preservation/) compares facial geometry between an original and processed image. It uses an on-device MediaPipe detector/landmarker and the reusable `@authichain/face-preservation` package to flag changes to eye spacing and shape, nose proportions, mouth placement, face aspect ratio and chin placement. It refuses ambiguous multi-face comparisons.
+
+Images are decoded and analyzed in the user's browser; the tool does not upload or retain the selected image files. The vision runtime and model are fetched from their published CDNs. A pass is only a geometry-threshold result, not proof of identity, authenticity, consent or image quality. The guard does not reconstruct or automatically alter facial pixels.
+
 ## Standards and verification flow
 
 1. **Identify** — a physical unit is represented with a stable identifier; where applicable, use GS1 Digital Link syntax such as `/01/{gtin}/21/{serial}`.
