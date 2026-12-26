@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
-import { deductCredit } from '@/lib/business-tier';
+import { checkCredit, deductCredit } from '@/lib/business-tier';
+import {
+  createFacePreservationToken,
+  FACE_PRESERVATION_TOKEN_TTL_MS,
+  sha256Text,
+} from '@/lib/face-preservation-token';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { generateLivingQR } from '@/lib/hf-generation';
 import { logAutomation } from '@/lib/automation';
@@ -46,6 +51,9 @@ interface GenerateBody {
   prompt?: string;
   mode?: string;
   presetId?: string;
+  facePreservation?: boolean;
+  referenceConsent?: boolean;
+  referenceImageDataUrl?: string;
 }
 
 export async function POST(request: Request) {
@@ -68,6 +76,29 @@ export async function POST(request: Request) {
     }
 
     const { targetUrl, prompt, presetId, mode = 'static' } = body;
+    const facePreservation = body.facePreservation === true;
+
+    if (
+      facePreservation &&
+      (body.referenceConsent !== true ||
+        typeof body.referenceImageDataUrl !== 'string' ||
+        !body.referenceImageDataUrl.startsWith('data:image/'))
+    ) {
+      return NextResponse.json(
+        {
+          message:
+            'Face preservation requires an explicitly consented reference portrait.',
+          code: 'FACE_REFERENCE_CONSENT_REQUIRED',
+        },
+        { status: 400 }
+      );
+    }
+    if (!facePreservation && body.referenceImageDataUrl) {
+      return NextResponse.json(
+        { message: 'Reference portraits are accepted only in face-preservation mode.' },
+        { status: 400 }
+      );
+    }
 
     // â”€â”€ Rate Limiting check â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const rateLimit = await checkRateLimit(session.user.id, 5, 1);
@@ -90,7 +121,11 @@ export async function POST(request: Request) {
       );
 
     // â”€â”€ Credit check / deduction â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    const creditResult = await deductCredit(session.user.id);
+    // Face-gated jobs are staged first; they consume a credit only in
+    // /api/generate/commit after the browser returns a passing local report.
+    const creditResult = facePreservation
+      ? await checkCredit(session.user.id)
+      : await deductCredit(session.user.id);
     if (!creditResult.ok) {
       return NextResponse.json(
         { message: creditResult.error, code: 'LIMIT_REACHED' },
@@ -138,8 +173,73 @@ export async function POST(request: Request) {
       hfResult = await generateLivingQR({
         url: targetUrl,
         prompt: finalPrompt,
+        ...(facePreservation
+          ? {
+              stageOnly: true,
+              referenceImageDataUrl: body.referenceImageDataUrl,
+            }
+          : {}),
       });
-      imageUrl = hfResult.imageUrl;
+
+      if (facePreservation) {
+        const staged = hfResult as {
+          imageDataUrl?: string;
+          artworkDataUrl?: string;
+          scannable?: boolean;
+          attempts?: number;
+        };
+        if (!staged.imageDataUrl || !staged.artworkDataUrl || !staged.scannable) {
+          return NextResponse.json(
+            {
+              message: 'The portrait could not be prepared as a scannable candidate. Nothing was stored or charged.',
+              code: 'FACE_PRESERVATION_STAGE_FAILED',
+            },
+            { status: 502 }
+          );
+        }
+
+        const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (!secret) {
+          return NextResponse.json(
+            { message: 'Face-preservation delivery signing is not configured.' },
+            { status: 503 }
+          );
+        }
+
+        const qronId = crypto.randomUUID();
+        const expiresAt = Date.now() + FACE_PRESERVATION_TOKEN_TTL_MS;
+        const pendingToken = createFacePreservationToken(
+          {
+            version: 1,
+            userId: session.user.id,
+            qronId,
+            targetUrl,
+            prompt: finalPrompt,
+            presetId: presetId || null,
+            mode,
+            referenceDigest: sha256Text(body.referenceImageDataUrl!),
+            artworkDigest: sha256Text(staged.artworkDataUrl),
+            candidateDigest: sha256Text(staged.imageDataUrl),
+            expiresAt,
+          },
+          secret
+        );
+
+        return NextResponse.json(
+          {
+            face_preservation_pending: true,
+            pendingToken,
+            expiresAt: new Date(expiresAt).toISOString(),
+            artworkImageUrl: staged.artworkDataUrl,
+            candidateImageUrl: staged.imageDataUrl,
+            message:
+              'Portrait QRON staged. The browser must compare the reference, artwork, and final QRON before delivery.',
+          },
+          { status: 202 }
+        );
+      }
+
+      imageUrl = (hfResult as { imageUrl?: string }).imageUrl || '';
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error('[generate] HF Generation failed:', err);
