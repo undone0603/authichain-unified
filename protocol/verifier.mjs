@@ -14,7 +14,7 @@
  * Exit code 0 for `verified` / `valid-unanchored`, 1 for `invalid`.
  */
 
-import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
+import { createHash, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -45,6 +45,79 @@ export function signingBytes(record) {
   const { proof, ...rest } = record;
   const { proofValue, ...proofRest } = proof ?? {};
   return Buffer.from(canonicalize({ ...rest, proof: proofRest }), 'utf8');
+}
+
+/**
+ * W3C Verifiable Credential Data Integrity 1.0 profile:
+ * DataIntegrityProof + eddsa-jcs-2022 (JCS, SHA-256, pure Ed25519).
+ *
+ * This is deliberately distinct from the pre-existing AuthiChain legacy
+ * profile labelled Ed25519Signature2020, whose deployed bytes are preserved
+ * by signingBytes() for backwards-compatible verification only.
+ */
+export const DATA_INTEGRITY_PROOF_TYPE = 'DataIntegrityProof';
+export const EDDSA_JCS_2022 = 'eddsa-jcs-2022';
+export const DATA_INTEGRITY_CONTEXT = 'https://w3id.org/security/data-integrity/v2';
+export const SUPPORTED_PROOF_PURPOSES = new Set([
+  'assertionMethod',
+  'capabilityDelegation',
+  'capabilityInvocation',
+  'authentication',
+]);
+
+function sha256(bytes) {
+  return createHash('sha256').update(bytes).digest();
+}
+
+/**
+ * Return the W3C eddsa-jcs-2022 signing input:
+ * SHA-256(canonical proof config) || SHA-256(canonical unsecured document).
+ * proofConfig must contain the document @context, as required by the suite.
+ */
+export function dataIntegritySigningBytes(unsecuredDocument, proofConfig) {
+  if (!unsecuredDocument || typeof unsecuredDocument !== 'object' || Array.isArray(unsecuredDocument)) {
+    throw new TypeError('unsecuredDocument must be a JSON object');
+  }
+  if (!proofConfig || proofConfig.type !== DATA_INTEGRITY_PROOF_TYPE ||
+      proofConfig.cryptosuite !== EDDSA_JCS_2022) {
+    throw new TypeError('unsupported Data Integrity proof configuration');
+  }
+  if (!Array.isArray(unsecuredDocument['@context']) ||
+      !Array.isArray(proofConfig['@context'])) {
+    throw new TypeError('eddsa-jcs-2022 requires @context on document and proof');
+  }
+  return Buffer.concat([
+    sha256(Buffer.from(canonicalize(proofConfig), 'utf8')),
+    sha256(Buffer.from(canonicalize(unsecuredDocument), 'utf8')),
+  ]);
+}
+
+/**
+ * Create a W3C Data Integrity proof for an unsecured VC-shaped JSON document.
+ * The key is supplied by the caller; this helper never generates or persists it.
+ */
+export function createDataIntegrityProof(unsecuredDocument, privateKey, options) {
+  const document = { ...unsecuredDocument };
+  delete document.proof;
+  if (!Array.isArray(document['@context'])) {
+    throw new TypeError('eddsa-jcs-2022 requires a document @context array');
+  }
+  const proofConfig = {
+    ...options,
+    '@context': document['@context'],
+    type: DATA_INTEGRITY_PROOF_TYPE,
+    cryptosuite: EDDSA_JCS_2022,
+  };
+  if (typeof proofConfig.created !== 'string' || Number.isNaN(Date.parse(proofConfig.created)) ||
+      typeof proofConfig.verificationMethod !== 'string' ||
+      !SUPPORTED_PROOF_PURPOSES.has(proofConfig.proofPurpose)) {
+    throw new TypeError('proof requires a valid created datetime, verificationMethod, and supported proofPurpose');
+  }
+  const signature = edSign(null, dataIntegritySigningBytes(document, proofConfig), privateKey);
+  return {
+    ...document,
+    proof: { ...proofConfig, proofValue: 'z' + base58Encode(signature) },
+  };
 }
 
 export function sha256Hex(bytes) {
@@ -92,6 +165,45 @@ export function publicKeyFromDidKey(did) {
     raw,
   ]);
   return createPublicKey({ key: spki, format: 'der', type: 'spki' });
+}
+
+/**
+ * Resolve an Ed25519 verification method from an already-resolved DID document.
+ * The caller is responsible for authenticating the DID document itself.
+ */
+export function publicKeyFromDidDocument(didDocument, verificationMethod) {
+  if (!didDocument || typeof didDocument.id !== 'string' ||
+      typeof verificationMethod !== 'string' ||
+      verificationMethod.split('#')[0] !== didDocument.id) {
+    throw new Error('did_document_mismatch');
+  }
+  const methods = Array.isArray(didDocument.verificationMethod)
+    ? didDocument.verificationMethod
+    : [];
+  const method = methods.find((entry) => entry && entry.id === verificationMethod);
+  if (!method) throw new Error('verification_method_not_found');
+  const allowedControllers = new Set([didDocument.id, didDocument.controller].filter(Boolean));
+  if (method.controller && !allowedControllers.has(method.controller)) {
+    throw new Error('verification_method_controller_mismatch');
+  }
+  if (method.publicKeyMultibase) {
+    const encoded = String(method.publicKeyMultibase);
+    if (!encoded.startsWith('z')) throw new Error('verification_key_multibase_unsupported');
+    const decoded = base58Decode(encoded.slice(1));
+    if (decoded.length !== 34 || decoded[0] !== 0xed || decoded[1] !== 0x01) {
+      throw new Error('verification_key_not_ed25519');
+    }
+    const spki = Buffer.concat([
+      Buffer.from('302a300506032b6570032100', 'hex'),
+      decoded.subarray(2),
+    ]);
+    return createPublicKey({ key: spki, format: 'der', type: 'spki' });
+  }
+  const jwk = method.publicKeyJwk;
+  if (jwk?.kty === 'OKP' && jwk?.crv === 'Ed25519' && typeof jwk?.x === 'string') {
+    return createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, format: 'jwk' });
+  }
+  throw new Error('verification_key_unsupported');
 }
 
 /** base58btc encode (inverse of base58Decode). */
@@ -144,13 +256,70 @@ export function verifyRecord(record, anchor = null, opts = {}) {
   }
   if (reasons.length) return { verdict: 'invalid', reasons, checks };
 
-  // 2 & 3. Resolve the key and verify the signature.
+  // 2 & 3. Resolve the key and verify the declared profile. Do not infer an
+  // algorithm from the key type or accept an unknown proof label.
   try {
-    const key = publicKeyFromDidKey(record.proof.verificationMethod ?? record.issuer);
-    const sigStr = String(record.proof.proofValue ?? '');
+    const proof = record.proof;
+    const verificationMethod = proof.verificationMethod ?? record.issuer;
+    if (typeof verificationMethod !== 'string' ||
+        typeof record.issuer !== 'string' ||
+        verificationMethod.split('#')[0] !== record.issuer.split('#')[0]) {
+      throw new Error('signer_issuer_mismatch');
+    }
+    const purpose = proof.proofPurpose;
+    const expectedPurpose = opts.expectedProofPurpose ?? 'assertionMethod';
+    if (!SUPPORTED_PROOF_PURPOSES.has(purpose) || purpose !== expectedPurpose) {
+      throw new Error('proof_purpose_mismatch');
+    }
+    if (opts.didDocument) {
+      const relationship = opts.didDocument[purpose];
+      const authorized = Array.isArray(relationship) && relationship.some((method) =>
+        (typeof method === 'string' ? method : method?.id) === verificationMethod
+      );
+      checks.proofPurposeAuthorized = authorized;
+      if (!authorized) throw new Error('verification_relationship_missing');
+    } else if (opts.requireVerificationRelationship === true) {
+      checks.proofPurposeAuthorized = false;
+      throw new Error('verification_relationship_unavailable');
+    }
+    const signerDid = verificationMethod.split('#')[0];
+    const key = signerDid.startsWith('did:key:')
+      ? publicKeyFromDidKey(verificationMethod)
+      : publicKeyFromDidDocument(opts.didDocument, verificationMethod);
+    const sigStr = String(proof.proofValue ?? '');
     if (!sigStr.startsWith('z')) throw new Error('proofValue must be base58btc (z-prefixed)');
     const signature = base58Decode(sigStr.slice(1));
-    const ok = edVerify(null, signingBytes(record), key, signature);
+    let signedBytes;
+    if (proof.type === DATA_INTEGRITY_PROOF_TYPE) {
+      if (proof.cryptosuite !== EDDSA_JCS_2022) {
+        throw new Error('cryptosuite_unsupported');
+      }
+      if (typeof proof.created !== 'string' || Number.isNaN(Date.parse(proof.created))) {
+        throw new Error('proof_created_malformed');
+      }
+      const { proofValue: _proofValue, ...proofConfig } = proof;
+      const documentContexts = record['@context'];
+      const proofContexts = proofConfig['@context'];
+      if (!Array.isArray(documentContexts) || !Array.isArray(proofContexts) ||
+          proofContexts.length > documentContexts.length ||
+          !proofContexts.every((value, index) => value === documentContexts[index])) {
+        throw new Error('proof_context_mismatch');
+      }
+      const { proof: _proof, ...unsecuredDocument } = record;
+      // W3C eddsa-jcs-2022 verification replaces the unsecured document context
+      // with the proof configuration context after confirming it is a prefix.
+      unsecuredDocument['@context'] = proofContexts;
+      signedBytes = dataIntegritySigningBytes(unsecuredDocument, proofConfig);
+      checks.proofSuite = EDDSA_JCS_2022;
+    } else if (proof.type === 'Ed25519Signature2020') {
+      // Historical AuthiChain direct-JCS wire format. It is intentionally
+      // reported as a private legacy profile, not as W3C Ed25519Signature2020.
+      signedBytes = signingBytes(record);
+      checks.proofSuite = 'authichain-legacy-direct-jcs';
+    } else {
+      throw new Error('proof_type_unsupported');
+    }
+    const ok = edVerify(null, signedBytes, key, signature);
     checks.signature = ok;
     if (!ok) reasons.push('signature_invalid');
   } catch (err) {

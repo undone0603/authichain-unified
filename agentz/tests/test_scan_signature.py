@@ -85,6 +85,22 @@ def test_untrusted_issuer_is_invalid(monkeypatch):
     assert check(VALID)["reason"] == "issuer_not_trusted"
 
 
+def test_agentz_self_key_is_never_a_trusted_product_issuer(trusted, monkeypatch):
+    from agentz.core import identity
+
+    monkeypatch.setattr(identity, "DID_KEY", ISSUER)
+    result = check(VALID)
+    assert result["signature_valid"] is False
+    assert result["reason"] == "agent_self_key_not_product_issuer"
+
+
+def test_agentid_issuer_allowlist_is_separate_from_product_issuers(monkeypatch):
+    monkeypatch.setenv("AGENTZ_TRUSTED_ISSUERS", "did:key:product-issuer")
+    monkeypatch.setenv("AGENTZ_TRUSTED_AGENT_IDENTITY_ISSUERS", "did:web:authichain.com")
+    assert sig.trusted_issuers() == {"did:key:product-issuer"}
+    assert sig.trusted_agent_identity_issuers() == {"did:web:authichain.com"}
+
+
 def test_trusted_issuer_name_signed_by_another_key_is_invalid(trusted):
     forged = json.loads(
         subprocess.run(
