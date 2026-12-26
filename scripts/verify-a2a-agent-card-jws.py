@@ -150,6 +150,32 @@ def _omit_empty_repeated(obj: dict[str, Any], field: str) -> None:
         obj.pop(field, None)
 
 
+def _normalize_security_requirements(value: Any) -> Any:
+    if not isinstance(value, list):
+        return value
+    normalized = []
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise VerificationError("SecurityRequirement is invalid at index " + str(index))
+        requirement = dict(item)
+        schemes = requirement.get("schemes")
+        if isinstance(schemes, dict):
+            normalized_schemes = {}
+            for name, raw_list in schemes.items():
+                if isinstance(raw_list, dict):
+                    string_list = dict(raw_list)
+                    _omit_empty_repeated(string_list, "list")
+                    normalized_schemes[name] = string_list
+                else:
+                    normalized_schemes[name] = raw_list
+            if normalized_schemes:
+                requirement["schemes"] = normalized_schemes
+            else:
+                requirement.pop("schemes", None)
+        normalized.append(requirement)
+    return normalized
+
+
 def normalize_agent_card(card: dict[str, Any]) -> dict[str, Any]:
     """Independent Protobuf field-presence/default projection for A2A AgentCard."""
     result = dict(card)
@@ -206,10 +232,14 @@ def normalize_agent_card(card: dict[str, Any]) -> dict[str, Any]:
             raise VerificationError("AgentSkill required repeated field missing or invalid: tags")
         for field in ("examples", "inputModes", "outputModes", "securityRequirements"):
             _omit_empty_repeated(value, field)
+        if isinstance(value.get("securityRequirements"), list):
+            value["securityRequirements"] = _normalize_security_requirements(value["securityRequirements"])
         normalized_skills.append(value)
     result["skills"] = normalized_skills
 
     _omit_empty_repeated(result, "securityRequirements")
+    if isinstance(result.get("securityRequirements"), list):
+        result["securityRequirements"] = _normalize_security_requirements(result["securityRequirements"])
     if isinstance(result.get("securitySchemes"), dict) and not result["securitySchemes"]:
         result.pop("securitySchemes", None)
 
