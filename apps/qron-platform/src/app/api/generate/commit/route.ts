@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { deductCredit } from "@/lib/business-tier";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { logAutomation } from "@/lib/automation";
 import {
-  FACE_PRESERVATION_TOKEN_TTL_MS,
   readFacePreservationToken,
   sha256Text,
   validateFacePreservationReport,
@@ -50,6 +50,14 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { message: "Authentication required." },
       { status: 401 },
+    );
+  }
+
+  const rateLimit = await checkRateLimit(session.user.id, 5, 1);
+  if (!rateLimit.ok) {
+    return NextResponse.json(
+      { message: "Too many delivery attempts. Please wait a minute." },
+      { status: 429 },
     );
   }
 
@@ -132,6 +140,43 @@ export async function POST(request: Request) {
   };
 
   const admin = createAdminClient(supabaseUrl, secret);
+
+  // If a successful commit response was lost in transit, return the already
+  // committed object. Never charge again for a replay of the same token.
+  const { data: existing } = await admin
+    .from("qron_generations")
+    .select("image_url, metadata")
+    .eq("id", pending.qronId)
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+  const existingMetadata = existing?.metadata as
+    | { face_preservation?: { candidate_digest?: string; status?: string } }
+    | null;
+  if (
+    existing?.image_url &&
+    existingMetadata?.face_preservation?.candidate_digest === pending.candidateDigest &&
+    existingMetadata.face_preservation.status === "client_reported_pass_unverified"
+  ) {
+    return NextResponse.json({
+      qron: {
+        id: pending.qronId,
+        imageUrl: existing.image_url,
+        destinationUrl: pending.targetUrl,
+        qrDataUrl: existing.image_url,
+        prompt: pending.prompt,
+        mode: pending.mode,
+        registration_id: null,
+        createdAt: new Date().toISOString(),
+      },
+      remaining_credits: null,
+      face_preservation: {
+        status: "client_reported_pass_unverified",
+        independent_verification: false,
+        replayed_commit: true,
+      },
+    });
+  }
+
   const fileName = `generated/${pending.qronId}.png`;
 
   // The deterministic storage path is also the replay guard: a second
