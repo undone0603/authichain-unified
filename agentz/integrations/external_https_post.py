@@ -59,6 +59,18 @@ def _sha256(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
+def _is_sensitive_header_name(name: str) -> bool:
+    normalized = name.lower().replace("_", "-")
+    return (
+        normalized in SENSITIVE_HEADERS
+        or normalized.startswith("x-api-")
+        or any(marker in normalized for marker in (
+            "authorization", "authentication", "cookie", "token", "api-key",
+            "apikey", "secret", "signature", "credential", "password",
+        ))
+    )
+
+
 def _validate_url(url: str) -> tuple[str, str, str]:
     if not isinstance(url, str) or not url or any(ch in url for ch in "\r\n\x00"):
         raise ExternalHTTPSPostError("invalid_url", "A valid absolute HTTPS URL is required")
@@ -129,7 +141,7 @@ def _safe_headers(headers: dict[str, str]) -> dict[str, str]:
     safe: dict[str, str] = {}
     for key, value in headers.items():
         normalized = key.lower()
-        safe[key] = "[REDACTED]" if normalized in SENSITIVE_HEADERS or normalized.startswith("x-api-") else value
+        safe[key] = "[REDACTED]" if _is_sensitive_header_name(key) else value
     return safe
 
 
