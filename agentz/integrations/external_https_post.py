@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -150,7 +151,7 @@ def post_https(
             f"Request body exceeds {MAX_REQUEST_BYTES} bytes",
         )
     host, origin, _target = _validate_url(url)
-    supplied = env if env is not None else {}
+    supplied = env if env is not None else os.environ
     allow_hosts = supplied.get("EXTERNAL_HTTPS_POST_ALLOWED_HOSTS", "")
     if host not in {item.strip().lower().rstrip(".") for item in allow_hosts.split(",") if item.strip()}:
         raise ExternalHTTPSPostError(
