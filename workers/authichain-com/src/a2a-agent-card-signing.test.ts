@@ -6,7 +6,7 @@ import {
   canonicalizeAgentCard,
   createAgentCardSignatures,
   type AgentCardSigningKeyDescriptor,
-} from "./a2a-agent-card-signing";
+} from "./a2a-agent-card-signing";\nimport { RECEIPT_PUBLIC_KID } from "./protocol-jwks-route";
 
 const fixture = JSON.parse(
   readFileSync(join(import.meta.dirname, "fixtures", "a2a-agent-card-signing.json"), "utf8")
@@ -153,7 +153,7 @@ describe("A2A Agent Card JWS signer abstraction", () => {
     }, true)).rejects.toThrow("unsupported Agent Card signing algorithm");
   });
 
-  it("rejects non-JSON values during JCS canonicalization", () => {
+  it("rejects the receipt-only key for Agent Card signing", async () => {\n    await expect(createAgentCardSignatures(fixture, [\n      { kid: RECEIPT_PUBLIC_KID, alg: "EdDSA", privateKeyPath: "/receipt/key.pk8" },\n    ], async () => { throw new Error("must not resolve receipt key"); }, true))\n      .rejects.toThrow("receipt signing kid is not eligible");\n  });\n\n  it("rejects non-JSON values during JCS canonicalization", () => {
     expect(() => canonicalizeAgentCard({ invalid: Number.NaN }))
       .toThrow("non-finite numbers");
     expect(() => canonicalizeAgentCard({ invalid: undefined }))
