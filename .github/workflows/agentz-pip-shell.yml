@@ -1,0 +1,36 @@
+name: AgentZ PiP Shell
+
+on:
+  pull_request:
+    paths:
+      - "android-pip/**"
+      - ".github/workflows/agentz-pip-shell.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assemble-debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Assemble debug APK
+        run: gradle --no-daemon -p android-pip :app:assembleDebug
+      - name: Record APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentz-pip-shell-debug-apk
+          path: android-pip/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
