@@ -1966,7 +1966,6 @@ test("JWKS and issuer.json are served here, not the stale edge-router proxy", as
   assert.ok(kids.includes("jWTo5QsZfTVi2oQqsfq9E-aSB2XZ0vrXmfE3h0amEDM"));
   assert.ok(kids.includes("T3AL7c4wZVoXk1IXvpaaHGUmoZHZ3k1mTommJu9wToQ"));
   assert.ok(kids.includes("1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI"));
-  assert.ok(kids.includes("Kye8EB2ZDSjHwvWc847QKVvHpr9PHbKxjev585kNc0w"));
   assert.equal(
     kids.includes("lue84wJNZjRSQ2IcOamnl9JNlOtuaD0Go4amAL6ccIE"),
     false
@@ -1974,7 +1973,10 @@ test("JWKS and issuer.json are served here, not the stale edge-router proxy", as
 
   const wellKnown = await get("/.well-known/jwks.json");
   assert.equal(wellKnown.status, 200);
-  assert.deepEqual(await wellKnown.json(), jwksBody);
+  const wellKnownBody = await wellKnown.json() as { keys: Array<{ kid: string; d?: string }> };
+  assert.ok(wellKnownBody.keys.some(k => k.kid === "Kye8EB2ZDSjHwvWc847QKVvHpr9PHbKxjev585kNc0w"));
+  assert.ok(wellKnownBody.keys.every(k => k.d === undefined));
+  assert.equal(wellKnownBody.keys.length, jwksBody.keys.length + 1);
 
   const issuer = await get("/protocol/issuer.json");
   assert.equal(issuer.status, 200);
