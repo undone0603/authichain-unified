@@ -15,6 +15,10 @@ const QRON_WORKER_URL =
 const CANVAS_SIZE = 1024;
 // QR share of the canvas per attempt; grows when the vision guardrail can't decode
 const QR_SCALE_STEPS = [0.52, 0.64, 0.78];
+// A portrait occupies the top panel; keep the QR in a separate lower band so
+// its modules do not obscure the face being checked.
+const FACE_QR_SCALE_STEPS = [0.3, 0.32, 0.34];
+const PORTRAIT_PANEL_HEIGHT = 640;
 
 type JimpImage = {
   bitmap: { width: number; height: number };
@@ -111,18 +115,26 @@ export async function generateLivingQR({
   // 1. Use the reference portrait as a contained (uniformly scaled) image,
   // or generate the usual decorative background when no portrait is supplied.
   const artBuffer = referenceBuffer || await fetchArtBackground(prompt);
-  const background = artBuffer
-    ? referenceBuffer
-      ? (await Jimp.read(artBuffer)).contain({ w: CANVAS_SIZE, h: CANVAS_SIZE })
-      : (await Jimp.read(artBuffer)).cover({ w: CANVAS_SIZE, h: CANVAS_SIZE })
-    : new Jimp({ width: CANVAS_SIZE, height: CANVAS_SIZE, color: 0x0b0b12ff });
+  const background = referenceBuffer
+    ? new Jimp({ width: CANVAS_SIZE, height: CANVAS_SIZE, color: 0x0b0b12ff }).composite(
+        (await Jimp.read(referenceBuffer)).contain({
+          w: CANVAS_SIZE,
+          h: PORTRAIT_PANEL_HEIGHT,
+        }),
+        0,
+        0,
+      )
+    : artBuffer
+      ? (await Jimp.read(artBuffer)).cover({ w: CANVAS_SIZE, h: CANVAS_SIZE })
+      : new Jimp({ width: CANVAS_SIZE, height: CANVAS_SIZE, color: 0x0b0b12ff });
 
   let attempt = 0;
   let finalBuffer: Buffer | null = null;
   let isVerified = false;
 
   while (attempt <= max_retries && !isVerified) {
-    const scale = QR_SCALE_STEPS[Math.min(attempt, QR_SCALE_STEPS.length - 1)];
+    const scaleSteps = referenceBuffer ? FACE_QR_SCALE_STEPS : QR_SCALE_STEPS;
+    const scale = scaleSteps[Math.min(attempt, scaleSteps.length - 1)];
     const qrSize = Math.round(CANVAS_SIZE * scale);
     console.log(`[HF-Gen] Attempt ${attempt + 1}: QR size ${qrSize}px`);
 
@@ -136,8 +148,12 @@ export async function generateLivingQR({
 
     // 3. Composite the QR centered on the background
     const qrImage = (await Jimp.read(qrBuffer)).resize({ w: qrSize, h: qrSize });
+    const qrX = Math.round((CANVAS_SIZE - qrSize) / 2);
+    const qrY = referenceBuffer
+      ? CANVAS_SIZE - qrSize - 16
+      : Math.round((CANVAS_SIZE - qrSize) / 2);
     const canvas = (await Jimp.read(await background.getBuffer('image/png')))
-      .composite(qrImage, Math.round((CANVAS_SIZE - qrSize) / 2), Math.round((CANVAS_SIZE - qrSize) / 2));
+      .composite(qrImage, qrX, qrY);
     finalBuffer = await canvas.getBuffer('image/png');
 
     // 4. Vision Check (Guardrail)
