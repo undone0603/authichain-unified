@@ -86,7 +86,11 @@ def _number_to_ecmascript(value: float) -> str:
     else:
         decimal_position = len(mantissa) + exponent
         digits = mantissa
+    leading_zero_count = len(digits) - len(digits.lstrip("0"))
     digits = digits.lstrip("0") or "0"
+    decimal_position -= leading_zero_count
+    while len(digits) > decimal_position and digits.endswith("0"):
+        digits = digits[:-1]
 
     # Python and ECMAScript both use shortest-roundtrip binary64 conversion.
     # Transform notation to ECMAScript's decimal/scientific thresholds.
