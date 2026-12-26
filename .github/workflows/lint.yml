@@ -227,6 +227,7 @@ jobs:
           workers/first-dollar-desk/src/facilitator-match.test.mjs
           workers/first-dollar-desk/src/onchain-cursor.test.mjs
           workers/first-dollar-desk/src/receipt-merge.test.mjs
+          scripts/x402-inbound-receipts.test.mjs
 
       # The vendored Signal suite spawns src/server.mjs by a cwd-relative
       # path, so it runs from its own directory. No package.json is added
