@@ -42,6 +42,8 @@ export interface FacePreservationClientReport {
   candidateDecision: "pass" | "review" | "block" | "inconclusive";
   maxArtworkChangePercent: number | null;
   maxCandidateChangePercent: number | null;
+  maxArtworkChangeAbsolute: number | null;
+  maxCandidateChangeAbsolute: number | null;
   thresholds: {
     minDetectionConfidence: number;
     reviewAbsoluteDelta: number;
@@ -198,13 +200,25 @@ export function validateFacePreservationReport(
 
   const maxArtworkChangePercent = report.maxArtworkChangePercent;
   const maxCandidateChangePercent = report.maxCandidateChangePercent;
+  const maxArtworkChangeAbsolute = report.maxArtworkChangeAbsolute;
+  const maxCandidateChangeAbsolute = report.maxCandidateChangeAbsolute;
   if (
     typeof maxArtworkChangePercent !== "number" ||
     !Number.isFinite(maxArtworkChangePercent) ||
     maxArtworkChangePercent < 0 ||
+    maxArtworkChangePercent >= expected.reviewRelativeChangePercent ||
     typeof maxCandidateChangePercent !== "number" ||
     !Number.isFinite(maxCandidateChangePercent) ||
-    maxCandidateChangePercent < 0
+    maxCandidateChangePercent < 0 ||
+    maxCandidateChangePercent >= expected.reviewRelativeChangePercent ||
+    typeof maxArtworkChangeAbsolute !== "number" ||
+    !Number.isFinite(maxArtworkChangeAbsolute) ||
+    maxArtworkChangeAbsolute < 0 ||
+    maxArtworkChangeAbsolute >= expected.reviewAbsoluteDelta ||
+    typeof maxCandidateChangeAbsolute !== "number" ||
+    !Number.isFinite(maxCandidateChangeAbsolute) ||
+    maxCandidateChangeAbsolute < 0 ||
+    maxCandidateChangeAbsolute >= expected.reviewAbsoluteDelta
   ) {
     return null;
   }
@@ -226,6 +240,8 @@ export function validateFacePreservationReport(
     candidateDecision: "pass",
     maxArtworkChangePercent,
     maxCandidateChangePercent,
+    maxArtworkChangeAbsolute,
+    maxCandidateChangeAbsolute,
     thresholds: expected,
   };
 }
