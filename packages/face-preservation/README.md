@@ -22,6 +22,7 @@ Map an external face detector's output to the following semantic landmarks. Coor
 Required points are exported as `FACE_PRESERVATION_LANDMARK_KEYS`. The adapter must also provide:
 
 - `confidence`: detector confidence in `[0, 1]`.
+- `imageAspectRatio`: input width divided by input height. Required because detector x/y coordinates are independently normalized by image dimensions.
 - `pose.yaw`, `pose.pitch`, `pose.roll`: head pose in degrees, using the same convention and detector for both images.
 
 The geometry package has no detector dependency and remains model-agnostic. The browser tool ships a MediaPipe adapter at `public/face-preservation/mediapipe-adapter.js`; it maps the detector's 478-point output and pose matrix into this contract.
