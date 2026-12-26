@@ -66,7 +66,7 @@ NIST's AI Consortium is a directly relevant pathway for measurement, testing, ev
 
 NIST's agent standards initiative focuses on industry-led standards, community-led protocols, agent authentication and identity infrastructure, and security evaluations. Its published materials include work on agent security and identity/authorization concepts. See the [NIST initiative](https://www.nist.gov/caisi/ai-agent-standards-initiative).
 
-The page currently lists RFI and concept-paper engagement dates in March/April 2026; those dates have passed as of this charter. Treat those specific windows as historical, not open calls. Monitor for new RFI, listening sessions, standards drafts, and future public comment opportunities. AuthiChain should contribute technical comments only where it can provide reproducible evidence, not promotional claims.
+The CAISI agent-security RFI closed on March 9, 2026, and the published listening-session intake was a 2026 process; those are historical windows, not open calls. However, NIST's National Cybersecurity Center of Excellence (NCCoE) project on [Software and SI Agent Identity and Authorization](https://www.nccoe.nist.gov/projects/software-and-si-agent-identity-and-authorization) currently shows **Status: Soliciting Comments** and states that feedback is reviewed on a rolling basis rather than a fixed comment period. The concept paper is directly relevant to AuthiChain's identity, authorization, and bounded-action work. A possible next step is to prepare a concise, evidence-backed technical comment for review—without implying affiliation or endorsement.
 
 ### 4.3 NSF PESOSE — open-source ecosystem and agent-protocol research
 
