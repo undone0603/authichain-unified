@@ -59,6 +59,46 @@ MCP_TOOL_ALLOWLIST=mcp.digitranshq.com:review_supplier_demo \
 
 For a non-read-only tool, add `--invoke --confirmation CALL_ONE_MCP_TOOL`.
 
+## One-shot arbitrary external HTTPS POST
+
+For endpoints that do not have an A2A or MCP adapter, AgentZ also exposes a generic one-shot
+HTTPS POST. "Arbitrary" means caller-selected URL path/query, body bytes, and application
+headers on an explicitly allowlisted public hostname. It is not unrestricted network access.
+
+Set `EXTERNAL_HTTPS_POST_ALLOWED_HOSTS` to a comma-separated exact-host allowlist. Then
+prepare the exact body as a file and, if needed, a JSON object of application headers:
+
+```bash
+printf '%s' '{"probe":"fixture"}' > request.bin
+printf '%s' '{"Content-Type":"application/json"}' > headers.json
+
+EXTERNAL_HTTPS_POST_ALLOWED_HOSTS=api.example.com \
+  python -m agentz.cli remote post https://api.example.com/v1/probe?mode=test \
+  --body-file request.bin \
+  --headers-file headers.json \
+  --evidence-dir evidence/https-post-001 \
+  --send --confirmation POST_ONE_HTTPS_REQUEST
+```
+
+The URL may select a specific HTTPS path and query, but the current transport permits port 443
+only. Redirects, non-public DNS answers, credentials embedded in URLs, caller-supplied Host or
+Content-Length headers, request bodies above 128 KiB, and responses above 128 KiB are blocked.
+DNS is checked and pinned to a public IP while TLS hostname validation remains enabled.
+No retries, redirect following, cookie jar, or implicit credential forwarding occurs.
+Sensitive header values are redacted from the manifest.
+
+The evidence directory contains `request-body.bin`, `response-body.bin` (when a response is
+received), and `manifest.json`. The manifest records byte counts, SHA-256 hashes, timestamps,
+HTTP status and sanitized headers. These are exact HTTP entity-body bytes, not a TLS packet
+capture or complete wire-level transcript. The verifier re-reads both saved files and
+recomputes their hashes.
+
+This general POST surface is separate from A2A/MCP invocation: it does not itself validate
+A2A Agent Cards, MCP Server Cards, JSON-RPC semantics, or remote operation authorization.
+For A2A and MCP, prefer the protocol-specific adapters and their allowlist/confirmation gates.
+A successful HTTP status never proves remote task completion, independent verification,
+commercial acceptance, or payment.
+
 ## Evidence and limits
 
 - HTTPS only; redirects are rejected.
