@@ -68,6 +68,12 @@ NIST's agent standards initiative focuses on industry-led standards, community-l
 
 The CAISI agent-security RFI closed on March 9, 2026, and the published listening-session intake was a 2026 process; those are historical windows, not open calls. However, NIST's National Cybersecurity Center of Excellence (NCCoE) project on [Software and SI Agent Identity and Authorization](https://www.nccoe.nist.gov/projects/software-and-si-agent-identity-and-authorization) currently shows **Status: Soliciting Comments** and states that feedback is reviewed on a rolling basis rather than a fixed comment period. The concept paper is directly relevant to AuthiChain's identity, authorization, and bounded-action work. A possible next step is to prepare a concise, evidence-backed technical comment for review—without implying affiliation or endorsement.
 
+### 4.3 NIST SI Risk Management Framework 2.0 — public technical comment
+
+NIST published an initial public draft of the **Super Intelligence Risk Management Framework (SI RMF) 2.0** on December 9, 2026, and is accepting comments until **February 8, 2027**. The draft is voluntary guidance and is described by NIST as a successor to the 2023 AI RMF, with specific attention to evolving generative and agentic systems. See [NIST's announcement and comment instructions](https://www.nist.gov/news-events/news/2026/12/nist-drafts-updated-super-intelligence-risk-management-framework-seeks).
+
+This is a public-comment pathway, not a partnership or endorsement. A useful AuthiChain contribution would be a short, technically grounded comment showing how delegated authority, external policy enforcement, replay prevention, evidence provenance, independent reproduction, and explicit HOLD/INCONCLUSIVE states can be operationalized and measured. Any submission should identify the exact draft sections and distinguish implemented evidence from proposed controls. Do not claim NIST adoption or validation.
+
 ### 4.3 NSF PESOSE — open-source ecosystem and agent-protocol research
 
 The NSF [Pathways to Enable Secure Open-Source Ecosystems (PESOSE), NSF 26-506](https://www.nsf.gov/funding/opportunities/pesose-pathways-enable-secure-open-source-ecosystems/nsf26-506/solicitation) supports planning, establishing, and improving the safety, security, and privacy of sustainable open-source ecosystems. Its next full-proposal deadline is **March 2, 2027**, due by 5 p.m. at the submitting organization's local time. The February 20, 2026 Dear Colleague Letter specifically encourages work on AI-agent protocol ecosystems, including interoperability, identity verification, role/attribute-based access control, authentication, auditability, open science, cross-sector partnerships, and education. See the [NSF AI-agent ecosystem letter](https://www.nsf.gov/funding/opportunities/dcl-advancing-artificial-intelligence-ai-agent-ecosystems).
@@ -77,7 +83,7 @@ The NSF [Pathways to Enable Secure Open-Source Ecosystems (PESOSE), NSF 26-506](
 **Eligibility is not assumed:**
 - The solicitation lists U.S.-accredited two- and four-year institutions (including community colleges), qualifying U.S. nonprofit research organizations, qualifying U.S.-based for-profit organizations, state/local governments, Tribal Nations, and certain federal entities among eligible proposers.
 - For nonprofit and for-profit proposers, U.S. ownership/control requirements apply; the solicitation specifies more than 50% ownership and control by U.S. citizens or permanent residents, subject to detailed rules.
-- PI appointment/residency and other restrictions apply. International academic collaborators may contribute essential expertise, but the solicitation restricts NSF support to certain non-U.S. participants.
+- PI appointment/residency and other restrictions apply. International academic collaborators may contribute essential expertise, but the solicitation states that researchers from foreign academic institutions may participate as Senior/Key Personnel or collaborators but may not receive NSF support under this opportunity.
 - Multi-organization proposals require one lead organization; ineligible organizations may not receive subawards.
 - Before any proposal, confirm the applicant entity, ownership/control, PI eligibility, partner roles, intellectual property, budget, and the current solicitation with NSF and the lead institution. Do not assume AuthiChain qualifies or that any grant is awarded.
 - No NSF proposal has been prepared or submitted.
@@ -193,6 +199,7 @@ As of 2026-12-26:
 - [NIST AI Consortium FAQs](https://www.nist.gov/artificial-intelligence/nist-ai-consortium/ai-consortium-faqs)
 - [NIST letter-of-interest instructions](https://www.nist.gov/artificial-intelligence/nist-ai-consortium/submit-letter-interest-join-nist-ai-consortium)
 - [NIST SI Agent Standards Initiative](https://www.nist.gov/caisi/ai-agent-standards-initiative)
+- [NIST SI RMF 2.0 public draft and comment window](https://www.nist.gov/news-events/news/2026/12/nist-drafts-updated-super-intelligence-risk-management-framework-seeks)
 - [NSF PESOSE solicitation 26-506](https://www.nsf.gov/funding/opportunities/pesose-pathways-enable-secure-open-source-ecosystems/nsf26-506/solicitation)
 - [NSF AI-agent ecosystem Dear Colleague Letter](https://www.nsf.gov/funding/opportunities/dcl-advancing-artificial-intelligence-ai-agent-ecosystems)
 - [OECD-GPAI partnership](https://www.oecd.org/en/about/programmes/global-partnership-on-artificial-intelligence.html)
