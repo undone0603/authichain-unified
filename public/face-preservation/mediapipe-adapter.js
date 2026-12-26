@@ -83,7 +83,11 @@ export function getMediaPipeDetectionConfidence(detection) {
   return Number.isFinite(score) && score >= 0 && score <= 1 ? score : null;
 }
 
-export function createMediaPipeFaceObservation(landmarkerResult, confidence) {
+export function createMediaPipeFaceObservation(
+  landmarkerResult,
+  confidence,
+  imageAspectRatio,
+) {
   const faces = landmarkerResult?.faceLandmarks ?? [];
   if (faces.length !== 1) {
     throw new Error("Landmarker must return exactly one face.");
@@ -97,8 +101,17 @@ export function createMediaPipeFaceObservation(landmarkerResult, confidence) {
   if (typeof confidence !== "number" || !Number.isFinite(confidence)) {
     throw new Error("A valid face detector confidence score is required.");
   }
+  if (
+    typeof imageAspectRatio !== "number" ||
+    !Number.isFinite(imageAspectRatio) ||
+    imageAspectRatio <= 0 ||
+    imageAspectRatio > 10
+  ) {
+    throw new Error("A valid image aspect ratio (width / height) is required.");
+  }
   return {
     confidence,
+    imageAspectRatio,
     pose,
     landmarks: mapMediaPipeLandmarks(faces[0]),
   };
