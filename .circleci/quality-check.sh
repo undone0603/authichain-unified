@@ -260,6 +260,26 @@ print("AgentZ wheel", agentz.__version__, "data files: PASS")
 PY
     cd /tmp && env -u PYTHONPATH PYTHONPATH=/tmp/agentz-site /tmp/agentz-ci-venv/bin/python -m agentz.cli list >/dev/null)
     echo "AgentZ wheel CLI outside the repo: PASS"
+    # A one-off live public-read sample for PR #2872 only. This uses 25
+    # unauthenticated GETs to x402-list.com (no x402 writes, wallet, or payment).
+    # Keep it branch-scoped; do not turn external live reads into a generic test.
+    sample_dir=/tmp/agentz-public-record-review-sample
+    expected_branch=feat/independent-delivery-attestation-20261214
+    mkdir -p "$sample_dir"
+    printf '%s\n' "Live sample runs only on $expected_branch." > "$sample_dir/README.txt"
+    if [ "${CIRCLE_BRANCH:-}" = "$expected_branch" ]; then
+      /tmp/agentz-ci-venv/bin/python -m agentz.integrations.public_record_review run \
+        --manifest agentz/fixtures/public-record-review/x402-list-25-manifest.json \
+        --output-dir "$sample_dir/package" \
+        --allow-host x402-list.com \
+        --timeout-seconds 20 \
+        --max-body-bytes 262144 \
+        --concurrency 4
+      /tmp/agentz-ci-venv/bin/python -m agentz.integrations.public_record_review verify-package \
+        --package-dir "$sample_dir/package"
+      sha256sum "$sample_dir/package.zip" > "$sample_dir/archive.sha256"
+      printf '%s\n' "Live 25-record capture and package verification passed." > "$sample_dir/LIVE-RUN-PASSED.txt"
+    fi
     # Real AgentZ edge/scheduler integration tests on the exact CircleCI SHA.
     # Credential-free and never deploys.
     node --test agentz/cloudflare-mcp/worker-runtime.test.mjs agentz/cloudflare-mcp/automation-integration.test.mjs agentz/cloudflare-mcp/memory-recovery.test.mjs agentz/cloudflare-mcp/scheduler-recovery.test.mjs agentz/cloudflare-mcp/binding-preflight.test.mjs
