@@ -75,18 +75,22 @@ function validateDescriptors(
 ): void {
   const kids = new Set<string>();
   for (const descriptor of descriptors) {
-    if (!descriptor.kid.trim()) throw new Error("Agent Card signing kid is required");
+    const trimmedKid = descriptor.kid.trim();
+    if (!trimmedKid) throw new Error("Agent Card signing kid is required");
+    if (descriptor.kid !== trimmedKid) {
+      throw new Error("Agent Card signing kid must not have leading or trailing whitespace");
+    }
     if (!descriptor.privateKeyPath.trim()) throw new Error("privateKeyPath is required");
-    if (descriptor.kid === RECEIPT_PUBLIC_KID) {
+    if (trimmedKid === RECEIPT_PUBLIC_KID) {
       throw new Error("receipt signing kid is not eligible for Agent Card signing");
     }
     if (descriptor.alg !== "EdDSA") {
       throw new Error(`unsupported Agent Card signing algorithm: ${descriptor.alg}`);
     }
-    if (kids.has(descriptor.kid)) {
-      throw new Error(`duplicate Agent Card signing kid: ${descriptor.kid}`);
+    if (kids.has(trimmedKid)) {
+      throw new Error(`duplicate Agent Card signing kid: ${trimmedKid}`);
     }
-    kids.add(descriptor.kid);
+    kids.add(trimmedKid);
   }
 }
 
@@ -117,6 +121,11 @@ export async function createAgentCardSignatures(
     const privateKey = await resolvePrivateKey(descriptor);
     if (privateKey.type !== "private" || !privateKey.usages.includes("sign")) {
       throw new Error(`resolved key cannot sign for kid: ${descriptor.kid}`);
+    }
+    if (privateKey.algorithm.name !== "Ed25519") {
+      throw new Error(
+        `resolved key algorithm must be Ed25519 for kid: ${descriptor.kid} (got ${privateKey.algorithm.name})`
+      );
     }
     const signature = await crypto.subtle.sign(
       { name: "Ed25519" },

@@ -74,8 +74,9 @@ describe("A2A Agent Card JWS signer abstraction", () => {
 
     const unsigned = { ...fixture };
     delete unsigned.signatures;
-    const payload = btoa(canonicalizeAgentCard(unsigned))
-      .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+    const payload = encodeBase64url(
+      new TextEncoder().encode(canonicalizeAgentCard(unsigned))
+    );
     const signingInput = new TextEncoder().encode(
       `${signatures[0]!.protected}.${payload}`
     );
@@ -83,6 +84,40 @@ describe("A2A Agent Card JWS signer abstraction", () => {
       { name: "Ed25519" },
       pair.publicKey,
       decodeBase64url(signatures[0]!.signature),
+      signingInput
+    )).toBe(true);
+  });
+
+  it("signs and verifies non-ASCII UTF-8 Agent Card payloads using RFC 8785 bytes", async () => {
+    const pair = await crypto.subtle.generateKey(
+      { name: "Ed25519" },
+      true,
+      ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const unicodeCard = {
+      ...fixture,
+      name: "AuthiChain — 验证中心 ✓",
+      description: "日本語とCaféを含むテストカード",
+    };
+    const descriptor: AgentCardSigningKeyDescriptor = {
+      kid: "agent-card-utf8-key",
+      alg: "EdDSA",
+      privateKeyPath: "/fixture/agent-card-utf8.pk8",
+    };
+    const [signature] = await createAgentCardSignatures(
+      unicodeCard,
+      [descriptor],
+      async () => pair.privateKey,
+      true
+    );
+    const payload = encodeBase64url(
+      new TextEncoder().encode(canonicalizeAgentCard(unicodeCard))
+    );
+    const signingInput = new TextEncoder().encode(`${signature!.protected}.${payload}`);
+    expect(await crypto.subtle.verify(
+      { name: "Ed25519" },
+      pair.publicKey,
+      decodeBase64url(signature!.signature),
       signingInput
     )).toBe(true);
   });
@@ -155,6 +190,27 @@ describe("A2A Agent Card JWS signer abstraction", () => {
     }, true)).rejects.toThrow("unsupported Agent Card signing algorithm");
   });
 
+  it("rejects empty or whitespace-padded kids and empty privateKeyPath", async () => {
+    const neverResolve = async () => { throw new Error("must not resolve"); };
+
+    await expect(createAgentCardSignatures(fixture, [
+      { kid: "   ", alg: "EdDSA", privateKeyPath: "/a" },
+    ], neverResolve, true)).rejects.toThrow("Agent Card signing kid is required");
+
+    await expect(createAgentCardSignatures(fixture, [
+      { kid: ` ${RECEIPT_PUBLIC_KID} `, alg: "EdDSA", privateKeyPath: "/receipt/key.pk8" },
+    ], neverResolve, true)).rejects.toThrow("must not have leading or trailing whitespace");
+
+    await expect(createAgentCardSignatures(fixture, [
+      { kid: "same", alg: "EdDSA", privateKeyPath: "/a" },
+      { kid: "same ", alg: "EdDSA", privateKeyPath: "/b" },
+    ], neverResolve, true)).rejects.toThrow("must not have leading or trailing whitespace");
+
+    await expect(createAgentCardSignatures(fixture, [
+      { kid: "agent-card-empty-path", alg: "EdDSA", privateKeyPath: "   " },
+    ], neverResolve, true)).rejects.toThrow("privateKeyPath is required");
+  });
+
   it("rejects the receipt-only key for Agent Card signing", async () => {
     await expect(createAgentCardSignatures(fixture, [
       { kid: RECEIPT_PUBLIC_KID, alg: "EdDSA", privateKeyPath: "/receipt/key.pk8" },
@@ -162,10 +218,34 @@ describe("A2A Agent Card JWS signer abstraction", () => {
       .rejects.toThrow("receipt signing kid is not eligible");
   });
 
+  it("rejects non-private keys and wrong-algorithm signing keys", async () => {
+    const edPair = await crypto.subtle.generateKey(
+      { name: "Ed25519" },
+      true,
+      ["sign", "verify"]
+    ) as CryptoKeyPair;
+    await expect(createAgentCardSignatures(fixture, [
+      { kid: "agent-card-public-key", alg: "EdDSA", privateKeyPath: "/fixture/pub.spki" },
+    ], async () => edPair.publicKey, true))
+      .rejects.toThrow("resolved key cannot sign for kid: agent-card-public-key");
+
+    const ecPair = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["sign", "verify"]
+    ) as CryptoKeyPair;
+    await expect(createAgentCardSignatures(fixture, [
+      { kid: "agent-card-wrong-alg", alg: "EdDSA", privateKeyPath: "/fixture/p256.pk8" },
+    ], async () => ecPair.privateKey, true))
+      .rejects.toThrow("resolved key algorithm must be Ed25519 for kid: agent-card-wrong-alg (got ECDSA)");
+  });
+
   it("rejects non-JSON values during JCS canonicalization", () => {
     expect(() => canonicalizeAgentCard({ invalid: Number.NaN }))
       .toThrow("non-finite numbers");
     expect(() => canonicalizeAgentCard({ invalid: undefined }))
       .toThrow("undefined object values");
+    expect(() => canonicalizeAgentCard({ invalid: [1, undefined, 2] }))
+      .toThrow("undefined array items");
   });
 });
