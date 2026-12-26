@@ -10,6 +10,8 @@ import {
 import {
   PROTOCOL_ISSUER,
   PROTOCOL_JWKS_KEYS,
+  A2A_CARD_PUBLIC_KID,
+  A2A_CARD_PUBLIC_X,
   RECEIPT_PUBLIC_KID,
   RECEIPT_PUBLIC_X,
   tryHandleProtocolJwks,
@@ -47,6 +49,7 @@ describe("protocol JWKS on the landing worker", () => {
       PRODUCTION_ISSUER_KID,
       RETIRED_OCT31_ISSUER_KID,
       RECEIPT_PUBLIC_KID,
+      A2A_CARD_PUBLIC_KID,
     ]);
     expect(kids).not.toContain(RETIRED_ISSUER_KID);
     for (const key of body.keys) {
@@ -64,7 +67,7 @@ describe("protocol JWKS on the landing worker", () => {
     expect(wellKnown!.headers.get("cache-control")).toMatch(/max-age=300/);
   });
 
-  it("/.well-known/jwks.json lists the new receipt key with the exact kid and x, keeping the 2 existing keys", async () => {
+  it("/.well-known/jwks.json lists the receipt and separate Agent Card keys without private material", async () => {
     const res = call("/.well-known/jwks.json");
     const body = (await res!.json()) as {
       keys: Array<{
@@ -75,7 +78,7 @@ describe("protocol JWKS on the landing worker", () => {
         d?: string;
       }>;
     };
-    expect(body.keys).toHaveLength(3);
+    expect(body.keys).toHaveLength(4);
     expect(body.keys[0]?.kid).toBe(PRODUCTION_ISSUER_KID);
     expect(body.keys[1]?.kid).toBe(RETIRED_OCT31_ISSUER_KID);
     const receipt = body.keys.find(k => k.kid === RECEIPT_PUBLIC_KID);
@@ -89,6 +92,21 @@ describe("protocol JWKS on the landing worker", () => {
     });
     expect(receipt!.x).toBe("sPAYuvnPZ94k7XZfvXG4IOG8NvH8DC9Gxz37CG8X7vg");
     expect(receipt!.d).toBeUndefined();
+
+    const cardKey = body.keys.find(k => k.kid === A2A_CARD_PUBLIC_KID);
+    expect(cardKey).toMatchObject({
+      kty: "OKP",
+      crv: "Ed25519",
+      x: A2A_CARD_PUBLIC_X,
+      kid: "Kye8EB2ZDSjHwvWc847QKVvHpr9PHbKxjev585kNc0w",
+      alg: "EdDSA",
+      use: "sig",
+    });
+    expect(cardKey!.kid).not.toBe(RECEIPT_PUBLIC_KID);
+    expect(cardKey!.kid).toBe(
+      thumbprint({ kty: "OKP", crv: "Ed25519", x: A2A_CARD_PUBLIC_X })
+    );
+    expect(cardKey!.d).toBeUndefined();
     expect(JSON.stringify(body)).not.toMatch(/"d":/);
   });
 
