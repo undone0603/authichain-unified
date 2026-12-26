@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -70,6 +71,10 @@ class EvidenceTransport:
         response_path = self.evidence_dir / f"{prefix}.response-body.bin"
         started_at = _now()
         request_path.write_bytes(request_body)
+        try:
+            os.chmod(request_path, 0o600)
+        except OSError:
+            pass
 
         entry: dict[str, Any] = {
             "sequence": sequence,
@@ -101,6 +106,10 @@ class EvidenceTransport:
             raise
 
         response_path.write_bytes(response_body)
+        try:
+            os.chmod(response_path, 0o600)
+        except OSError:
+            pass
         entry.update({
             "http_status": status,
             "response_headers": _safe_headers(response_headers),
@@ -127,9 +136,18 @@ def verify_exchange_manifest(evidence_dir: Path) -> dict[str, Any]:
         raise EvidenceCaptureError("manifest exchanges must be an array")
 
     verified: list[dict[str, Any]] = []
-    for item in exchanges:
-        req_path = evidence_dir / item["request_body_file"]
-        resp_path = evidence_dir / item["response_body_file"]
+    for index, item in enumerate(exchanges, start=1):
+        if not isinstance(item, dict):
+            raise EvidenceCaptureError("manifest exchange entry must be an object")
+        expected_request_file = f"{index:03d}.request-body.bin"
+        expected_response_file = f"{index:03d}.response-body.bin"
+        if (
+            item.get("request_body_file") != expected_request_file
+            or item.get("response_body_file") != expected_response_file
+        ):
+            raise EvidenceCaptureError("manifest contains an unexpected evidence file path")
+        req_path = evidence_dir / expected_request_file
+        resp_path = evidence_dir / expected_response_file
         request_bytes = req_path.read_bytes()
         request_hash = _sha256(request_bytes)
         if request_hash != item.get("request_body_sha256"):
@@ -200,7 +218,11 @@ def capture_a2a_send_message(
     evidence_dir = Path(evidence_dir)
     if evidence_dir.exists():
         raise EvidenceCaptureError("evidence directory already exists; refusing to overwrite")
-    evidence_dir.mkdir(parents=True, exist_ok=False)
+    evidence_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
+    try:
+        os.chmod(evidence_dir, 0o700)
+    except OSError:
+        pass
 
     parsed = urlsplit(agent_base_url)
     if parsed.scheme.lower() != "https" or not parsed.hostname:
