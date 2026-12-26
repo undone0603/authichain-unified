@@ -1,8 +1,9 @@
 /**
  * Adapter for MediaPipe Tasks Vision Face Landmarker output.
  *
- * Index convention: "left" and "right" refer to image-left and image-right,
- * so horizontally mirrored inputs must be mirrored consistently.
+ * Left/right use the fixed MediaPipe mesh-index convention. Keep the same
+ * mirrored/unmirrored orientation for both images; the comparison core holds
+ * mismatched landmark orientation as inconclusive.
  */
 function toPoint(landmarks, index) {
   const point = landmarks[index];
