@@ -1,0 +1,9 @@
+name = "chacha-v2-edge-router"
+main = "src/chacha-v2-worker.ts"
+compatibility_date = "2026-12-22"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/health", "/sms", "/telegram"]
