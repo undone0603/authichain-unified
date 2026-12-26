@@ -19,7 +19,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from agentz.integrations import a2a_client
 
@@ -87,6 +87,19 @@ def _validate_url(url: str) -> tuple[str, str, str]:
     if parsed.query:
         target += "?" + parsed.query
     return host, origin, target
+
+
+
+
+
+def _safe_url(url: str) -> str:
+    parsed = urlsplit(url)
+    sensitive = ("auth", "token", "key", "signature", "password", "secret", "credential")
+    safe_query = [
+        (name, "[REDACTED]" if any(term in name.lower() for term in sensitive) else value)
+        for name, value in parse_qsl(parsed.query, keep_blank_values=True)
+    ]
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(safe_query), ""))
 
 
 def _validate_headers(headers: dict[str, str] | None) -> dict[str, str]:
@@ -174,16 +187,25 @@ def post_https(
             "evidence_path_exists",
             "Evidence directory already exists; refusing to overwrite",
         )
-    evidence_dir.mkdir(parents=True, exist_ok=False)
+    evidence_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
+    try:
+        os.chmod(evidence_dir, 0o700)
+    except OSError:
+        pass
     request_path = evidence_dir / "request-body.bin"
     response_path = evidence_dir / "response-body.bin"
     request_path.write_bytes(body)
+    try:
+        os.chmod(request_path, 0o600)
+    except OSError:
+        pass
 
     manifest: dict[str, Any] = {
         "schema_version": 1,
         "protocol": "HTTPS",
         "method": "POST",
-        "url": url,
+        "url": _safe_url(url),
+        "url_sha256": _sha256(url.encode("utf-8")),
         "host": host,
         "created_at": _now(),
         "dns_pinned_ip": pinned_ip,
@@ -210,6 +232,10 @@ def post_https(
             pinned_ip,
         )
         response_path.write_bytes(response_body)
+        try:
+            os.chmod(response_path, 0o600)
+        except OSError:
+            pass
         manifest["response"] = {
             "http_status": status,
             "headers": _safe_headers(response_headers),
@@ -251,7 +277,7 @@ def post_https(
         "ok": outcome == "http_success" and verified["ok"],
         "outcome": outcome,
         "host": host,
-        "url": url,
+        "url": _safe_url(url),
         "http_status": status,
         "request_sha256": manifest["request"]["body_sha256"],
         "response_sha256": manifest["response"]["body_sha256"],
@@ -273,7 +299,14 @@ def verify_post_evidence(evidence_dir: Path) -> dict[str, Any]:
     evidence_dir = Path(evidence_dir)
     try:
         manifest = json.loads((evidence_dir / "manifest.json").read_text(encoding="utf-8"))
-        request = (evidence_dir / manifest["request"]["body_file"]).read_bytes()
+        if (
+            manifest.get("schema_version") != 1
+            or manifest.get("protocol") != "HTTPS"
+            or manifest.get("method") != "POST"
+            or manifest["request"].get("body_file") != "request-body.bin"
+        ):
+            raise ExternalHTTPSPostError("evidence_invalid", "Unsupported POST evidence manifest")
+        request = (evidence_dir / "request-body.bin").read_bytes()
     except (OSError, KeyError, TypeError, json.JSONDecodeError):
         raise ExternalHTTPSPostError("evidence_invalid", "Request evidence or manifest is missing/invalid") from None
     request_hash = _sha256(request)
@@ -284,7 +317,9 @@ def verify_post_evidence(evidence_dir: Path) -> dict[str, Any]:
     response_hash = None
     if response_info is not None:
         try:
-            response = (evidence_dir / response_info["body_file"]).read_bytes()
+            if response_info.get("body_file") != "response-body.bin":
+                raise ExternalHTTPSPostError("evidence_invalid", "Unexpected response evidence path")
+            response = (evidence_dir / "response-body.bin").read_bytes()
         except (OSError, KeyError, TypeError):
             raise ExternalHTTPSPostError("evidence_invalid", "Response body evidence is missing") from None
         response_hash = _sha256(response)
