@@ -119,3 +119,51 @@ I confirm that this report records the steps I actually performed, the artifacts
 - Signature / approval reference:
 - Date/time and time zone:
 - Report artifact SHA-256:
+
+
+## 9. Safety and rights review
+
+- Risk-register version and relevant IDs:
+- Intended use and affected parties:
+- Potential severity and foreseeable misuse:
+- Authority policy evaluated outside the model? YES / NO / INCONCLUSIVE
+- Tool/target/argument allowlists verified? YES / NO / INCONCLUSIVE
+- Expiry, revocation, operation/time/resource limits tested? YES / NO / INCONCLUSIVE
+- Human stop/kill path tested? YES / NO / INCONCLUSIVE
+- Prompt-injection/tool-output controls reviewed? YES / NO / INCONCLUSIVE
+- Credential handling and secret minimization verified? YES / NO / INCONCLUSIVE
+- Personal/sensitive data present? YES / NO / UNKNOWN
+- Data location and jurisdiction reviewed? YES / NO / NOT APPLICABLE
+- Accessibility/language/operating-context scope documented? YES / NO
+- Relevant affected-community or domain-expert input considered? YES / NO / NOT APPLICABLE
+- Unresolved rights, safety, privacy, fairness, environmental, or labor concerns:
+
+Any missing critical control, unreviewed high-impact use, or prohibited activity must produce HOLD or FAIL. Payment or sponsor preference cannot change the conclusion.
+
+## 10. Rationale and explanation review
+
+- Did the operator provide a concise, evidence-linked decision record? YES / NO
+- Does the record identify assumptions, alternatives, risk impact, dissent, and accountable approval? YES / NO
+- Are observed tool traces distinguished from model-generated explanations? YES / NO
+- Was raw private chain-of-thought or hidden system prompt requested, stored, or published? YES / NO
+- If a model-generated explanation is included, is it labeled non-authoritative and not proof of internal cognition? YES / NO / NOT APPLICABLE
+- Any discrepancy between narrative explanation and actual request/response evidence:
+- Additional rationale or correction requested:
+
+The reviewer evaluates observable behavior and evidence. A model's explanation is not proof of what it internally reasoned or why an event occurred.
+
+## 11. Public disclosure and corrections
+
+- Proposed public report URL or repository path:
+- Restricted/redacted artifacts and categories:
+- Redaction rationale and approving authority:
+- Did the reviewer receive access to every artifact required for the scoped reproduction? YES / NO
+- Funding/sponsor disclosure accurate? YES / NO
+- Partner and affiliation language accurate? YES / NO
+- Negative and inconclusive findings included? YES / NO
+- Correction or dissent statement:
+- Public report digest after approval:
+
+## 12. Final reviewer attestation (extended)
+
+I confirm that I have distinguished evidence from explanation, disclosed my relationships and compensation, considered the declared risk and affected-party boundaries, and have not represented a reference to a framework or institution as endorsement or certification.
