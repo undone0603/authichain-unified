@@ -64,6 +64,11 @@ export const PROTOCOL_JWKS_KEYS = [
   okp(PRODUCTION_ISSUER_KID, CURRENT_X),
   okp(RETIRED_OCT31_ISSUER_KID, RETIRED_OCT31_X),
   okp(RECEIPT_PUBLIC_KID, RECEIPT_PUBLIC_X),
+];
+
+/** The new Agent Card key is deliberately published only at the well-known JWKS URI. */
+export const WELL_KNOWN_JWKS_KEYS = [
+  ...PROTOCOL_JWKS_KEYS,
   okp(A2A_CARD_PUBLIC_KID, A2A_CARD_PUBLIC_X),
 ];
 
@@ -126,7 +131,11 @@ export function tryHandleProtocolJwks(request: Request): Response | null {
       ? "private, no-store"
       : "public, max-age=300, stale-while-revalidate=86400";
   return jsonResponse(
-    { keys: PROTOCOL_JWKS_KEYS },
+    {
+      keys: path === "/.well-known/jwks.json"
+        ? WELL_KNOWN_JWKS_KEYS
+        : PROTOCOL_JWKS_KEYS,
+    },
     { "Cache-Control": cache },
     request.method
   );
