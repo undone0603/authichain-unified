@@ -77,7 +77,10 @@ function validateDescriptors(
   for (const descriptor of descriptors) {
     if (!descriptor.kid.trim()) throw new Error("Agent Card signing kid is required");
     if (!descriptor.privateKeyPath.trim()) throw new Error("privateKeyPath is required");
-    if (descriptor.kid === RECEIPT_PUBLIC_KID) {\n      throw new Error("receipt signing kid is not eligible for Agent Card signing");\n    }\n    if (descriptor.alg !== "EdDSA") {
+    if (descriptor.kid === RECEIPT_PUBLIC_KID) {
+      throw new Error("receipt signing kid is not eligible for Agent Card signing");
+    }
+    if (descriptor.alg !== "EdDSA") {
       throw new Error(`unsupported Agent Card signing algorithm: ${descriptor.alg}`);
     }
     if (kids.has(descriptor.kid)) {
