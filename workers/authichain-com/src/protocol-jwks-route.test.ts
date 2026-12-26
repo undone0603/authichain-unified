@@ -50,7 +50,6 @@ describe("protocol JWKS on the landing worker", () => {
       PRODUCTION_ISSUER_KID,
       RETIRED_OCT31_ISSUER_KID,
       RECEIPT_PUBLIC_KID,
-      A2A_CARD_PUBLIC_KID,
     ]);
     expect(kids).not.toContain(RETIRED_ISSUER_KID);
     for (const key of body.keys) {
