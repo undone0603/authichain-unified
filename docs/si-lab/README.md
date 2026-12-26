@@ -116,3 +116,45 @@ These references inform test design; they do not confer certification or imply c
 - [Pilot-ready baseline](../operations/PILOT-READY-BASELINE.md)
 - [AuthiChain Attestation Contract v0.1](../attestation/v0.1.md)
 - [AHA-1 protocol](../protocols/AHA-1.md)
+
+
+## 2026-12-26 safety, openness, and partnership addendum
+
+### Name and acronym clarity
+
+Use **AuthiChain Sovereign Intelligence Lab** in public-facing references. Do not use the standalone abbreviation “SI Lab” in a way that could imply a relationship with NIST's Super Intelligence program or frameworks. As of December 2026, NIST uses “SI” to mean **super intelligence** in its updated public materials, including the draft SI Risk Management Framework 2.0. Our use of “Sovereign Intelligence” is a separate project name and does not indicate NIST affiliation, endorsement, or equivalence to super-intelligence evaluation. See [NIST's December 9, 2026 draft SI RMF announcement](https://www.nist.gov/news-events/news/2026/12/nist-drafts-updated-super-intelligence-risk-management-framework-seeks).
+
+### Safety and risk governance
+
+The public [risk register](RISK-REGISTER.md) is part of the Lab's operating standard, not a marketing appendix. Every engagement must identify its use context, affected parties, authorization boundary, threat model, data classification, failure modes, residual risk, stop conditions, and accountable decision owner. Critical or unresolved risks produce HOLD, refusal, or a narrower test. Payment cannot alter a verdict. AgentZ is never granted authority by tool discovery alone; authorization is external to model-generated intent and must be scoped, expiring, revocable, and enforced outside the model.
+
+The first cycle excludes production mutations, purchases, transfers, external communication, covert surveillance, and access to sensitive customer or regulated data. High-impact use cases require a separate human-rights, safety, legal, security, and ethics review before any test is considered.
+
+### Public rationale and internal deliberation
+
+The Lab publishes concise decision records: question, owner, evidence, assumptions, alternatives, rationale, risk impact, dissent, approvals, and conditions that would reopen the decision. It preserves operational evidence—authorization, tool calls, raw or redacted requests/responses, provenance and hashes—rather than claiming to reveal hidden model cognition. Raw private chain-of-thought, hidden system prompts, secrets, and personal data are neither required for verification nor published. Model-generated explanations are non-authoritative and are never treated as proof of actual reasoning or behavior. See [Decision and Reasoning Transparency](DECISION-AND-REASONING-TRANSPARENCY.md).
+
+### Inclusive and global participation
+
+The Lab is U.S.-rooted but not U.S.-exclusive. It welcomes qualified U.S. and international research institutions, public-interest organizations, independent labs, open-source communities, workers, educators, accessibility researchers, and affected users. Partner selection should include community colleges, HBCUs, Tribal institutions, public and regional universities, under-resourced labs, and multilingual or accessibility communities. It must not use institutions as decorative endorsements or depend on uncompensated labor for required safety review.
+
+The [Partnership and Global Trust Framework](PARTNERSHIPS-AND-GLOBAL-TRUST.md) records real public pathways, eligibility checks, and relationship-status rules. The [Risk Register](RISK-REGISTER.md) and partnership framework are initial policy documents, not proof that a board, reviewer pool, partner, or funded participation program already exists.
+
+### Current external alignment — not endorsement or certification
+
+- **NIST SI RMF 2.0:** NIST published an initial draft on December 9, 2026 and is accepting comments through **February 8, 2027**. It is a voluntary framework draft; the Lab should map its controls and publish gaps, not claim adoption or certification without a completed assessment. The NIST terminology “SI” means super intelligence, not Sovereign Intelligence.
+- **NIST AI Consortium and Agent Standards Initiative:** potential standards and measurement engagement routes. Membership requires organizational submission, vetting, and agreement; no relationship is established. Any approved member statement must follow NIST's exact public-messaging rules.
+- **NSF PESOSE:** a potential open-source ecosystem research route. The next listed full-proposal deadline is **March 2, 2027**. U.S. organizational ownership/control and PI rules apply; eligibility and institutional leadership must be verified before preparing or submitting a proposal.
+- **Global references:** OECD/GPAI, UNESCO's Recommendation on the Ethics of AI, and ISO/IEC 42001 inform global participation, rights, and governance. These are references, not partnerships or a certification of this Lab.
+
+### Claim and partnership transparency
+
+A public partnership register must label each relationship as prospective, invited, in discussion, agreement executed, active contributor, independent reviewer, or completed. Never claim NIST/NSF/UNESCO/OECD/GPAI/ISO affiliation, endorsement, certification, membership, grant support, or reviewer independence without documentary evidence and permission. Publish material funding and reviewer conflicts. Permit adverse and inconclusive findings. Redact only for defensible privacy, safety, legal, or contractual reasons and record the category and rationale for the redaction.
+
+## Additional operating documents
+
+- [Public risk register](RISK-REGISTER.md)
+- [Decision and reasoning transparency policy](DECISION-AND-REASONING-TRANSPARENCY.md)
+- [U.S. and global partnership framework](PARTNERSHIPS-AND-GLOBAL-TRUST.md)
+- [SI-001 bounded invocation protocol](SI-001-BOUNDED-AGENT-INVOCATION.md)
+- [Independent reviewer report template](INDEPENDENT-REVIEW-TEMPLATE.md)
