@@ -43,7 +43,11 @@ export function mapMediaPipeLandmarks(landmarks) {
 }
 
 function matrixCell(matrix, row, column) {
-  if (matrix && typeof matrix.at === "function") {
+  if (
+    matrix &&
+    typeof matrix.at === "function" &&
+    !ArrayBuffer.isView(matrix)
+  ) {
     return Number(matrix.at(row, column));
   }
   const data = matrix && matrix.data ? matrix.data : matrix;
