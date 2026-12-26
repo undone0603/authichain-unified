@@ -68,7 +68,7 @@ describe("A2A Agent Card JWS signer abstraction", () => {
     const unsigned = { ...fixture };
     delete unsigned.signatures;
     const payload = btoa(canonicalizeAgentCard(unsigned))
-      .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+      .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
     const signingInput = new TextEncoder().encode(
       `${signatures[0]!.protected}.${payload}`
     );
