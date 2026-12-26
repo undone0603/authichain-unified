@@ -50,6 +50,10 @@ export default function Home() {
   const [emailSaved, setEmailSaved] = useState(false);
   const [isMagicGenerating, setIsMagicGenerating] = useState(false);
   const [showScanTest, setShowScanTest] = useState(false);
+  const [facePreservationEnabled, setFacePreservationEnabled] = useState(false);
+  const [referencePortrait, setReferencePortrait] = useState<File | null>(null);
+  const [referenceConsent, setReferenceConsent] = useState(false);
+  const [faceGateStatus, setFaceGateStatus] = useState('');
 
   const handleMagicTry = async (brandName: string) => {
     const examples: Record<string, { url: string; prompt: string; mode: string }> = {
@@ -115,6 +119,10 @@ export default function Home() {
   };
 
   const handleGuestGenerate = async () => {
+    if (facePreservationEnabled) {
+      setError('Face Preservation requires a signed-in account so the reviewed image can be committed after the local check.');
+      return;
+    }
     if (!targetUrl) {
       setError('Please enter a URL.');
       return;
@@ -219,15 +227,54 @@ export default function Home() {
     return false;
   };
 
+  const fileToDataUrl = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') resolve(reader.result);
+        else reject(new Error('Could not read the selected portrait.'));
+      };
+      reader.onerror = () => reject(new Error('Could not read the selected portrait.'));
+      reader.readAsDataURL(file);
+    });
+
   const handleGenerate = async () => {
     if (!targetUrl || !prompt || !selectedMode || !presetId) {
       setError('Please fill in all required fields.');
       return;
     }
+    if (facePreservationEnabled) {
+      if (!user) {
+        setError('Sign in before using Face Preservation.');
+        return;
+      }
+      if (!referencePortrait) {
+        setError('Select a reference portrait to preserve.');
+        return;
+      }
+      if (!referenceConsent) {
+        setError('Confirm that you have permission to use this portrait and consent to its processing.');
+        return;
+      }
+      if (
+        referencePortrait.size === 0 ||
+        referencePortrait.size > 12 * 1024 * 1024 ||
+        !['image/jpeg', 'image/png', 'image/webp'].includes(referencePortrait.type)
+      ) {
+        setError('Use a JPEG, PNG, or WebP portrait no larger than 12 MB.');
+        return;
+      }
+    }
+
     setLoading(true);
     setError('');
     setResult(null);
+    setFaceGateStatus(facePreservationEnabled ? 'Preparing a held portrait QRON…' : '');
     try {
+      const referenceImageDataUrl = facePreservationEnabled && referencePortrait
+        ? await fileToDataUrl(referencePortrait)
+        : undefined;
+
       const response = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -236,18 +283,91 @@ export default function Home() {
           prompt,
           presetId: selectedPreset?.id,
           mode: selectedMode.id,
+          ...(facePreservationEnabled
+            ? {
+                facePreservation: true,
+                referenceConsent: true,
+                referenceImageDataUrl,
+              }
+            : {}),
         }),
       });
       const data = await response.json();
-      if (response.ok) {
+
+      if (!response.ok) {
+        setError(data.message || 'Generation failed.');
+        setFaceGateStatus('');
+        return;
+      }
+
+      if (!facePreservationEnabled) {
         setResult(data.qron.imageUrl);
         setDownloadName(`qron-${selectedMode.id}-${new Date().getTime()}.png`);
         setGenerationsUsed((prev) => prev + 1);
-      } else {
-        setError(data.message || 'Generation failed.');
+        return;
       }
+
+      if (
+        response.status !== 202 ||
+        data.face_preservation_pending !== true ||
+        typeof data.pendingToken !== 'string' ||
+        typeof data.artworkImageUrl !== 'string' ||
+        typeof data.candidateImageUrl !== 'string' ||
+        typeof referenceImageDataUrl !== 'string'
+      ) {
+        setFaceGateStatus('');
+        setError(data.message || 'The face-preservation stage did not return a complete candidate.');
+        return;
+      }
+
+      setFaceGateStatus('Running local face detection and geometry comparison…');
+      const browserGuard = await import(
+        /* webpackIgnore: true */ '/face-preservation/browser-guard.js'
+      );
+      const report = await browserGuard.analyzeFacePreservationArtifacts({
+        referenceFile: referencePortrait!,
+        referenceDataUrl: referenceImageDataUrl,
+        artworkDataUrl: data.artworkImageUrl,
+        candidateDataUrl: data.candidateImageUrl,
+      });
+
+      if (report.decision !== 'pass') {
+        setFaceGateStatus(
+          `Held: artwork ${report.artworkDecision}; final QRON ${report.candidateDecision}. No image was saved and no credit was deducted.`
+        );
+        setError(
+          report.reason ||
+          'The face-preservation result was not a confident pass. Choose a clearer reference or adjust the image.'
+        );
+        return;
+      }
+
+      setFaceGateStatus('Geometry passed locally. Committing the reviewed QRON…');
+      const commitResponse = await fetch('/api/generate/commit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pendingToken: data.pendingToken,
+          candidateImageUrl: data.candidateImageUrl,
+          report,
+        }),
+      });
+      const committed = await commitResponse.json();
+      if (!commitResponse.ok || !committed.qron?.imageUrl) {
+        setError(committed.message || 'The reviewed QRON could not be committed.');
+        setFaceGateStatus('Held: delivery did not commit; no QRON was returned.');
+        return;
+      }
+
+      setResult(committed.qron.imageUrl);
+      setDownloadName(`qron-${selectedMode.id}-${new Date().getTime()}.png`);
+      setGenerationsUsed((prev) => prev + 1);
+      setFaceGateStatus(
+        'Local geometry check passed. This is a client-side quality check, not independent verification.'
+      );
     } catch (err) {
-      setError('Network error or unexpected response.');
+      setFaceGateStatus(facePreservationEnabled ? 'Held: the local check did not complete.' : '');
+      setError(err instanceof Error ? err.message : 'Network error or unexpected response.');
       console.error(err);
     } finally {
       setLoading(false);
@@ -614,6 +734,77 @@ export default function Home() {
               />
             </div>
 
+            {/* Optional portrait preservation gate */}
+            <section className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
+              <label className="flex items-start gap-3 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={facePreservationEnabled}
+                  onChange={(event) => {
+                    setFacePreservationEnabled(event.target.checked);
+                    setFaceGateStatus('');
+                    setError('');
+                  }}
+                  className="mt-1 h-4 w-4"
+                />
+                <span>
+                  Preserve facial features
+                  <span className="block text-xs font-normal mt-1" style={{ color: '#9e9e9e' }}>
+                    Uses your portrait as the QRON artwork and holds delivery unless both the artwork and final QR image pass local geometry checks.
+                  </span>
+                </span>
+              </label>
+
+              {facePreservationEnabled && (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="faceReference" className="block text-sm font-semibold mb-2" style={{ color: '#c8c8c8' }}>
+                      Reference portrait (JPEG, PNG, WebP; max 12 MB)
+                    </label>
+                    <input
+                      id="faceReference"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0] || null;
+                        setReferencePortrait(file);
+                        setReferenceConsent(false);
+                        setFaceGateStatus('');
+                        setError('');
+                      }}
+                      className="block w-full text-sm text-zinc-300 file:mr-3 file:rounded-lg file:border-0 file:px-3 file:py-2 file:bg-zinc-700 file:text-white"
+                    />
+                    {referencePortrait && (
+                      <p className="text-xs mt-1" style={{ color: '#9e9e9e' }}>
+                        Selected: {referencePortrait.name} ({(referencePortrait.size / 1024 / 1024).toFixed(1)} MB)
+                      </p>
+                    )}
+                  </div>
+
+                  <label className="flex items-start gap-3 text-xs leading-relaxed" style={{ color: '#c8c8c8' }}>
+                    <input
+                      type="checkbox"
+                      checked={referenceConsent}
+                      onChange={(event) => setReferenceConsent(event.target.checked)}
+                      className="mt-1 h-4 w-4"
+                    />
+                    <span>
+                      I have permission to use this portrait and consent to sending it to AuthiChain QRON for image composition. The source photo is used as the artwork input, not sent to the image-generation model, and is not saved as a raw photo. Face detection and geometry comparison run in this browser. Only the generated QRON is stored after a passing report.
+                    </span>
+                  </label>
+
+                  <p className="text-xs" style={{ color: '#9e9e9e' }}>
+                    Exactly one face must be detected in each image. Low confidence, pose changes, obstruction, or any measured change beyond the review threshold keeps the image on hold. The browser report is a local quality check, not independent verification.
+                  </p>
+                </div>
+              )}
+              {faceGateStatus && (
+                <p className="text-xs" role="status" aria-live="polite" style={{ color: '#d6c18a' }}>
+                  {faceGateStatus}
+                </p>
+              )}
+            </section>
+
             {/* Mode + Preset row */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -708,13 +899,15 @@ export default function Home() {
             {!user ? (
               <button
                 onClick={handleGuestGenerate}
-                disabled={loading || guestUsed >= 2}
+                disabled={loading || guestUsed >= 2 || facePreservationEnabled}
                 className="btn-gold w-full py-4 rounded-xl flex items-center justify-center gap-2 text-base"
               >
                 <Sparkles className="w-5 h-5" />
-                {loading
-                  ? 'Generating...'
-                  : guestUsed >= 2
+                {facePreservationEnabled
+                  ? 'Sign in to use Face Preservation'
+                  : loading
+                    ? 'Generating...'
+                    : guestUsed >= 2
                     ? 'Free limit reached — Sign up for more'
                     : 'Generate Free (no signup)'}
               </button>
