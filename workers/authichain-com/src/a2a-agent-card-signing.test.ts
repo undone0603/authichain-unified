@@ -6,7 +6,8 @@ import {
   canonicalizeAgentCard,
   createAgentCardSignatures,
   type AgentCardSigningKeyDescriptor,
-} from "./a2a-agent-card-signing";\nimport { RECEIPT_PUBLIC_KID } from "./protocol-jwks-route";
+} from "./a2a-agent-card-signing";
+import { RECEIPT_PUBLIC_KID } from "./protocol-jwks-route";
 
 const fixture = JSON.parse(
   readFileSync(join(import.meta.dirname, "fixtures", "a2a-agent-card-signing.json"), "utf8")
