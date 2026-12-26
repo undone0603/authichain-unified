@@ -302,6 +302,37 @@ describe("A2A v1.0 §8.4 field-presence canonicalization", () => {
     expect(skill.securityRequirements).toBeUndefined();
   });
 
+  it("preserves required repeated fields when empty", () => {
+    const normalized = normalizeAgentCardForSigning({
+      ...fixture,
+      supportedInterfaces: [],
+      defaultInputModes: [],
+      defaultOutputModes: [],
+      skills: [],
+    });
+    expect(normalized.supportedInterfaces).toEqual([]);
+    expect(normalized.defaultInputModes).toEqual([]);
+    expect(normalized.defaultOutputModes).toEqual([]);
+    expect(normalized.skills).toEqual([]);
+  });
+
+  it("preserves empty required AgentSkill tags and rejects an absent provider field", () => {
+    const normalized = normalizeAgentCardForSigning({
+      ...fixture,
+      skills: [{
+        id: "empty-tags",
+        name: "Empty tags",
+        description: "Tags are required even when the list is empty.",
+        tags: [],
+      }],
+    });
+    expect((normalized.skills as Array<Record<string, unknown>>)[0]?.tags).toEqual([]);
+    expect(() => canonicalizeAgentCard({
+      ...fixture,
+      provider: { organization: "AuthiChain" },
+    })).toThrow("AgentProvider required field is missing or invalid: url");
+  });
+
   it("rejects omitted required AgentCard fields", () => {
     const incomplete = { ...fixture };
     delete incomplete.supportedInterfaces;
