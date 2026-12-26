@@ -10,6 +10,17 @@ import { pathToFileURL } from "node:url";
 
 // founder-business.json cadence -> plans.ts stripe_mode.
 const CADENCE_TO_STRIPE_MODE = { monthly: "subscription", one_time: "payment" };
+export const REQUIRED_FOUNDER_GATES = [
+  "pricing_or_new_sku_changes",
+  "refunds",
+  "production_schema_migrations",
+  "secrets_rotation",
+  "dns_or_cloudflare_access",
+  "npm_publish",
+  "live_social_posts",
+  "live_agentz_mode",
+  "merge_security_revenue_schema_or_charter_changes",
+];
 
 /**
  * Compare manifest offers against PLANS from src/lib/plans.ts, the only price
@@ -48,6 +59,11 @@ export function findOfferDrift(offers, plans) {
   return errors;
 }
 
+export function findMissingFounderGates(gates) {
+  const declared = new Set(gates || []);
+  return REQUIRED_FOUNDER_GATES.filter((gate) => !declared.has(gate));
+}
+
 async function main() {
   const root = process.cwd();
   const paths = [
@@ -80,18 +96,12 @@ async function main() {
     process.exit(1);
   }
 
-  const gates = new Set(manifest.founder_only_gates || []);
-  for (const required of [
-    "pricing_or_new_sku_changes",
-    "production_schema_migrations",
-    "secrets_rotation",
-    "dns_or_cloudflare_access",
-    "merge_security_revenue_schema_or_charter_changes"
-  ]) {
-    if (!gates.has(required)) {
-      console.error("::error::Founder gate missing: " + required);
-      process.exit(1);
-    }
+  const missingGates = findMissingFounderGates(manifest.founder_only_gates);
+  for (const gate of missingGates) {
+    console.error("::error::Founder gate missing: " + gate);
+  }
+  if (missingGates.length > 0) {
+    process.exit(1);
   }
 
   if (autonomy.owner !== manifest.owner) {
