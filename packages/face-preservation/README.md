@@ -28,7 +28,7 @@ The geometry package has no detector dependency and remains model-agnostic. The 
 
 ## Browser tool
 
-A local upload-and-compare screen is available at `/face-preservation/` when this repository is served. Choose an original image and a processed image, then run the analysis. It requires exactly one face in each image; it will not guess which face belongs to whom when multiple people appear.
+A local upload-and-compare screen is available at `/face-preservation/index.html` when this repository is served. Choose an original image and a processed image, then run the analysis. It requires exactly one face in each image; it will not guess which face belongs to whom when multiple people appear.
 
 The browser page loads MediaPipe Tasks Vision 1.5.0 WebAssembly and its published Face Detector / Face Landmarker models from jsDelivr and Google-hosted model assets. The images themselves are decoded and analyzed in the browser and are not uploaded to AuthiChain. The package core is shared with the browser page; no third-party image processing API is called.
 
