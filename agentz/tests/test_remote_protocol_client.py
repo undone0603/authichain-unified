@@ -212,3 +212,22 @@ def test_generic_remote_cli_parser():
     assert invoke.remote_action == "invoke"
     assert invoke.operation == "review_supplier_demo"
     assert invoke.payload == '{"request":"compare"}'
+
+
+def test_generic_external_post_cli_parser():
+    from agentz.cli import build_parser
+
+    parser = build_parser()
+    args = parser.parse_args([
+        "remote", "post", "https://api.example.test/v1/check",
+        "--body-file", "request.bin",
+        "--headers-file", "headers.json",
+        "--evidence-dir", "evidence/post-001",
+        "--send",
+        "--confirmation", "POST_ONE_HTTPS_REQUEST",
+    ])
+
+    assert args.command == "remote"
+    assert args.remote_action == "post"
+    assert args.url == "https://api.example.test/v1/check"
+    assert args.send is True
