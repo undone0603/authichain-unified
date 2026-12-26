@@ -38,6 +38,7 @@ case "$task" in
     node scripts/check-workflow-cannot-fail.mjs
     node scripts/ci/check-deploy-invariants.mjs
     node scripts/ci/check-node-test-runners.mjs
+    node --test agentz/reqbin-rest-mcp/test/*.test.mjs
     node --test scripts/ci/check-node-test-runners.test.mjs
     # Mirror GitHub Actions Windows path safety in the existing offline gate.
     bash scripts/check-windows-paths.sh
