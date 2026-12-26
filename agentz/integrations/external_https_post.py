@@ -165,12 +165,18 @@ def post_https(
         )
     host, origin, _target = _validate_url(url)
     supplied = env if env is not None else os.environ
-    allow_hosts = supplied.get("EXTERNAL_HTTPS_POST_ALLOWED_HOSTS", "")
-    if host not in {item.strip().lower().rstrip(".") for item in allow_hosts.split(",") if item.strip()}:
+    raw_allow_hosts = supplied.get("EXTERNAL_HTTPS_POST_ALLOWED_HOSTS", "")
+    allowed_hosts = {
+        item.strip().lower().rstrip(".")
+        for item in raw_allow_hosts.split(",")
+        if item.strip()
+    }
+    if host not in allowed_hosts:
         raise ExternalHTTPSPostError(
             "host_not_allowlisted",
             f"Host {host} is not in EXTERNAL_HTTPS_POST_ALLOWED_HOSTS",
         )
+    allow_hosts = ",".join(sorted(allowed_hosts))
     request_headers = _validate_headers(headers)
     try:
         _parsed_origin, pinned_ip = a2a_client._validate_origin(
