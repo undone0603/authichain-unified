@@ -1,0 +1,89 @@
+name: Timestamp public-score checkpoint with OpenTimestamps
+
+on:
+  push:
+    branches:
+      - docs/kin-score-milestone-ots-20261226
+    paths:
+      - .github/workflows/ots-stamp-2026-12-26.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ots-stamp-2026-12-26
+  cancel-in-progress: false
+
+jobs:
+  stamp:
+    name: Hash, submit, and preserve detached proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout evidence branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: true
+
+      - name: Install pinned OpenTimestamps client
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 --version
+          python3 -m pip install --disable-pip-version-check opentimestamps-client==0.8.0
+          python3 -m pip show opentimestamps-client
+
+      - name: Hash exact record and submit digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          record="docs/evidence/checkpoints/2026-12-26-public-scores-and-milestones.json"
+          proof="${record}.ots"
+          test -s "$record"
+          test ! -e "$proof"
+          echo "CHECKED_OUT_COMMIT=$(git rev-parse HEAD)"
+          echo "RECORD_PATH=$record"
+          echo "RECORD_SHA256=$(sha256sum "$record" | cut -d ' ' -f 1)"
+          ots stamp "$record"
+          test -s "$proof"
+          echo "PROOF_PATH=$proof"
+          echo "PROOF_SHA256=$(sha256sum "$proof" | cut -d ' ' -f 1)"
+          echo "INITIAL_PROOF_DETAILS_BEGIN"
+          ots info "$proof"
+          echo "INITIAL_PROOF_DETAILS_END"
+
+      - name: Attempt immediate Bitcoin upgrade and verification
+        id: upgrade
+        shell: bash
+        run: |
+          set -uo pipefail
+          record="docs/evidence/checkpoints/2026-12-26-public-scores-and-milestones.json"
+          proof="${record}.ots"
+          if ots upgrade "$proof"; then
+            echo "upgrade_status=complete" >> "$GITHUB_OUTPUT"
+            if ots verify "$record"; then
+              echo "verification_status=verified" >> "$GITHUB_OUTPUT"
+            else
+              echo "verification_status=pending_or_failed" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "upgrade_status=pending" >> "$GITHUB_OUTPUT"
+            echo "verification_status=pending" >> "$GITHUB_OUTPUT"
+          fi
+          echo "FINAL_PROOF_SHA256=$(sha256sum "$proof" | cut -d ' ' -f 1)"
+          echo "FINAL_PROOF_DETAILS_BEGIN"
+          ots info "$proof"
+          echo "FINAL_PROOF_DETAILS_END"
+
+      - name: Commit detached proof beside original record
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="docs/evidence/checkpoints/2026-12-26-public-scores-and-milestones.json.ots"
+          test -s "$proof"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$proof"
+          git commit -m "evidence: attach OpenTimestamps proof for 2026-12-26 checkpoint"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
