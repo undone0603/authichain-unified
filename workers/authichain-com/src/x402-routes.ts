@@ -88,13 +88,18 @@ import {
   resolvePaidSealVerify,
   type ReplayStore,
   sealLookupCredentials,
-  type SealLookupEnv,
 } from "../../../src/lib/paid-seal-verify";
 import {
   coerceSealBody,
   parseSealRequest,
   unpaidSealRefusal,
 } from "../../../src/lib/agent-verify";
+import {
+  STRIPE_CREDIT_RAIL_HEADER,
+  STRIPE_CREDIT_RAIL_VALUE,
+  verifyUsingX402StripeCredits,
+  type PrepaidVerifyEnv,
+} from "../../../src/lib/x402-agent-pack-verify";
 import {
   claimFreeCall,
   FREE_CALLS_HEADER,
@@ -149,6 +154,7 @@ import {
 } from "./case-manifest-discovery";
 
 export type X402Env = X402EnvVars &
+  PrepaidVerifyEnv &
   SealLookupEnv &
   WitnessEnv & {
     X402_FREE_DAILY_CALLS?: string;
@@ -823,6 +829,13 @@ async function agentVerify(
   verifyApp?: X402VerifyBinding,
   opts?: X402Options
 ): Promise<Response> {
+  // Explicit Stripe prepaid rail cannot be mistaken for an on-chain settlement.
+  if (request.headers.get(STRIPE_CREDIT_RAIL_HEADER) === STRIPE_CREDIT_RAIL_VALUE) {
+    if (readPaymentProofHeader(name => request.headers.get(name))) {
+      return json(400, { error: "mixed_payment_rails_not_allowed", settled: false });
+    }
+    return verifyUsingX402StripeCredits(request, env ?? {}, opts?.fetchImpl);
+  }
   hydrateX402(env);
   const payTo = (env?.X402_PAY_TO || process.env.X402_PAY_TO || "").trim();
   const resource = new URL(request.url).toString();
