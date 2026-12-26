@@ -284,7 +284,8 @@ export function isX402Path(pathname: string): boolean {
     p === "/.well-known/openapi-overlay.json" ||
     p === A2A_RPC_PATH ||
     p === "/.well-known/lumi-monitor.txt" ||
-    p === "/openapi.json"
+    p === "/openapi.json" ||
+    p === "/.well-known/openapi.json"
   );
 }
 
@@ -336,7 +337,7 @@ function lumiMonitorResponse(method: string): Response {
 }
 
 function isOpenApiPath(pathname: string): boolean {
-  return normalizePath(pathname) === "/openapi.json";
+  return normalizePath(pathname) === "/openapi.json" || normalizePath(pathname) === "/.well-known/openapi.json";
 }
 
 function isPlansPath(pathname: string): boolean {
