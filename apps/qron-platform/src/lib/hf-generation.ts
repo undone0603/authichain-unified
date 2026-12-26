@@ -19,6 +19,7 @@ const QR_SCALE_STEPS = [0.52, 0.64, 0.78];
 type JimpImage = {
   bitmap: { width: number; height: number };
   cover(opts: { w: number; h: number }): JimpImage;
+  contain(opts: { w: number; h: number }): JimpImage;
   resize(opts: { w: number; h: number }): JimpImage;
   composite(src: JimpImage, x: number, y: number): JimpImage;
   getBuffer(mime: 'image/png'): Promise<Buffer>;
@@ -75,6 +76,8 @@ export async function generateLivingQR({
   qr_weight: _qr_weight,
   start_step: _start_step,
   max_retries = 2,
+  stageOnly = false,
+  referenceImageDataUrl,
 }: {
   url: string;
   prompt: string;
@@ -82,13 +85,36 @@ export async function generateLivingQR({
   qr_weight?: number;
   start_step?: number;
   max_retries?: number;
+  /** Return in-memory candidates without uploading them; used by the face gate. */
+  stageOnly?: boolean;
+  /** Explicitly consented portrait, used as artwork instead of sending it to an image model. */
+  referenceImageDataUrl?: string;
 }) {
   const Jimp = await loadJimp();
 
-  // 1. Artistic background (worker), or a solid dark canvas if unavailable
-  const artBuffer = await fetchArtBackground(prompt);
+  // A consented portrait is used as the artwork source directly. It is not
+  // forwarded to the image-generation model and is not written to storage.
+  let referenceBuffer: Buffer | null = null;
+  if (referenceImageDataUrl) {
+    const match = /^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(
+      referenceImageDataUrl,
+    );
+    if (!match || referenceImageDataUrl.length > 18 * 1024 * 1024) {
+      throw new Error("FACE_REFERENCE_INVALID");
+    }
+    referenceBuffer = Buffer.from(match[2], "base64");
+    if (referenceBuffer.length === 0 || referenceBuffer.length > 12 * 1024 * 1024) {
+      throw new Error("FACE_REFERENCE_TOO_LARGE");
+    }
+  }
+
+  // 1. Use the reference portrait as a contained (uniformly scaled) image,
+  // or generate the usual decorative background when no portrait is supplied.
+  const artBuffer = referenceBuffer || await fetchArtBackground(prompt);
   const background = artBuffer
-    ? (await Jimp.read(artBuffer)).cover({ w: CANVAS_SIZE, h: CANVAS_SIZE })
+    ? referenceBuffer
+      ? (await Jimp.read(artBuffer)).contain({ w: CANVAS_SIZE, h: CANVAS_SIZE })
+      : (await Jimp.read(artBuffer)).cover({ w: CANVAS_SIZE, h: CANVAS_SIZE })
     : new Jimp({ width: CANVAS_SIZE, height: CANVAS_SIZE, color: 0x0b0b12ff });
 
   let attempt = 0;
@@ -126,6 +152,22 @@ export async function generateLivingQR({
   }
 
   if (!finalBuffer) throw new Error('Failed to generate image buffer');
+
+  if (stageOnly) {
+    if (!isVerified) throw new Error("QR_SCANNABILITY_UNVERIFIED");
+    if (!referenceBuffer) throw new Error("FACE_REFERENCE_REQUIRED");
+    const [artworkBuffer, imageBuffer] = await Promise.all([
+      background.getBuffer("image/png"),
+      Promise.resolve(finalBuffer),
+    ]);
+    return {
+      imageDataUrl: `data:image/png;base64,${imageBuffer.toString("base64")}`,
+      artworkDataUrl: `data:image/png;base64,${artworkBuffer.toString("base64")}`,
+      scannable: isVerified,
+      attempts: attempt + 1,
+      stagedOnly: true as const,
+    };
+  }
 
   // 5. Upload to Supabase Storage (Permanent Hosting)
   const fileName = `generated/${crypto.randomUUID()}.png`;
