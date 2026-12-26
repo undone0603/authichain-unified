@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createMediaPipeFaceObservation,
+  getMediaPipeDetectionConfidence,
+  mapMediaPipeLandmarks,
+  poseFromMediaPipeMatrix,
+} from "../../public/face-preservation/mediapipe-adapter.js";
+
+import {
   analyzeFacePreservation,
   buildFacePreservationPrompt,
   checkFaceSafeTransform,
@@ -190,4 +197,64 @@ test("prompt helper adds advisory preservation constraints", () => {
   assert.match(result.negativePrompt, /face morphing/i);
   assert.match(result.limitation, /advisory/i);
   assert.throws(() => buildFacePreservationPrompt("  "), /non-empty string/);
+});
+
+test("MediaPipe adapter maps semantic points from the documented mesh indices", () => {
+  const points = Array.from({ length: 478 }, (_, index) => ({
+    x: (index % 100) / 100,
+    y: (index % 100) / 100,
+    z: 0,
+  }));
+  const mapped = mapMediaPipeLandmarks(points);
+  assert.equal(mapped.faceLeft.x, 0.34);
+  assert.equal(mapped.faceRight.x, 0.54);
+  assert.equal(mapped.noseTip.x, 0.01);
+  assert.equal(mapped.mouthCornerLeft.x, 0.61);
+  assert.equal(Object.keys(mapped).length, 22);
+});
+
+test("MediaPipe adapter derives pose from nested and column-major matrices", () => {
+  const yaw = 15 * Math.PI / 180;
+  const matrix = [
+    [Math.cos(yaw), 0, Math.sin(yaw), 0],
+    [0, 1, 0, 0],
+    [-Math.sin(yaw), 0, Math.cos(yaw), 0],
+    [0, 0, 0, 1],
+  ];
+  const nested = poseFromMediaPipeMatrix(matrix);
+  assert.ok(Math.abs(nested.yaw - 15) < 1e-6);
+  assert.ok(Math.abs(nested.pitch) < 1e-6);
+  assert.ok(Math.abs(nested.roll) < 1e-6);
+
+  const columnMajor = Array.from({ length: 4 }, (_, column) =>
+    matrix.map((row) => row[column]),
+  ).flat();
+  const flat = poseFromMediaPipeMatrix({ data: columnMajor, rows: 4, columns: 4 });
+  assert.ok(Math.abs(flat.yaw - 15) < 1e-6);
+});
+
+test("MediaPipe adapter requires a detector score and a single face", () => {
+  assert.equal(
+    getMediaPipeDetectionConfidence({ categories: [{ score: 0.91 }] }),
+    0.91,
+  );
+  assert.equal(getMediaPipeDetectionConfidence({ categories: [] }), null);
+
+  const landmarks = Array.from({ length: 478 }, (_, index) => ({
+    x: (index % 100) / 100,
+    y: (index % 100) / 100,
+    z: 0,
+  }));
+  const result = {
+    faceLandmarks: [landmarks],
+    facialTransformationMatrixes: [[[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]],
+  };
+  const observation = createMediaPipeFaceObservation(result, 0.91);
+  assert.equal(observation.confidence, 0.91);
+  assert.equal(observation.pose.yaw, 0);
+  assert.equal(observation.landmarks.noseTip.x, 0.01);
+  assert.throws(
+    () => createMediaPipeFaceObservation({ faceLandmarks: [landmarks, landmarks] }, 0.91),
+    /exactly one face/,
+  );
 });
