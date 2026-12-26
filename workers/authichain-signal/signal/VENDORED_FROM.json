@@ -7,7 +7,9 @@
     "src/*.mjs: node:fs import",
     "src/server.mjs: node:http import + HERE",
     "src/pass-proof.mjs: keccak256",
-    "src/x402.mjs: node:crypto import"
+    "src/x402.mjs: node:crypto import",
+    "src/server.mjs: free ?dry_run=true on paid routes (handleRequest + dry-run capture, 2026-12-25)",
+    "src/x402.mjs: llms.txt token-verdict, dry_run, agent-card/OpenAPI/MCP lines (2026-12-25)"
   ],
   "skipped": [
     "test/probe-heartbeat.test.mjs",
