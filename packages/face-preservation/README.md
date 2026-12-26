@@ -10,7 +10,7 @@ This is a **geometry integrity check**, not face recognition. It does not identi
 - Normalizes for translation, uniform scale and image roll before measuring feature proportions.
 - Measures face aspect ratio, interocular spacing, eye width/opening, eye-level skew, nose size/placement, mouth width/opening/placement and chin placement.
 - Returns `pass`, `review`, `block`, or `inconclusive`.
-- Treats low detector confidence or materially different head pose as **inconclusive**, not proof of distortion.
+- Treats low detector confidence, materially different head pose, or inconsistent mirrored orientation as **inconclusive**, not proof of distortion.
 - Rejects non-uniform scaling, shear, perspective warping, local face warping and mesh/liquify transforms.
 - Allows crop only when detector-supplied bounds prove that the full face region remains in frame.
 - Provides an optional prompt helper. Prompt instructions are not treated as a substitute for verification.
@@ -29,7 +29,7 @@ The geometry package has no detector dependency and remains model-agnostic. The 
 
 ## Browser tool
 
-A local upload-and-compare screen is available at `/face-preservation/index.html` when this repository is served. Choose an original image and a processed image, then run the analysis. It requires exactly one face in each image; it will not guess which face belongs to whom when multiple people appear.
+A local upload-and-compare screen is available at `/face-preservation/index.html` when this repository is served. Choose an original image and a processed image, then run the analysis. It requires exactly one face in each image; it will not guess which face belongs to whom when multiple people appear. Use the same mirrored/unmirrored orientation for both images; inconsistent orientation is held as inconclusive.
 
 The browser page loads MediaPipe Tasks Vision 1.5.0 WebAssembly and its published Face Detector / Face Landmarker models from jsDelivr and Google-hosted model assets. The images themselves are decoded and analyzed in the browser and are not uploaded to AuthiChain. The package core is shared with the browser page; no third-party image processing API is called.
 
