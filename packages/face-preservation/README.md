@@ -63,12 +63,12 @@ Default checks are intentionally conservative and configurable:
 | Condition | Decision |
 |---|---|
 | Either detector confidence below 0.65 | `inconclusive` |
-| Yaw/pitch changes by more than 7° or roll by more than 10° | `inconclusive` |
+| Yaw or pitch changes by more than 7° | `inconclusive` |
 | Any metric changes by at least 15% or 0.025 face-width units | `review` |
 | Any metric changes by at least 30% or 0.06 face-width units | `block` |
 | No metric crosses a threshold | `pass` |
 
-The thresholds are initial engineering defaults, not clinically validated or universal perceptual limits. Calibrate them against a consented, representative, manually reviewed image set before production use. Expression, occlusion, lighting, camera angle and detector error can affect landmarks; never treat a geometry result as an identity claim.
+In-plane roll is normalized by the landmark axes and reported, but does not by itself make the comparison inconclusive. The thresholds are initial engineering defaults, not clinically validated or universal perceptual limits. Calibrate them against a consented, representative, manually reviewed image set before production use. Expression, occlusion, lighting, camera angle and detector error can affect landmarks; never treat a geometry result as an identity claim.
 
 ## Integration requirements
 
