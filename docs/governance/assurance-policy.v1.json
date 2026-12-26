@@ -1,0 +1,201 @@
+{
+  "charter_id": "urn:authichain:assurance-charter:1.0",
+  "version": "1.0.0",
+  "publication_state": "proposed_pending_owner_merge",
+  "enforcement_state": "repository_code_added_not_production_deployed",
+  "authority_domains": [
+    {
+      "id": "authichain-root",
+      "display_name": "AuthiChain Root Authority",
+      "namespace": "https://authichain.com",
+      "mandate": [
+        "product_identity",
+        "issuer_policy",
+        "product_seal_schema",
+        "attestation_registry",
+        "authichain_verifier_policy"
+      ],
+      "signing_identity": {
+        "status": "not_separately_attested_by_this_change",
+        "key_ref": null
+      }
+    },
+    {
+      "id": "agentz-assurance",
+      "display_name": "AgentZ Assurance Authority",
+      "namespace": "urn:authichain:agentz:assurance",
+      "mandate": [
+        "assessment_methods",
+        "test_execution",
+        "evidence_provenance",
+        "evaluation_records",
+        "reproducibility"
+      ],
+      "signing_identity": {
+        "status": "existing_published_agentz_did_key_reused",
+        "key_ref": "AGENTZ_KEY_DIR/agentz.ed25519.pem",
+        "generated_by_runtime": false,
+        "distinct_from_authichain_issuer_key": true,
+        "separate_custody_established": false,
+        "operator_relationship": "AuthiChain is disclosed operator; control independence is not established"
+      }
+    }
+  ],
+  "role_separation": {
+    "roles": [
+      "authichain_root_steward",
+      "product_issuer",
+      "agentz_evaluator",
+      "independent_reviewer",
+      "conformity_decision_authority",
+      "appeal_authority",
+      "relying_party"
+    ],
+    "prohibited_role_combinations_within_one_case": [
+      [
+        "agentz_evaluator",
+        "conformity_decision_authority"
+      ],
+      [
+        "conformity_decision_authority",
+        "appeal_authority"
+      ],
+      [
+        "agentz_evaluator",
+        "appeal_authority"
+      ]
+    ],
+    "distinct_authichain_and_agentz_signing_keys_required": true,
+    "shared_control_disclosure_required": true,
+    "common_control_prevents_independent_third_party_claim": true
+  },
+  "evaluator_authority": {
+    "agentz_may": [
+      "execute_authorized_tests",
+      "collect_and_hash_evidence",
+      "record_runtime_and_method_provenance",
+      "publish_signed_evaluation_records",
+      "issue_findings_and_recommendations",
+      "refuse_or_hold_out_of_scope_or_unsafe_tests"
+    ],
+    "agentz_may_not": [
+      "self_grant_new_authority",
+      "alter_original_evidence",
+      "impersonate_authichain_or_external_authorities",
+      "claim_accreditation_without_scope_evidence",
+      "issue_independent_certification_for_related_party_subjects",
+      "act_as_appeal_authority_for_its_own_decision"
+    ]
+  },
+  "independence_policy": {
+    "authichain_assessing_own_product": "first_party_self_assessment",
+    "agentz_assessing_authichain_product_under_common_or_unproven_separate_control": "related_party_self_assessment",
+    "independent_certification_when_conflict_unresolved": "blocked",
+    "required_conflict_record_fields": [
+      "developer",
+      "owner",
+      "funder",
+      "operator",
+      "evaluator",
+      "reviewer",
+      "decision_maker",
+      "recusals",
+      "safeguards",
+      "residual_risk"
+    ],
+    "agentz_assessing_non_authichain_subject_under_no_verified_relationship": "independence_not_established"
+  },
+  "claim_levels": [
+    "registered",
+    "issuer_attested",
+    "cryptographically_verified",
+    "lifecycle_current",
+    "evidence_assessed",
+    "independently_reproduced",
+    "conformity_certified",
+    "accredited_assessment",
+    "externally_recognized"
+  ],
+  "certificate_lifecycle_target": [
+    "draft",
+    "submitted",
+    "under_review",
+    "issued",
+    "suspended",
+    "revoked",
+    "withdrawn",
+    "expired",
+    "superseded",
+    "contested"
+  ],
+  "current_attestation_lifecycle_supported_by_v0_1": [
+    "active",
+    "revoked",
+    "expired",
+    "superseded"
+  ],
+  "evidence_classes": [
+    "synthetic_demonstration",
+    "reference_fixture",
+    "historical_execution",
+    "current_evaluator_execution",
+    "independent_reproduction",
+    "external_acceptance"
+  ],
+  "publication_rules": {
+    "registration_is_not_attestation": true,
+    "signature_is_not_truth": true,
+    "signature_is_not_physical_authenticity": true,
+    "missing_record_is_not_counterfeit": true,
+    "public_status_requires_durable_status_source": true,
+    "registry_outage_fails_closed_for_required_checks": true,
+    "historical_events_are_append_only": true
+  },
+  "external_recognition": {
+    "opt_in_and_scope_specific": true,
+    "required_fields": [
+      "recognizing_party",
+      "recognized_issuer",
+      "credential_type",
+      "scheme_id",
+      "scheme_version",
+      "activity_scope",
+      "jurisdiction",
+      "valid_from",
+      "valid_until",
+      "conditions",
+      "withdrawal_mechanism",
+      "current_evidence_reference"
+    ],
+    "accreditation_claim_requires_current_scope_evidence": true,
+    "body_name_alone_is_insufficient": true
+  },
+  "adoption_gates": [
+    "owner_merge_of_charter_and_policy",
+    "distinct_public_authority_identifiers",
+    "distinct_key_custody_and_dual_adoption_signatures",
+    "published_role_and_conflict_register",
+    "runtime_enforcement_and_tests",
+    "independent_reproduction_and_appeal_capacity",
+    "public_claim_vocabulary_and_status_semantics",
+    "durable_private_runtime_storage_and_verified_environment_binding",
+    "public_intake_abuse_controls_and_rate_limiting_before_activation",
+    "externally_held_signed_event_chain_checkpoints",
+    "reviewer_competence_and_conflict_evidence",
+    "separate_agentz_key_custody_or_explicit_common_control_acceptance"
+  ],
+  "assessment_operations": {
+    "api_mounted_in_repository": true,
+    "evaluation_records": "AgentZ Ed25519-signed, scope/method/criteria/source/runtime/dependency/evidence/test-outcome bound",
+    "evidence": "hashed from private configured evidence root; path traversal and symlinks rejected",
+    "case_ledger": "private SQLite; append-only triggers; AgentZ-signed hash-chained events",
+    "reviewer_assignment": "role nomination is non-authoritative until the nominated did:key signs exact-case and exact-scope acceptance; DID key possession proven on acceptance; competence and independence remain unverified",
+    "challenges": "externally signed did:key messages; public intake disabled by default",
+    "appeals": "assigned appeal authority signs outcome; response recorded without automatic certificate/status mutation",
+    "external_checkpointing": "not implemented",
+    "production_deployment": "not performed",
+    "public_intake_enabled_by_default": false,
+    "role_acceptance": "AgentZAssuranceRoleAcceptance binds assignment ID, role, principal DID, case scope/version, explicit acceptance, scope acknowledgement, conflict declaration, and competence reference",
+    "appeal_requires_accepted_role": true
+  }
+}
