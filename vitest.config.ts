@@ -170,6 +170,16 @@ export default defineConfig({
           "index.ts"
         ),
       },
+      {
+        find: "@authichain/verification-runner",
+        replacement: path.resolve(
+          templateRoot,
+          "packages",
+          "verification-runner",
+          "src",
+          "index.ts"
+        ),
+      },
     ],
   },
   test: {
