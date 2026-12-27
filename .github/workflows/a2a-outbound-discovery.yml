@@ -1,0 +1,47 @@
+name: A2A outbound discovery (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      agent_card_url:
+        description: "Public HTTPS URL of the prospect's Agent Card JSON"
+        required: true
+        type: string
+      confirm_external_send:
+        description: "I authorize one outbound A2A discovery message to this Agent Card"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a2a-outbound-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Send one A2A discovery message
+    if: ${{ inputs.confirm_external_send == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate and send one A2A message
+        env:
+          A2A_AGENT_CARD_URL: ${{ inputs.agent_card_url }}
+          A2A_SEND_CONFIRMATION: ${{ inputs.confirm_external_send }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: node scripts/a2a/outbound-discovery.mjs
+
+      - name: Confirm no payment or signing was attempted
+        if: always()
+        run: |
+          echo "This workflow performs HTTPS Agent Card retrieval and one JSON-RPC message/send only."
+          echo "It has no wallet, signing key, x402 payment, secrets, or automatic retry."
+          echo "The response file exists only on the ephemeral hosted runner and is not uploaded."
