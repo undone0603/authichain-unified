@@ -46,8 +46,8 @@ function isPublicIp(address) {
   if (family === 6) {
     const v = address.toLowerCase();
     // Permit globally routable 2000::/3 only; reject documentation and special-use ranges.
-    if (!/^2[0-9a-f]{3}:/.test(v)) return false;
-    if (v.startsWith("2001:db8:") || v.startsWith("2001:10:") || v.startsWith("2002:")) return false;
+    if (!/^[23][0-9a-f]{3}:/.test(v)) return false;
+    if (v.startsWith("2001:db8:") || v.startsWith("2001:10:") || v.startsWith("2001:2:") || v.startsWith("2002:") || v.startsWith("3fff:")) return false;
     return true;
   }
   return false;
