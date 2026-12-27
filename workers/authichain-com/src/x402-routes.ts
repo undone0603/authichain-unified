@@ -436,7 +436,8 @@ async function catalogResponse(
     200,
     includeInstructions
       ? { ...catalog, instructions: signalFanoutInstructions() }
-      : catalog
+      : catalog,
+    DISCOVERY_CORS_HEADERS
   );
 }
 
@@ -1064,7 +1065,7 @@ export async function tryHandleX402(
   opts?: X402Options
 ): Promise<Response | null> {
   const url = new URL(request.url);
-  if (!isX402Path(url.pathname)) return null; if (request.method === "OPTIONS" && (isAgentCardPath(url.pathname) || isCatalogPath(url.pathname) || normalizePath(url.pathname) === A2A_RPC_PATH)) { return new Response(null, { status: 204, headers: { ...DISCOVERY_CORS_HEADERS, ...(normalizePath(url.pathname) === A2A_RPC_PATH ? { "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS" } : {}), "Access-Control-Max-Age": "86400" } }); }
+  if (!isX402Path(url.pathname)) return null; if (request.method === "OPTIONS" && (isAgentCardPath(url.pathname) || isCatalogPath(url.pathname) || isHealthPath(url.pathname) || isPaidPath(url.pathname) || normalizePath(url.pathname) === A2A_RPC_PATH)) { return new Response(null, { status: 204, headers: { ...DISCOVERY_CORS_HEADERS, ...(isPaidPath(url.pathname) || normalizePath(url.pathname) === A2A_RPC_PATH ? { "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS" } : {}), "Access-Control-Max-Age": "86400" } }); }
   let res: Response | null;
   try {
     res = await routeX402(request, env, verifyApp, opts);

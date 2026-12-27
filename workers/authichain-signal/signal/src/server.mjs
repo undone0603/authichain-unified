@@ -2730,6 +2730,17 @@ function handleRequest(req, res) {
     return;
   }
   if (url.pathname === '/api/x402/signal') {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, HEAD, OPTIONS',
+        'access-control-allow-headers': 'Content-Type, Accept, PAYMENT-SIGNATURE, X-PAYMENT, X-Payment-Tx, PAYMENT-PASS-PROOF',
+        'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE',
+        'access-control-max-age': '86400',
+      });
+      res.end();
+      return;
+    }
     const signalUrl = signalResourceUrl();
     handlePaid(req, res, url, 'signal', { coinbase: true, resourceUrl: signalUrl, payResource: signalUrl });
     return;
