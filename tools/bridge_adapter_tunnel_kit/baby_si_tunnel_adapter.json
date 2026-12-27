@@ -1,0 +1,69 @@
+{
+  "kit": "baby-si-local-tunnel-adapter",
+  "version": "1.0.0",
+  "node_name": "Baby SI (s.) Edge Node",
+  "spend_usd": 0,
+  "guardrails": {
+    "AGENTZ_RUNTIME_HOLD": true,
+    "allow_outbound_email": false,
+    "allow_real_private_keys": false,
+    "expose_residential_street_address": false,
+    "default_bind_host": "127.0.0.1",
+    "public_location_label": "Michigan, USA"
+  },
+  "local_services": {
+    "ollama": {
+      "enabled": true,
+      "bind": "http://127.0.0.1:11434",
+      "health_path": "/api/tags",
+      "exposure": "loopback_only"
+    },
+    "lm_studio": {
+      "enabled": true,
+      "bind": "http://127.0.0.1:1234",
+      "health_path": "/v1/models",
+      "exposure": "loopback_only"
+    },
+    "receipt_bridge": {
+      "enabled": true,
+      "bind": "http://127.0.0.1:8787",
+      "health_path": "/health",
+      "allowed_upstream_refs": [
+        "https://authichain.com/.well-known/agent-card.json",
+        "https://authichain.com/.well-known/agent-hello",
+        "https://authichain.com/.well-known/x402",
+        "https://authichain.com/api/x402?dry_run=true"
+      ]
+    }
+  },
+  "cloudflared_tunnel": {
+    "mode": "quick_tunnel_or_named_zero_cost",
+    "cost_tier": "$0_free",
+    "default_active": false,
+    "ingress": [
+      {
+        "hostname": "${BABY_SI_TUNNEL_HOSTNAME}",
+        "service": "http://127.0.0.1:8787",
+        "originRequest": {
+          "noTLSVerify": false,
+          "connectTimeout": "10s"
+        }
+      },
+      {
+        "service": "http_status:404"
+      }
+    ],
+    "credentials_file_env": "CLOUDFLARED_CREDENTIALS_PATH",
+    "notes": "Never route Ollama (11434) or LM Studio (1234) directly to the public internet; expose only the loopback receipt bridge if a temporary tunnel is explicitly needed."
+  },
+  "privacy_redaction": {
+    "blocked_public_fields": [
+      "street_address",
+      "residential_address",
+      "home_coordinates",
+      "private_key",
+      "api_token",
+      "RESEND_API_KEY"
+    ]
+  }
+}
