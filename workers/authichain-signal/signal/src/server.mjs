@@ -202,6 +202,7 @@ import { FAVICON_ICO, isTerminalPath, notFoundBody, robotsTxt, sitemapXml } from
 import { exitSignal, firstMarkHolds, markToMarket, quoteVoidHours, settle } from './trade.mjs';
 import { applyShortPathRedirect } from './signal-short-paths.mjs';
 import { isAgentCardPath, signalAgentCard } from './signal-agent-card.mjs';
+import { AGENT_HELLO_CORS_HEADERS, AGENT_HELLO_PATH, buildAgentHello } from './agent-hello.mjs';
 import { handleA2aMessageSend, isA2aMessageSendPath } from './signal-a2a.mjs';
 import { SIGNAL_MCP_SERVER_JSON, handleSignalMcp, isSignalMcpDocPath, isSignalMcpPath } from './signal-mcp.mjs';
 import { TOKEN_VERDICT_PATH, TOKEN_VERDICT_SKU, handleTokenVerdict, withTokenVerdictCatalog, withTokenVerdictOpenApi } from './token-verdict.mjs';
@@ -2444,6 +2445,31 @@ function handleRequest(req, res) {
     'access-control-allow-headers': 'Content-Type, Accept, MCP-Protocol-Version',
     'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE',
   };
+  if (url.pathname === AGENT_HELLO_PATH) {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { ...AGENT_HELLO_CORS_HEADERS, 'access-control-max-age': '86400' });
+      res.end();
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      send(res, 405, { error: 'method_not_allowed' }, { ...AGENT_HELLO_CORS_HEADERS, allow: 'GET, HEAD, OPTIONS', 'cache-control': 'no-store' });
+      return;
+    }
+    const q = signalUrlQuote({ hasSetup: alphaShopReady(), revenue: state.revenue });
+    const body = buildAgentHello({
+      priceUsd: typeof q?.usd === 'number' ? q.usd : 0.01,
+      freeProbe: `${publicBaseUrl() || 'https://signal.authichain.com'}/.well-known/agent-card.json`,
+      echo: url.searchParams.get('echo'),
+    });
+    res.writeHead(200, {
+      ...AGENT_HELLO_CORS_HEADERS,
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    res.end(req.method === 'HEAD' ? '' : JSON.stringify(body, null, 2));
+    return;
+  }
   if (url.pathname === '/llms.txt' || url.pathname === '/.well-known/llms.txt') {
     const text = agentLlmsTxt({ publicUrl: publicBaseUrl() || 'https://signal.authichain.com', hasSetup: alphaShopReady(), signalQuote: signalUrlQuote({ hasSetup: alphaShopReady(), revenue: state.revenue }), allTiers: ALL_TIERS, staleTape: tapeStatus(), payTo: CONFIG.X402_RECEIVER });
     res.writeHead(200, {...DISCOVERY_CORS_HEADERS,  'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
@@ -2643,7 +2669,7 @@ function handleRequest(req, res) {
   }
   if (url.pathname === '/.well-known/x402' || url.pathname === '/.well-known/x402.json' || url.pathname === '/api/x402.json') {
     const catalogBase = publicBaseUrl() || `http://${CONFIG.HOST}:${CONFIG.PORT}`;
-    send(res, 200, closeCatalogForStaleTape(withTokenVerdictCatalog(wellKnownCatalog({
+    const baseCatalog = closeCatalogForStaleTape(withTokenVerdictCatalog(wellKnownCatalog({
       publicUrl: catalogBase,
       payTo: CONFIG.X402_RECEIVER,
       hasSetup: alphaShopReady(),
@@ -2654,7 +2680,8 @@ function handleRequest(req, res) {
       passActive: shopPassActive(state.passes),
       limits: { decisions: state.decisions, soldUntil: state.soldUntil },
       allTiers: ALL_TIERS,
-    }), { publicUrl: catalogBase, payTo: CONFIG.X402_RECEIVER }), tapeStatus()), DISCOVERY_CORS_HEADERS);
+    }), { publicUrl: catalogBase, payTo: CONFIG.X402_RECEIVER }), tapeStatus());
+    send(res, 200, { ...baseCatalog, extensions: { ...(baseCatalog.extensions || {}), bazaar: { ...(baseCatalog.extensions?.bazaar || {}), discoverable: true } } }, DISCOVERY_CORS_HEADERS);
     return;
   }
   if (url.pathname === '/api/x402/pass-challenge') {
