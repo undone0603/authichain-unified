@@ -12,6 +12,11 @@ on:
         required: true
         type: boolean
         default: false
+      publish_response_summary:
+        description: "Publish up to 8,000 characters of the remote response in this public repository run summary"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,6 +41,7 @@ jobs:
         env:
           A2A_AGENT_CARD_URL: ${{ inputs.agent_card_url }}
           A2A_SEND_CONFIRMATION: ${{ inputs.confirm_external_send }}
+          A2A_PUBLISH_RESPONSE_SUMMARY: ${{ inputs.publish_response_summary }}
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: node scripts/a2a/outbound-discovery.mjs
 
@@ -44,4 +50,5 @@ jobs:
         run: |
           echo "This workflow performs HTTPS Agent Card retrieval and one JSON-RPC message/send only."
           echo "It has no wallet, signing key, x402 payment, secrets, or automatic retry."
-          echo "The raw response file exists only on the ephemeral hosted runner and is not uploaded."\n          echo "Only an explicitly opted-in, bounded response text excerpt is placed in the public run summary."
+          echo "The raw response file exists only on the ephemeral hosted runner and is not uploaded."
+          echo "Only an explicitly opted-in, bounded response text excerpt is placed in the public run summary."
