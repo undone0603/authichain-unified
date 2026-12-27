@@ -1358,6 +1358,7 @@ export type X402CatalogBody = {
   asset: string;
   payTo: string | null;
   pricePerCall: { usd: number; atomic: string };
+  extensions?: { bazaar?: { discoverable?: boolean } };
   dailyCapUsd: number;
   status: X402HealthBody["status"];
   ready: boolean;
@@ -1462,6 +1463,7 @@ export async function x402Catalog(
     asset: health.asset,
     payTo: health.payTo,
     pricePerCall: health.pricePerCall,
+    extensions: { bazaar: { discoverable: true } },
     dailyCapUsd: health.dailyCapUsd,
     status: health.status,
     ready: health.ready,
