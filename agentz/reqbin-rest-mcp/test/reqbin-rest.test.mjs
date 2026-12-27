@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { validateTargetUrl, executeHttpRequest, executeMcpProbe, executeBatchHealthCheck } from "../src/rest-client.mjs";
 import { handleMcpRequest } from "../src/mcp-handler.mjs";
+import {
+  RemoteMcpClient,
+  RemoteMcpError,
+  executeAuthichainNegotiate,
+  AUTHICHAIN_NEGOTIATE_TOOL,
+} from "../src/remote-mcp-client.mjs";
 
 test("validateTargetUrl blocks http:// and private/loopback IPs by default", () => {
   assert.throws(() => validateTargetUrl("http://example.com"), /Blocked protocol/);
@@ -84,4 +90,130 @@ test("executeHttpRequest, mcp_probe, batch_health_check, and handleMcpRequest wo
   } finally {
     mockServer.close();
   }
+});
+
+
+test("RemoteMcpClient performs a versioned Streamable HTTP handshake and read-only tool call", async () => {
+  const calls = [];
+  const fetchImpl = async (_url, init) => {
+    const rpc = JSON.parse(init.body);
+    calls.push({ rpc, headers: new Headers(init.headers) });
+    if (rpc.method === "notifications/initialized") {
+      return new Response(null, { status: 202 });
+    }
+    let result;
+    if (rpc.method === "initialize") {
+      result = { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "peer", version: "1.0" } };
+    } else if (rpc.method === "tools/list") {
+      result = { tools: [{ name: "echo", annotations: { readOnlyHint: true, destructiveHint: false }, inputSchema: { type: "object" } }] };
+    } else if (rpc.method === "tools/call") {
+      result = { content: [{ type: "text", text: "ok" }] };
+    } else {
+      throw new Error("unexpected method " + rpc.method);
+    }
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }), {
+      status: 200,
+      headers: { "Content-Type": "application/json", "Mcp-Session-Id": "session-1" },
+    });
+  };
+  const client = new RemoteMcpClient("https://peer.example/mcp", {
+    env: { REQBIN_ALLOWLIST: "peer.example" },
+    fetchImpl,
+  });
+  const handshake = await client.initialize();
+  assert.equal(handshake.serverInfo.name, "peer");
+  const tools = await client.listTools();
+  assert.equal(tools[0].name, "echo");
+  const called = await client.callTool("echo", { text: "hello" });
+  assert.equal(called.content[0].text, "ok");
+  assert.equal(calls[2].headers.get("MCP-Protocol-Version"), "2025-06-18");
+  assert.equal(calls[2].headers.get("Mcp-Session-Id"), "session-1");
+  assert.equal(calls[3].headers.get("Mcp-Session-Id"), "session-1");
+});
+
+test("RemoteMcpClient rejects unallowlisted hosts, mismatched ids, and unsafe tools", async () => {
+  assert.throws(
+    () => new RemoteMcpClient("https://unlisted.example/mcp", { env: {} }),
+    (error) => error instanceof RemoteMcpError && error.code === "host_not_allowlisted",
+  );
+  const badIdFetch = async (_url, init) => {
+    const rpc = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      jsonrpc: "2.0",
+      id: rpc.id + 1,
+      result: { protocolVersion: "2025-06-18", serverInfo: { name: "bad", version: "1" } },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const badId = new RemoteMcpClient("https://peer.example/mcp", {
+    env: { REQBIN_ALLOWLIST: "peer.example" },
+    fetchImpl: badIdFetch,
+  });
+  await assert.rejects(badId.initialize(), (error) => error.code === "rpc_response_mismatch");
+
+  const unsafeFetch = async (_url, init) => {
+    const rpc = JSON.parse(init.body);
+    if (rpc.method === "notifications/initialized") return new Response(null, { status: 202 });
+    const result = rpc.method === "initialize"
+      ? { protocolVersion: "2025-06-18", serverInfo: { name: "peer", version: "1" } }
+      : rpc.method === "tools/list"
+        ? { tools: [{ name: "write", annotations: { readOnlyHint: false, destructiveHint: true } }] }
+        : { content: [] };
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  const unsafe = new RemoteMcpClient("https://peer.example/mcp", {
+    env: { REQBIN_ALLOWLIST: "peer.example" },
+    fetchImpl: unsafeFetch,
+  });
+  await unsafe.initialize();
+  await assert.rejects(unsafe.callTool("write"), (error) => error.code === "tool_not_read_only");
+});
+
+test("authichain_negotiate is an advertised callable action with a quote-only boundary", async () => {
+  assert.equal(AUTHICHAIN_NEGOTIATE_TOOL.name, "authichain_negotiate");
+  const fetchImpl = async (_url, init) => {
+    const rpc = JSON.parse(init.body);
+    if (rpc.method === "notifications/initialized") return new Response(null, { status: 202 });
+    let result;
+    if (rpc.method === "initialize") {
+      result = { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "authichain-mcp-server", version: "test" } };
+    } else if (rpc.method === "tools/list") {
+      result = { tools: [{
+        name: "negotiate",
+        annotations: { readOnlyHint: true, destructiveHint: false },
+        inputSchema: { type: "object", properties: { service: { type: "string" } } },
+      }] };
+    } else if (rpc.method === "tools/call") {
+      assert.equal(rpc.params.name, "negotiate");
+      assert.equal(rpc.params.arguments.mode, "quote_only");
+      assert.equal(rpc.params.arguments.currency, "USD");
+      result = { structuredContent: {
+        service: "verify_record",
+        mode: "quote_only",
+        price_usd: 0,
+        binding: false,
+        accepted: false,
+        payment_authorized: false,
+        settled: false,
+        side_effects: false,
+      } };
+    } else {
+      throw new Error("unexpected method " + rpc.method);
+    }
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  const result = await executeAuthichainNegotiate({ service: "verify_record", max_budget_usd: 0 }, { fetchImpl });
+  assert.equal(result.ok, true);
+  assert.equal(result.quote.price_usd, 0);
+  assert.equal(result.payment_authorized, false);
+  assert.equal(result.commercial_acceptance, "NOT_ASSERTED");
+  await assert.rejects(
+    executeAuthichainNegotiate({ service: "verify_record", execute: true }, { fetchImpl }),
+    (error) => error.code === "invalid_arguments",
+  );
 });
