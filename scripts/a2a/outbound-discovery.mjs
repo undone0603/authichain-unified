@@ -161,7 +161,8 @@ try { parsedResponse = JSON.parse(raw.toString("utf8")); } catch {}
 const rpcError = parsedResponse && !Array.isArray(parsedResponse) ? parsedResponse.error : null;
 const task = parsedResponse?.result?.task || parsedResponse?.result;
 const responseText = task?.artifacts?.flatMap(a => a.parts || []).map(p => p.text || "").filter(Boolean).join("\n") ||
-  task?.history?.flatMap(m => m.parts || []).map(p => p.text || "").filter(Boolean).join("\n") || "";
+  task?.history?.flatMap(m => m.parts || []).map(p => p.text || "").filter(Boolean).join("\n") ||
+  task?.parts?.map(p => p.text || "").filter(Boolean).join("\n") || "";
 const output = {
   timestamp: new Date().toISOString(),
   cardUrl: cardUrl.toString(),
@@ -198,7 +199,7 @@ const summary = [
   "",
   "The raw response is retained only on the ephemeral runner and was not published to this public repository's logs or artifacts.",
   "Discovery output is an unqualified lead, not buyer interest, scope approval, payment, or revenue.",
-  ...(publishSummary ? ["", "## Remote agent response (published by explicit dispatch choice)", "", responseText.slice(0, 8000) || "(No text content extracted.)"] : ["", "Response text was not published. Enable the optional publish-response input to display up to 8,000 characters in this public workflow summary."])
+  ...(publishSummary ? ["", "## Remote agent response (published by explicit dispatch choice)", "", "```text", (responseText.slice(0, 8000) || "(No text content extracted.)").replace(/```/g, "` ` `"), "```"] : ["", "Response text was not published. Enable the optional publish-response input to display up to 8,000 characters in this public workflow summary."])
 ].join("\n");
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
 console.log(summary);
