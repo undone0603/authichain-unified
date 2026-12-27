@@ -8,6 +8,7 @@
  */
 const ORIGIN = "https://authichain.com";
 const AGENT_HELLO_PATH = "/.well-known/agent-hello";
+const HI_HELLO_MANIFEST_PATH = "/.well-known/hi-hello.json";
 
 function sanitizeEchoNonce(raw: string | null): string | null {
   if (!raw) return null;
@@ -221,6 +222,109 @@ export function tryHandleAgentDiscovery(request: Request): Response | null {
       cors: true,
       contact: "undone.k@gmail.com",
       next_step: "Call free_probe first; use x402 v2 Base USDC only after verifying price_usd.",
+    };
+    return new Response(request.method === "HEAD" ? null : JSON.stringify(payload, null, 2), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } else if (path === HI_HELLO_MANIFEST_PATH) {
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version",
+          "Access-Control-Max-Age": "86400",
+        },
+      });
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response(JSON.stringify({ error: "method_not_allowed" }), {
+        status: 405,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+          Allow: "GET, HEAD, OPTIONS",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    const payload = {
+      service: "HI Hello",
+      package: "@authichain/hi-hello",
+      version: "1.0.0",
+      protocol: "l0/1.0",
+      read_only: true,
+      binding: false,
+      spend_authorized_usd: 0,
+      schema_id: `${ORIGIN}/schemas/hi-hello-scorecard-v1.json`,
+      mcp_tool: {
+        name: "hi_hello_scorecard",
+        title: "HI Hello Readiness Scorecard",
+        description:
+          "Returns a deterministic 0-100 readiness score, A-F grade, exact defect IDs, drop-in snippet pointers, and a non-binding offer ladder.",
+        readOnlyHint: true,
+      },
+      a2a_skill: {
+        id: "hi-hello-readiness-scorecard",
+        name: "HI Hello Readiness Scorecard",
+        description:
+          "Grades A2A, MCP, and x402 discovery readiness on a deterministic 0-100 (A-F) scale with defect IDs, snippet pointers, and a non-binding remediation ladder.",
+        tags: ["a2a", "mcp", "x402", "l0-hello", "readiness", "scorecard"],
+      },
+      offer_ladder: [
+        {
+          tier_id: "free_summary_check",
+          label: "Public Summary Check",
+          price_usd: 0,
+          currency: "USD",
+          settlement: "none",
+          binding: false,
+          endpoint: `${ORIGIN}/.well-known/agent-hello`,
+          dry_run_endpoint: `${ORIGIN}/api/x402?dry_run=true`,
+        },
+        {
+          tier_id: "x402_machine_scorecard",
+          label: "Full Machine Scorecard",
+          price_usd: 0.05,
+          currency: "USDC",
+          network: "eip155:8453",
+          settlement: "x402_v2_base_usdc",
+          binding: false,
+        },
+        {
+          tier_id: "grade_a_remediation_kit",
+          label: "Grade-A Remediation Kit",
+          price_usd: 250,
+          currency: "USD",
+          settlement: "invoice_or_base_usdc",
+          sla_business_days: 3,
+          recheck_window_days: 14,
+          credited_toward_tier: "implementation_pilot",
+          binding: false,
+        },
+        {
+          tier_id: "implementation_pilot",
+          label: "Implementation Pilot",
+          price_usd: 1500,
+          credit_applied_usd: 250,
+          net_after_kit_credit_usd: 1250,
+          currency: "USD",
+          settlement: "invoice_or_base_usdc",
+          binding: false,
+        },
+      ],
+      privacy: {
+        cache_control: "no-store",
+        pii_stored: false,
+      },
     };
     return new Response(request.method === "HEAD" ? null : JSON.stringify(payload, null, 2), {
       status: 200,
