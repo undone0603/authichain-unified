@@ -27,6 +27,9 @@ function validateEndpoint(rawUrl, env = {}, allowedHosts = []) {
   } catch (error) {
     throw new RemoteMcpError("endpoint_blocked", error instanceof Error ? error.message : String(error));
   }
+  if (parsed.protocol !== "https:") {
+    throw new RemoteMcpError("endpoint_invalid", "Remote MCP endpoints must use HTTPS");
+  }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new RemoteMcpError("endpoint_invalid", "MCP endpoint must not contain credentials, query parameters, or a fragment");
   }
@@ -122,26 +125,26 @@ export class RemoteMcpClient {
     if (this.sessionId) headers.set("Mcp-Session-Id", this.sessionId);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    let response;
     try {
-      response = await this.fetchImpl(this.url.toString(), {
+      const response = await this.fetchImpl(this.url.toString(), {
         method: "POST",
         headers,
         body: JSON.stringify(payload),
         redirect: "manual",
         signal: controller.signal,
       });
+      if (response.status >= 300 && response.status < 400) {
+        throw new RemoteMcpError("redirect_blocked", "MCP endpoint returned a redirect; redirects are not followed");
+      }
+      const session = response.headers.get("mcp-session-id");
+      if (session) this.sessionId = session;
+      return await readRpcResponse(response, id, method);
     } catch (error) {
+      if (error instanceof RemoteMcpError) throw error;
       throw new RemoteMcpError("transport_error", error instanceof Error ? error.message : String(error));
     } finally {
       clearTimeout(timer);
     }
-    if (response.status >= 300 && response.status < 400) {
-      throw new RemoteMcpError("redirect_blocked", "MCP endpoint returned a redirect; redirects are not followed");
-    }
-    const session = response.headers.get("mcp-session-id");
-    if (session) this.sessionId = session;
-    return readRpcResponse(response, id, method);
   }
 
   async initialize(clientInfo = { name: "authichain-remote-mcp-client", version: "1.0.0" }) {
@@ -150,9 +153,10 @@ export class RemoteMcpClient {
       capabilities: {},
       clientInfo,
     });
-    if (!result || result.protocolVersion !== this.protocolVersion || !result.serverInfo) {
-      throw new RemoteMcpError("initialize_invalid", "Remote MCP initialize response did not confirm the requested protocol version and server identity");
+    if (!result || typeof result.protocolVersion !== "string" || !result.protocolVersion || !result.serverInfo) {
+      throw new RemoteMcpError("initialize_invalid", "Remote MCP initialize response omitted its negotiated protocol version or server identity");
     }
+    this.protocolVersion = result.protocolVersion;
     this.initialized = true;
     await this.request("notifications/initialized", {}, { notification: true });
     return result;
