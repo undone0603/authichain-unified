@@ -7,6 +7,17 @@
  * through MCP server/discover and tools/list, never copied into this card.
  */
 const ORIGIN = "https://authichain.com";
+const AGENT_HELLO_PATH = "/.well-known/agent-hello";
+
+function sanitizeEchoNonce(raw: string | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .trim()
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[^A-Za-z0-9._:-]/g, "");
+  return cleaned ? cleaned.slice(0, 128) : null;
+}
 const AI_CATALOG_PATH = "/.well-known/ai-catalog.json";
 const ARD_MANIFEST_PATH = "/.well-known/ard.json";
 const MCP_SERVER_CARD_PATH = "/mcp/server-card";
@@ -173,7 +184,55 @@ export function tryHandleAgentDiscovery(request: Request): Response | null {
     body = MCP_SERVER_CARD;
     contentType = "application/mcp-server-card+json; charset=utf-8";
     etag = SERVER_CARD_ETAG;
-  } else if (path === "/.well-known/security.txt") { body = ["Contact: mailto:support@authichain.com", "Contact: https://authichain.com/contact", "Expires: 2027-12-26T00:00:00.000Z", "Preferred-Languages: en", `Canonical: ${ORIGIN}/.well-known/security.txt`, ""].join("\n"); contentType = "text/plain; charset=utf-8"; etag = '"authichain-security-txt-20261226"'; } else if (path === "/.well-known/oauth-protected-resource") { body = { resource: ORIGIN, authorization_servers: [], bearer_methods_supported: [], scopes_supported: ["read:public", "x402:verify"], resource_documentation: `${ORIGIN}/x402` }; contentType = "application/json; charset=utf-8"; etag = '"authichain-oauth-protected-resource-20261226"'; } else {
+  } else if (path === "/.well-known/security.txt") { body = ["Contact: mailto:support@authichain.com", "Contact: https://authichain.com/contact", "Expires: 2027-12-26T00:00:00.000Z", "Preferred-Languages: en", `Canonical: ${ORIGIN}/.well-known/security.txt`, ""].join("\n"); contentType = "text/plain; charset=utf-8"; etag = '"authichain-security-txt-20261226"'; 
+  } else if (path === AGENT_HELLO_PATH) {
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, Accept",
+          "Access-Control-Max-Age": "86400",
+        },
+      });
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response(JSON.stringify({ error: "method_not_allowed" }), {
+        status: 405,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+          Allow: "GET, HEAD, OPTIONS",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    const url = new URL(request.url);
+    const payload = {
+      hello: "l0/1.0",
+      mode: "paid_x402",
+      read_only: true,
+      accepts: ["GET", "POST"],
+      protocols: { a2a: "1.0", mcp: "2025-06-18", x402: "2" },
+      free_probe: `${ORIGIN}/api/x402?dry_run=true`,
+      price_usd: 0.05,
+      nonce_echo: sanitizeEchoNonce(url.searchParams.get("echo")),
+      cors: true,
+      contact: "undone.k@gmail.com",
+      next_step: "Call free_probe first; use x402 v2 Base USDC only after verifying price_usd.",
+    };
+    return new Response(request.method === "HEAD" ? null : JSON.stringify(payload, null, 2), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } else if (path === "/.well-known/oauth-protected-resource") { body = { resource: ORIGIN, authorization_servers: [], bearer_methods_supported: [], scopes_supported: ["read:public", "x402:verify"], resource_documentation: `${ORIGIN}/x402` }; contentType = "application/json; charset=utf-8"; etag = '"authichain-oauth-protected-resource-20261226"'; } else {
     return null;
   }
 
