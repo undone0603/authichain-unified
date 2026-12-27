@@ -7,6 +7,7 @@ import {
   RemoteMcpClient,
   RemoteMcpError,
   executeAuthichainNegotiate,
+  executeRemoteMcpCall,
   AUTHICHAIN_NEGOTIATE_TOOL,
 } from "../src/remote-mcp-client.mjs";
 
@@ -216,4 +217,42 @@ test("authichain_negotiate is an advertised callable action with a quote-only bo
     executeAuthichainNegotiate({ service: "verify_record", execute: true }, { fetchImpl }),
     (error) => error.code === "invalid_arguments",
   );
+});
+
+
+test("remote_mcp_call is a callable generic tool and keeps invocation read-only", async () => {
+  const methods = [];
+  const fetchImpl = async (_url, init) => {
+    const rpc = JSON.parse(init.body);
+    methods.push(rpc.method);
+    if (rpc.method === "notifications/initialized") return new Response(null, { status: 202 });
+    const result = rpc.method === "initialize"
+      ? { protocolVersion: "2025-06-18", serverInfo: { name: "generic-peer", version: "1" } }
+      : { tools: [{ name: "read_status", annotations: { readOnlyHint: true, destructiveHint: false } }] };
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  const result = await executeRemoteMcpCall({
+    endpoint: "https://peer.example/mcp",
+    mode: "full",
+  }, {
+    env: { REQBIN_ALLOWLIST: "peer.example" },
+    fetchImpl,
+  });
+  assert.equal(result.invocation_boundary, "READ_ONLY_TOOLS_ONLY");
+  assert.deepEqual(methods, ["initialize", "notifications/initialized", "tools/list"]);
+  await assert.rejects(
+    executeRemoteMcpCall({ endpoint: "https://unlisted.example/mcp" }, { env: {}, fetchImpl }),
+    (error) => error.code === "host_not_allowlisted",
+  );
+  const listing = await handleMcpRequest(new Request("https://local.example/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/list", params: {} }),
+  }));
+  const tools = (await listing.json()).result.tools.map(tool => tool.name);
+  assert.ok(tools.includes("remote_mcp_call"));
+  assert.ok(tools.includes("authichain_negotiate"));
 });
