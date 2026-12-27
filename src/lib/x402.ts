@@ -1462,6 +1462,7 @@ export async function x402Catalog(
     asset: health.asset,
     payTo: health.payTo,
     pricePerCall: health.pricePerCall,
+    extensions: { bazaar: { discoverable: true } },
     dailyCapUsd: health.dailyCapUsd,
     status: health.status,
     ready: health.ready,
