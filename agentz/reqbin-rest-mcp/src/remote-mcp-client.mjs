@@ -270,3 +270,59 @@ export async function executeAuthichainNegotiate(args, {
     side_effects: false,
   };
 }
+
+
+export const REMOTE_MCP_TOOL = {
+  name: "remote_mcp_call",
+  description:
+    "Use a generic remote MCP Streamable HTTP endpoint on an explicitly allowlisted HTTPS host. " +
+    "Supports initialize, tools/list and one advertised read-only tools/call. " +
+    "Requires the host in REQBIN_ALLOWLIST; redirects and non-read-only tools are refused.",
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  inputSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      endpoint: { type: "string", description: "Remote MCP Streamable HTTP endpoint URL." },
+      mode: { type: "string", enum: ["initialize", "tools/list", "tools/call", "full"], default: "full" },
+      toolName: { type: "string" },
+      toolArgs: { type: "object", default: {} },
+      timeoutMs: { type: "number", minimum: 500, maximum: 30000, default: DEFAULT_TIMEOUT_MS },
+    },
+    required: ["endpoint"],
+  },
+};
+
+export async function executeRemoteMcpCall(args, {
+  env = {},
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (!args || typeof args !== "object" || Array.isArray(args) ||
+      Object.keys(args).some(key => !["endpoint", "mode", "toolName", "toolArgs", "timeoutMs"].includes(key)) ||
+      typeof args.endpoint !== "string" ||
+      !["initialize", "tools/list", "tools/call", "full", undefined].includes(args.mode) ||
+      (args.toolName !== undefined && typeof args.toolName !== "string") ||
+      (args.toolArgs !== undefined && (!args.toolArgs || typeof args.toolArgs !== "object" || Array.isArray(args.toolArgs)))) {
+    throw new RemoteMcpError("invalid_arguments", "Provide an endpoint, supported mode, and optional tool name/arguments");
+  }
+  const mode = args.mode || "full";
+  const client = new RemoteMcpClient(args.endpoint, {
+    env,
+    fetchImpl,
+    timeoutMs: args.timeoutMs,
+  });
+  const output = { endpoint: client.url.toString(), mode };
+  if (mode === "initialize" || mode === "tools/list" || mode === "tools/call" || mode === "full") {
+    output.initialize = await client.initialize();
+  }
+  if (mode === "tools/list" || mode === "tools/call" || mode === "full") {
+    output.tools = await client.listTools();
+  }
+  if (mode === "tools/call" || (mode === "full" && args.toolName)) {
+    if (!args.toolName) throw new RemoteMcpError("tool_name_required", "toolName is required for tools/call");
+    output.toolResult = await client.callTool(args.toolName, args.toolArgs || {}, { readOnlyOnly: true });
+  }
+  output.invocation_boundary = "READ_ONLY_TOOLS_ONLY";
+  output.commercial_acceptance = "NOT_ASSERTED";
+  return output;
+}
