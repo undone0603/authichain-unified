@@ -3587,7 +3587,7 @@ async function handleAuthichainCom(
       return new Response(sitemap, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
     }
     if (p === '/robots.txt') {
-      return new Response('User-agent: *\nAllow: /\nSitemap: https://authichain.com/sitemap.xml\n# https://authichain.com/llms.txt\n# https://authichain.com/openapi.json\n# https://authichain.com/.well-known/x402\n', { headers: { 'Content-Type': 'text/plain' } });
+      return new Response('User-agent: *\nAllow: /\nAllow: /.well-known/\nAllow: /llms.txt\nAllow: /openapi.json\nSitemap: https://authichain.com/sitemap.xml\n# https://authichain.com/llms.txt\n# https://authichain.com/openapi.json\n# https://authichain.com/.well-known/x402\n', { headers: { 'Content-Type': 'text/plain' } });
     }
     if (p === '/.well-known/agent-discovery-board.txt') {
       return new Response('adb-dac4a24630b48f2e8686ecf1bad485d254ce63d9', {
