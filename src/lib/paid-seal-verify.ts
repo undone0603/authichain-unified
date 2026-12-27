@@ -525,6 +525,10 @@ export async function resolvePaidSealVerify(input: {
   discovery?: X402BazaarExtension;
   /** Per-worker 402 resource tags (see buildPaymentRequired). */
   tags?: readonly string[];
+  /** Facilitator advertised in accepts[].extra (see buildPaymentRequired). */
+  facilitator?: string;
+  /** Extra v2 extensions on the 402 (see buildPaymentRequired). */
+  extraExtensions?: Record<string, unknown>;
   /** Non-seal answer for this call (Drift Witness). Never forwarded. */
   witness?: PaidWitnessHook;
   /** Spend-ledger row for a separately priced product (witness calls only). */
@@ -539,6 +543,8 @@ export async function resolvePaidSealVerify(input: {
     description: input.description,
     discovery: input.discovery,
     tags: input.tags,
+    facilitator: input.facilitator,
+    extraExtensions: input.extraExtensions,
   });
   // Validate the payment proof locally before choosing either settlement
   // path. An unprivileged registry key must not cause malformed proofs to be

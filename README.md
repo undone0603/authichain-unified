@@ -176,4 +176,13 @@ Blockchain anchoring, NFTs, QR art, AI agents and vertical applications can exte
 
 ## License
 
-See `docs/project/LICENSE.md`.
+AuthiChain Unified is **source-available** under your choice of the [PolyForm Small Business License 1.0.0](LICENSE) or the [PolyForm Noncommercial License 1.0.0](LICENSE-NONCOMMERCIAL) (SPDX `PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0`). It is not OSI open source. This summary is not legal advice; the license files are binding.
+
+- **Free for any noncommercial use, at any size:** personal, research and hobby use, and use by charities, schools and universities, public research, health and safety organizations, and government institutions, however large (PolyForm Noncommercial).
+- **Free for small businesses, including commercial use:** organizations with fewer than 100 people **and** under US$1M revenue in the prior tax year (the revenue threshold is in 2019 dollars, inflation-adjusted as the license text specifies) (PolyForm Small Business).
+- **Larger commercial users** need a commercial license: email zachary@authichain.com. See [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
+- **Credit is always required:** every copy and derivative must keep the license terms (or their URL) and the Required Notice line in [NOTICE](NOTICE):
+
+  `Required Notice: Copyright (c) 2026 Zachary Kietzman (DBA AuthiChain). Commercial licenses: zachary@authichain.com`
+
+The verification protocol in `protocol/` stays Apache-2.0 (`protocol/LICENSE`), and third-party or vendored code keeps its own license.

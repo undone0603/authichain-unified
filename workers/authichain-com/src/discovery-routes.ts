@@ -149,7 +149,7 @@ function jsonResponse(
   if (request.method === "HEAD") {
     return new Response(null, { status: 200, headers });
   }
-  return new Response(JSON.stringify(body), { status: 200, headers });
+  return new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, headers });
 }
 
 export function tryHandleAgentDiscovery(request: Request): Response | null {
@@ -173,7 +173,7 @@ export function tryHandleAgentDiscovery(request: Request): Response | null {
     body = MCP_SERVER_CARD;
     contentType = "application/mcp-server-card+json; charset=utf-8";
     etag = SERVER_CARD_ETAG;
-  } else {
+  } else if (path === "/.well-known/security.txt") { body = ["Contact: mailto:support@authichain.com", "Contact: https://authichain.com/contact", "Expires: 2027-12-26T00:00:00.000Z", "Preferred-Languages: en", `Canonical: ${ORIGIN}/.well-known/security.txt`, ""].join("\n"); contentType = "text/plain; charset=utf-8"; etag = '"authichain-security-txt-20261226"'; } else if (path === "/.well-known/oauth-protected-resource") { body = { resource: ORIGIN, authorization_servers: [], bearer_methods_supported: [], scopes_supported: ["read:public", "x402:verify"], resource_documentation: `${ORIGIN}/x402` }; contentType = "application/json; charset=utf-8"; etag = '"authichain-oauth-protected-resource-20261226"'; } else {
     return null;
   }
 

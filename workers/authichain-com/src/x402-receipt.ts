@@ -51,7 +51,7 @@ import {
   BASE_USDC_ASSET,
   BASE_USDC_EIP712,
   decodeFacilitatorPaymentPayload,
-  encodeX402HeaderJson,
+  encodePaymentRequiredHeader,
   facilitatorErrorSuffix,
   parsePaymentHeader,
   paymentResponseHeaders,
@@ -63,6 +63,7 @@ import {
   type PaymentRequirement,
   type SettlementResult,
 } from "../../../src/lib/x402";
+import { retentionExtension } from "./x402-retain";
 import {
   claimReplay,
   nonTrustlessAllowed,
@@ -1266,11 +1267,17 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
         asset: BASE_USDC_ASSET,
         payTo,
         maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
-        extra: { ...BASE_USDC_EIP712 },
+        // Receipt settles only through CDP (Lane C), so it advertises CDP.
+        extra: {
+          ...BASE_USDC_EIP712,
+          facilitator: RECEIPT_CDP_FACILITATOR_URL,
+        },
         outputSchema: { input, output: receiptOutputExample() },
       },
     ],
     extensions: {
+      // Retention add-on advertised as an extension, not a second accepts[].
+      ...retentionExtension(),
       bazaar: {
         info: {
           input,
@@ -1309,7 +1316,9 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
   return {
     v2,
     headers: {
-      "PAYMENT-REQUIRED": encodeX402HeaderJson(v2),
+      // Compact: no outputSchema / extensions (they stay in the JSON body),
+      // so Node fetch's 16 KiB header cap is never hit.
+      "PAYMENT-REQUIRED": encodePaymentRequiredHeader(v2),
       "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
     },
   };
@@ -1341,13 +1350,29 @@ export function receiptOpenApiPaths(): Record<string, unknown> {
       "Payment required (x402 v2). accepts[0].amount is 10000 atomic USDC on eip155:8453.",
     content: { "application/json": { schema: { type: "object" } } },
   };
+  const dryRunParam = {
+    name: "dry_run",
+    in: "query",
+    required: false,
+    description:
+      "true or 1: free rehearsal. Validates the body and the payTo ownership signature (POST) and returns the price; never reads the chain, settles or signs. An attached payment proof is ignored and stays unspent.",
+    schema: { type: "boolean", default: false },
+    example: true,
+  };
+  const dryRunOk = {
+    description:
+      "dry_run=true: free rehearsal (dryRun, charged:false, valid, errors, accepts). Nothing read, signed or charged.",
+    content: { "application/json": { schema: { type: "object" } } },
+  };
   return {
     [RECEIPT_PATH]: {
       get: {
         operationId: "x402ReceiptQuote",
         summary: "x402 payment receipt: price quote",
         "x-payment-info": paymentInfo,
+        parameters: [dryRunParam],
         responses: {
+          "200": dryRunOk,
           "402": quote,
           "503": err(
             "receipt_signing_not_configured or payments_not_configured: no payment is requested"
@@ -1359,14 +1384,26 @@ export function receiptOpenApiPaths(): Record<string, unknown> {
         summary: "Signed receipt for one Base USDC payment to your own payTo",
         description: RECEIPT_DESCRIPTION,
         "x-payment-info": paymentInfo,
+        parameters: [dryRunParam],
         requestBody: {
           required: true,
-          content: { "application/json": { schema: receiptInputSchema() } },
+          content: {
+            "application/json": {
+              schema: receiptInputSchema(),
+              example: receiptInputExample(),
+            },
+          },
         },
         responses: {
           "200": {
-            description: "Signed receipt (compact JWS) and settlement record.",
-            content: { "application/json": { schema: receiptOutputSchema() } },
+            description:
+              "Signed receipt (compact JWS) and settlement record; with dry_run=true a free rehearsal body instead.",
+            content: {
+              "application/json": {
+                schema: receiptOutputSchema(),
+                example: receiptOutputExample(),
+              },
+            },
           },
           "400": err("Malformed body. Refused before payment."),
           "402": quote,
@@ -1626,10 +1663,25 @@ export function receiptCdpSettleBody(
     extensions: { ...clientExt, bazaar: quote.extensions.bazaar },
   };
   if (paymentPayload.accepted && typeof paymentPayload.accepted === "object") {
-    paymentPayload.accepted = {
+    const accepted: Record<string, unknown> = {
       ...(paymentPayload.accepted as Record<string, unknown>),
       network: RECEIPT_NETWORK,
     };
+    // extra.facilitator is advertising only; keep `accepted` equal to the
+    // paymentRequirements CDP receives (which never carried it).
+    if (
+      accepted.extra &&
+      typeof accepted.extra === "object" &&
+      !Array.isArray(accepted.extra)
+    ) {
+      const { facilitator: _f, ...extra } = accepted.extra as Record<
+        string,
+        unknown
+      >;
+      void _f;
+      accepted.extra = extra;
+    }
+    paymentPayload.accepted = accepted;
   } else {
     // F1054-2: a v1 client payload has no `accepted`. Build it from the
     // server requirement so the v2 payload CDP receives is complete.
@@ -1773,6 +1825,52 @@ export async function receiptPqSignatures(
   }
 }
 
+/**
+ * Body for ?dry_run=true. Price and accepts are the unpaid quote's, unchanged.
+ * `valid` is true only when the body parses and the ownership signature is
+ * from payTo and fresh; the paid call still reads the chain for the verdict.
+ */
+export function receiptDryRunBody(
+  quoteV2: { accepts: unknown },
+  parsed: ParsedReceiptRequest | null,
+  ownership: OwnershipCheck | null,
+  flags: { paymentProofIgnored?: boolean } = {}
+): Record<string, unknown> {
+  const errors =
+    parsed === null
+      ? []
+      : parsed.kind === "invalid"
+        ? parsed.errors
+        : parsed.kind === "empty"
+          ? ["body is required: {payTo, tx, issuedAt, signature}"]
+          : ownership && !ownership.ok
+            ? [ownership.error]
+            : [];
+  return {
+    dryRun: true,
+    charged: false,
+    settled: false,
+    chainRead: false,
+    path: RECEIPT_PATH,
+    priceUsd: RECEIPT_PRICE_USD,
+    priceAtomic: RECEIPT_AMOUNT_ATOMIC,
+    network: RECEIPT_NETWORK,
+    ...(parsed === null ? {} : { valid: errors.length === 0, errors }),
+    ...(flags.paymentProofIgnored ? { paymentProofIgnored: true } : {}),
+    input: { example: receiptInputExample(), schema: receiptInputSchema() },
+    signMessage: {
+      method: "personal_sign by payTo, within the signature max age",
+      template: receiptRequestMessage({
+        payTo: "<payTo, lowercase>",
+        tx: "<tx, lowercase>",
+        issuedAt: "<issuedAt>",
+      }),
+    },
+    accepts: quoteV2.accepts,
+    next: "Send the same POST without dry_run. Unpaid, it answers HTTP 402 with this price; retry with X-PAYMENT or PAYMENT-SIGNATURE to get the signed receipt.",
+  };
+}
+
 export async function tryHandleX402Receipt(
   request: Request,
   env: ReceiptEnv = {},
@@ -1807,7 +1905,12 @@ export async function tryHandleX402Receipt(
       headers: { ...JSON_HEADERS, ...quote.headers },
     });
   }
-  if (method === "GET") return json(402, quote.v2, quote.headers);
+  const dry = url.searchParams.get("dry_run");
+  const isDry = dry === "true" || dry === "1";
+  if (method === "GET") {
+    if (isDry) return json(200, receiptDryRunBody(quote.v2, null, null));
+    return json(402, quote.v2, quote.headers);
+  }
 
   const text = await readBoundedText(request);
   if (text === null) return json(413, { error: "request_too_large" });
@@ -1820,6 +1923,20 @@ export async function tryHandleX402Receipt(
     }
   }
   const parsed = parseReceiptRequest(body);
+  if (isDry) {
+    // Free rehearsal: validate the body and the payTo ownership signature
+    // (local crypto only). Never reads the chain, claims a replay key,
+    // settles or signs; an attached payment proof is ignored and unspent.
+    const ownership =
+      parsed.kind === "ok"
+        ? checkPayToOwnership(parsed.request, opts.now ?? new Date())
+        : null;
+    return json(200, receiptDryRunBody(quote.v2, parsed, ownership, {
+      paymentProofIgnored: Boolean(
+        readPaymentProofHeader(n => request.headers.get(n))
+      ),
+    }));
+  }
   const proofHeader = readPaymentProofHeader(n => request.headers.get(n));
 
   if (!proofHeader) {

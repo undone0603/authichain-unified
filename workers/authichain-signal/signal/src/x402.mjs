@@ -2477,6 +2477,9 @@ export function agentLlmsTxt({ publicUrl = 'https://signal.authichain.com', hasS
     `Pay to ${payToLine}.`,
     'Settle with PAYMENT-SIGNATURE or a confirmed USDC Transfer plus X-Payment-Tx.',
     'Use /offer for the currently payable URL and amount.',
+    `Token verdict: GET ${base}/api/x402/token-verdict?token=0x<40 hex> — ${usdcPrice(VERDICT_AMOUNT)} USDC (${VERDICT_AMOUNT} atomic). Paper bytecode verdict for one Base token.`,
+    `Free rehearsal: add ?dry_run=true (or &dry_run=true) to any paid URL above. It answers HTTP 200 with the unpaid quote and charged:false; payment headers are ignored and nothing settles.`,
+    `Agent card: ${base}/.well-known/agent-card.json  OpenAPI: ${base}/openapi.json  MCP: ${base}/mcp`,
     STALE_TAPE_POLICY_LINE,
   ].join('\n');
 }

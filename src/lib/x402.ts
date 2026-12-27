@@ -361,22 +361,128 @@ export type PaymentRequiredV2 = {
     asset: string;
     payTo: string;
     maxTimeoutSeconds: number;
-    extra?: { name?: string; version?: string };
+    extra?: { name?: string; version?: string; facilitator?: string };
     /** PayAI catalogs `input`; Settled walks `output` as the HTTP body sample. */
     outputSchema: X402V2OutputSchema;
   }>;
-  extensions: X402BazaarExtension;
+  /** bazaar plus optional worker extensions (e.g. authichain-retention). */
+  extensions: X402BazaarExtension & Record<string, unknown>;
 };
+
+/**
+ * Public facilitator advertised in every 402 challenge as
+ * `accepts[].extra.facilitator` (same value as root `x-facilitator` in
+ * /openapi.json). Buyer tooling (e.g. X402AgentPay) reads it to pick the
+ * verify/settle endpoint. Advertising it does not change who settles.
+ */
+export const X402_PUBLIC_FACILITATOR_URL = "https://facilitator.payai.network";
+
+/** Facilitator to advertise: the bound X402_FACILITATOR_URL, else PayAI. */
+export function x402AdvertisedFacilitator(): string {
+  const bound =
+    typeof process !== "undefined"
+      ? process.env?.X402_FACILITATOR_URL?.trim()
+      : undefined;
+  return bound || X402_PUBLIC_FACILITATOR_URL;
+}
+
+/**
+ * Node fetch (undici) rejects responses whose header block exceeds 16 KiB
+ * (UND_ERR_HEADERS_OVERFLOW). Keep the PAYMENT-REQUIRED header far below
+ * that budget: it carries what a buyer needs to sign (x402Version, error,
+ * resource, accepts[] terms incl. extra) plus a bounded `extensions.bazaar`.
+ * `accepts[].outputSchema` always stays in the JSON body only.
+ */
+export const X402_HEADER_BUDGET_BYTES = 8 * 1024;
+
+/**
+ * Ceiling for the base64 PAYMENT-REQUIRED value once bazaar is included.
+ * x402 v2 SDK buyers read only this header (not the JSON body), so without
+ * bazaar here they never see the input example/schema that top sellers
+ * advertise. The largest bazaar variant that fits is kept: the full one,
+ * then input-only (example + input schema), then input example only, then
+ * none. Terms (amount, payTo, asset, network, facilitator) never change.
+ */
+export const X402_HEADER_BAZAAR_BUDGET_BYTES = 6 * 1024;
+
+function plainObject(v: unknown): Record<string, unknown> | undefined {
+  return v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
+}
+
+/** Bazaar variants for the header, largest first. Never invents content. */
+export function headerBazaarCandidates(bazaar: unknown): unknown[] {
+  const bz = plainObject(bazaar);
+  const info = plainObject(bz?.info);
+  if (!bz || !info || !info.input) return [];
+  const flags =
+    bz.discoverable !== undefined ? { discoverable: bz.discoverable } : {};
+  const { output: _output, ...inputInfo } = info;
+  void _output;
+  const schema = plainObject(bz.schema);
+  const props = plainObject(schema?.properties);
+  const inputSchema =
+    schema && props && props.input
+      ? { ...schema, properties: { input: props.input }, required: ["input"] }
+      : undefined;
+  const out: unknown[] = [bz];
+  if (inputSchema) out.push({ ...flags, info: inputInfo, schema: inputSchema });
+  out.push({ ...flags, info: inputInfo });
+  return out;
+}
+
+export function compactPaymentRequiredForHeader<
+  T extends { accepts?: unknown; extensions?: unknown },
+>(v2: T): T {
+  const { extensions, ...rest } = v2 as T & { extensions?: unknown };
+  const accepts = Array.isArray(rest.accepts)
+    ? (rest.accepts as Array<Record<string, unknown>>).map(row => {
+        if (!row || typeof row !== "object") return row;
+        const { outputSchema: _schema, ...terms } = row;
+        void _schema;
+        return terms;
+      })
+    : rest.accepts;
+  let kept: Record<string, unknown> | undefined;
+  let bazaar: unknown;
+  const ext = plainObject(extensions);
+  if (ext) {
+    const { bazaar: b, ...others } = ext;
+    bazaar = b;
+    if (Object.keys(others).length > 0) kept = others;
+  }
+  const base = { ...rest, accepts, ...(kept ? { extensions: kept } : {}) };
+  for (const candidate of headerBazaarCandidates(bazaar)) {
+    const trial = {
+      ...rest,
+      accepts,
+      extensions: { ...(kept ?? {}), bazaar: candidate },
+    };
+    if (encodeX402HeaderJson(trial).length <= X402_HEADER_BAZAAR_BUDGET_BYTES) {
+      return trial as unknown as T;
+    }
+  }
+  return base as T;
+}
 
 export function encodeX402HeaderJson(value: unknown): string {
   return Buffer.from(JSON.stringify(value), "utf8").toString("base64");
+}
+
+/** Base64 PAYMENT-REQUIRED value for a v2 challenge, compacted (see above). */
+export function encodePaymentRequiredHeader(v2: {
+  accepts?: unknown;
+  extensions?: unknown;
+}): string {
+  return encodeX402HeaderJson(compactPaymentRequiredForHeader(v2));
 }
 
 export function paymentRequiredHeaders(
   v2: PaymentRequiredV2
 ): Record<string, string> {
   return {
-    "PAYMENT-REQUIRED": encodeX402HeaderJson(v2),
+    "PAYMENT-REQUIRED": encodePaymentRequiredHeader(v2),
     "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
   };
 }
@@ -424,9 +530,18 @@ function buildPaymentRequiredV2(opts: {
   asset: string;
   amountAtomic: string;
   extra?: { name?: string; version?: string };
+  facilitator?: string;
   extensions: X402BazaarExtension;
+  extraExtensions?: Record<string, unknown>;
   tags?: readonly string[];
 }): PaymentRequiredV2 {
+  const extra =
+    opts.extra || opts.facilitator
+      ? {
+          ...(opts.extra ?? {}),
+          ...(opts.facilitator ? { facilitator: opts.facilitator } : {}),
+        }
+      : undefined;
   return {
     x402Version: 2,
     error: "X-PAYMENT or PAYMENT-SIGNATURE header is required",
@@ -449,10 +564,10 @@ function buildPaymentRequiredV2(opts: {
           input: opts.extensions.bazaar.info.input,
           output: opts.extensions.bazaar.info.output.example,
         },
-        ...(opts.extra ? { extra: opts.extra } : {}),
+        ...(extra ? { extra } : {}),
       },
     ]),
-    extensions: opts.extensions,
+    extensions: { ...(opts.extraExtensions ?? {}), ...opts.extensions },
   };
 }
 
@@ -501,6 +616,18 @@ export function buildPaymentRequired(opts: {
   discovery?: X402BazaarExtension;
   /** Optional per-worker resource tags. Default X402_RESOURCE_TAGS. */
   tags?: readonly string[];
+  /**
+   * Facilitator advertised as v2 `accepts[].extra.facilitator` (opt-in per
+   * worker; omitted = not advertised). The v1 settle requirement (`body`)
+   * is not changed.
+   */
+  facilitator?: string;
+  /**
+   * Extra top-level v2 `extensions` entries (opt-in per worker), e.g.
+   * `authichain-retention`. They ride in the JSON body and, being small,
+   * in the compact PAYMENT-REQUIRED header. `bazaar` cannot be replaced.
+   */
+  extraExtensions?: Record<string, unknown>;
 }): {
   status: 402;
   body: {
@@ -538,7 +665,9 @@ export function buildPaymentRequired(opts: {
     asset,
     amountAtomic,
     extra,
+    facilitator: opts.facilitator,
     extensions,
+    extraExtensions: opts.extraExtensions,
     tags: opts.tags,
   });
   return {
@@ -1409,6 +1538,7 @@ export type X402AgentCard = {
   url: string;
   version: string;
   documentationUrl: string;
+  iconUrl?: string;
   provider: { organization: "AuthiChain"; url: string };
   capabilities: {
     streaming: false;
@@ -1465,6 +1595,7 @@ export async function x402AgentCard(
     url: "https://authichain.com/api/a2a",
     version: "1.3.3",
     documentationUrl: "https://authichain.com/x402",
+    iconUrl: "https://authichain.com/favicon.svg",
     provider: {
       organization: "AuthiChain",
       url: "https://authichain.com",

@@ -606,6 +606,51 @@ describe("mcp discovery", () => {
     expect(unpaid!.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
   });
 
+  it("tools/call verify with dry_run is a free JSON-RPC rehearsal at the same price", async () => {
+    const orig = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response("{}");
+    }) as typeof fetch;
+    try {
+      for (const [path, args] of [
+        ["/mcp?dry_run=true", {}],
+        ["/mcp", { dry_run: true, sealId: "demo" }],
+      ] as const) {
+        const res = await tryHandleMcp(
+          req(path, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-payment": "e30=" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 32,
+              method: "tools/call",
+              params: { name: "verify", arguments: args },
+            }),
+          }),
+          {
+            X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
+            X402_FACILITATOR_URL: "https://facilitator.example",
+          }
+        );
+        expect(res?.status).toBe(200);
+        expect(res!.headers.get("PAYMENT-REQUIRED")).toBeNull();
+        const body = (await res!.json()) as {
+          result: { structuredContent: Record<string, any> };
+        };
+        const dry = body.result.structuredContent;
+        expect(dry).toMatchObject({ dryRun: true, charged: false, settled: false });
+        expect(dry.accepts[0].amount).toBe("50000");
+        expect(dry.paymentProofIgnored).toBe(true);
+        expect(dry.valid).toBe(Object.keys(args).length === 0);
+      }
+      expect(calls).toEqual([]);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
   it("tools/call verify with a non-key argument is 400 and does not ask for payment", async () => {
     for (const args of [
       { serial: "AC-1" },

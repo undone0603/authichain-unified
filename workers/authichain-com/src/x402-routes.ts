@@ -45,12 +45,24 @@ import {
   x402OpenApiDocument,
   signalOpenApiOverlay,
   x402PriceUsd,
+  x402AdvertisedFacilitator,
   type X402EnvVars,
   type X402HealthEnv,
   type X402VerifyBinding,
 } from "../../../src/lib/x402";
 import { signalFanoutInstructions } from "./signal-link";
 import { receiptOpenApiPaths } from "./x402-receipt";
+import { applyX402PricingAgentCard } from "./agent-card-pricing";
+import {
+  isRetainPath,
+  retentionExtension,
+  tryHandleRetain,
+  type RetainOptions,
+} from "./x402-retain";
+import {
+  applyRetentionCatalog,
+  applyRetentionOpenApi,
+} from "./x402-retain-discovery";
 import {
   A2A_RPC_PATH,
   a2aMethodList,
@@ -159,6 +171,8 @@ export type X402Options = {
   witness?: WitnessOptions;
   /** Case Manifest seams: signer, clock, ids. */
   caseManifest?: CaseManifestOptions;
+  /** Record retention seams: store, clock, ids. */
+  retain?: RetainOptions;
 };
 
 /**
@@ -170,14 +184,23 @@ function discoveryFor(tier: string): {
   description: string;
   discovery?: ReturnType<typeof driftWitnessDiscovery>;
   tags?: readonly string[];
+  facilitator: string;
+  extraExtensions: Record<string, unknown>;
 } {
+  // Every 402 on this worker advertises accepts[].extra.facilitator, the same
+  // value as root x-facilitator in /openapi.json, and the retention add-on as
+  // a top-level extensions entry (never a second accepts[] entry).
+  const facilitator = x402AdvertisedFacilitator();
+  const extraExtensions = retentionExtension();
   return tier === "verify"
     ? {
         description: DRIFT_WITNESS_DESCRIPTION,
         discovery: driftWitnessDiscovery(),
         tags: DRIFT_WITNESS_TAGS,
+        facilitator,
+        extraExtensions,
       }
-    : { description: X402_RESOURCE_DESCRIPTION };
+    : { description: X402_RESOURCE_DESCRIPTION, facilitator, extraExtensions };
 }
 
 const JSON_HEADERS = {
@@ -250,6 +273,7 @@ export function isX402Path(pathname: string): boolean {
     p === "/api/x402/growth" ||
     p === "/api/v1/agent-verify" ||
     p === CASE_MANIFEST_PATH ||
+    isRetainPath(p) ||
     isWitnessReceiptPath(p) ||
     p === "/.well-known/x402" ||
     p === "/.well-known/x402.json" ||
@@ -260,7 +284,8 @@ export function isX402Path(pathname: string): boolean {
     p === "/.well-known/openapi-overlay.json" ||
     p === A2A_RPC_PATH ||
     p === "/.well-known/lumi-monitor.txt" ||
-    p === "/openapi.json"
+    p === "/openapi.json" ||
+    p === "/.well-known/openapi.json"
   );
 }
 
@@ -312,7 +337,7 @@ function lumiMonitorResponse(method: string): Response {
 }
 
 function isOpenApiPath(pathname: string): boolean {
-  return normalizePath(pathname) === "/openapi.json";
+  return normalizePath(pathname) === "/openapi.json" || normalizePath(pathname) === "/.well-known/openapi.json";
 }
 
 function isPlansPath(pathname: string): boolean {
@@ -402,8 +427,10 @@ async function catalogResponse(
   includeInstructions = false
 ): Promise<Response> {
   hydrateX402(env);
-  const catalog = applyCaseManifestCatalog(
-    applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)))
+  const catalog = applyRetentionCatalog(
+    applyCaseManifestCatalog(
+      applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)))
+    )
   );
   return json(
     200,
@@ -430,8 +457,10 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   return json(
     200,
-    applyCaseManifestAgentCard(
-      applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
+    applyX402PricingAgentCard(
+      applyCaseManifestAgentCard(
+        applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
+      )
     ), DISCOVERY_CORS_HEADERS
   );
 }
@@ -444,7 +473,7 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
   // RateLimit headers, x402 security schemes and examples.
   return json(
     200,
-    (() => { const facilitatorUrl = env?.X402_FACILITATOR_URL?.trim(); const enriched = applyCaseManifestOpenApi(
+    (() => { const facilitatorUrl = env?.X402_FACILITATOR_URL?.trim(); const enriched = applyRetentionOpenApi(applyCaseManifestOpenApi(
       applyDriftWitnessOpenApi(
         enrichOpenApiForAgents(
           {
@@ -454,7 +483,7 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
           { freeDailyCalls: x402FreeCallsHealth(env).limit }
         )
       )
-    ); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })()
+    )); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })()
   );
 }
 
@@ -908,6 +937,8 @@ function caseManifestRequired(request: Request, env?: X402Env) {
       description: CASE_MANIFEST_DESCRIPTION,
       discovery: caseManifestDiscovery(),
       tags: CASE_MANIFEST_TAGS,
+      facilitator: x402AdvertisedFacilitator(),
+      extraExtensions: retentionExtension(),
     }),
   };
 }
@@ -973,6 +1004,8 @@ async function caseManifestPaid(
     description: CASE_MANIFEST_DESCRIPTION,
     discovery: caseManifestDiscovery(),
     tags: CASE_MANIFEST_TAGS,
+    facilitator: x402AdvertisedFacilitator(),
+    extraExtensions: retentionExtension(),
     env,
     fetchImpl: opts?.fetchImpl,
     witness: paidCaseManifestHook(bodyText, env, opts?.caseManifest),
@@ -1065,6 +1098,21 @@ async function routeX402(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (!isX402Path(url.pathname)) return null;
+
+  // Record retention add-on (1y $0.01, 8y $0.047): own 402 per plan.
+  if (isRetainPath(url.pathname)) {
+    hydrateX402(env);
+    return tryHandleRetain(request, env, {
+      fetchImpl: opts?.fetchImpl,
+      ...(opts && "replayStore" in opts
+        ? { replayStore: opts.replayStore }
+        : {}),
+      ...(opts && "idempotencyStore" in opts
+        ? { idempotencyStore: opts.idempotencyStore }
+        : {}),
+      ...(opts?.retain ?? {}),
+    });
+  }
 
   // Case Manifest ($0.50): its own price, discovery and ledger row.
   if (isCaseManifestPath(url.pathname)) {

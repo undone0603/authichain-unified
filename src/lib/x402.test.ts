@@ -3,6 +3,9 @@ import { vi } from "vitest";
 import {
   usdToAtomic,
   buildPaymentRequired,
+  compactPaymentRequiredForHeader,
+  headerBazaarCandidates,
+  X402_HEADER_BAZAAR_BUDGET_BYTES,
   parsePaymentHeader,
   verifyPaymentProof,
   wouldExceedCap,
@@ -122,6 +125,7 @@ describe("buildPaymentRequired", () => {
       resource: "https://authichain.govchain.us/api/x402",
       priceUsd: 0.05,
       payTo: "0xabc0000000000000000000000000000000000001",
+      facilitator: "https://facilitator.payai.network",
     });
     expect(r.headers["PAYMENT-REQUIRED"]).toBeTruthy();
     expect(r.body.x402Version).toBe(1);
@@ -140,10 +144,87 @@ describe("buildPaymentRequired", () => {
     const decoded = JSON.parse(
       Buffer.from(r.headers["PAYMENT-REQUIRED"], "base64").toString("utf8")
     ) as typeof r.v2;
-    expect(decoded).toEqual(r.v2);
-    expect(JSON.stringify(r.v2).toLowerCase()).not.toContain(
-      "facilitator.payai"
+    // Header = same terms, minus outputSchema, plus a bounded bazaar.
+    expect(decoded).toEqual(compactPaymentRequiredForHeader(r.v2));
+    expect(decoded.accepts[0]).not.toHaveProperty("outputSchema");
+    expect(decoded.extensions.bazaar.info.input.method).toBe("POST");
+    expect(r.headers["PAYMENT-REQUIRED"].length).toBeLessThanOrEqual(
+      X402_HEADER_BAZAAR_BUDGET_BYTES
     );
+    expect(decoded.accepts[0].amount).toBe("50000");
+    expect(r.v2.accepts[0].extra?.facilitator).toBe(
+      "https://facilitator.payai.network"
+    );
+    expect(decoded.accepts[0].extra?.facilitator).toBe(
+      "https://facilitator.payai.network"
+    );
+    // v1 settle requirement is unchanged (EIP-712 domain only).
+    expect(r.body.accepts[0].extra).toEqual({ name: "USD Coin", version: "2" });
+  });
+
+  it("does not advertise a facilitator unless the worker opts in", () => {
+    const r = buildPaymentRequired({
+      resource: "https://authichain.govchain.us/api/x402",
+      priceUsd: 0.05,
+      payTo: "0xabc0000000000000000000000000000000000001",
+    });
+    expect(r.v2.accepts[0].extra).toEqual({ name: "USD Coin", version: "2" });
+    expect(JSON.stringify(r.v2).toLowerCase()).not.toContain("facilitator");
+  });
+
+  it("compact header keeps non-bazaar extensions and drops only schema-bearing fields", () => {
+    const c = compactPaymentRequiredForHeader({
+      x402Version: 2,
+      accepts: [{ amount: "1", outputSchema: { big: true }, extra: { a: 1 } }],
+      extensions: { bazaar: { schema: {} }, other: { info: { x: 1 } } },
+    });
+    expect(c).toEqual({
+      x402Version: 2,
+      accepts: [{ amount: "1", extra: { a: 1 } }],
+      extensions: { other: { info: { x: 1 } } },
+    });
+  });
+
+  it("compact header keeps the largest bazaar variant that fits the budget", () => {
+    const input = { type: "http", method: "POST", bodyType: "json", body: { a: 1 } };
+    const schema = {
+      type: "object",
+      required: ["input"],
+      properties: { input: { type: "object" }, output: { type: "object" } },
+    };
+    const small = compactPaymentRequiredForHeader({
+      x402Version: 2,
+      accepts: [{ amount: "1" }],
+      extensions: { bazaar: { info: { input, output: { example: { ok: 1 } } }, schema } },
+    }) as { extensions: { bazaar: unknown } };
+    expect(small.extensions.bazaar).toEqual({
+      info: { input, output: { example: { ok: 1 } } },
+      schema,
+    });
+    const big = compactPaymentRequiredForHeader({
+      x402Version: 2,
+      accepts: [{ amount: "1" }],
+      extensions: {
+        bazaar: {
+          discoverable: true,
+          info: { input, output: { example: { blob: "x".repeat(9000) } } },
+          schema,
+        },
+      },
+    }) as { accepts: Array<{ amount: string }>; extensions: { bazaar: unknown } };
+    expect(big.accepts[0].amount).toBe("1");
+    expect(big.extensions.bazaar).toEqual({
+      discoverable: true,
+      info: { input },
+      schema: { ...schema, properties: { input: { type: "object" } }, required: ["input"] },
+    });
+    const huge = compactPaymentRequiredForHeader({
+      x402Version: 2,
+      accepts: [{ amount: "1" }],
+      extensions: { bazaar: { info: { input: { body: "y".repeat(9000) } } } },
+    });
+    expect(huge).toEqual({ x402Version: 2, accepts: [{ amount: "1" }] });
+    expect(headerBazaarCandidates({ schema: {} })).toEqual([]);
   });
 
   it("indexes PayAI search words evidence and verification on the unpaid v2 resource", () => {
