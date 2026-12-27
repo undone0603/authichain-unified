@@ -44,4 +44,4 @@ jobs:
         run: |
           echo "This workflow performs HTTPS Agent Card retrieval and one JSON-RPC message/send only."
           echo "It has no wallet, signing key, x402 payment, secrets, or automatic retry."
-          echo "The response file exists only on the ephemeral hosted runner and is not uploaded."
+          echo "The raw response file exists only on the ephemeral hosted runner and is not uploaded."\n          echo "Only an explicitly opted-in, bounded response text excerpt is placed in the public run summary."
