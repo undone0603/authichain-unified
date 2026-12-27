@@ -1,0 +1,10 @@
+{
+  "name": "spam-to-a2a-board",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Spam-to-A2A Board Intake & Triage commercial Cloudflare Worker",
+  "scripts": {
+    "test": "node --test test/commercial.test.mjs"
+  }
+}
