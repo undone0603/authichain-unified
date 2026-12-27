@@ -7,12 +7,27 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import time
 from pathlib import Path
 
 POLICY_PATH = Path("/run/agentz/containment.json")
 MAX_POLICY_BYTES = 65536
+
+# The only live parameterized workflow admitted by this implementation.
+# Digest is SHA-256 of RFC-independent canonical JSON schema bytes:
+# {"additionalProperties":false,"properties":{"message":{"maxLength":4000,
+# "minLength":1,"type":"string"}},"required":["message"],"type":"object"}
+OPENAI_MFA_MESSAGE_SCHEMA_SHA256 = (
+    "fa47348760667b814f74d5a802d1d9ee157acdf74bf9e552ea11b0d9d2b04d8a"
+)
+PARAMETERIZED_WORKFLOW_SCHEMAS = {
+    (
+        "openai_mfa_message_investigation",
+        "handlers.openai_mfa_message_investigation",
+    ): OPENAI_MFA_MESSAGE_SCHEMA_SHA256,
+}
 
 
 def _unique_object(pairs):
@@ -44,9 +59,19 @@ def _read_operator_policy() -> dict:
     return json.loads(raw, object_pairs_hook=_unique_object)
 
 
-def evaluate_policy(policy: object, workflow_id: str, handler: str,
-                    *, now: int) -> str | None:
-    """Return a denial reason, or None (no additional veto)."""
+def evaluate_policy(
+    policy: object,
+    workflow_id: str,
+    handler: str,
+    *,
+    now: int,
+    parameter_schema_sha256: str | None = None,
+) -> str | None:
+    """Return a denial reason, or None (no additional veto).
+
+    A parameterized invocation must match both the exact workflow/handler pair
+    and the exact parameter-schema digest in the root-owned operator policy.
+    """
     if not isinstance(policy, dict) or set(policy) != {
         "version", "halt", "expires_at", "allowed"
     }:
@@ -61,39 +86,92 @@ def evaluate_policy(policy: object, workflow_id: str, handler: str,
     allowed = policy["allowed"]
     if not isinstance(allowed, list) or len(allowed) > 256:
         return "invalid containment allowlist"
-    entries = set()
+    entries: dict[tuple[str, str], str | None] = {}
     for row in allowed:
-        if (not isinstance(row, dict) or set(row) != {"workflow_id", "handler"}
-                or not all(isinstance(v, str) and 0 < len(v) <= 200
-                           for v in row.values())):
+        if not isinstance(row, dict):
             return "invalid containment allowlist entry"
+        keys = set(row)
+        base_keys = {"workflow_id", "handler"}
+        if keys not in (base_keys, base_keys | {"parameter_schema_sha256"}):
+            return "invalid containment allowlist entry"
+        if not all(
+            isinstance(row[name], str) and 0 < len(row[name]) <= 200
+            for name in base_keys
+        ):
+            return "invalid containment allowlist entry"
+        schema_digest = None
+        if "parameter_schema_sha256" in row:
+            schema_digest = row["parameter_schema_sha256"]
+            if (
+                not isinstance(schema_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", schema_digest) is None
+            ):
+                return "invalid containment parameter schema digest"
         pair = (row["workflow_id"], row["handler"])
         if pair in entries:
             return "duplicate containment allowlist entry"
-        entries.add(pair)
-    if (workflow_id, handler) not in entries:
+        entries[pair] = schema_digest
+    pair = (workflow_id, handler)
+    if pair not in entries:
         return "workflow not admitted by containment policy"
+    if parameter_schema_sha256 is not None:
+        if entries[pair] != parameter_schema_sha256:
+            return "workflow parameters not admitted by containment policy"
     return None
 
 
-def live_dispatch_denial(wf, mode, parameters) -> str | None:
-    """Conservative first slice: only reviewed, parameterless low-risk handlers.
+def _validated_parameter_schema(wf, parameters) -> str | None:
+    """Return the fixed schema digest only for the exact approved message shape."""
+    pair = (wf.id, wf.handler)
+    expected = PARAMETERIZED_WORKFLOW_SCHEMAS.get(pair)
+    if expected is None:
+        return None
+    if type(parameters) is not dict or set(parameters) != {"message"}:
+        return None
+    message = parameters.get("message")
+    if not isinstance(message, str) or not 1 <= len(message) <= 4000:
+        return None
+    return expected
 
-    Existing dry-run behavior is unchanged; dry-run is NOT a security boundary.
+
+def live_dispatch_denial(wf, mode, parameters) -> str | None:
+    """Deny live dispatch unless a low-risk workflow is explicitly admitted.
+
+    Parameterless low-risk handlers retain the original admission behavior.
+    One exact parameterized workflow may be admitted only by a root-owned
+    policy entry that binds the exact handler and parameter-schema digest.
+    Dry-run behavior is unchanged; dry-run is NOT a security boundary.
     The caller must still enforce existing release, credentials and risk gates.
     """
     if mode == "dry-run":
         return None
     if mode not in {"auto", "confirm"}:
         return "unknown execution mode"
-    if (wf.risk_class != "low" or wf.requires_human_approval
-            or wf.confirm_before_run or wf.reputational_impact != "low"
-            or wf.context_fetcher or wf.notifications or parameters
-            or type(wf.financial_limit_usd) not in (int, float)
-            or wf.financial_limit_usd != 0):
+    if (
+        wf.risk_class != "low"
+        or wf.requires_human_approval
+        or wf.confirm_before_run
+        or wf.reputational_impact != "low"
+        or wf.context_fetcher
+        or wf.notifications
+        or type(wf.financial_limit_usd) not in (int, float)
+        or wf.financial_limit_usd != 0
+    ):
         return "workflow exceeds initial containment admission scope"
+
+    parameter_schema_sha256 = None
+    if parameters is not None and parameters != {}:
+        parameter_schema_sha256 = _validated_parameter_schema(wf, parameters)
+        if parameter_schema_sha256 is None:
+            return "workflow parameters exceed admitted schema"
+
     try:
-        return evaluate_policy(_read_operator_policy(), wf.id, wf.handler,
-                               now=int(time.time()))
+        return evaluate_policy(
+            _read_operator_policy(),
+            wf.id,
+            wf.handler,
+            now=int(time.time()),
+            parameter_schema_sha256=parameter_schema_sha256,
+        )
     except (OSError, ValueError, TypeError, RecursionError):
         return "operator containment policy unavailable or invalid"
