@@ -266,7 +266,10 @@ def inspect_a2a_implementation() -> dict[str, Any]:
     text = source.decode("utf-8", errors="replace")
     fixed_response = (
         "const EVIDENCE_TEXT" in text
-        and "parts: [{ text: EVIDENCE_TEXT }]" in text
+        and (
+            "parts: [{ text: EVIDENCE_TEXT }]" in text
+            or "parts: [{ text: responseText }]" in text
+        )
         and "function sendMessage(" in text
     )
     return {
