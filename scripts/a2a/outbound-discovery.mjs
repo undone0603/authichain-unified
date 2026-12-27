@@ -15,6 +15,7 @@ const MAX_RESPONSE_BYTES = 1024 * 1024;
 const TIMEOUT_MS = 20_000;
 const cardUrlText = process.env.A2A_AGENT_CARD_URL || "";
 const confirmed = process.env.A2A_SEND_CONFIRMATION === "true";
+const publishSummary = process.env.A2A_PUBLISH_RESPONSE_SUMMARY === "true";
 const runId = process.env.GITHUB_RUN_ID || "manual";
 const requestText = `Find organizations or agent operators with an active, specific need for independent MCP or A2A interoperability verification. Prioritize teams deploying MCP servers, A2A agents, agent marketplaces, or cross-client integrations. Return only prospects with a public Agent Card or documented agent endpoint, the concrete integration problem, the likely product/workflow owner or procurement route, and evidence supporting the opportunity. Exclude generic directories, vendors merely selling services to us, and speculative leads without an identifiable operational need. AuthiChain offers a fixed $250 evaluation of one representative workflow: discovery, invocation, observable authorization behavior, failure handling, and an evidence-linked findings report. Do not purchase services, sign, transfer funds, or represent that AuthiChain has accepted any work. Ask prospects whether they would consider a written $250 scope with electronic payment before work begins.`;
 
@@ -178,7 +179,7 @@ const output = {
   taskState: task?.status?.state || null,
   responseText
 };
-// Do not print the raw response or its text: workflow logs in a public repository are public.
+// The raw response stays on the ephemeral runner. Text is published only when explicitly opted in.
 fs.writeFileSync("a2a-discovery-response.json", raw);
 fs.writeFileSync("a2a-discovery-metadata.json", JSON.stringify({ ...output, responseText: undefined }, null, 2));
 const summary = [
@@ -196,7 +197,8 @@ const summary = [
   "- Task state: " + (output.taskState || "not returned"),
   "",
   "The raw response is retained only on the ephemeral runner and was not published to this public repository's logs or artifacts.",
-  "Discovery output is an unqualified lead, not buyer interest, scope approval, payment, or revenue."
+  "Discovery output is an unqualified lead, not buyer interest, scope approval, payment, or revenue.",
+  ...(publishSummary ? ["", "## Remote agent response (published by explicit dispatch choice)", "", responseText.slice(0, 8000) || "(No text content extracted.)"] : ["", "Response text was not published. Enable the optional publish-response input to display up to 8,000 characters in this public workflow summary."])
 ].join("\n");
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
 console.log(summary);
