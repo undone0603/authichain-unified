@@ -1358,6 +1358,7 @@ export type X402CatalogBody = {
   asset: string;
   payTo: string | null;
   pricePerCall: { usd: number; atomic: string };
+  extensions?: { bazaar?: { discoverable?: boolean } };
   dailyCapUsd: number;
   status: X402HealthBody["status"];
   ready: boolean;
