@@ -3603,6 +3603,16 @@ async function handleAuthichainCom(
     if (llms) return llms;
     const feed = tryHandleOffersFeed(request);
     if (feed) return feed;
+    if (p === '/.well-known/botsrated-verify.txt') {
+      return new Response('e1347ea791f12696e7bfd28486583419', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=300',
+        },
+      });
+    }
     const index402Verify = tryHandle402IndexVerify(request);
     if (index402Verify) return index402Verify;
     const indexNow = tryHandleEstateIndexNow(request);
