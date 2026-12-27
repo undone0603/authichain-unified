@@ -2429,6 +2429,15 @@ function handleRequest(req, res) {
     res.end(hash + '\n');
     return;
   }
+  if (url.pathname === '/.well-known/botsrated-verify.txt') {
+    res.writeHead(200, {
+      'content-type': 'text/plain; charset=utf-8',
+      'access-control-allow-origin': '*',
+      'cache-control': 'public, max-age=300',
+    });
+    res.end('d0b6c8f9c31ebf9323090f605c471822');
+    return;
+  }
   const DISCOVERY_CORS_HEADERS = {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, HEAD, OPTIONS',
