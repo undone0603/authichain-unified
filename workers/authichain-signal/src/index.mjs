@@ -76,6 +76,36 @@ export class SignalShop extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/.well-known/agent-hello') {
+      const cors = {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+        'access-control-allow-headers': 'Content-Type, Accept, MCP-Protocol-Version',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      };
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+      if (request.method === 'HEAD') return new Response(null, { status: 200, headers: cors });
+      const rawEcho = url.searchParams.get('echo') ?? '';
+      const echo = rawEcho.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 128);
+      return Response.json(
+        {
+          hello: 'l0/1.0',
+          service: 'authichain-signal',
+          mode: 'paid_x402',
+          read_only: true,
+          accepts: ['GET'],
+          protocols: { a2a: '1.0', mcp: '2025-06-18', x402: '2' },
+          free_probe: 'https://signal.authichain.com/offer',
+          price_usd: 0.01,
+          nonce_echo: echo || null,
+          cors: true,
+          contact: 'undone.k@gmail.com',
+          next_step: 'Inspect free_probe and /.well-known/x402 before using Base USDC x402 v2.',
+        },
+        { status: 200, headers: cors }
+      );
+    }
     if (isAdminPath(url.pathname)) {
       return adminRoute(request, {
         env: this.env,
