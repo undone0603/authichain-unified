@@ -5,6 +5,9 @@
 import { openCatalogOffers } from "../../../src/lib/retired-plans.ts";
 import { X402_PUBLISHED_PAY_TO, x402PriceUsd } from "../../../src/lib/x402.ts";
 import { signalLinkLines } from "./signal-link.ts";
+import { pricedResources } from "./agent-card-pricing.ts";
+import { RETAIN_PLANS } from "./x402-retain.ts";
+import { RECEIPT_PRICE_USD } from "./x402-receipt.ts";
 
 const X402_USD = x402PriceUsd();
 
@@ -34,10 +37,48 @@ export function renderLlmsTxt(): string {
     "# AuthiChain",
     "> Trust and economic coordination infrastructure for autonomous software. Discover, authorize, execute, verify, and settle through independently verifiable interactions.",
     "",
+    "## Paid endpoints at a glance (x402 v2 exact, Base USDC, no API key)",
+    "- Every paid route answers an unpaid call with HTTP 402 (price in the PAYMENT-REQUIRED header and JSON body) and has a free ?dry_run=true that validates and quotes without charging",
+    ...pricedResources({
+      amount: String(Math.round(X402_USD * 1_000_000)),
+      priceUsd: X402_USD,
+    }).map(
+      r =>
+        `- ${r.method} ${r.url}${r.url.endsWith("/mcp") ? " (JSON-RPC tools/call verify)" : ""} $${r.priceUsd} (${r.amount} atomic) [${r.skill}] free check: ${r.dryRun}`
+    ),
+    `- Pay to ${X402_PUBLISHED_PAY_TO} on eip155:8453; A2A card with per-skill prices: https://authichain.com/.well-known/agent-card.json`,
+    "",
     "## Agent pay (x402)",
     `- Unpaid POST https://authichain.com/api/x402 returns HTTP 402 ($${X402_USD} USDC on Base)`,
     "- An empty JSON body is the unpaid HTTP 402. A non-UUID sealId is HTTP 400 before payment.",
     "- Canonical paid verify: POST https://authichain.com/api/v1/agent-verify",
+    "",
+    "## Drift Witness (did this change since my agent last checked?)",
+    `- POST https://authichain.com/api/v1/agent-verify {"url":"https://example.com/"} ($${X402_USD} USDC on Base): fetched server-side (https, port 443, public hosts only, max 5 MB, 3 redirects, 10 s) and sha256-hashed`,
+    '- Or POST {"sha256":"<64 hex>","label":"optional"} to witness a hash your agent computed',
+    "- Returns an Ed25519-signed observation receipt: sha256, observedAt, firstSeenAt, lastSeenAt, observationCount, changedSinceLastObservation (null on first sight), previousSha256, contentFirstSeenAt, settlement",
+    "- Keyed by normalized URL (or hash) across every caller, so a repeat call answers whether a doc, API, terms page, price list, model card or package file changed since anyone last checked",
+    "- Unknowns, always: content_truth_not_assessed, publisher_identity_not_authenticated, single_vantage_point",
+    '- Free check: POST https://authichain.com/api/v1/agent-verify?dry_run=true {"url":"https://example.com/"} validates only (https, port 443, public hosts via DNS); the URL is not fetched until the paid call. Nothing recorded, signed or charged',
+    "- Free receipt lookup: GET https://authichain.com/api/v1/agent-verify/receipt/{id}; verify the JWS against https://authichain.com/.well-known/jwks.json",
+    '- {"sealId":"<uuid>"} still returns the seal registry baseline, unchanged',
+    "",
+    "## Case Manifest (evidence reconstruction from hashes and metadata)",
+    '- POST https://authichain.com/api/v1/case-manifest ($0.50 USDC on Base, 500000 atomic; unpaid HTTP 402) with {"case_id":"optional","files":[{"name","sha256","size?","date?","source?"}],"events?":[{"date","description","file_ref?"}],"claims?":[{"text","file_refs"}]}',
+    "- Limits: 200 files, 500 events, 200 claims, body 256 KB. Over a limit or invalid input is refused before payment",
+    "- Returns an Ed25519-signed (JWS) deterministic manifest (canonical file list + sha256), chronology linked to files, exception register (conflicts: same name/different hash, same hash/different names, event dated before its file, claim citing a missing file; gaps: unsupported claims or events, unreferenced files) and per-claim SUPPORTED / UNSUPPORTED / INCONCLUSIVE",
+    "- Limits of the answer: documentary consistency check of caller-supplied hashes and metadata only; AuthiChain never sees file contents; not a certification, legal advice, or security audit",
+    "- Free check: POST https://authichain.com/api/v1/case-manifest?dry_run=true validates the body and returns the output shape. Nothing analysed, signed, stored or charged",
+    "- Verify the JWS against https://authichain.com/.well-known/jwks.json",
+    "",
+    "## Record retention (keep a receipt or record)",
+    `- POST https://authichain.com/api/retain?plan=1y ($${RETAIN_PLANS["1y"].priceUsd}, ${RETAIN_PLANS["1y"].amount} atomic) or ?plan=8y ($${RETAIN_PLANS["8y"].priceUsd}, ${RETAIN_PLANS["8y"].amount} atomic) with any JSON record up to 64 KB; returns a record id and sha256`,
+    "- Free export: GET https://authichain.com/api/retain/{id} until it expires. Free check: add &dry_run=true (validates size, returns the sha256; nothing stored or charged)",
+    "",
+    "## Payment receipt (prove one payment to your own payTo)",
+    `- POST https://authichain.com/api/x402/receipt ($${RECEIPT_PRICE_USD}) with {"payTo","tx","issuedAt","signature"}; signature is personal_sign from payTo. Returns an Ed25519 JWS with chain facts and does_not_prove limits`,
+    "- Free check: POST https://authichain.com/api/x402/receipt?dry_run=true validates the body and the payTo signature; no chain read, nothing signed or charged",
+    "",
     "- Read https://authichain.com/api/x402/health first. paidVerify.bound false means HTTP 503 before settlement and no payment is taken.",
     "- Catalog: https://authichain.com/api/x402/catalog",
     "- Listing pack: https://authichain.com/api/x402/listing",
@@ -188,12 +229,26 @@ export function tryHandleHomepageMarkdown(request: Request): Response | null {
 }
 
 export function tryHandleLlmsTxt(request: Request): Response | null {
-  if (request.method !== "GET" && request.method !== "HEAD") return null;
   if (!isLlmsTxtPath(new URL(request.url).pathname)) return null;
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version",
+        "Access-Control-Max-Age": "86400",
+        },
+      });
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
   return new Response(request.method === "HEAD" ? null : renderLlmsTxt(), {
     status: 200,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version",
       "Cache-Control": "public, max-age=3600",
     },
   });

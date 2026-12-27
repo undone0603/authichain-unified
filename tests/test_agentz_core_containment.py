@@ -70,6 +70,10 @@ def test_missing_policy_blocks_before_credentials_or_import(monkeypatch, tmp_pat
 def test_recheck_blocks_before_handler_after_import(monkeypatch, tmp_path):
     decisions = iter([None, None, "containment halt"])
     monkeypatch.setattr(runner, "live_dispatch_denial", lambda *args: next(decisions))
+    from agentz.core import delegation
+    monkeypatch.setattr(delegation, "execution_authority_denial", lambda *args: None)
+    from agentz.core import execution_boundary
+    monkeypatch.setattr(execution_boundary, "live_execution_boundary_denial", lambda *args: None)
     monkeypatch.setattr(runner, "check_all", lambda _: ([], []))
     handler = Mock(side_effect=AssertionError("must not execute"))
     # Import the firewall before replacing the import helper.

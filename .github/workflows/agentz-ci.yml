@@ -16,6 +16,8 @@ permissions:
 
 jobs:
   tinyfish-offline:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     name: TinyFish offline safety (no credentials or service calls)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -92,6 +94,8 @@ jobs:
           print("PASS: credential preflight accepts a present key")
           PY
   verify-and-heal:
+    # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     # Never execute unreviewed pull-request code on the [REDACTED]-capable
     # self-hosted runner. Only main-branch pushes may opt into authichain-ops.
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AUTHICHAIN_CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux","ARM64","authichain-ops"]') || 'ubuntu-24.04' }}
@@ -134,7 +138,11 @@ jobs:
       - name: Run AgentZ pytest suites
         run: |
           PYTHONPATH="${GITHUB_WORKSPACE}" "$AGENTZ_VENV/bin/python" -m pytest -q \
-            agentz/tests
+            agentz/tests \
+            tests/test_agentz_core_execution_boundary.py \
+            tests/test_agentz_core_delegation.py \
+            tests/test_agentz_core_containment.py \
+            tests/test_agentz_direct_capability_fences.py
 
       - name: Confirm the web-client stub is not sold as an ABI
         run: |

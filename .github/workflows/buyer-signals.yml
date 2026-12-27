@@ -33,7 +33,7 @@ jobs:
   # so this uses the same WSL runner as other same-repo PR jobs, with
   # persist-credentials: false and contents:read only.
   verify-pr:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && (vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push'))
     # Fork PRs stay on ubuntu-24.04; same-repo PRs keep WSL.
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }} # pragma: allowlist secret
     timeout-minutes: 5

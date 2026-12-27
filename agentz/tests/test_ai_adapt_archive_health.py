@@ -12,6 +12,15 @@ from agentz.workflows.handlers import ai_adapt_archive_health as h
 NOW = datetime(2026, 11, 6, 12, 0, tzinfo=UTC)
 
 
+import pytest
+
+@pytest.fixture(autouse=True)
+def synthetic_test_authority(monkeypatch):
+    # Test-only seam; dedicated boundary tests assert the default deny.
+    monkeypatch.setattr("agentz.core.execution_boundary.require_isolated_capability_broker", lambda *a, **k: None)
+    monkeypatch.setattr("agentz.core.delegation.execution_authority_denial", lambda *a, **k: None)
+
+
 def ago(**kw) -> str:
     return (NOW - timedelta(**kw)).isoformat()
 

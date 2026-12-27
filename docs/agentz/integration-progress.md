@@ -18,8 +18,8 @@ secrets or sensitive outputs belong here.
 
 | Status | Count | Notes |
 | --- | --- | --- |
-| AVAILABLE | 11 | 7 free hosted MCP tools, the A2A agent card, the on-chain x402 revenue counter, the verify_request workflow, and the settlement proof |
-| INTEGRATION_READY | 4 | Control plane, taskmarket pick, reqbin REST MCP, local /scan verifier (owner pause lifted 2026-12-11; still not executable) |
+| AVAILABLE | 12 | 7 free hosted MCP tools, the A2A agent card, the on-chain x402 revenue counter, the verify_request workflow, the settlement proof, and the isolated local signature adapter (source branch; not deployed) |
+| INTEGRATION_READY | 3 | Control plane, taskmarket pick, reqbin REST MCP |
 | BLOCKED | 4 | Paid x402 verify, paid A2A evidence skill, x402 settlement, Stripe billing |
 | PROPOSED | 3 | StrainChain, GovChain, GS1 resolver. Not yet inspected deeply. |
 
@@ -174,6 +174,24 @@ secrets or sensitive outputs belong here.
   nonce `0xa40b654f…0cba7a`); the owner's $1.00 plain send is not proven
   (no AuthorizationUsed log, sender is not a facilitator signer).
 
+### 10. Executor JSON decode on orjson, bottleneck re-measured (2026-11-23)
+
+- **Implemented.** `agentz/core/async_executor.py` now decodes RPC bodies and
+  tool text with `_loads`, which uses orjson and falls back to the stdlib. It is
+  lossless: any input with a 19-digit run goes to `json.loads`, because orjson
+  turns integers above 64 bits (atomic USDC or wei amounts) into floats without
+  warning. The request encoder is unchanged: orjson would send NaN as `null`.
+- **Tested.** `python -m pytest -q agentz/tests/test_async_executor.py`: 58
+  passed. 42 of those are new: stdlib parity on edge cases, 500 random
+  documents, the no-orjson fallback, the precision guard, a non-JSON body still
+  retried as `transport_error: JSONDecodeError`, and NaN arguments still
+  refused before sending. With the guard removed, 6 tests fail.
+  `python -m pytest -q agentz/tests`: 516 passed, 1 skipped.
+- **Measured.** Decoding is 1.8 to 2.8 times faster in isolation. End to end,
+  the change is within noise and the 24,000/min ceiling did not move. A cProfile
+  shows that httpcore's per-request pool scan and anyio overhead dominate. See
+  `performance.md` (2026-11-23) and
+  `docs/agentz/evidence/perf-orjson-decode-2026-11-23.json`.
 ## Owner decisions that unblock agent sales
 
 1. **Done:** authichain-com redeployed.
@@ -198,6 +216,7 @@ secrets or sensitive outputs belong here.
 2. Wire `/control-plane/state` as a read-only registry capability.
 3. Inspect StrainChain, GovChain and GS1 code and classify them with evidence.
 4. Read-only customer entitlement visibility, without charging.
+5. Executor throughput follow-up: consider sharding the httpx pool or trialling the already-pinned aiohttp transport, then repeat the 12,000/24,000-per-minute ramp. The 2026-11-23 benchmark rules out JSON decoding as the limiting factor.
 
 ## Owner lift of the port 8000 runtime hold and host-executable owner pause (2026-12-11)
 
@@ -206,10 +225,20 @@ secrets or sensitive outputs belong here.
   repo: "authichain-unified repo".
 - Lifted: the port 8000 runtime hold, and the owner pause on new
   host-executable verifier/signer features.
-- `agentz.scan.local_signature` (local /scan verifier) moves from BLOCKED to
-  INTEGRATION_READY. It stays `agentz_executable: false`: host-executable
-  capabilities stay non-executable in the registry, and it is not wired as a
-  registry-invocable adapter.
+- The owner-lift commit recorded the authorization boundary, not a
+  production-runtime acceptance. A follow-on feature branch
+  (`feat/agentz-local-signature-adapter-20261211`) wires the one-function
+  `agentz.scan.local_signature` adapter with `agentz_executable: true`.
+- That exception is limited to `check_scan_signature(record, anchor,
+  expected_subject)`: pinned Node 26.15.0 LTS Permission Model, default-deny
+  network access, exact reference-verifier read access, bounded JSON
+  input/output, fixed timeout and heap limit. It does not invoke `POST /scan`,
+  Supabase, QRON rewards, signing, payments or hosted MCP. The protected image
+  workflow now includes the verifier module. Node 26.15.0 is the 2026-12-09
+  security release; verify the published archive SHA-256 in the Docker build.
+- This is source-branch readiness only. The current Port 8000 image has not
+  been rebuilt or deployed from this branch; runtime verification remains a
+  separate operator/reviewer acceptance step.
 - Not changed: the financial rails blockers (paid x402 verify, paid A2A
   evidence skill, x402 settlement, Stripe billing) still need scoped
   authorization and signing authority.

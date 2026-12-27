@@ -84,8 +84,28 @@ describe("AuthiChain Agent Store", () => {
       catalog,
       live
     );
+    const service = catalog.services.find(
+      item => item.service_id === "mcp.a2a.review.250"
+    );
+    expect(service).toMatchObject({
+      status: "quote_only_manual_acceptance",
+      price_usd: 250,
+      currency: "USD",
+      payment: {
+        rail: "stripe",
+        checkout: "https://buy.stripe.com/28E8wP3R71gWaCubDC1NE0m",
+        human_action_required: true,
+      },
+      human_action_required: true,
+    });
     expect(quote.body.status).toBe("manual_acceptance_required");
     expect(quote.body.price_usd).toBe(250);
+    expect(quote.body.checkout).toBe(
+      "https://buy.stripe.com/28E8wP3R71gWaCubDC1NE0m"
+    );
+    expect(quote.body.payment_rail).toBe("stripe");
+    expect(quote.body.human_action_required).toBe(true);
+    expect(quote.body.checkout_condition).toContain("exact written scope");
     expect(quote.body.payment_authorized).toBe(false);
     expect(quote.body.settled).toBe(false);
     expect(quote.body.side_effects).toBe(false);
@@ -172,7 +192,13 @@ describe("AuthiChain Agent Store", () => {
 
   it("renders a storefront and serves machine catalog plus quote-only REST", async () => {
     const { catalog } = await fixture();
-    expect(renderAgentStorePage(catalog)).toContain("AuthiChain Agent Store");
+    const page = renderAgentStorePage(catalog);
+    expect(page).toContain("AuthiChain Agent Store");
+    expect(page).toContain("Complete $250 pilot checkout");
+    expect(page).toContain(
+      "https://buy.stripe.com/28E8wP3R71gWaCubDC1NE0m"
+    );
+    expect(page).toContain("exact written scope");
 
     const catalogResponse = await tryHandleAgentStore(
       new Request("https://authichain.com/.well-known/ai-store.json"),
@@ -194,6 +220,10 @@ describe("AuthiChain Agent Store", () => {
     expect(quoteResponse?.status).toBe(200);
     const quote = (await quoteResponse?.json()) as Record<string, unknown>;
     expect(quote.status).toBe("manual_acceptance_required");
+    expect(quote.checkout).toBe(
+      "https://buy.stripe.com/28E8wP3R71gWaCubDC1NE0m"
+    );
+    expect(quote.human_action_required).toBe(true);
   });
 
   it("enforces request size and method boundaries", async () => {

@@ -1,0 +1,33 @@
+{
+  "product": "AuthiChain Signal Base ranked launchpad tape",
+  "description": "Ranked Base launchpad tape, last rejections, LP, and bytecode. 0.01 USDC on Base. Settle with PAYMENT-SIGNATURE or a confirmed USDC transfer plus X-Payment-Tx. No API key. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+  "amount": "10000",
+  "sku": "discovery",
+  "pay": "https://signal.authichain.com/api/x402/discovery",
+  "method": "GET",
+  "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+  "network": "eip155:8453",
+  "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "settlement": "X-Payment-Tx",
+  "buy": [
+    "GET https://signal.authichain.com/api/x402/discovery returns HTTP 402 with amount 10000.",
+    "Pay exactly 10000 atomic Base USDC to payTo on eip155:8453.",
+    "Retry GET https://signal.authichain.com/api/x402/discovery with PAYMENT-SIGNATURE, or with X-Payment-Tx set to the confirmed transfer hash."
+  ],
+  "outside": {
+    "unattributed": {
+      "count": 0,
+      "usdcAtomic": 0
+    },
+    "payerCount": 7,
+    "payments": 8,
+    "usdcInTotal": 290000,
+    "lastSku": "discovery"
+  },
+  "signalQuote": {
+    "url": "https://signal.authichain.com/api/x402/signal",
+    "sku": "discovery",
+    "amount": "10000",
+    "price": "0.01"
+  }
+}

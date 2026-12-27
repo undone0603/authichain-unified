@@ -47,6 +47,7 @@ const STATUS_TITLES: Record<number, string> = {
   500: "Internal Server Error",
   502: "Bad Gateway",
   503: "Service Unavailable",
+  504: "Gateway Timeout",
 };
 
 export type ProblemCode = {
@@ -142,6 +143,112 @@ export const PROBLEM_CODES: Record<string, ProblemCode> = {
     title: "Spend ledger unavailable",
     detail:
       "The per-payer daily spend ledger could not be read, so the call fails closed before settlement.",
+  },
+  // Drift Witness (url / sha256 bodies). All refused before settlement.
+  url_invalid: {
+    status: 400,
+    title: "url is not valid",
+    detail:
+      "url must be an absolute https URL of at most 2048 characters. No payment was taken.",
+  },
+  url_not_https: {
+    status: 400,
+    title: "url is not https",
+    detail: "Only https URLs are fetched. No payment was taken.",
+  },
+  url_port_not_allowed: {
+    status: 400,
+    title: "url port not allowed",
+    detail:
+      "Only the standard https port (443) is fetched. No payment was taken.",
+  },
+  url_host_not_allowed: {
+    status: 400,
+    title: "url host not allowed",
+    detail:
+      "Private, loopback, link-local and reserved hosts (literal or resolved), and URLs with credentials, are not fetched. No payment was taken.",
+  },
+  url_host_unresolvable: {
+    status: 400,
+    title: "url host does not resolve",
+    detail: "The host has no A or AAAA record. No payment was taken.",
+  },
+  sha256_invalid: {
+    status: 400,
+    title: "sha256 is not valid",
+    detail: "sha256 must be 64 hexadecimal characters. No payment was taken.",
+  },
+  label_invalid: {
+    status: 400,
+    title: "label is not valid",
+    detail:
+      "label must be 1 to 200 printable characters. No payment was taken.",
+  },
+  witness_input_conflict: {
+    status: 400,
+    title: "Send one of url or sha256",
+    detail: "Send exactly one of url or sha256. No payment was taken.",
+  },
+  receipt_not_found: {
+    status: 404,
+    title: "Receipt not found",
+    detail: "No Drift Witness receipt has that id.",
+  },
+  witness_body_too_large: {
+    status: 413,
+    title: "Witnessed body too large",
+    detail:
+      'The URL\'s response body is over 5 MB. Hash it yourself and send {"sha256": ...}. No payment was taken.',
+  },
+  witness_fetch_failed: {
+    status: 502,
+    title: "URL fetch failed",
+    detail: "The URL could not be fetched. No payment was taken.",
+  },
+  witness_too_many_redirects: {
+    status: 502,
+    title: "Too many redirects",
+    detail: "The URL redirected more than 3 times. No payment was taken.",
+  },
+  witness_fetch_timeout: {
+    status: 504,
+    title: "URL fetch timed out",
+    detail: "The URL did not answer within 10 s. No payment was taken.",
+  },
+  witness_store_unavailable: {
+    status: 503,
+    title: "Observation store unavailable",
+    detail:
+      "The Drift Witness observation store could not be read, so the call fails closed before settlement.",
+  },
+  witness_dns_unavailable: {
+    status: 503,
+    title: "DNS check unavailable",
+    detail:
+      "The host could not be checked against private address ranges, so it was not fetched. No payment was taken.",
+  },
+  case_input_invalid: {
+    status: 400,
+    title: "Case Manifest input is not valid",
+    detail:
+      "The body must be JSON with files[{name, sha256}] and optional events and claims; field says which value failed. No payment was taken.",
+  },
+  case_body_too_large: {
+    status: 413,
+    title: "Case Manifest body too large",
+    detail: "The JSON body is over 256 KB. No payment was taken.",
+  },
+  case_limits_exceeded: {
+    status: 413,
+    title: "Case Manifest limits exceeded",
+    detail:
+      "At most 200 files, 500 events, 200 claims and 50 file references per item. No payment was taken.",
+  },
+  receipt_signing_not_configured: {
+    status: 503,
+    title: "Receipt signing not configured",
+    detail:
+      "Signed receipts are not configured on this deployment, so the call fails closed before settlement.",
   },
 };
 

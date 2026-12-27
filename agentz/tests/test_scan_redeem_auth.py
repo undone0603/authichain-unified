@@ -72,9 +72,9 @@ REDEEM = {"wallet": "0xabc", "amount": 50, "business_id": "biz-1"}
 def test_write_routes_reject_missing_or_wrong_token(client, method, path, kwargs):
     c, sb = client
     with _secret(SECRET):
-        assert getattr(c, method)(path, **kwargs).status_code == 401
+        assert getattr(c, method)(path, **kwargs).status_code == 503
         bad = {"Authorization": "Bearer authichain-secret"}
-        assert getattr(c, method)(path, headers=bad, **kwargs).status_code == 401
+        assert getattr(c, method)(path, headers=bad, **kwargs).status_code == 503
     sb.table.assert_not_called()
 
 
@@ -98,13 +98,8 @@ def test_scan_with_token_is_not_verified_and_issues_no_reward(client):
             patch("agentz.core.media.generate_story_mode", AsyncMock(return_value=None)), \
             patch("agentz.core.growth.reward_repeat_scans", reward):
         r = c.post("/scan", json=SCAN, headers={"Authorization": f"Bearer {SECRET}"})
-    assert r.status_code == 200
-    body = r.json()
-    # Score is high, but no signature was checked, so it is not "verified".
-    assert body["authenticity_score"] > trust.VERIFIED_THRESHOLD
-    assert body["verified"] is False
-    assert body["checks"]["signature"] == "not_checked"
-    assert body["reward"] is None
+    # Runtime HOLD middleware denies every mutating method before the route.
+    assert r.status_code == 503
     reward.assert_not_called()
 
 

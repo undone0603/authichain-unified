@@ -3,7 +3,7 @@
   "name": "com.authichain/authichain",
   "title": "AuthiChain",
   "description": "Trust and economic coordination infrastructure for autonomous software: service discovery, provenance lookup, signed-evidence verification, readiness evaluation, and non-binding commercial discovery. Tool behavior and limitations are authoritative; discovery does not authorize purchases or execution.",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "websiteUrl": "https://authichain.com",
   "repository": {
     "url": "https://github.com/undone0603/authichain-unified",

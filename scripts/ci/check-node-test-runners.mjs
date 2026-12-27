@@ -81,6 +81,12 @@ export function expandScriptRefs(command, scripts, seen = new Set()) {
  * everything under `baseDir`. Leave it off for workflow text, where a
  * folded `run: >-` puts `node --test` and its files on separate lines.
  * A `hardhat test` segment with no file arguments covers `hardhatTestsDir`.
+ *
+ * A `cd <relative dir>` segment moves the base for the rest of its line
+ * only (`cd workers/x && node --test test/*.test.mjs`), for suites that
+ * must run from their own directory. It never carries to the next line,
+ * so a `cd` alone on a line changes nothing (a false alarm, never a false
+ * pass). Absolute and `$VAR` targets are ignored.
  */
 export function commandPatterns(
   command,
@@ -88,22 +94,33 @@ export function commandPatterns(
   { hardhatTestsDir, bareTest = false } = {}
 ) {
   const patterns = [];
-  const resolve = rel => path.posix.normalize(path.posix.join(baseDir, rel));
-  for (const segment of command.split(/&&|\|\||[;|\n]/)) {
-    const tokens = segment
-      .trim()
-      .split(/\s+/)
-      .map(t => t.replace(/^["']|["']$/g, ""))
-      .filter(Boolean);
-    const fileArgs = tokens.filter(
-      t => !t.startsWith("-") && TEST_FILE.test(t)
-    );
-    for (const t of fileArgs) patterns.push(resolve(t));
-    if (fileArgs.length > 0) continue;
-    if (bareTest && tokens.includes("--test")) {
-      patterns.push(resolve("**"));
-    } else if (hardhatTestsDir && /\bhardhat\s+test\b/.test(segment)) {
-      patterns.push(path.posix.join(resolve(hardhatTestsDir), "**"));
+  for (const line of command.split("\n")) {
+    let dir = baseDir;
+    const resolve = rel => path.posix.normalize(path.posix.join(dir, rel));
+    for (const segment of line.split(/&&|\|\||[;|]/)) {
+      const tokens = segment
+        .trim()
+        .split(/\s+/)
+        .map(t => t.replace(/^["']|["']$/g, ""))
+        .filter(Boolean);
+      if (
+        tokens.length === 2 &&
+        tokens[0] === "cd" &&
+        !/^[/$~]/.test(tokens[1])
+      ) {
+        dir = path.posix.normalize(path.posix.join(dir, tokens[1]));
+        continue;
+      }
+      const fileArgs = tokens.filter(
+        t => !t.startsWith("-") && TEST_FILE.test(t)
+      );
+      for (const t of fileArgs) patterns.push(resolve(t));
+      if (fileArgs.length > 0) continue;
+      if (bareTest && tokens.includes("--test")) {
+        patterns.push(resolve("**"));
+      } else if (hardhatTestsDir && /\bhardhat\s+test\b/.test(segment)) {
+        patterns.push(path.posix.join(resolve(hardhatTestsDir), "**"));
+      }
     }
   }
   return patterns;

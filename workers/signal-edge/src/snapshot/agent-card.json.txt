@@ -1,0 +1,169 @@
+{
+  "name": "AuthiChain Signal",
+  "description": "Paid Base launchpad tape and optional 60-minute pass at https://signal.authichain.com. Amounts are taken from the live x402 quote on each skill URL. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+  "version": "2.2.8-paper",
+  "documentationUrl": "https://signal.authichain.com/offer",
+  "provider": {
+    "organization": "AuthiChain",
+    "url": "https://authichain.com"
+  },
+  "supportedInterfaces": [
+    {
+      "url": "https://signal.authichain.com/offer",
+      "protocolBinding": "HTTP+JSON",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "extensions": [
+      {
+        "uri": "https://github.com/google-agentic-commerce/a2a-x402/blob/main/spec/v0.2",
+        "description": "Supports payments using the x402 protocol for on-chain settlement.",
+        "required": true,
+        "params": {
+          "resources": [
+            {
+              "url": "https://signal.authichain.com/api/x402/signal",
+              "path": "/api/x402/signal",
+              "sku": "discovery",
+              "amount": "10000",
+              "price": "0.01"
+            },
+            {
+              "url": "https://signal.authichain.com/api/x402/discovery",
+              "path": "/api/x402/discovery",
+              "sku": "discovery",
+              "amount": "10000",
+              "price": "0.01"
+            },
+            {
+              "url": "https://signal.authichain.com/api/x402/pass",
+              "path": "/api/x402/pass",
+              "sku": "pass",
+              "amount": "100000",
+              "price": "0.10"
+            },
+            {
+              "url": "https://signal.authichain.com/api/x402/token-verdict",
+              "path": "/api/x402/token-verdict",
+              "sku": "verdict",
+              "amount": "50000",
+              "price": "0.05",
+              "queryParams": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{40}$",
+                    "description": "Base token contract address (0x + 40 hex, case-insensitive)."
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base"
+                    ],
+                    "default": "base",
+                    "description": "Only base (eip155:8453)."
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "defaultInputModes": [
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "application/json"
+  ],
+  "skills": [
+    {
+      "id": "signal-tape",
+      "name": "Signal tape",
+      "description": "Idle Base tape snapshot. Pay on Base via x402 at https://signal.authichain.com/api/x402/signal, sku discovery. The live 402 quotes the amount. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+      "tags": [
+        "x402",
+        "signal",
+        "discovery"
+      ],
+      "examples": [
+        "GET https://signal.authichain.com/api/x402/signal"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "discovery-tape",
+      "name": "Discovery tape",
+      "description": "Ranked Base launchpad tape snapshot. Pay on Base via x402 at https://signal.authichain.com/api/x402/discovery, sku discovery. The live 402 quotes the amount. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+      "tags": [
+        "x402",
+        "signal",
+        "discovery"
+      ],
+      "examples": [
+        "GET https://signal.authichain.com/api/x402/discovery"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "tape-pass",
+      "name": "Tape pass",
+      "description": "60-minute tape pass, plus one alpha credit if a WATCH goes live within the hour. Pay on Base via x402 at https://signal.authichain.com/api/x402/pass, sku pass. The live 402 quotes the amount. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles.",
+      "tags": [
+        "x402",
+        "signal",
+        "pass"
+      ],
+      "examples": [
+        "GET https://signal.authichain.com/api/x402/pass"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "token-verdict",
+      "name": "Token verdict",
+      "description": "AuthiChain Signal token verdict: pass one Base token contract address as ?token= and get a paper PASS or FAIL read of its bytecode, following EIP-1167, ERC-1967 and beacon proxies. It flags SELFDESTRUCT, an isBlacklisted selector, a tax mutator selector, and empty code. 0.05 USDC per token. Paper signal, not financial advice; no order is placed. Not affiliated with any company a token name resembles. GET https://signal.authichain.com/api/x402/token-verdict?token=<Base token contract address>.",
+      "tags": [
+        "x402",
+        "signal",
+        "base",
+        "token",
+        "bytecode",
+        "paper"
+      ],
+      "examples": [
+        "GET https://signal.authichain.com/api/x402/token-verdict?token=<Base token contract address>"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    }
+  ]
+}

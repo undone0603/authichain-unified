@@ -56,7 +56,7 @@ Traffic is routed based on the `Host` header. Shared application routes (like `/
 ## Legal & Intellectual Property
 
 ### Licensing
-This project is licensed under the **AuthiChain Proprietary License**. See `LICENSE.md` for full terms. Unauthorized reproduction, distribution, or reverse engineering of the AuthiChain Protocol or its multi-domain routing architecture is strictly prohibited.
+This project is source-available under your choice of the **PolyForm Small Business License 1.0.0** (repository root `LICENSE`) or the **PolyForm Noncommercial License 1.0.0** (`LICENSE-NONCOMMERCIAL`). Noncommercial use is free at any size; larger commercial users need a commercial license; see `COMMERCIAL-LICENSE.md` at the repository root. Every copy must keep the Required Notice in the root `NOTICE` file.
 
 ### Privacy & Security
 - **Privacy Policy**: Accessible at `/privacy`.

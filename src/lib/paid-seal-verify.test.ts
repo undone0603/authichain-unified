@@ -204,7 +204,7 @@ describe("resolvePaidSealVerify", () => {
     expect(calls).toEqual([]);
   });
 
-  it("settles the bazaar nil UUID as missing-seal evidence", async () => {
+  it("refuses a paid bazaar nil UUID before settlement", async () => {
     process.env.X402_FACILITATOR_URL = "https://facilitator.example";
     process.env.X402_NETWORK = "base";
     const original = globalThis.fetch;
@@ -234,19 +234,10 @@ describe("resolvePaidSealVerify", () => {
       });
       expect(decision).toMatchObject({
         action: "answer",
-        status: 200,
-        body: {
-          verified: false,
-          registered: false,
-          subject: "00000000-0000-4000-8000-000000000000",
-          baseline: {
-            verdict: "unsigned",
-            evidence: { record: null },
-          },
-          settlement: { trustless: true, txHash: "0xabc" },
-        },
+        status: 400,
+        body: { error: "seal_id_nil", settled: false },
       });
-      expect(calls.some(call => call.url.includes("/settle"))).toBe(true);
+      expect(calls.some(call => call.url.includes("/settle"))).toBe(false);
     } finally {
       globalThis.fetch = original;
     }

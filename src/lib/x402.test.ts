@@ -3,6 +3,9 @@ import { vi } from "vitest";
 import {
   usdToAtomic,
   buildPaymentRequired,
+  compactPaymentRequiredForHeader,
+  headerBazaarCandidates,
+  X402_HEADER_BAZAAR_BUDGET_BYTES,
   parsePaymentHeader,
   verifyPaymentProof,
   wouldExceedCap,
@@ -15,6 +18,7 @@ import {
   x402HealthReport,
   x402Catalog,
   x402OpenApiDocument,
+  signalOpenApiOverlay,
   x402ScanFanout,
   BASE_USDC_ASSET,
   toFacilitatorV1Payload,
@@ -121,6 +125,7 @@ describe("buildPaymentRequired", () => {
       resource: "https://authichain.govchain.us/api/x402",
       priceUsd: 0.05,
       payTo: "0xabc0000000000000000000000000000000000001",
+      facilitator: "https://facilitator.payai.network",
     });
     expect(r.headers["PAYMENT-REQUIRED"]).toBeTruthy();
     expect(r.body.x402Version).toBe(1);
@@ -139,10 +144,87 @@ describe("buildPaymentRequired", () => {
     const decoded = JSON.parse(
       Buffer.from(r.headers["PAYMENT-REQUIRED"], "base64").toString("utf8")
     ) as typeof r.v2;
-    expect(decoded).toEqual(r.v2);
-    expect(JSON.stringify(r.v2).toLowerCase()).not.toContain(
-      "facilitator.payai"
+    // Header = same terms, minus outputSchema, plus a bounded bazaar.
+    expect(decoded).toEqual(compactPaymentRequiredForHeader(r.v2));
+    expect(decoded.accepts[0]).not.toHaveProperty("outputSchema");
+    expect(decoded.extensions.bazaar.info.input.method).toBe("POST");
+    expect(r.headers["PAYMENT-REQUIRED"].length).toBeLessThanOrEqual(
+      X402_HEADER_BAZAAR_BUDGET_BYTES
     );
+    expect(decoded.accepts[0].amount).toBe("50000");
+    expect(r.v2.accepts[0].extra?.facilitator).toBe(
+      "https://facilitator.payai.network"
+    );
+    expect(decoded.accepts[0].extra?.facilitator).toBe(
+      "https://facilitator.payai.network"
+    );
+    // v1 settle requirement is unchanged (EIP-712 domain only).
+    expect(r.body.accepts[0].extra).toEqual({ name: "USD Coin", version: "2" });
+  });
+
+  it("does not advertise a facilitator unless the worker opts in", () => {
+    const r = buildPaymentRequired({
+      resource: "https://authichain.govchain.us/api/x402",
+      priceUsd: 0.05,
+      payTo: "0xabc0000000000000000000000000000000000001",
+    });
+    expect(r.v2.accepts[0].extra).toEqual({ name: "USD Coin", version: "2" });
+    expect(JSON.stringify(r.v2).toLowerCase()).not.toContain("facilitator");
+  });
+
+  it("compact header keeps non-bazaar extensions and drops only schema-bearing fields", () => {
+    const c = compactPaymentRequiredForHeader({
+      x402Version: 2,
+      accepts: [{ amount: "1", outputSchema: { big: true }, extra: { a: 1 } }],
+      extensions: { bazaar: { schema: {} }, other: { info: { x: 1 } } },
+    });
+    expect(c).toEqual({
+      x402Version: 2,
+      accepts: [{ amount: "1", extra: { a: 1 } }],
+      extensions: { other: { info: { x: 1 } } },
+    });
+  });
+
+  it("compact header keeps the largest bazaar variant that fits the budget", () => {
+    const input = { type: "http", method: "POST", bodyType: "json", body: { a: 1 } };
+    const schema = {
+      type: "object",
+      required: ["input"],
+      properties: { input: { type: "object" }, output: { type: "object" } },
+    };
+    const small = compactPaymentRequiredForHeader({
+      x402Version: 2,
+      accepts: [{ amount: "1" }],
+      extensions: { bazaar: { info: { input, output: { example: { ok: 1 } } }, schema } },
+    }) as { extensions: { bazaar: unknown } };
+    expect(small.extensions.bazaar).toEqual({
+      info: { input, output: { example: { ok: 1 } } },
+      schema,
+    });
+    const big = compactPaymentRequiredForHeader({
+      x402Version: 2,
+      accepts: [{ amount: "1" }],
+      extensions: {
+        bazaar: {
+          discoverable: true,
+          info: { input, output: { example: { blob: "x".repeat(9000) } } },
+          schema,
+        },
+      },
+    }) as { accepts: Array<{ amount: string }>; extensions: { bazaar: unknown } };
+    expect(big.accepts[0].amount).toBe("1");
+    expect(big.extensions.bazaar).toEqual({
+      discoverable: true,
+      info: { input },
+      schema: { ...schema, properties: { input: { type: "object" } }, required: ["input"] },
+    });
+    const huge = compactPaymentRequiredForHeader({
+      x402Version: 2,
+      accepts: [{ amount: "1" }],
+      extensions: { bazaar: { info: { input: { body: "y".repeat(9000) } } } },
+    });
+    expect(huge).toEqual({ x402Version: 2, accepts: [{ amount: "1" }] });
+    expect(headerBazaarCandidates({ schema: {} })).toEqual([]);
   });
 
   it("indexes PayAI search words evidence and verification on the unpaid v2 resource", () => {
@@ -806,7 +888,9 @@ describe("x402Catalog", () => {
     expect(catalog.humanCheckout.dppFirstEngagementPaymentLink).toBe(
       "https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l"
     );
-    expect(catalog.humanCheckout.dppFirstEngagementMaxCompletedSessions).toBe(1);
+    expect(catalog.humanCheckout.dppFirstEngagementMaxCompletedSessions).toBe(
+      1
+    );
     expect(catalog.humanCheckout).not.toHaveProperty("farmPaymentLink");
     expect(catalog.humanCheckout.starterPaymentLink).toBe(
       planPaymentLink("starter")
@@ -910,7 +994,9 @@ describe("x402AgentCard", () => {
     );
     const cardText = JSON.stringify(card);
     expect(cardText).not.toContain("is law from");
-    expect(cardText).toContain("battery passport required from 18 February 2027");
+    expect(cardText).toContain(
+      "battery passport required from 18 February 2027"
+    );
     const paid = card.skills.find(s => s.id === "paid-evidence-check");
     expect(paid?.description).toContain(
       "The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result."
@@ -1035,6 +1121,57 @@ describe("x402OpenApiDocument", () => {
       }
     ).get;
     expect(getAlias["x-payment-info"].protocols).toEqual(["x402"]);
+    const postAlias = (
+      spec.paths["/api/v1/agent-verify"] as {
+        post: {
+          "x-payment-info": { protocols: string[] };
+          responses: Record<string, unknown>;
+        };
+      }
+    ).post;
+    expect(postAlias["x-payment-info"].protocols).toEqual(["x402"]);
+    expect(postAlias.responses["402"]).toBeTruthy();
+    const signal = spec.paths["/api/x402/signal"] as {
+      servers: Array<{ url: string }>;
+      get: {
+        "x-payment-info": {
+          protocols: string[];
+          price: { mode: string; min: string; max: string };
+        };
+      };
+    };
+    expect(signal.servers[0].url).toBe("https://signal.authichain.com");
+    expect(signal.get["x-payment-info"].protocols).toEqual(["x402"]);
+    expect(signal.get["x-payment-info"].price).toEqual({
+      mode: "dynamic",
+      currency: "USD",
+      min: "0.01",
+      max: "0.10",
+    });
+    const pass = spec.paths["/api/x402/pass"] as {
+      servers: Array<{ url: string }>;
+      get: {
+        "x-payment-info": {
+          protocols: string[];
+          price: { mode: string; amount: string };
+        };
+      };
+    };
+    expect(pass.servers[0].url).toBe("https://signal.authichain.com");
+    expect(pass.get["x-payment-info"].protocols).toEqual(["x402"]);
+    expect(pass.get["x-payment-info"].price).toEqual({
+      mode: "fixed",
+      currency: "USD",
+      amount: "0.10",
+    });
+    const overlay = signalOpenApiOverlay() as {
+      overlay: string;
+      extends: string;
+      actions: Array<{ target: string; update: Record<string, unknown> }>;
+    };
+    expect(overlay.overlay).toBe("1.0.0");
+    expect(overlay.extends).toBe("https://signal.authichain.com/openapi.json");
+    expect(overlay.actions[0].update["/api/x402/pass"]).toBeTruthy();
     const schema = (
       spec.paths["/api/x402"] as {
         post: {

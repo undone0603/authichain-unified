@@ -10,6 +10,15 @@ from pathlib import Path
 
 import pytest
 
+
+import pytest
+
+@pytest.fixture(autouse=True)
+def synthetic_test_authority(monkeypatch):
+    # Test-only seam; dedicated boundary tests assert the default deny.
+    monkeypatch.setattr("agentz.core.execution_boundary.require_isolated_capability_broker", lambda *a, **k: None)
+    monkeypatch.setattr("agentz.core.delegation.execution_authority_denial", lambda *a, **k: None)
+
 from agentz.core.consequence_gate import (
     CallableExecutor,
     ConsequenceGate,

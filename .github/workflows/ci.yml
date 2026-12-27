@@ -24,7 +24,7 @@ env:
 
 jobs:
   extras:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && (vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push')) }}
     name: Drizzle + Pytest Extras
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
     permissions:
@@ -51,7 +51,7 @@ jobs:
       - name: Install pnpm
         timeout-minutes: 15
         if: runner.environment != 'self-hosted'
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: "10.28.2"
 
@@ -86,7 +86,7 @@ jobs:
             echo "::warning::Skipping AgentZ pytest on self-hosted ARM64 runner (tooling incomplete)."
             exit 0
           fi
-          PYTHONPATH="${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/agentz-venv/bin/pytest" agentz/tests
+          PYTHONPATH="${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/agentz-venv/bin/pytest" agentz/tests scripts/tests/test_a2a_post_probe.py
 
       # Persistent self-hosted runner: drop deps and build outputs so state
       # never leaks into the next run. Workspace-only; never outside it.

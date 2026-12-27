@@ -7,6 +7,12 @@ import json
 from agentz.core.modes import ExecutionContext, Mode
 from agentz.workflows.handlers import consequence_gate_selftest
 
+import pytest
+
+@pytest.fixture(autouse=True)
+def synthetic_dry_run_authority(monkeypatch):
+    monkeypatch.setattr("agentz.core.execution_boundary.require_isolated_capability_broker", lambda *a, **k: None)
+
 
 def test_selftest_passes_in_dry_run(tmp_path, monkeypatch):
     monkeypatch.setattr("agentz.core.modes.CHECKPOINT_DIR", tmp_path)

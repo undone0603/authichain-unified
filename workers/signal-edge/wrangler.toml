@@ -1,0 +1,18 @@
+name = "signal-edge"
+main = "src/index.js"
+compatibility_date = "2026-08-01"
+workers_dev = false
+
+# Replaces the script-less route signal.authichain.com/* (which only kept the
+# *.authichain.com/* wildcard Worker off this host). signal.authichain.com/mcp*
+# stays script-less and goes straight to the tunnel.
+# Rollback: set this route back to no script in the Cloudflare dashboard, or
+# PUT the route with "script": null.
+routes = [
+  { pattern = "signal.authichain.com/*", zone_name = "authichain.com" },
+]
+
+[[rules]]
+type = "Text"
+globs = ["**/*.txt"]
+fallthrough = true

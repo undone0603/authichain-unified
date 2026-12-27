@@ -44,7 +44,11 @@ import {
 } from "./x402-receipt";
 import { RECEIPT_PUBLIC_KID, RECEIPT_PUBLIC_X } from "./protocol-jwks-route";
 import { tryHandleX402 } from "./x402-routes";
-import { BASE_USDC_ASSET } from "../../../src/lib/x402";
+import {
+  BASE_USDC_ASSET,
+  compactPaymentRequiredForHeader,
+} from "../../../src/lib/x402";
+import { retentionExtension } from "./x402-retain";
 import { stableStringify } from "../../../src/lib/x402-tiers";
 
 // The banned label is built at runtime so this file itself has 0 occurrences.
@@ -583,7 +587,11 @@ describe("402 quote", () => {
         amount: "10000",
         asset: BASE_USDC_ASSET,
         payTo: TREASURY,
-        extra: { name: "USD Coin", version: "2" },
+        extra: {
+          name: "USD Coin",
+          version: "2",
+          facilitator: "https://api.cdp.coinbase.com/platform/v2/x402",
+        },
       });
       expect(body.resource.url).toBe(`https://authichain.com${RECEIPT_PATH}`);
       const header = JSON.parse(
@@ -591,7 +599,15 @@ describe("402 quote", () => {
           "utf8"
         )
       );
-      expect(header).toEqual(body);
+      // Compact header: same terms, no outputSchema / bazaar extension.
+      expect(header).toEqual(compactPaymentRequiredForHeader(body));
+      expect(header.accepts[0].outputSchema).toBeUndefined();
+      const { bazaar: headerBazaar, ...headerOthers } = header.extensions;
+      expect(headerOthers).toEqual(retentionExtension());
+      expect(headerBazaar.info.input).toBeTruthy();
+      expect(header.accepts[0].extra.facilitator).toBe(
+        "https://api.cdp.coinbase.com/platform/v2/x402"
+      );
       expect(RECEIPT_AMOUNT_ATOMIC).toBe("10000");
     }
     const head = (await tryHandleX402Receipt(
@@ -1918,9 +1934,9 @@ describe("Lane C: Receipt 402 discovery metadata (Research-passed 7688ffab)", ()
     );
     expect(validate(bazaar.schema, bazaar.info)).toEqual([]);
     const header = res.headers.get("PAYMENT-REQUIRED")!;
-    expect(header.length).toBeLessThan(16 * 1024);
+    expect(header.length).toBeLessThan(8 * 1024);
     expect(JSON.parse(Buffer.from(header, "base64").toString("utf8"))).toEqual(
-      body
+      compactPaymentRequiredForHeader(body)
     );
   });
 });
@@ -2204,6 +2220,36 @@ describe("Lane C: Receipt settles through the Coinbase CDP facilitator", () => {
     );
     expect(receiptCdpSettleBody("bm90LWpzb24=", RESOURCE, TREASURY)).toBeNull();
   });
+
+  it("a v2 client that echoes accepts[0] (with extra.facilitator) settles with accepted equal to the CDP requirement terms", () => {
+    const v2 = Buffer.from(
+      JSON.stringify({
+        x402Version: 2,
+        accepted: {
+          scheme: "exact",
+          network: "eip155:8453",
+          amount: "10000",
+          asset: BASE_USDC_ASSET,
+          payTo: TREASURY,
+          maxTimeoutSeconds: 60,
+          extra: {
+            name: "USD Coin",
+            version: "2",
+            facilitator: "https://api.cdp.coinbase.com/platform/v2/x402",
+          },
+        },
+        payload: { signature: "0xsig", authorization: { from: BUYER } },
+      })
+    ).toString("base64");
+    const body = receiptCdpSettleBody(v2, RESOURCE, TREASURY) as any;
+    expect(body.paymentPayload.accepted.extra).toEqual({
+      name: "USD Coin",
+      version: "2",
+    });
+    expect(body.paymentRequirements.extra).toEqual(
+      body.paymentPayload.accepted.extra
+    );
+  });
 });
 
 describe("Lane C follow-up: CFA-1054 P3s", () => {
@@ -2342,5 +2388,149 @@ describe("Lane C follow-up: CFA-1054 P3s", () => {
     const text = paths[RECEIPT_PATH].post.responses["503"].description;
     expect(text).toContain("receipt_cdp_not_configured");
     expect(text).toContain("receipt_cdp_credentials_invalid");
+  });
+});
+
+// ------------------------------------------------------------------------
+// EXPERIMENTAL post-quantum co-signature (src/pq/, Temper). The Ed25519 JWS
+// stays authoritative; pq_signatures is additive and fail-quiet.
+describe("experimental pq_signatures co-signature", () => {
+  async function pqTemper() {
+    const { instantiatePqTemper } = await import("./pq/pq-temper");
+    const bytes = readFileSync(join(import.meta.dirname, "pq", "temper_pq.wasm"));
+    return instantiatePqTemper(new WebAssembly.Module(bytes));
+  }
+
+  async function call(pqCoSign?: (jws: string) => Promise<any>) {
+    const { env, signing } = await configuredEnv();
+    const me = owner();
+    const chain = chainFetch(me.address);
+    const res = (await tryHandleX402Receipt(
+      post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+      env,
+      {
+        fetchImpl: chain.impl,
+        now: NOW,
+        settle: okSettle(),
+        replayStore: kvStub(),
+        ...(pqCoSign ? { pqCoSign } : {}),
+      }
+    ))!;
+    return { res, signing };
+  }
+
+  it("without a co-signer the receipt has no pq_signatures (default unchanged)", async () => {
+    const { res, signing } = await call();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.receipt).not.toHaveProperty("pq_signatures");
+    expect(Object.keys(body.receipt)).toEqual([
+      "format", "typ", "alg", "kid", "jwks_url", "jws", "payload",
+    ]);
+    expect((await verifyJws(body.receipt.jws, signing.publicKey)).ok).toBe(true);
+  });
+
+  it("adds ML-DSA-65 pq_signatures over the exact JWS; Ed25519 JWS still verifies and is untouched", async () => {
+    const t = await pqTemper();
+    const { loadPqReceiptSigner, hex, pqKeysDocument, verifyPqSignatures } =
+      await import("./pq/pq-temper");
+    const k = t.keygen();
+    const signer = loadPqReceiptSigner(t, { RECEIPT_PQ_SIGNING_KEY: hex(k.secret) })!;
+    const seen: string[] = [];
+    const { res, signing } = await call(async (jws) => {
+      seen.push(jws);
+      return signer.sign(jws);
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    const r = body.receipt;
+    expect(seen).toEqual([r.jws]);
+    const v = await verifyJws(r.jws, signing.publicKey);
+    expect(v.ok).toBe(true);
+    expect(v.header).toEqual({ alg: "EdDSA", kid: signing.kid, typ: RECEIPT_TYP });
+    expect(v.payload).toEqual(r.payload);
+    expect(r.alg).toBe("EdDSA");
+    expect(r.pq_signatures).toHaveLength(1);
+    expect(r.pq_signatures[0]).toMatchObject({
+      alg: "ML-DSA-65",
+      status: "experimental",
+      authoritative: false,
+      covers: "jws",
+    });
+    const doc = pqKeysDocument(t, t.publicKeys(k.secret));
+    expect(verifyPqSignatures(t, r.jws, r.pq_signatures, doc).map((x) => x.status)).toEqual(["valid"]);
+    // Tamper: swap one payload character in the JWS -> PQ invalid.
+    const [h, p, s] = r.jws.split(".");
+    const flipped = `${h}.${p.slice(0, 10)}${p[10] === "A" ? "B" : "A"}${p.slice(11)}.${s}`;
+    expect(verifyPqSignatures(t, flipped, r.pq_signatures, doc)[0].status).toBe("invalid");
+  });
+
+  it("a throwing or null co-signer leaves a normal 200 receipt with no pq_signatures", async () => {
+    for (const co of [
+      async () => {
+        throw new Error("boom");
+      },
+      async () => null,
+      async () => [],
+    ]) {
+      const { res, signing } = await call(co);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as any;
+      expect(body.receipt).not.toHaveProperty("pq_signatures");
+      expect((await verifyJws(body.receipt.jws, signing.publicKey)).ok).toBe(true);
+    }
+  });
+});
+
+describe("receipt ?dry_run=true (free rehearsal)", () => {
+  it("GET and POST dry_run answer 200 with the same price and never settle", async () => {
+    const { env } = await configuredEnv();
+    const get = await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}?dry_run=true`),
+      env
+    );
+    expect(get!.status).toBe(200);
+    const g = (await get!.json()) as Record<string, any>;
+    expect(g).toMatchObject({
+      dryRun: true,
+      charged: false,
+      settled: false,
+      chainRead: false,
+      priceAtomic: "10000",
+    });
+    expect(g.accepts[0].amount).toBe("10000");
+    expect(get!.headers.get("PAYMENT-REQUIRED")).toBeNull();
+
+    const bad = await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}?dry_run=1`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-payment": "e30=",
+        },
+        body: JSON.stringify({ payTo: "nope" }),
+      }),
+      env,
+      {
+        settle: async () => {
+          throw new Error("dry_run must not settle");
+        },
+        fetchImpl: async () => {
+          throw new Error("dry_run must not read the chain");
+        },
+      }
+    );
+    expect(bad!.status).toBe(200);
+    const b = (await bad!.json()) as Record<string, any>;
+    expect(b.valid).toBe(false);
+    expect(b.errors.length).toBeGreaterThan(0);
+    expect(b.paymentProofIgnored).toBe(true);
+    expect(b.charged).toBe(false);
+
+    const unpaid = await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}`, { method: "POST" }),
+      env
+    );
+    expect(unpaid!.status).toBe(402);
   });
 });

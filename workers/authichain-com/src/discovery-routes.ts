@@ -15,7 +15,7 @@ const MCP_SERVER_CARD_WELL_KNOWN_PATH = "/.well-known/mcp/server-card.json";
 
 const A2A_CARD_URL = ORIGIN + "/.well-known/agent-card.json";
 const MCP_ENDPOINT = ORIGIN + "/mcp";
-const SERVER_VERSION = "1.4.1";
+const SERVER_VERSION = "1.5.0";
 
 const A2A_ENTRY = {
   "@context": "https://agenticresourcediscovery.org/context/v1",
@@ -85,7 +85,8 @@ const PUBLISHER_MANIFEST = {
 };
 
 const MCP_SERVER_CARD = {
-  $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  $schema:
+    "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
   name: "com.authichain/authichain",
   title: "AuthiChain MCP Server",
   description:
@@ -111,7 +112,7 @@ const MCP_SERVER_CARD = {
 };
 
 const MANIFEST_ETAG = '"authichain-agent-discovery-v3-20261223"';
-const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v2-1.4.1"';
+const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v2-1.5.0"';
 
 function jsonResponse(
   request: Request,
@@ -138,7 +139,7 @@ function jsonResponse(
   if (request.method === "HEAD") {
     return new Response(null, { status: 200, headers });
   }
-  return new Response(JSON.stringify(body), { status: 200, headers });
+  return new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, headers });
 }
 
 export function tryHandleAgentDiscovery(request: Request): Response | null {
@@ -162,7 +163,7 @@ export function tryHandleAgentDiscovery(request: Request): Response | null {
     body = MCP_SERVER_CARD;
     contentType = "application/mcp-server-card+json; charset=utf-8";
     etag = SERVER_CARD_ETAG;
-  } else {
+  } else if (path === "/.well-known/security.txt") { body = ["Contact: mailto:support@authichain.com", "Contact: https://authichain.com/contact", "Expires: 2027-12-26T00:00:00.000Z", "Preferred-Languages: en", `Canonical: ${ORIGIN}/.well-known/security.txt`, ""].join("\n"); contentType = "text/plain; charset=utf-8"; etag = '"authichain-security-txt-20261226"'; } else if (path === "/.well-known/oauth-protected-resource") { body = { resource: ORIGIN, authorization_servers: [], bearer_methods_supported: [], scopes_supported: ["read:public", "x402:verify"], resource_documentation: `${ORIGIN}/x402` }; contentType = "application/json; charset=utf-8"; etag = '"authichain-oauth-protected-resource-20261226"'; } else {
     return null;
   }
 

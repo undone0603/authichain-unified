@@ -56,6 +56,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "react-dom"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "solc"
+        versions: [">=0.9.0"]
+      - dependency-name: "wrangler"
+        versions: [">=4.176.0"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

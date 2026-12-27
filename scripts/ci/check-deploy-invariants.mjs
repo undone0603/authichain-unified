@@ -459,6 +459,202 @@ export function checkCiGateWorkflows(root = ROOT, files = CI_GATE_WORKFLOWS) {
   return errors;
 }
 
+
+/**
+ * CircleCI production deploys (.circleci/deploy.yml). GitHub Actions is
+ * billing-locked and the self-hosted deploy runner is offline, so releases run
+ * in a separate CircleCI pipeline. The credential boundary is enforced here:
+ *
+ *  - .circleci/config.yml (quality pipeline) never attaches a context.
+ *  - In .circleci/deploy.yml only `deploy-*` workflow jobs carry a context,
+ *    and it is exactly CIRCLECI_DEPLOY_CONTEXT.
+ *  - Every `deploy-*` job requires hold, release-policy and gitleaks; `hold`
+ *    is an approval job that itself requires release-policy and gitleaks.
+ *  - Every deploy.yml workflow job is filtered to main.
+ *  - deploy.yml job names never reuse a config.yml job name, so a deploy job
+ *    can never post a `ci/circleci: <name>` status the release gate trusts.
+ *
+ * Static, line-based reader for the block-style YAML these files use; any
+ * shape it does not recognise is reported, never skipped.
+ */
+export const CIRCLECI_DEPLOY_CONTEXT = "cloudflare-production";
+export const CIRCLECI_DEPLOY_GATES = ["hold", "release-policy", "gitleaks"];
+
+const indentOf = line => line.match(/^\s*/)[0].length;
+const isYamlNoise = line => !line.trim() || /^\s*#/.test(line);
+
+/** Lines containing a `context:` key (comments excluded), 1-based. */
+export function contextKeyLines(text) {
+  const hits = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (!/^\s*#/.test(line) && /^\s*(?:-\s+)?contexts?\s*:/.test(line)) hits.push(i + 1);
+  });
+  return hits;
+}
+
+/** Keys directly under a top-level `<section>:` (two-space indent). */
+export function topLevelSectionKeys(text, section) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex(l => new RegExp("^" + section + "\\s*:\\s*$").test(l));
+  if (start < 0) return [];
+  const keys = [];
+  for (const line of lines.slice(start + 1)) {
+    if (isYamlNoise(line)) continue;
+    if (indentOf(line) === 0) break;
+    const m = line.match(/^  ([A-Za-z0-9_-]+)\s*:/);
+    if (m) keys.push(m[1]);
+  }
+  return keys;
+}
+
+function parseList(inline, following) {
+  const value = inline.trim();
+  if (value.startsWith("[")) {
+    if (!value.endsWith("]")) return null;
+    return value.slice(1, -1).split(",").map(v => v.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+  }
+  if (value) return [value.replace(/^["']|["']$/g, "")];
+  const items = [];
+  for (const line of following) {
+    const m = line.match(/^\s*-\s+["']?([A-Za-z0-9_.\/-]+)["']?\s*$/);
+    if (!m) return null;
+    items.push(m[1]);
+  }
+  return items;
+}
+
+/** Workflow job entries of a CircleCI config: [{workflow, name, line, keys}]. */
+export function circleciWorkflowJobs(text) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex(l => /^workflows\s*:\s*$/.test(l));
+  if (start < 0) return {entries: [], errors: ["no workflows: section"]};
+  const entries = [], errors = [];
+  let workflow = null, jobsIndent = -1, entry = null, entryIndent = -1;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (isYamlNoise(line)) continue;
+    const indent = indentOf(line);
+    if (indent === 0) break;
+    if (indent === 2) {
+      workflow = line.trim().replace(/:.*$/, "");
+      jobsIndent = -1; entry = null;
+      continue;
+    }
+    if (jobsIndent < 0) {
+      if (/^\s+jobs\s*:\s*$/.test(line)) jobsIndent = indent;
+      continue;
+    }
+    if (indent <= jobsIndent) { jobsIndent = /^\s+jobs\s*:\s*$/.test(line) ? indent : -1; entry = null; continue; }
+    const head = line.match(/^(\s*)-\s+([A-Za-z0-9_-]+)\s*(:?)\s*$/);
+    if (head && (entry === null || indent <= entryIndent)) {
+      entryIndent = indent;
+      entry = {workflow, name: head[2], line: i + 1, raw: []};
+      entries.push(entry);
+      continue;
+    }
+    if (entry && indent > entryIndent) { entry.raw.push(line); continue; }
+    errors.push("line " + (i + 1) + ": unrecognized workflow job shape");
+  }
+  for (const e of entries) {
+    e.keys = {};
+    const keyIndent = e.raw.length ? indentOf(e.raw[0]) : 0;
+    for (let k = 0; k < e.raw.length; k += 1) {
+      const line = e.raw[k];
+      if (indentOf(line) !== keyIndent) continue;
+      const m = line.match(/^\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+      if (!m) { errors.push(e.name + ": unrecognized key line"); continue; }
+      const following = [];
+      for (const next of e.raw.slice(k + 1)) {
+        if (indentOf(next) <= keyIndent) break;
+        following.push(next);
+      }
+      e.keys[m[1]] = {inline: m[2].replace(/\s+#.*$/, ""), following};
+    }
+  }
+  return {entries, errors};
+}
+
+export function checkCircleciContexts(root = ROOT) {
+  const errors = [];
+  const read = rel => {
+    try { return readFileSync(path.join(root, rel), "utf8"); } catch { return null; }
+  };
+  const quality = read(".circleci/config.yml");
+  const deploy = read(".circleci/deploy.yml");
+  if (quality === null) errors.push(".circleci/config.yml: missing");
+  else for (const line of contextKeyLines(quality)) {
+    errors.push(`.circleci/config.yml:${line}: the quality pipeline must stay credential-free; contexts belong only to deploy-* jobs in .circleci/deploy.yml.`);
+  }
+  if (deploy === null) {
+    errors.push(".circleci/deploy.yml: missing");
+    return errors;
+  }
+  const rel = ".circleci/deploy.yml";
+  const {entries, errors: shape} = circleciWorkflowJobs(deploy);
+  errors.push(...shape.map(e => rel + ": " + e));
+  let attributed = 0;
+  const byName = new Map(entries.map(e => [e.name, e]));
+  // filters must be `branches: only: main`, inline or through a YAML anchor
+  // whose definition says exactly that.
+  const mainOnly = f => f && f.following.map(l => l.trim()).filter(Boolean).join(" ")
+    .replace(/\s+#.*$/, "") === "branches: only: main";
+  const anchors = new Map();
+  for (const e of entries) {
+    const m = e.keys.filters?.inline.trim().match(/^&([A-Za-z0-9_-]+)$/);
+    if (m) anchors.set(m[1], mainOnly(e.keys.filters));
+  }
+  for (const e of entries) {
+    const ctx = e.keys.context;
+    const f = e.keys.filters;
+    const alias = f?.inline.trim().match(/^\*([A-Za-z0-9_-]+)$/);
+    const filtered = f && (alias ? anchors.get(alias[1]) === true : mainOnly(f));
+    if (!filtered) {
+      errors.push(`${rel}:${e.line}: ${e.name} must be filtered to branches: only: main.`);
+    }
+    if (ctx) {
+      attributed += 1;
+      const values = parseList(ctx.inline, ctx.following);
+      if (!e.name.startsWith("deploy-")) {
+        errors.push(`${rel}:${e.line}: ${e.name} carries a context; only deploy-* jobs may.`);
+      } else if (!values || values.length !== 1 || values[0] !== CIRCLECI_DEPLOY_CONTEXT) {
+        errors.push(`${rel}:${e.line}: ${e.name} context must be exactly ${CIRCLECI_DEPLOY_CONTEXT}.`);
+      }
+    }
+    if (e.name.startsWith("deploy-")) {
+      if (!ctx) errors.push(`${rel}:${e.line}: ${e.name} has no ${CIRCLECI_DEPLOY_CONTEXT} context.`);
+      const req = e.keys.requires ? parseList(e.keys.requires.inline, e.keys.requires.following) : null;
+      const missing = CIRCLECI_DEPLOY_GATES.filter(g => !req || !req.includes(g));
+      if (missing.length) {
+        errors.push(`${rel}:${e.line}: ${e.name} must require ${CIRCLECI_DEPLOY_GATES.join(", ")} (missing ${missing.join(", ")}).`);
+      }
+    }
+  }
+  if (attributed !== contextKeyLines(deploy).length) {
+    errors.push(`${rel}: a context is declared outside a deploy-* workflow job entry.`);
+  }
+  if (!entries.some(e => e.name.startsWith("deploy-"))) {
+    errors.push(`${rel}: no deploy-* job found.`);
+  }
+  const hold = byName.get("hold");
+  const holdReq = hold?.keys.requires ? parseList(hold.keys.requires.inline, hold.keys.requires.following) : null;
+  if (!hold || hold.keys.type?.inline.trim() !== "approval" ||
+      !holdReq || !["release-policy", "gitleaks"].every(g => holdReq.includes(g))) {
+    errors.push(`${rel}: hold must be an approval job that requires release-policy and gitleaks.`);
+  }
+  for (const gate of ["release-policy", "gitleaks"]) {
+    if (!byName.has(gate)) errors.push(`${rel}: ${gate} job missing from the workflow.`);
+  }
+  if (quality !== null) {
+    const qualityJobs = new Set(topLevelSectionKeys(quality, "jobs"));
+    for (const name of topLevelSectionKeys(deploy, "jobs")) {
+      if (qualityJobs.has(name)) {
+        errors.push(`${rel}: job ${name} reuses a quality-pipeline name; its status would impersonate ci/circleci: ${name}.`);
+      }
+    }
+  }
+  return errors;
+}
+
 function main() {
   const errors = [
     ...checkWorkersDev(),
@@ -466,6 +662,7 @@ function main() {
     ...checkDirectDeployPushScopes(),
     ...checkCancelInProgress(),
     ...checkCiGateWorkflows(),
+    ...checkCircleciContexts(),
   ];
   if (errors.length) {
     for (const e of errors) console.error(`::error::${e}`);
@@ -473,7 +670,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `Deploy invariants OK: workers_dev = false on ${WORKERS_DEV_OFF.map(t => t.name).join(", ")}; preview_urls = false on ${PREVIEW_URLS_OFF.map(t => t.name).join(", ")}; no push-to-main deploy workflow cancels in progress; CI gate (${CI_GATE_WORKFLOWS.join(", ")}) cancels superseded runs on main.`
+    `Deploy invariants OK: workers_dev = false on ${WORKERS_DEV_OFF.map(t => t.name).join(", ")}; preview_urls = false on ${PREVIEW_URLS_OFF.map(t => t.name).join(", ")}; no push-to-main deploy workflow cancels in progress; CI gate (${CI_GATE_WORKFLOWS.join(", ")}) cancels superseded runs on main; CircleCI contexts only on gated deploy-* jobs.`
   );
 }
 

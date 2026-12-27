@@ -27,7 +27,7 @@
  *   (same strategies and confidences), which imports `@/db` directly.
  */
 import type { Context, Hono } from "hono";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   classifyReplyEmail,
   inboundReplyAction,
@@ -266,7 +266,7 @@ async function handleInbound(c: InboundContext) {
   );
   if (!verified) return c.json({ error: "Invalid signature" }, 401);
 
-  let event: { type?: string; data?: { email_id?: string } };
+  let event: { type?: string; created_at?: string; data?: { email_id?: string } };
   try {
     event = JSON.parse(rawBody);
   } catch {
@@ -311,15 +311,8 @@ async function handleInbound(c: InboundContext) {
     if (existing)
       return c.json({ skipped: true, reason: "Duplicate message ID" });
 
+    // Capture evidence before any classifier or agent sees the message.
     const match = await matchReplyToProposal(admin, senderEmail, subject);
-    const env = classifierEnv(c);
-    const workersAI = c.env?.AI;
-    const backend = resolveReplyClassifierBackend(env, workersAI);
-    const sentiment = await classifyReplyEmail(body, subject, {
-      env,
-      workersAI,
-    });
-
     let leadId = match.leadId;
     if (!leadId) {
       const { data: lead } = await admin
@@ -331,6 +324,29 @@ async function handleInbound(c: InboundContext) {
       leadId = lead?.id ?? null;
     }
 
+    const webhookId = header(c, "id") ?? null;
+    const webhookTimestamp = header(c, "timestamp") ?? null;
+    const webhookSignature = header(c, "signature") ?? null;
+    const receivedAt = event.created_at ?? null;
+    const rawEvidence = {
+      evidenceVersion: "authichain.inbound-email.v1",
+      capturedAt: new Date().toISOString(),
+      receivedAt,
+      provider: "resend",
+      webhook: {
+        eventType: event.type ?? null,
+        eventId: webhookId,
+        eventTimestamp: webhookTimestamp,
+        signature: webhookSignature,
+        rawBody,
+        rawBodySha256: createHash("sha256").update(rawBody).digest("hex"),
+      },
+      providerMessage: email,
+      providerMessageSha256: createHash("sha256")
+        .update(JSON.stringify(email))
+        .digest("hex"),
+    };
+
     const { data: reply, error: insertError } = await admin
       .from("inbound_replies")
       .insert({
@@ -341,30 +357,80 @@ async function handleInbound(c: InboundContext) {
         body_plaintext: email.text,
         body_html: email.html,
         message_id: messageId,
-        sentiment: sentiment.sentiment,
-        objection_type: sentiment.objectionType ?? null,
-        objection_details: sentiment.objectionDetails ?? null,
-        confidence: sentiment.confidence,
+        sentiment: null,
+        objection_type: null,
+        objection_details: null,
+        confidence: null,
         proposal_match_id: match.proposalId,
         match_confidence: match.confidence,
-        status: "new",
+        status: "captured_unclassified",
         metadata: {
           matchMethod: match.method,
           matchReason: match.reason,
-          sentimentReasoning: sentiment.reasoning,
-          classifierProvider: sentiment.provider,
-          classifierMissingSecret: backend.missingSecret ?? null,
-          classifierFallbackReason: sentiment.fallbackReason ?? null,
           originalHeaders: email.headers ?? {},
           inReplyTo: headerValue(email.headers, "in-reply-to") ?? null,
           replyTo: email.reply_to,
           resendEmailId: email.id,
+          originalSender: email.from,
+          originalMessageId: messageId,
+          receivedAt,
+          rawEvidence,
+          classification: { status: "pending" },
         },
       })
       .select("id")
       .single();
     if (insertError || !reply) {
-      throw new Error(insertError?.message ?? "Failed to insert inbound reply");
+      throw new Error(insertError?.message ?? "Failed to persist inbound evidence");
+    }
+
+    // Classification is deliberately downstream of the durable raw receipt.
+    const env = classifierEnv(c);
+    const workersAI = c.env?.AI;
+    const backend = resolveReplyClassifierBackend(env, workersAI);
+    let sentiment: Awaited<ReturnType<typeof classifyReplyEmail>> | null = null;
+    try {
+      sentiment = await classifyReplyEmail(body, subject, { env, workersAI });
+      const { error: classifyUpdateError } = await admin
+        .from("inbound_replies")
+        .update({
+          sentiment: sentiment.sentiment,
+          objection_type: sentiment.objectionType ?? null,
+          objection_details: sentiment.objectionDetails ?? null,
+          confidence: sentiment.confidence,
+          status: "classified",
+          metadata: {
+            matchMethod: match.method,
+            matchReason: match.reason,
+            originalHeaders: email.headers ?? {},
+            inReplyTo: headerValue(email.headers, "in-reply-to") ?? null,
+            replyTo: email.reply_to,
+            resendEmailId: email.id,
+            originalSender: email.from,
+            originalMessageId: messageId,
+            receivedAt,
+            rawEvidence,
+            classification: {
+              status: "complete",
+              sentiment: sentiment.sentiment,
+              reasoning: sentiment.reasoning,
+              provider: sentiment?.provider ?? null,
+              missingSecret: backend.missingSecret ?? null,
+              fallbackReason: sentiment?.fallbackReason ?? null,
+            },
+          },
+        })
+        .eq("id", reply.id);
+      if (classifyUpdateError) throw classifyUpdateError;
+    } catch (classificationError) {
+      // The receipt remains durable and unclassified. Never lose it because
+      // an optional classifier is unavailable; AgentZ can consume this row.
+      console.error("[resend-inbound] classification deferred", {
+        replyId: reply.id,
+        error: classificationError instanceof Error
+          ? classificationError.message
+          : "unknown",
+      });
     }
 
     if (leadId) {
@@ -378,9 +444,9 @@ async function handleInbound(c: InboundContext) {
         .from("leads")
         .update({
           emailReplied: true,
-          sentiment: sentiment.sentiment,
+          ...(sentiment ? { sentiment: sentiment.sentiment } : {}),
           lastReplyAt: now,
-          objectionType: sentiment.objectionType ?? null,
+          ...(sentiment ? { objectionType: sentiment.objectionType ?? null } : {}),
           repliesReceived: (lead?.repliesReceived ?? 0) + 1,
           lastContactedAt: now,
           updatedAt: now,
@@ -390,23 +456,24 @@ async function handleInbound(c: InboundContext) {
 
     console.log("[resend-inbound] processed reply", {
       senderDomain: senderEmail.split("@")[1],
-      sentiment: sentiment.sentiment,
+      sentiment: sentiment?.sentiment ?? "pending",
     });
 
     return c.json(
       {
         success: true,
         replyId: reply.id,
-        sentiment: sentiment.sentiment,
+        sentiment: sentiment?.sentiment ?? null,
+        classificationStatus: sentiment ? "complete" : "pending",
         matchConfidence: match.confidence,
         leadId,
-        action: inboundReplyAction(sentiment.sentiment, leadId),
+        action: sentiment ? inboundReplyAction(sentiment.sentiment, leadId) : "review_required",
         classifier: {
-          provider: sentiment.provider,
+          provider: sentiment?.provider ?? null,
           workersAiAvailable: backend.workersAiAvailable,
           missingSecret: backend.missingSecret ?? null,
           paidLlmAvailable: backend.paidLlmAvailable,
-          fallbackReason: sentiment.fallbackReason ?? null,
+          fallbackReason: sentiment?.fallbackReason ?? null,
         },
       },
       201

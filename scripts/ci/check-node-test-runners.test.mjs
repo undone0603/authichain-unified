@@ -71,6 +71,23 @@ test("commandPatterns does not read a folded run: >- as a bare --test", () => {
   assert.deepEqual(patterns, ["scripts/ci/*.test.mjs"]);
 });
 
+test("commandPatterns: cd moves the base for the rest of its line only", () => {
+  assert.deepEqual(
+    commandPatterns("cd workers/x/sub && node --test test/*.test.mjs", ""),
+    ["workers/x/sub/test/*.test.mjs"]
+  );
+  // A cd alone on a line does not carry to the next one.
+  assert.deepEqual(
+    commandPatterns("cd workers/x\nnode --test test/a.test.mjs", ""),
+    ["test/a.test.mjs"]
+  );
+  // Absolute and variable targets are ignored.
+  assert.deepEqual(
+    commandPatterns('cd "$ws" && node --test test/a.test.mjs', ""),
+    ["test/a.test.mjs"]
+  );
+});
+
 test("commandPatterns: a bare --test in a package script covers the package", () => {
   assert.deepEqual(
     commandPatterns("node --test", "workers/x", { bareTest: true }),

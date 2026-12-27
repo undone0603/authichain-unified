@@ -15,6 +15,8 @@ export const APP_PREFIXES = [
   "/grants",
   "/gallery",
   "/reveal",
+  // Digital lenticular QR reveal page (Next.js app route).
+  "/lenticular",
   "/s",
   "/brand/qron/artwork",
   // AE-20261023-AED-27 marketplace logo, served from client/public via edge-router ASSETS.
