@@ -96,6 +96,7 @@ describe("Merkle-batched ML-DSA-87 receipt engine", () => {
     expect(
       verifyBatchedReceiptProof("r-2-tampered", target.proof, flushed.batch, {
         expectedPublicKey: kpA.publicKey,
+        knownKeyIds: [envA.RECEIPT_MLDSA87_KID],
       })
     ).toEqual({ ok: false, reason: "leaf_hash_mismatch" });
 
@@ -109,11 +110,13 @@ describe("Merkle-batched ML-DSA-87 receipt engine", () => {
     expect(
       verifyBatchedReceiptProof(payloads[2]!, target.proof, wrongRootBatch, {
         expectedPublicKey: kpA.publicKey,
+        knownKeyIds: [envA.RECEIPT_MLDSA87_KID],
       })
     ).toEqual({ ok: false, reason: "merkle_root_mismatch" });
 
     const wrongKeyRes = verifyBatchedReceiptProof(payloads[2]!, target.proof, flushed.batch, {
       expectedPublicKey: kpB.publicKey,
+      knownKeyIds: [envA.RECEIPT_MLDSA87_KID],
     });
     expect(wrongKeyRes).toEqual({ ok: false, reason: "pq_invalid" });
 
@@ -126,6 +129,7 @@ describe("Merkle-batched ML-DSA-87 receipt engine", () => {
     expect(
       verifyBatchedReceiptProof(payloads[2]!, tamperedProof, flushed.batch, {
         expectedPublicKey: kpA.publicKey,
+        knownKeyIds: [envA.RECEIPT_MLDSA87_KID],
       })
     ).toEqual({ ok: false, reason: "merkle_root_mismatch" });
 
@@ -149,12 +153,15 @@ describe("Merkle-batched ML-DSA-87 receipt engine", () => {
 
     expect(
       verifyBatchedReceiptProof("r-valid-before-revocation", flushed.items[0]!.proof, flushed.batch, {
+        expectedPublicKey: kpA.publicKey,
+        knownKeyIds: [envA.RECEIPT_MLDSA87_KID],
         revokedKeyIds: revoked,
       })
     ).toEqual({ ok: false, reason: "pq_revoked_kid" });
 
     expect(
       verifyBatchedReceiptProof("r-valid-before-revocation", flushed.items[0]!.proof, flushed.batch, {
+        expectedPublicKey: kpA.publicKey,
         knownKeyIds: ["different-kid"],
       })
     ).toEqual({ ok: false, reason: "pq_unknown_kid" });
@@ -196,6 +203,7 @@ describe("Prepaid x402 session quota verifier (zero-RPC hot path)", () => {
       const r1 = verifyAndConsumeVoucherQuota(voucher, ledger, {
         nowMs: now,
         expectedPublicKey: kp.publicKey,
+        knownKeyIds: [env.RECEIPT_MLDSA87_KID],
         verifiedSignatureCache: cache,
       });
       expect(r1).toEqual({
@@ -210,6 +218,7 @@ describe("Prepaid x402 session quota verifier (zero-RPC hot path)", () => {
       const r2 = verifyAndConsumeVoucherQuota(voucher, ledger, {
         nowMs: now + 10,
         expectedPublicKey: kp.publicKey,
+        knownKeyIds: [env.RECEIPT_MLDSA87_KID],
         verifiedSignatureCache: cache,
       });
       expect(r2).toMatchObject({ ok: true, consumed: 2, remaining: 1 });
@@ -217,6 +226,7 @@ describe("Prepaid x402 session quota verifier (zero-RPC hot path)", () => {
       const r3 = verifyAndConsumeVoucherQuota(voucher, ledger, {
         nowMs: now + 20,
         expectedPublicKey: kp.publicKey,
+        knownKeyIds: [env.RECEIPT_MLDSA87_KID],
         verifiedSignatureCache: cache,
       });
       expect(r3).toMatchObject({ ok: true, consumed: 3, remaining: 0 });
@@ -224,6 +234,7 @@ describe("Prepaid x402 session quota verifier (zero-RPC hot path)", () => {
       const r4 = verifyAndConsumeVoucherQuota(voucher, ledger, {
         nowMs: now + 30,
         expectedPublicKey: kp.publicKey,
+        knownKeyIds: [env.RECEIPT_MLDSA87_KID],
         verifiedSignatureCache: cache,
       });
       expect(r4).toEqual({
@@ -250,7 +261,11 @@ describe("Prepaid x402 session quota verifier (zero-RPC hot path)", () => {
           payload: { ...voucher.payload, max_receipts: 9999 },
         },
         ledger,
-        { nowMs: now, expectedPublicKey: kp.publicKey }
+        {
+          nowMs: now,
+          expectedPublicKey: kp.publicKey,
+          knownKeyIds: [env.RECEIPT_MLDSA87_KID],
+        }
       )
     ).toEqual({ ok: false, reason: "pq_invalid" });
 
@@ -258,6 +273,7 @@ describe("Prepaid x402 session quota verifier (zero-RPC hot path)", () => {
       verifyAndConsumeVoucherQuota(voucher, ledger, {
         nowMs: basePayload.expires_at_ms + 1,
         expectedPublicKey: kp.publicKey,
+        knownKeyIds: [env.RECEIPT_MLDSA87_KID],
       })
     ).toEqual({ ok: false, reason: "voucher_expired" });
 
@@ -265,6 +281,7 @@ describe("Prepaid x402 session quota verifier (zero-RPC hot path)", () => {
       verifyAndConsumeVoucherQuota(voucher, ledger, {
         nowMs: now,
         expectedPublicKey: kp.publicKey,
+        knownKeyIds: [env.RECEIPT_MLDSA87_KID],
         verifiedSignatureCache: cache,
       }).ok
     ).toBe(true);
@@ -274,6 +291,7 @@ describe("Prepaid x402 session quota verifier (zero-RPC hot path)", () => {
       verifyAndConsumeVoucherQuota(voucher, ledger, {
         nowMs: now + 1,
         expectedPublicKey: kp.publicKey,
+        knownKeyIds: [env.RECEIPT_MLDSA87_KID],
         revokedKeyIds: [env.RECEIPT_MLDSA87_KID],
         verifiedSignatureCache: cache,
       })

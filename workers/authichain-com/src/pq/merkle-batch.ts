@@ -341,7 +341,7 @@ export function verifyBatchedReceiptProof(
   payload: Uint8Array | string,
   proof: MerkleInclusionProof,
   batch: SignedMerkleBatch,
-  opts: MlDsa87VerifyOptions = {}
+  opts: MlDsa87VerifyOptions
 ): MerkleVerifyResult {
   if (!batch || !isValidHeader(batch.header)) {
     return { ok: false, reason: "batch_malformed" };

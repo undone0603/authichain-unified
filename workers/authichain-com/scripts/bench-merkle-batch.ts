@@ -131,7 +131,10 @@ for (let i = 0; i < 10; i++) {
     sampleVerifyPayload,
     sampleVerifyBatch!.items[0]!.proof,
     sampleVerifyBatch!.batch,
-    { expectedPublicKey: kp.publicKey }
+    {
+      expectedPublicKey: kp.publicKey,
+      knownKeyIds: [env.RECEIPT_MLDSA87_KID],
+    }
   );
   if (!res.ok) throw new Error(`Proof verify failed: ${res.reason}`);
 }

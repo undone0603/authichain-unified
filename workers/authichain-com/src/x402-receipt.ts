@@ -2103,6 +2103,37 @@ export async function tryHandleX402Receipt(
     now,
   });
 
+  // Prepare every required signature before charging the buyer. If a signer or
+  // co-signer fails, release the replay claim so the buyer can safely retry.
+  let jws: string;
+  try {
+    jws = await signer.signer.sign(payload);
+  } catch {
+    await releaseReplay(store, keys);
+    return json(503, {
+      error: "receipt_signing_failed",
+      settled: false,
+    });
+  }
+  const mlDsa87Signature = signReceiptWithMlDsa87(env, jws, revokedKeyIds);
+  if (requirePq && !mlDsa87Signature) {
+    await releaseReplay(store, keys);
+    return json(503, {
+      error: "receipt_pq_signing_failed",
+      settled: false,
+    });
+  }
+  let pqSignatures: PqSignatureEntry[] | null;
+  try {
+    pqSignatures = await receiptPqSignatures(jws, { ...opts, requirePq });
+  } catch {
+    await releaseReplay(store, keys);
+    return json(503, {
+      error: "receipt_pq_cosign_failed",
+      settled: false,
+    });
+  }
+
   // Lane C: Receipt settles through the Coinbase CDP facilitator (Bazaar
   // indexing), never through the shared X402_FACILITATOR_URL / PayAI path.
   const settle = opts.settle ?? settlePayment;
@@ -2134,24 +2165,6 @@ export async function tryHandleX402Receipt(
   await rememberSettledProof(store, keys, {
     txHash: settlement.txHash ?? null,
   });
-
-  const jws = await signer.signer.sign(payload);
-  const mlDsa87Signature = signReceiptWithMlDsa87(env, jws, revokedKeyIds);
-  if (requirePq && !mlDsa87Signature) {
-    return json(503, {
-      error: "receipt_pq_signing_failed",
-      settled: true,
-    });
-  }
-  let pqSignatures: PqSignatureEntry[] | null;
-  try {
-    pqSignatures = await receiptPqSignatures(jws, { ...opts, requirePq });
-  } catch {
-    return json(503, {
-      error: "receipt_pq_cosign_failed",
-      settled: true,
-    });
-  }
   return json(
     200,
     {

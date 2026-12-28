@@ -185,7 +185,7 @@ export function issueSessionVoucher(
 export function verifyAndConsumeVoucherQuota(
   voucher: SignedSessionVoucher,
   ledger: VoucherQuotaLedger,
-  opts: VerifyVoucherOptions = {}
+  opts: VerifyVoucherOptions
 ): VoucherConsumeResult {
   if (!voucher || !isValidVoucherPayload(voucher.payload)) {
     return { ok: false, reason: "voucher_malformed" };
@@ -207,7 +207,7 @@ export function verifyAndConsumeVoucherQuota(
   if (opts.revokedKeyIds?.includes(sig.kid)) {
     return { ok: false, reason: "pq_revoked_kid" };
   }
-  if (opts.knownKeyIds && !opts.knownKeyIds.includes(sig.kid)) {
+  if (!opts.knownKeyIds.includes(sig.kid)) {
     return { ok: false, reason: "pq_unknown_kid" };
   }
 

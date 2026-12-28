@@ -120,6 +120,20 @@ describe("receipt signer + key document + verify path", () => {
     expect(verifyPqSignatures(t, JWS, entries, doc)).toEqual([
       { alg: PQ_ALG_MLDSA65, kid: doc.keys[0].kid, status: "valid" },
     ]);
+    expect(
+      verifyPqSignatures(t, JWS, entries, doc, [doc.key_set_id!])[0].status
+    ).toBe("revoked_key");
+    expect(
+      verifyPqSignatures(
+        t,
+        JWS,
+        [{ ...entries[0], key_set: "different-key-set" }],
+        doc
+      )[0].status
+    ).toBe("unknown_key");
+    expect(
+      verifyPqSignatures(t, JWS, [{ ...entries[0], key_set: "" }], doc)[0].status
+    ).toBe("malformed");
   });
 
   it("dual mode adds SLH-DSA-SHA2-128f (Temper's dual-seal pairing); both verify", () => {
