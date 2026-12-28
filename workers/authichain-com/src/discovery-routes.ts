@@ -164,11 +164,56 @@ function jsonResponse(
   return new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, headers });
 }
 
-export function tryHandleAgentDiscovery(request: Request): Response | null {
+export function tryHandleAgentDiscovery(request: Request, env?: { COGDEPOT_DOMAIN_CHALLENGE_TOKEN?: string }): Response | null {
   const requestUrl = new URL(request.url);
   // This publisher manifest is anchored to AuthiChain's canonical domain.
   if (requestUrl.hostname.toLowerCase() !== "authichain.com") return null;
   const path = requestUrl.pathname.replace(/\/$/, "") || "/";
+
+  if (path === "/.well-known/cogdepot-challenge.txt") {
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        },
+      });
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response(JSON.stringify({ error: "method_not_allowed" }), {
+        status: 405,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+          Allow: "GET, HEAD, OPTIONS",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    const token = env?.COGDEPOT_DOMAIN_CHALLENGE_TOKEN?.trim();
+    const headers = {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (token) {
+      return new Response(request.method === "HEAD" ? null : token, {
+        status: 200,
+        headers,
+      });
+    }
+    return new Response(
+      request.method === "HEAD"
+        ? null
+        : "Set COGDEPOT_DOMAIN_CHALLENGE_TOKEN in Cloudflare Worker env to complete CogDepot domain verification.",
+      {
+        status: 503,
+        headers,
+      },
+    );
+  }
 
   let body: unknown;
   let contentType: string;
@@ -454,4 +499,62 @@ export function tryHandleAgentDiscovery(request: Request): Response | null {
   }
 
   return jsonResponse(request, body, contentType, etag);
+}
+
+export async function tryHandleCogDepotLiveness(
+  request: Request,
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  if (path !== "/api/a2a/_cogdepot/liveness" && path !== "/_cogdepot/liveness") {
+    return null;
+  }
+  const corsHeaders = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders });
+  }
+  if (request.method !== "POST") {
+    return new Response(JSON.stringify({ error: "method_not_allowed" }), {
+      status: 405,
+      headers: {
+        ...corsHeaders,
+        Allow: "POST, OPTIONS",
+        "Content-Type": "application/json; charset=utf-8",
+      },
+    });
+  }
+  const raw = await request.text();
+  if (raw.length > 4096) {
+    return new Response(JSON.stringify({ error: "payload_too_large" }), {
+      status: 413,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json; charset=utf-8",
+      },
+    });
+  }
+  let nonce: string | null = null;
+  if (raw.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(raw) as { nonce?: unknown };
+      if (parsed && typeof parsed === "object" && typeof parsed.nonce === "string") {
+        nonce = sanitizeEchoNonce(parsed.nonce);
+      }
+    } catch {
+      nonce = sanitizeEchoNonce(raw.trim());
+    }
+  }
+  return new Response(JSON.stringify({ ok: true, nonce }), {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "application/json; charset=utf-8",
+    },
+  });
 }
