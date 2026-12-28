@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AuthiChain — Trust &amp; Verification Posture</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 780px; margin: 2.5rem auto; padding: 0 1.25rem; line-height: 1.6; color: #111827; background: #ffffff; }
+    h1 { font-size: 1.75rem; margin-bottom: 0.25rem; }
+    h2 { font-size: 1.2rem; margin-top: 2rem; border-bottom: 1px solid #e5e7eb; padding-bottom: 0.35rem; }
+    ul { padding-left: 1.25rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: #f3f4f6; padding: 0.12rem 0.35rem; border-radius: 4px; font-size: 0.92em; }
+    .meta { color: #4b5563; font-size: 0.95rem; margin-bottom: 1.5rem; }
+    .notice { background: #f9fafb; border-left: 4px solid #374151; padding: 0.9rem 1.1rem; margin: 1.25rem 0; }
+  </style>
+</head>
+<body>
+  <h1>AuthiChain Trust &amp; Verification Posture</h1>
+  <p class="meta">Accountable operator: Zachary Kietzman, Founder, AuthiChain (<a href="https://authichain.com">https://authichain.com</a>)</p>
+
+  <h2>Public Machine-Readable Endpoints</h2>
+  <ul>
+    <li><code>/.well-known/agent-card.json</code> — Agent Card (v1.3.3)</li>
+    <li><code>/.well-known/agent-hello</code> — Agent Hello handshake (l0/1.0)</li>
+    <li><code>/.well-known/jwks.json</code> — Public JSON Web Key Set</li>
+    <li><code>/.well-known/http-message-signatures-directory</code> — HTTP Message Signatures key directory</li>
+    <li><code>/mcp</code> — Model Context Protocol server (v1.5.0, 11 tools)</li>
+    <li><code>/api/x402</code> — x402 v2 payment endpoint (Base USDC <code>eip155:8453</code>, 50,000 micro-USDC / $0.05)</li>
+  </ul>
+
+  <h2>Honest Non-Certification Disclosure</h2>
+  <div class="notice">
+    <p>AuthiChain does <strong>not</strong> claim any of the following certifications or accreditations: SOC 2, ISO 42001, FIPS 140-3 CMVP module validation, external Certificate Authority (CA) issuance, or FedRAMP authorization.</p>
+    <p>Post-quantum ML-DSA-87 (FIPS 204) + SHA-384 signing has been verified offline. Live production endpoints remain <code>quantum_safe: false</code> until production post-quantum keys are deployed outside source control.</p>
+  </div>
+
+  <h2>Additional Public Manifests</h2>
+  <ul>
+    <li><code>/.well-known/alion-agent.json</code> — Alion agent linkage manifest</li>
+    <li><code>/.well-known/revocation-list.json</code> — Public key revocation list</li>
+  </ul>
+</body>
+</html>
