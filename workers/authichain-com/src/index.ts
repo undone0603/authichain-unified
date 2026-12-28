@@ -3757,7 +3757,9 @@ async function handleAuthichainCom(
     if (trainingRoute) return trainingRoute;
     const giftConcierge = await tryHandleGiftConciergeRoutes(request);
     if (giftConcierge) return giftConcierge;
-    const giftProof = await tryHandleGiftProofRoutes(request, env);
+    const giftProof = await tryHandleGiftProofRoutes(request, {
+      DB: env.DB as D1Database | undefined,
+    });
     if (giftProof) return giftProof;
     // Stable gated checkout: GET /checkout (chooser) and /checkout/<plan>
     // (confirm page) never call Stripe; only the confirm form's POST does.
