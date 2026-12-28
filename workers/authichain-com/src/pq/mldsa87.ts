@@ -99,13 +99,19 @@ function decodeSeedOrSecret(raw: string): Uint8Array | null {
   if (!raw || raw !== raw.trim()) return null;
   if (/^[0-9a-fA-F]+$/.test(raw)) {
     const bytes = fromHex(raw);
-    if (bytes && (bytes.length === MLDSA87_SEED_LEN || bytes.length === MLDSA87_SK_LEN)) {
+    if (
+      bytes &&
+      (bytes.length === MLDSA87_SEED_LEN || bytes.length === MLDSA87_SK_LEN)
+    ) {
       return bytes;
     }
     return null;
   }
   const bytes = fromBase64url(raw);
-  if (bytes && (bytes.length === MLDSA87_SEED_LEN || bytes.length === MLDSA87_SK_LEN)) {
+  if (
+    bytes &&
+    (bytes.length === MLDSA87_SEED_LEN || bytes.length === MLDSA87_SK_LEN)
+  ) {
     return bytes;
   }
   return null;
@@ -120,22 +126,36 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 export function mlDsa87KeypairFromSeed(seed: Uint8Array): MlDsa87Keypair {
   if (seed.length !== MLDSA87_SEED_LEN) {
-    throw new Error(`ML-DSA-87 seed must be ${MLDSA87_SEED_LEN} bytes (got ${seed.length})`);
+    throw new Error(
+      `ML-DSA-87 seed must be ${MLDSA87_SEED_LEN} bytes (got ${seed.length})`
+    );
   }
   const kp = ml_dsa87.keygen(seed);
-  if (kp.publicKey.length !== MLDSA87_PK_LEN || kp.secretKey.length !== MLDSA87_SK_LEN) {
-    throw new Error("ML-DSA-87 keygen returned unexpected FIPS 204 key lengths");
+  if (
+    kp.publicKey.length !== MLDSA87_PK_LEN ||
+    kp.secretKey.length !== MLDSA87_SK_LEN
+  ) {
+    throw new Error(
+      "ML-DSA-87 keygen returned unexpected FIPS 204 key lengths"
+    );
   }
   return { publicKey: kp.publicKey, secretKey: kp.secretKey };
 }
 
-export function signMlDsa87(secretKey: Uint8Array, message: Uint8Array): Uint8Array {
+export function signMlDsa87(
+  secretKey: Uint8Array,
+  message: Uint8Array
+): Uint8Array {
   if (secretKey.length !== MLDSA87_SK_LEN) {
-    throw new Error(`ML-DSA-87 secretKey must be ${MLDSA87_SK_LEN} bytes (got ${secretKey.length})`);
+    throw new Error(
+      `ML-DSA-87 secretKey must be ${MLDSA87_SK_LEN} bytes (got ${secretKey.length})`
+    );
   }
   const sig = ml_dsa87.sign(message, secretKey);
   if (sig.length !== MLDSA87_SIG_LEN) {
-    throw new Error(`ML-DSA-87 signature must be ${MLDSA87_SIG_LEN} bytes (got ${sig.length})`);
+    throw new Error(
+      `ML-DSA-87 signature must be ${MLDSA87_SIG_LEN} bytes (got ${sig.length})`
+    );
   }
   return sig;
 }
@@ -145,7 +165,10 @@ export function verifyMlDsa87(
   message: Uint8Array,
   signature: Uint8Array
 ): boolean {
-  if (publicKey.length !== MLDSA87_PK_LEN || signature.length !== MLDSA87_SIG_LEN) {
+  if (
+    publicKey.length !== MLDSA87_PK_LEN ||
+    signature.length !== MLDSA87_SIG_LEN
+  ) {
     return false;
   }
   try {
@@ -160,7 +183,8 @@ function domainTaggedDigest(payload: Uint8Array | string): {
   signingInput: Uint8Array;
 } {
   const encoder = new TextEncoder();
-  const payloadBytes = typeof payload === "string" ? encoder.encode(payload) : payload;
+  const payloadBytes =
+    typeof payload === "string" ? encoder.encode(payload) : payload;
   const domainBytes = encoder.encode(MLDSA87_DOMAIN);
   const tagged = new Uint8Array(domainBytes.length + payloadBytes.length);
   tagged.set(domainBytes, 0);
@@ -169,7 +193,9 @@ function domainTaggedDigest(payload: Uint8Array | string): {
   return { digest, signingInput: digest };
 }
 
-export function loadMlDsa87Signer(env: MlDsa87Env | undefined): MlDsa87Signer | null {
+export function loadMlDsa87Signer(
+  env: MlDsa87Env | undefined
+): MlDsa87Signer | null {
   const rawKey = env?.RECEIPT_MLDSA87_SIGNING_KEY;
   const rawKid = env?.RECEIPT_MLDSA87_KID;
   if (!rawKey || !rawKid) return null;
@@ -322,7 +348,8 @@ export function enforceMlDsa87Envelope(
     return { ok: false, reason: "pq_invalid" };
   }
   const { digest, signingInput } = domainTaggedDigest(payload);
-  if (!bytesEqual(digest, envDigest)) return { ok: false, reason: "pq_invalid" };
+  if (!bytesEqual(digest, envDigest))
+    return { ok: false, reason: "pq_invalid" };
   return verifyMlDsa87(pubBytes, signingInput, sigBytes)
     ? { ok: true }
     : { ok: false, reason: "pq_invalid" };
@@ -340,23 +367,33 @@ export function verifyReceiptWithMlDsa87(
   }).ok;
 }
 
-export function getMlDsa87Readiness(env: MlDsa87Env | undefined, revokedKeyIds: readonly string[] = []): MlDsa87Readiness {
+function evaluateMlDsa87Readiness(
+  env: MlDsa87Env | undefined,
+  revokedKeyIds: readonly string[] = []
+): { readiness: MlDsa87Readiness; signer: MlDsa87Signer | null } {
   const signer = loadMlDsa87Signer(env);
   if (!signer) {
     return {
-      quantum_safe: false,
-      configured: false,
-      alg: MLDSA87_ALG,
-      reason: "RECEIPT_MLDSA87_SIGNING_KEY or RECEIPT_MLDSA87_KID missing or invalid",
+      readiness: {
+        quantum_safe: false,
+        configured: false,
+        alg: MLDSA87_ALG,
+        reason:
+          "RECEIPT_MLDSA87_SIGNING_KEY or RECEIPT_MLDSA87_KID missing or invalid",
+      },
+      signer: null,
     };
   }
   if (revokedKeyIds.includes(signer.kid)) {
     return {
-      quantum_safe: false,
-      configured: true,
-      alg: MLDSA87_ALG,
-      kid: signer.kid,
-      reason: "ML-DSA-87 kid is revoked",
+      readiness: {
+        quantum_safe: false,
+        configured: true,
+        alg: MLDSA87_ALG,
+        kid: signer.kid,
+        reason: "ML-DSA-87 kid is revoked",
+      },
+      signer: null,
     };
   }
   const probe = domainTaggedDigest(`readiness:${signer.kid}`).signingInput;
@@ -364,28 +401,44 @@ export function getMlDsa87Readiness(env: MlDsa87Env | undefined, revokedKeyIds: 
     const sig = signer.sign(probe);
     if (!signer.verify(probe, sig)) {
       return {
+        readiness: {
+          quantum_safe: false,
+          configured: true,
+          alg: MLDSA87_ALG,
+          kid: signer.kid,
+          reason: "ML-DSA-87 self-verification failed",
+        },
+        signer: null,
+      };
+    }
+    return {
+      readiness: {
+        quantum_safe: true,
+        configured: true,
+        alg: MLDSA87_ALG,
+        kid: signer.kid,
+      },
+      signer,
+    };
+  } catch {
+    return {
+      readiness: {
         quantum_safe: false,
         configured: true,
         alg: MLDSA87_ALG,
         kid: signer.kid,
-        reason: "ML-DSA-87 self-verification failed",
-      };
-    }
-    return {
-      quantum_safe: true,
-      configured: true,
-      alg: MLDSA87_ALG,
-      kid: signer.kid,
-    };
-  } catch {
-    return {
-      quantum_safe: false,
-      configured: true,
-      alg: MLDSA87_ALG,
-      kid: signer.kid,
-      reason: "ML-DSA-87 self-sign threw",
+        reason: "ML-DSA-87 self-sign threw",
+      },
+      signer: null,
     };
   }
+}
+
+export function getMlDsa87Readiness(
+  env: MlDsa87Env | undefined,
+  revokedKeyIds: readonly string[] = []
+): MlDsa87Readiness {
+  return evaluateMlDsa87Readiness(env, revokedKeyIds).readiness;
 }
 
 export type MlDsa87Jwk = {
@@ -401,10 +454,8 @@ export function buildMlDsa87Jwk(
   env: MlDsa87Env | undefined,
   revokedKeyIds: readonly string[] = []
 ): MlDsa87Jwk | null {
-  const readiness = getMlDsa87Readiness(env, revokedKeyIds);
-  if (!readiness.quantum_safe) return null;
-  const signer = loadMlDsa87Signer(env);
-  if (!signer || revokedKeyIds.includes(signer.kid)) return null;
+  const { readiness, signer } = evaluateMlDsa87Readiness(env, revokedKeyIds);
+  if (!readiness.quantum_safe || !signer) return null;
   return {
     kty: "AKP",
     alg: MLDSA87_ALG,
