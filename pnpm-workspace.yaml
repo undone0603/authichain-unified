@@ -39,7 +39,7 @@ overrides:
   # vulnerable by the time this was re-audited. 8.21.3 dedupes onto a version
   # already resolved elsewhere in the tree (openai, @solana/*) rather than
   # introducing a new one.
-  'ws@>=8.0.0 <8.21.0': 8.21.3
+  'ws@>=8.0.0 <8.23.0': 8.23.0
   # GHSA: vite server.fs.deny bypass + NTLMv2 hash disclosure (vitest peer pulls 5.x).
   'vite@<6.4.3': 6.4.3
   # GHSA moderate: postcss XSS via unescaped </style> (transitive via next).
@@ -49,7 +49,7 @@ overrides:
   # GHSA high: axios <1.18.0 SSRF/credential-leak on absolute-URL redirects.
   # Added 2026-09-11 (recuyUrMAPEEwQIr1). 1.20.0 dedupes onto the version
   # already resolved as a direct dependency and via @sendgrid/mail.
-  'axios@<1.18.0': 1.20.0
+  'axios@<1.21.0': 1.21.0
   # GHSA high: js-yaml prototype pollution / code exec on untrusted input,
   # AND CVE-2026-84375 (high, DoS via unbounded merge-key expansion) which
   # affects 4.3.1 itself -- caught by re-auditing after landing the 4.3.1
@@ -69,4 +69,16 @@ overrides:
   'cross-spawn@<7.1.0': '>=7.1.0'
   'next@>=16.0.0 <16.4.1': '>=16.4.5'
   'vite@>=7.0.0 <7.3.8': '>=7.3.8'
+  # GHSA high (Dec 2026): surgical same-major overrides (leaves domutils 3->4, next 15, vite 6 untouched).
+  'undici@>=6.0.0 <6.29.1': '>=6.29.1'
+  'undici@>=7.0.0 <7.30.1': '>=7.30.1'
+  'parse5@>=8.0.0 <8.1.1': '>=8.1.1'
+  'zod@>=4.0.0 <4.6.6': '>=4.6.6'
+  'papaparse@<5.7.1': '>=5.7.1'
+  'body-parser@>=1.0.0 <1.20.9': '>=1.20.9'
+  'body-parser@>=2.0.0 <2.4.0': '>=2.4.0'
+  '@modelcontextprotocol/sdk@>=1.0.0 <1.30.1': '>=1.30.1'
+  'follow-redirects@<1.16.2': '>=1.16.2'
+  'es-toolkit@<1.53.1': '>=1.53.1'
+  'decode-uri-component@<0.5.1': '>=0.5.1'
 verifyDepsBeforeRun: false
