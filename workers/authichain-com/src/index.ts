@@ -50,6 +50,7 @@ import {
   isAuthenticAgenticEconomyPath,
   renderAuthenticAgenticEconomyPage,
 } from "./authentic-agentic-economy-page";
+import { tryHandleTrainingRoutes } from "./training-routes";
 import { tryHandleGiftConciergeRoutes } from "./gift-concierge-routes";
 import { APP_PREFIXES } from "./app-prefixes";
 import { tryHandleFoundersApp } from "./founders-routes";
@@ -3571,6 +3572,8 @@ async function handleAuthichainCom(
         { loc: 'https://authichain.com/blog/eu-dpp-manufacturer', freq: 'weekly', pri: '0.85' },
         ...icpSeoSitemapUrls().map((loc) => ({ loc, freq: 'weekly', pri: '0.82' })),
         { loc: 'https://authichain.com/authentic-agentic-economy', freq: 'weekly', pri: '0.85' },
+        { loc: 'https://authichain.com/training', freq: 'weekly', pri: '0.85' },
+        { loc: 'https://authichain.com/training/labs', freq: 'weekly', pri: '0.8' },
         { loc: 'https://authichain.com/gift-concierge', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/llms.txt', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/mcp', freq: 'weekly', pri: '0.7' },
@@ -3748,6 +3751,8 @@ async function handleAuthichainCom(
     if (isAuthenticAgenticEconomyPath(p)) {
       return new Response(renderAuthenticAgenticEconomyPage(), { headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' } });
     }
+    const trainingRoute = await tryHandleTrainingRoutes(request);
+    if (trainingRoute) return trainingRoute;
     const giftConcierge = await tryHandleGiftConciergeRoutes(request);
     if (giftConcierge) return giftConcierge;
     // Stable gated checkout: GET /checkout (chooser) and /checkout/<plan>

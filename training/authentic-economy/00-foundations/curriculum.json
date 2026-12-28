@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0.0",
+  "platform_id": "authentic-economy-training-platform",
+  "release": "v1.0-draft",
+  "repo_baseline": "undone0603/authichain-unified@7e5aeb78f5852eab44aa4b79d24b63e6b04cde7e",
+  "tracks": [
+    {
+      "id": "T01",
+      "slug": "foundations",
+      "title": "Authentic Economy Foundations",
+      "guide": "AUTHENTIC-ECONOMY-FOUNDATIONS.md"
+    },
+    {
+      "id": "T02",
+      "slug": "authichain",
+      "title": "AuthiChain Developer Training",
+      "guide": "AUTHICHAIN-DEVELOPER-COURSE.md"
+    },
+    {
+      "id": "T03",
+      "slug": "qron",
+      "title": "QRON Implementation",
+      "guide": "QRON-IMPLEMENTATION-GUIDE.md"
+    },
+    {
+      "id": "T04",
+      "slug": "govchain",
+      "title": "GovChain Applications",
+      "guide": "GOVCHAIN-CASE-STUDY.md"
+    },
+    {
+      "id": "T05",
+      "slug": "strainchain",
+      "title": "StrainChain Applications",
+      "guide": "STRAINCHAIN-CASE-STUDY.md"
+    },
+    {
+      "id": "T06",
+      "slug": "agentz",
+      "title": "AgentZ Operator Training",
+      "guide": "AGENTZ-OPERATOR-COURSE.md"
+    },
+    {
+      "id": "T07",
+      "slug": "mcp-a2a",
+      "title": "MCP & A2A Interoperability",
+      "guide": "MCP-A2A-PRACTITIONER-GUIDE.md"
+    },
+    {
+      "id": "T08",
+      "slug": "security",
+      "title": "Trust and Security Engineering",
+      "guide": "TRUST-AND-SECURITY-ENGINEERING.md"
+    },
+    {
+      "id": "T09",
+      "slug": "autonomous-commerce",
+      "title": "Autonomous Commerce (Gift Concierge)",
+      "guide": "GIFT-CONCIERGE-CASE-STUDY.md"
+    },
+    {
+      "id": "T10",
+      "slug": "infrastructure",
+      "title": "Infrastructure and Operations",
+      "guide": "REPOSITORY-ARCHITECTURE-GUIDE.md"
+    }
+  ],
+  "practical_lab_scenarios": 15,
+  "capstone": {
+    "id": "CAPSTONE",
+    "path": "11-laboratories/capstone-autonomous-commerce.md",
+    "real_spend_required": false
+  },
+  "required_notice": "Copyright (c) 2026 Zachary Kietzman (DBA AuthiChain). Commercial licenses: zachary@authichain.com",
+  "independent_verification": false
+}
