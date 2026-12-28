@@ -1,0 +1,26 @@
+{
+  "source_sha": "7e5aeb78f5852eab44aa4b79d24b63e6b04cde7e",
+  "deployed_sha": "000000000000000000000000000000000000dead",
+  "deployed_at": "2026-12-28T02:00:00Z",
+  "scheduled_at": "2026-12-28T02:14:00Z",
+  "cron": "14 * * * *",
+  "task_id": "synthetic-task-001",
+  "event_id": 101,
+  "learning_id": 202,
+  "task_status": "succeeded",
+  "event_task_id": "synthetic-task-001",
+  "learning_source_event_id": 101,
+  "event_outcome": "success",
+  "learning_outcome": "success",
+  "evidence_url": "https://github.com/undone0603/authichain-unified/commit/7e5aeb78f5852eab44aa4b79d24b63e6b04cde7e",
+  "tests": {
+    "integration": {
+      "status": "success",
+      "sha": "7e5aeb78f5852eab44aa4b79d24b63e6b04cde7e",
+      "url": "https://github.com/undone0603/authichain-unified/pull/3037"
+    },
+    "scheduler": {
+      "status": "success"
+    }
+  }
+}
