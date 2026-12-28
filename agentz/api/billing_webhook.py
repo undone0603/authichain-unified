@@ -31,8 +31,10 @@ _WEBHOOK_SECRET_KEYS = [
 
 
 def _get_supabase():
-    from supabase import create_client
-    return create_client(get("supabase_url"), get("supabase_service_key"))
+    # Privileged subscription mutations remain owned by server/webhooks/stripe.ts.
+    # Unmounted AgentZ billing module is strictly limited to scoped/anon mediation.
+    from agentz.core.supabase_client import get_scoped_supabase_client
+    return get_scoped_supabase_client("billing_webhook_unmounted", required=True)
 
 
 async def _set_subscription_status(supabase, stripe_customer_id: str, status: str) -> None:
