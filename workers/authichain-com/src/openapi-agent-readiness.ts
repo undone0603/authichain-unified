@@ -449,7 +449,6 @@ function paidOperation(
         : "Unpaid GET answers 402 with the price so GET-first crawlers see the paywall; a GET carrying a payment proof is treated like the POST. ") +
       "Auth is the x402 payment header only: no API key, no account, no OAuth.",
     tags: ["Verify"],
-    security: [{ x402Payment: [] }, { x402PaymentSignature: [] }, {}],
     parameters,
     responses,
   };
@@ -547,11 +546,17 @@ export function enrichOpenApiForAgents(
           },
         };
       }
-      next[m] = {
-        ...withErrors,
-        tags: ["Receipt"],
-        security: [{ x402Payment: [] }, { x402PaymentSignature: [] }, {}],
-      };
+      next[m] =
+        m === "get"
+          ? {
+              ...withErrors,
+              tags: ["Receipt"],
+              security: [],
+            }
+          : {
+              ...withErrors,
+              tags: ["Receipt"],
+            };
     }
     paths["/api/x402/receipt"] = next;
   }
@@ -562,7 +567,7 @@ export function enrichOpenApiForAgents(
       get: {
         ...battery,
         tags: ["Free"],
-        security: [{}],
+        security: [],
         responses: {
           "200": {
             description: "HTML gap map. Not an x402 payment endpoint.",
@@ -584,7 +589,7 @@ export function enrichOpenApiForAgents(
       p.name === "object_id" ? { ...p, example: "qron:url:1a2b3c4d" } : p
     );
     paths["/qron/r/{object_id}"] = {
-      get: { ...qron, tags: ["Free"], security: [{}], parameters: params },
+      get: { ...qron, tags: ["Free"], security: [], parameters: params },
     };
   }
   return {

@@ -306,7 +306,6 @@ function caseManifestPath(): Json {
           amount: String(CASE_MANIFEST_PRICE_USD),
         },
       },
-      security: [{ x402Payment: [] }, { x402PaymentSignature: [] }, {}],
       parameters: [
         {
           name: "dry_run",

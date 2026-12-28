@@ -104,7 +104,6 @@ function retainPostPath(): Json {
           })),
         },
       },
-      security: [{ x402Payment: [] }, { x402PaymentSignature: [] }, {}],
       parameters: [
         {
           name: "plan",
@@ -151,6 +150,7 @@ function retainPostPath(): Json {
       operationId: "retainPlans",
       summary: "List retention plans (free); with ?plan= returns the 402 quote",
       tags: ["x402"],
+      security: [],
       responses: {
         "200": {
           description: "Plan list.",
@@ -181,6 +181,7 @@ function retainGetPath(): Json {
       operationId: "getRetainedRecord",
       summary: "Export a retained record (free)",
       tags: ["x402"],
+      security: [],
       parameters: [
         {
           name: "id",

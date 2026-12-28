@@ -1610,8 +1610,6 @@ export async function x402AgentCard(
     },
     defaultInputModes: ["application/json"],
     defaultOutputModes: ["application/json"],
-    securitySchemes: { x402: { type: "http", scheme: "x402", description: "Pay-per-call Base USDC (eip155:8453) via X-PAYMENT or PAYMENT-SIGNATURE header." } },
-    securityRequirements: [{ x402: [] }],
     supportedInterfaces: [
       {
         url: "https://authichain.com/api/a2a",
@@ -1846,11 +1844,6 @@ export async function x402OpenApiDocument(
           },
         }),
   };
-  const paidGet = {
-    summary: "AuthiChain agent verification",
-    "x-payment-info": paymentInfo,
-    responses: paidResponses,
-  };
   const paidPost = {
     operationId: "agentVerify",
     summary: "AuthiChain agent verification",
@@ -1875,24 +1868,22 @@ export async function x402OpenApiDocument(
       description: health.paidVerify.bound
         ? "Canonical paid verify is POST /api/v1/agent-verify ($0.05 USDC on Base). sealId must be a UUID. An empty body or quote JSON without sealId is HTTP 402. A sealId that is not a UUID is HTTP 400 before payment. The public demo seal is still a placeholder, so a call that uses it isn't a registered-seal result. Human SKUs are Stripe Payment Links on /pricing."
         : `Canonical paid verify is POST /api/v1/agent-verify. sealId must be a UUID. An empty body or quote JSON without sealId is HTTP 402. A sealId that is not a UUID is HTTP 400 before payment. ${health.paidVerify.detail} Human SKUs are Stripe Payment Links on /pricing.`,
-      contact: { email: "authichain@mail.grokbot.com" },
+      contact: { email: "hello@authichain.com" },
     },
     servers: [{ url: origin.replace(/\/+$/, "") || "https://authichain.com" }],
     paths: {
       "/api/x402": {
-        get: { ...paidGet, operationId: "agentVerifyGet" },
         post: paidPost,
       },
       "/api/v1/agent-verify": {
-        get: { ...paidGet, operationId: "agentVerifyGetAlias" },
         post: { ...paidPost, operationId: "agentVerifyAlias" },
       },
-      ...signalPaidOpenApiPaths(),
       "/battery-passport": {
         get: {
           summary: "Battery passport gap map (free)",
           description:
             "E-bike and other light means of transport (LMT) batteries, plus industrial and EV batteries over 2 kWh, need a battery passport from 18 February 2027 under Regulation (EU) 2023/1542. This page is that gap map, with a worked example on a fictional e-bike pack at /battery-passport/sample-audit.",
+          security: [],
           responses: {
             "200": {
               description: "HTML gap map. Not an x402 payment endpoint.",
@@ -1905,6 +1896,7 @@ export async function x402OpenApiDocument(
           operationId: "livingQrScan",
           summary:
             "Living QR Decision v1. This host verifies the signature. Not an x402 payment endpoint.",
+          security: [],
           parameters: [
             {
               name: "object_id",

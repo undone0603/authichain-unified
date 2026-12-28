@@ -1041,6 +1041,8 @@ describe("x402AgentCard", () => {
     expect(raw).not.toContain("@");
     expect(raw).not.toContain("erc8004");
     expect(card).not.toHaveProperty("info");
+    expect(card.securitySchemes).toBeUndefined();
+    expect(card.securityRequirements).toBeUndefined();
   });
 });
 
@@ -1069,7 +1071,7 @@ describe("x402OpenApiDocument", () => {
     expect(
       createHash("sha256").update(spec.info.description, "utf8").digest("hex")
     ).toBe("fd6949e551c6eb8928ab8f3e5f3e41edc719280444a4af26f9b215c79eca9a0b");
-    expect(spec.info.contact).toEqual({ email: "authichain@mail.grokbot.com" });
+    expect(spec.info.contact).toEqual({ email: "hello@authichain.com" });
   });
 
   it("copies price from health and marks POST /api/x402 as x402", async () => {
@@ -1098,26 +1100,12 @@ describe("x402OpenApiDocument", () => {
     });
     expect(post.responses["400"]).toBeTruthy();
     expect(post.responses["402"]).toBeTruthy();
-    const getOp = (
-      spec.paths["/api/x402"] as {
-        get: {
-          "x-payment-info": {
-            protocols: string[];
-            price: { amount: string };
-          };
-          responses: Record<string, unknown>;
-        };
-      }
-    ).get;
-    expect(getOp["x-payment-info"].protocols).toEqual(["x402"]);
-    expect(getOp.responses["402"]).toBeTruthy();
-    expect(JSON.stringify(getOp)).not.toContain("Rail health");
-    const getAlias = (
-      spec.paths["/api/v1/agent-verify"] as {
-        get: { "x-payment-info": { protocols: string[] } };
-      }
-    ).get;
-    expect(getAlias["x-payment-info"].protocols).toEqual(["x402"]);
+    expect(
+      (spec.paths["/api/x402"] as { get?: unknown }).get
+    ).toBeUndefined();
+    expect(
+      (spec.paths["/api/v1/agent-verify"] as { get?: unknown }).get
+    ).toBeUndefined();
     const postAlias = (
       spec.paths["/api/v1/agent-verify"] as {
         post: {
@@ -1128,39 +1116,8 @@ describe("x402OpenApiDocument", () => {
     ).post;
     expect(postAlias["x-payment-info"].protocols).toEqual(["x402"]);
     expect(postAlias.responses["402"]).toBeTruthy();
-    const signal = spec.paths["/api/x402/signal"] as {
-      servers: Array<{ url: string }>;
-      get: {
-        "x-payment-info": {
-          protocols: string[];
-          price: { mode: string; min: string; max: string };
-        };
-      };
-    };
-    expect(signal.servers[0].url).toBe("https://signal.authichain.com");
-    expect(signal.get["x-payment-info"].protocols).toEqual(["x402"]);
-    expect(signal.get["x-payment-info"].price).toEqual({
-      mode: "dynamic",
-      currency: "USD",
-      min: "0.01",
-      max: "0.10",
-    });
-    const pass = spec.paths["/api/x402/pass"] as {
-      servers: Array<{ url: string }>;
-      get: {
-        "x-payment-info": {
-          protocols: string[];
-          price: { mode: string; amount: string };
-        };
-      };
-    };
-    expect(pass.servers[0].url).toBe("https://signal.authichain.com");
-    expect(pass.get["x-payment-info"].protocols).toEqual(["x402"]);
-    expect(pass.get["x-payment-info"].price).toEqual({
-      mode: "fixed",
-      currency: "USD",
-      amount: "0.10",
-    });
+    expect(spec.paths["/api/x402/signal"]).toBeUndefined();
+    expect(spec.paths["/api/x402/pass"]).toBeUndefined();
     const overlay = signalOpenApiOverlay() as {
       overlay: string;
       extends: string;
@@ -1187,19 +1144,22 @@ describe("x402OpenApiDocument", () => {
     expect(spec.info.description).toContain("POST /api/v1/agent-verify");
     expect(spec.info.description).toContain("HTTP 400 before payment");
     const battery = spec.paths["/battery-passport"] as {
-      get: { description: string };
+      get: { description: string; security?: unknown[] };
     };
     expect(battery.get.description).toContain("18 February 2027");
     expect(battery.get.description).toContain("LMT");
     expect(battery.get.description).toContain("e-bike");
+    expect(battery.get.security).toEqual([]);
     const scan = spec.paths["/qron/r/{object_id}"] as {
       get: {
         summary: string;
+        security?: unknown[];
         parameters: Array<{ name: string; in: string; required: boolean }>;
         responses: Record<string, unknown>;
         "x-payment-info"?: unknown;
       };
     };
+    expect(scan.get.security).toEqual([]);
     expect(scan.get.summary).toContain("This host verifies the signature");
     expect(scan.get.summary).toContain("Not an x402 payment endpoint");
     expect(scan.get.parameters[0]).toMatchObject({

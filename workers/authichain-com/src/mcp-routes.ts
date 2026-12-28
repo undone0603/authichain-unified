@@ -165,7 +165,7 @@ export const TOOLS = [
     name: "get_pricing",
     title: "Get Pricing",
     description:
-      "Free. Read-only price discovery; never starts a checkout or authorizes payment. Lists the $2.99 one-completion first-engagement EU DPP Workspace Stripe link, the standard $299 DPP workspace checkout, the $29 Starter pack, and free verification tools.",
+      "Quotes pricing (free, read-only; never starts a checkout or authorizes payment). Returns the $2.99 one-completion first-engagement EU DPP Workspace Stripe link, the standard $299 DPP workspace checkout, the $29 Starter pack, and free verification tools.",
     annotations: {
       title: "Get Pricing",
       readOnlyHint: true,
@@ -180,7 +180,7 @@ export const TOOLS = [
     name: "get_dpp_workspace_checkout",
     title: "Get EU DPP Workspace Checkout",
     description:
-      "Free, read-only checkout discovery for the one-completion $2.99 first-engagement EU DPP Workspace offer. Returns the hosted Stripe Payment Link and exact terms. Does not create a Checkout Session, initiate payment, authorize an agent wallet/card, or grant a workspace; a human completes Stripe Checkout and a verified Stripe webhook controls fulfillment.",
+      "Returns free, read-only checkout discovery and the hosted Stripe Payment Link and exact terms for the one-completion $2.99 first-engagement EU DPP Workspace offer. Does not create a Checkout Session, initiate payment, authorize an agent wallet/card, or grant a workspace; a human completes Stripe Checkout and a verified Stripe webhook controls fulfillment.",
     annotations: {
       title: "Get EU DPP Workspace Checkout",
       readOnlyHint: true,
@@ -199,8 +199,8 @@ export const TOOLS = [
     name: "verify",
     title: "Verify Seal (x402)",
     description: x402PaidVerifyStatus().bound
-      ? "Legacy x402 seal verify for separately authorized paid seal UUID requests, not free discovery. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402. For free verification use verify_record."
-      : "Legacy x402 seal verify, not answering; do not attempt to pay. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402 for discovery; a paid call is refused with 503 registry_not_bound before settlement, so no payment is taken. For free verification use verify_record.",
+      ? "Verifies a seal UUID via legacy x402 paid verification for separately authorized requests (not free discovery). Returns HTTP 400 before payment for invalid UUIDs, unpaid HTTP 402 for empty arguments, or the verification result after payment. For free verification use verify_record."
+      : "Verifies a seal UUID via legacy x402 paid verification, currently not answering (do not attempt to pay). Returns HTTP 400 before payment for invalid UUIDs, unpaid HTTP 402 for empty arguments, or 503 registry_not_bound before settlement so no payment is taken. For free verification use verify_record.",
     annotations: {
       title: "Verify Seal (x402)",
       readOnlyHint: false,
@@ -232,7 +232,7 @@ export const TOOLS = [
     name: "query_provenance",
     title: "Query Provenance",
     description:
-      "Free registry and published-pack lookup for an assetId / seal / QR token; use for discovery, not proof of authenticity. Reads matching rows from the canonical auth_seals registry when public Supabase configuration is available, and also resolves published packs. A registry match means registered only; it does not verify a signature or prove a physical item is genuine. Use verify_attestation for a published v0.1 JWS; verify_record is the separate reference-protocol verifier.",
+      "Looks up an assetId, seal, or QR token in the canonical auth_seals registry and published packs (free, discovery only; not proof of authenticity). Returns matching registry rows and published pack status; a match means registered only and does not verify a signature or prove a physical item is genuine. Use verify_attestation for a published v0.1 JWS; verify_record is the separate reference-protocol verifier.",
     annotations: {
       title: "Query Provenance",
       readOnlyHint: true,
@@ -257,7 +257,7 @@ export const TOOLS = [
     name: "verify_attestation",
     title: "Verify Published Attestation",
     description:
-      "Free. Use when verifying a registry-published attestation, not a supplied offline protocol record. Fetch the exact published AuthiChain v0.1 JWS from the signed-record registry and pass it to the canonical edge-router verifier. Checks signature, issuer trust, durable revocation/status, expiry, and signed decision. Supply expectedObjectId to bind the record to a scanned object identifier. A valid signed claim alone does not prove physical authenticity.",
+      "Verifies a registry-published AuthiChain v0.1 JWS attestation (free; not for supplied offline protocol records). Returns signature, issuer trust, durable revocation/status, expiry, and signed decision results from the canonical edge-router verifier. Supply expectedObjectId to bind the record to a scanned object identifier. A valid signed claim alone does not prove physical authenticity.",
     annotations: {
       title: "Verify Published Attestation",
       readOnlyHint: true,
@@ -287,7 +287,7 @@ export const TOOLS = [
   {
     name: "verify_record",
     title: "Verify Signed Record",
-    description: `Free. Use for a supplied signed protocol record or demonstration record, not published JWS issuer-status checks. Verify an AuthiChain signed provenance record with the open reference verifier. Pass id "${"polygon-anchor-1"}" for the published demonstration record, or pass your own record and anchor JSON. Returns verified, valid-unanchored, or invalid, plus whether the transaction carries the record hash. It does not inspect a physical product.`,
+    description: `Verifies a supplied signed AuthiChain provenance record or the published demonstration record "${"polygon-anchor-1"}" (free; not published JWS issuer-status checks). Returns verified, valid-unanchored, or invalid, plus whether the transaction carries the record hash. Pass id "${"polygon-anchor-1"}" or your own record and anchor JSON. It does not inspect a physical product.`,
     annotations: {
       title: "Verify Signed Record",
       readOnlyHint: true,
@@ -319,7 +319,7 @@ export const TOOLS = [
     name: "dpp_readiness_check",
     title: "EU DPP Readiness Check",
     description:
-      "Free informational EU Digital Product Passport readiness questionnaire; this cannot issue a passport or certify compliance. Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice.",
+      "Scores EU Digital Product Passport readiness (free, informational; cannot issue a passport or certify compliance). Returns a 0-100 score, gaps, and the dated obligation for the product category (battery passport required from 18 February 2027; other categories are ESPR targets). Not legal advice.",
     annotations: {
       title: "EU DPP Readiness Check",
       readOnlyHint: true,
@@ -357,7 +357,7 @@ export const TOOLS = [
     name: "scan_living_qr",
     title: "Scan Living QR",
     description:
-      "Free. Read an existing Living QR presentation, not a QR generator or x402 purchase. Scan a stored Living QR. GET https://authichain.com/qron/r/{object_id} returns AuthiChain Verification Decision v1. This host verifies the signature. A missing id is presentation_not_found. Not an x402 payment endpoint, and it does not inspect a physical product.",
+      "Scans a stored Living QR presentation at GET https://authichain.com/qron/r/{object_id} (free, read-only; not a QR generator or x402 purchase). Returns AuthiChain Verification Decision v1 after verifying the signature on this host, or presentation_not_found if missing. Not an x402 payment endpoint, and it does not inspect a physical product.",
     annotations: {
       title: "Scan Living QR",
       readOnlyHint: true,
@@ -382,7 +382,7 @@ export const TOOLS = [
     name: "discover_services",
     title: "Discover Agent Store Services",
     description:
-      "Free, read-only Agent Store catalog. Lists existing AuthiChain agent services, live x402 availability and terms, free tools, and human-reviewed offers. Does not create an order or authorize payment.",
+      "Lists existing AuthiChain Agent Store services, live x402 availability and terms, free tools, and human-reviewed offers (free, read-only). Returns the service catalog without creating an order or authorizing payment.",
     annotations: {
       title: "Discover Agent Store Services",
       readOnlyHint: true,
@@ -401,7 +401,7 @@ export const TOOLS = [
     name: "quote_service",
     title: "Quote Agent Store Service",
     description:
-      "Free, read-only, non-binding Agent Store quote. A maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
+      "Quotes a non-binding Agent Store service estimate (free, read-only). Returns availability, currency, and terms; a maximum budget is not permission to spend. x402 terms must be re-read from the live HTTP 402 challenge and separately authorized by the buyer. Human-reviewed services require written scope acceptance and independently confirmed settled payment before work.",
     annotations: {
       title: "Quote Agent Store Service",
       readOnlyHint: true,
@@ -416,6 +416,7 @@ export const TOOLS = [
       properties: {
         service_id: {
           type: "string",
+          description: "Canonical Agent Store service identifier to quote.",
           enum: [
             "seal.verify",
             "record.verify",
@@ -427,8 +428,19 @@ export const TOOLS = [
             "qron.starter",
           ],
         },
-        tier: { type: "string", enum: ["ping", "verify", "evidence"] },
-        max_budget_usd: { type: "number", minimum: 0, maximum: 1000000 },
+        tier: {
+          type: "string",
+          description:
+            "Optional verification tier (ping, verify, or evidence) for seal.verify quotes.",
+          enum: ["ping", "verify", "evidence"],
+        },
+        max_budget_usd: {
+          type: "number",
+          description:
+            "Optional caller budget ceiling in USD; informational only and never authorizes spending.",
+          minimum: 0,
+          maximum: 1000000,
+        },
       },
       required: ["service_id"],
     },
@@ -781,14 +793,14 @@ function mcpTools(env?: X402Env) {
       return {
         ...tool,
         description:
-          "Free. Quotes without charging or authorizing payment the live x402 agent rail ($0.05 USDC on Base) and human Stripe checkouts: $2.99 first-engagement DPP Workspace (one completed purchase in total) at https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l; standard $299 EU DPP Workspace at https://authichain.com/checkout/dpp_readiness; and $29 Starter Pack at https://authichain.com/checkout/starter.",
+          "Quotes pricing (free, read-only, without charging or authorizing payment) for the live x402 agent rail ($0.05 USDC on Base) and human Stripe checkouts. Returns $2.99 first-engagement DPP Workspace (one completed purchase in total) at https://buy.stripe.com/cNi8wP87nf7M3a2bDC1NE0l; standard $299 EU DPP Workspace at https://authichain.com/checkout/dpp_readiness; and $29 Starter Pack at https://authichain.com/checkout/starter.",
       };
     }
     if (tool.name === "verify") {
       return {
         ...tool,
         description:
-          "x402 paid seal-registry verification; use only after separate payment authorization, not for free lookup. Arguments that cannot be a seal UUID are HTTP 400 before payment. Empty arguments are unpaid HTTP 402. Paid calls are answered from the seal registry at $0.05 USDC on Base. For free verification use verify_record.",
+          "Verifies a seal UUID via x402 paid seal-registry verification (use only after separate payment authorization, not for free lookup). Returns HTTP 400 before payment for invalid UUIDs, unpaid HTTP 402 for empty arguments, or the registry result at $0.05 USDC on Base. For free verification use verify_record.",
       };
     }
     return tool;

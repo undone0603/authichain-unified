@@ -232,6 +232,12 @@ describe("tryHandleX402", () => {
       const res = await tryHandleX402(req(path), env);
       expect(res, path).not.toBeNull();
       expect(res!.status, path).toBe(200);
+      expect(res!.headers.get("cache-control"), path).toBe(
+        "public, max-age=300"
+      );
+      expect(res!.headers.get("cdn-cache-control"), path).toBe(
+        "public, max-age=300"
+      );
       const body = (await res!.json()) as {
         name: string;
         description: string;
@@ -536,15 +542,13 @@ describe("tryHandleX402", () => {
       X402_PRICE_USD: "0.05",
     });
     expect(res!.status).toBe(200);
+    expect(res!.headers.get("cache-control")).toBe("public, max-age=300");
+    expect(res!.headers.get("cdn-cache-control")).toBe("public, max-age=300");
     const spec = (await res!.json()) as {
       openapi: string;
       paths: {
         "/api/x402": {
-          get?: {
-            "x-payment-info": {
-              protocols: string[];
-            };
-          };
+          get?: unknown;
           post: {
             "x-payment-info": {
               protocols: string[];
@@ -561,26 +565,10 @@ describe("tryHandleX402", () => {
     expect(spec.paths["/api/x402"].post["x-payment-info"].price.amount).toBe(
       "0.05"
     );
-    expect(spec.paths["/api/x402"].get?.["x-payment-info"]?.protocols).toEqual([
-      "x402",
-    ]);
-    const signalSpec = spec as unknown as {
-      paths: Record<
-        string,
-        {
-          servers?: Array<{ url: string }>;
-          get?: { "x-payment-info"?: { protocols: string[] } };
-        }
-      >;
-    };
-    for (const path of ["/api/x402/signal", "/api/x402/pass"]) {
-      expect(signalSpec.paths[path].servers?.[0].url).toBe(
-        "https://signal.authichain.com"
-      );
-      expect(signalSpec.paths[path].get?.["x-payment-info"]?.protocols).toEqual(
-        ["x402"]
-      );
-    }
+    expect(spec.paths["/api/x402"].get).toBeUndefined();
+    const allPaths = spec.paths as Record<string, unknown>;
+    expect(allPaths["/api/x402/signal"]).toBeUndefined();
+    expect(allPaths["/api/x402/pass"]).toBeUndefined();
     const raw = JSON.stringify(spec);
     expect(raw).toContain("/qron/r/{object_id}");
     expect(raw).toContain("This host verifies the signature");

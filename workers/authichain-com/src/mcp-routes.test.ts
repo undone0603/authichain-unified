@@ -113,6 +113,21 @@ describe("mcp discovery", () => {
     expect(tools.get("get_pricing")?.description).toMatch(
       /never starts a checkout|without charging/
     );
+    for (const [name, tool] of tools.entries()) {
+      const head = tool.description.slice(0, 400);
+      expect(head, `${name} starts with verb`).toMatch(
+        /^(Quotes|Returns|Verifies|Looks up|Scores|Scans|Lists|Negotiates)\b/
+      );
+      expect(head, `${name} describes return value`).toMatch(/\bReturns\b/);
+    }
+    const quoteProps = (
+      tools.get("quote_service") as unknown as {
+        inputSchema: { properties: Record<string, { description?: string }> };
+      }
+    ).inputSchema.properties;
+    for (const [k, v] of Object.entries(quoteProps)) {
+      expect(v.description, `quote_service.${k} description`).toBeTruthy();
+    }
   });
 
   it("GET discovery and initialize distinguish ten free tools from paid x402 verification", async () => {
@@ -342,7 +357,7 @@ describe("mcp discovery", () => {
       expect(t.description ?? "", t.name).not.toContain("$0.05");
     }
     expect(tools.find(t => t.name === "get_pricing")?.description).toMatch(
-      /^Free\./
+      /\bfree\b/i
     );
   });
 
@@ -1567,7 +1582,7 @@ describe("mcp verify_record (free, open verifier + Polygon read)", () => {
     };
     const tool = body.result.tools.find(t => t.name === "verify_record");
     expect(tool).toBeDefined();
-    expect(tool!.description).toMatch(/^Free\./);
+    expect(tool!.description).toMatch(/\bfree\b/i);
     expect(tool!.description).toMatch(/polygon-anchor-1/);
   });
 
