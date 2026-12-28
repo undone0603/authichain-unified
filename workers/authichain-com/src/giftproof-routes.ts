@@ -307,6 +307,13 @@ export const GIFTPROOF_RAILS = [
       "Stateless WebCrypto SHA-256 chain verifier + zero-import Python verifier.",
   },
   {
+    provider: "cloudflare_d1_audit_bundles",
+    status: "ACTIVE",
+    env: "production",
+    notes:
+      "Durable append-only D1 storage for validated GiftProof & Gift Concierge audit chains (no PII/secrets/checkout).",
+  },
+  {
     provider: "x402_base_usdc",
     status: "PRODUCTION_CONFIGURED",
     env: "production",
@@ -407,6 +414,91 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
+const FORBIDDEN_CREDENTIAL_KEY_RE =
+  /card_number|cvv|pan|private_key|secret_key|password|api_key|stripe_secret/i;
+const BUNDLE_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
+const ALLOWED_SURFACES = new Set(["giftproof", "gift_concierge"]);
+
+interface GiftProofEnv {
+  DB?: D1Database;
+}
+
+interface ChainCheckResult {
+  valid: boolean;
+  head_hash: string;
+  reasons: string[];
+}
+
+function findForbiddenCredentialKey(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = findForbiddenCredentialKey(item);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_CREDENTIAL_KEY_RE.test(k)) return k;
+      const hit = findForbiddenCredentialKey(v);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+async function verifyEventsChain(events: unknown[]): Promise<ChainCheckResult> {
+  const reasons: string[] = [];
+  if (events.length === 0) {
+    return {
+      valid: false,
+      head_hash: GENESIS,
+      reasons: ["empty_event_chain"],
+    };
+  }
+  let prev = GENESIS;
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i] as Record<string, unknown>;
+    const seq = i + 1;
+    if (ev?.sequence !== seq) reasons.push(`sequence_mismatch_at_${seq}`);
+    if (ev?.previous_hash !== prev)
+      reasons.push(`broken_previous_hash_at_${seq}`);
+    const canonical = JSON.stringify(
+      canonicalSort({
+        sequence: ev?.sequence,
+        event_type: ev?.event_type,
+        actor_role: ev?.actor_role,
+        actor_id: ev?.actor_id,
+        amount_minor: ev?.amount_minor ?? null,
+        evidence: ev?.evidence ?? {},
+        occurred_at: ev?.occurred_at,
+        previous_hash: ev?.previous_hash,
+      })
+    );
+    const expected = await sha256Hex(canonical);
+    if (ev?.event_hash !== expected)
+      reasons.push(`event_hash_mismatch_at_${seq}`);
+    prev = String(ev?.event_hash || "");
+  }
+  return { valid: reasons.length === 0, head_hash: prev, reasons };
+}
+
+async function ensureGiftProofAuditTable(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      "CREATE TABLE IF NOT EXISTS giftproof_audit_bundles (" +
+        "bundle_id TEXT PRIMARY KEY, " +
+        "surface TEXT NOT NULL, " +
+        "chain_head_hash TEXT NOT NULL, " +
+        "event_count INTEGER NOT NULL, " +
+        "valid INTEGER NOT NULL, " +
+        "payload_sha256 TEXT NOT NULL, " +
+        "payload_json TEXT NOT NULL, " +
+        "created_at TEXT NOT NULL)"
+    )
+    .run();
+}
+
 async function handleVerifyChain(request: Request): Promise<Response> {
   if (request.method === "OPTIONS")
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -450,46 +542,266 @@ async function handleVerifyChain(request: Request): Promise<Response> {
     });
   }
 
-  const reasons: string[] = [];
-  let prev = GENESIS;
-  for (let i = 0; i < events.length; i++) {
-    const ev = events[i] as Record<string, unknown>;
-    const seq = i + 1;
-    if (ev?.sequence !== seq) reasons.push(`sequence_mismatch_at_${seq}`);
-    if (ev?.previous_hash !== prev)
-      reasons.push(`broken_previous_hash_at_${seq}`);
-    const canonical = JSON.stringify(
-      canonicalSort({
-        sequence: ev?.sequence,
-        event_type: ev?.event_type,
-        actor_role: ev?.actor_role,
-        actor_id: ev?.actor_id,
-        amount_minor: ev?.amount_minor ?? null,
-        evidence: ev?.evidence ?? {},
-        occurred_at: ev?.occurred_at,
-        previous_hash: ev?.previous_hash,
-      })
-    );
-    const expected = await sha256Hex(canonical);
-    if (ev?.event_hash !== expected)
-      reasons.push(`event_hash_mismatch_at_${seq}`);
-    prev = String(ev?.event_hash || "");
-  }
-
-  const valid = reasons.length === 0;
+  const result = await verifyEventsChain(events);
   return jsonRes(
     {
-      valid,
-      status: valid ? "PASS" : "FAIL",
+      valid: result.valid,
+      status: result.valid ? "PASS" : "FAIL",
       event_count: events.length,
-      head_hash: prev,
-      reasons,
+      head_hash: result.head_hash,
+      reasons: result.reasons,
       verification_scope: "stateless_hash_chain_check",
       independent_verification: false,
       note: "A hash chain proves sequence integrity relative to genesis only; it does not authenticate external actors or replace provider settlement proof.",
     },
     200,
     { "Cache-Control": "no-store" }
+  );
+}
+
+async function handleAuditBundlesCollection(
+  request: Request,
+  env?: GiftProofEnv
+): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method === "OPTIONS")
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+
+  const db = env?.DB;
+  if (!db) {
+    return jsonRes({ error: "d1_storage_unavailable" }, 503, {
+      "Cache-Control": "no-store",
+    });
+  }
+
+  if (method === "GET" || method === "HEAD") {
+    await ensureGiftProofAuditTable(db);
+    const res = await db
+      .prepare(
+        "SELECT bundle_id, surface, chain_head_hash, event_count, valid, payload_sha256, created_at " +
+          "FROM giftproof_audit_bundles ORDER BY created_at DESC LIMIT 20"
+      )
+      .all<Record<string, unknown>>();
+    return jsonRes(
+      {
+        storage: "cloudflare_d1",
+        count: (res.results ?? []).length,
+        bundles: res.results ?? [],
+        live_checkout_enabled: false,
+        public_campaigns_enabled: false,
+      },
+      200,
+      { "Cache-Control": "no-store" },
+      method
+    );
+  }
+
+  if (method !== "POST") {
+    return jsonRes({ error: "method_not_allowed" }, 405, {
+      Allow: "GET, HEAD, POST, OPTIONS",
+      "Cache-Control": "no-store",
+    });
+  }
+
+  const ct = (request.headers.get("content-type") || "").toLowerCase();
+  if (!ct.includes("application/json")) {
+    return jsonRes({ error: "unsupported_content_type" }, 400, {
+      "Cache-Control": "no-store",
+    });
+  }
+
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > MAX_BYTES) {
+    return jsonRes({ error: "payload_too_large", max_bytes: MAX_BYTES }, 413, {
+      "Cache-Control": "no-store",
+    });
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return jsonRes({ error: "invalid_json_body" }, 400, {
+        "Cache-Control": "no-store",
+      });
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return jsonRes({ error: "malformed_json" }, 400, {
+      "Cache-Control": "no-store",
+    });
+  }
+
+  const forbiddenKey = findForbiddenCredentialKey(body);
+  if (forbiddenKey) {
+    return jsonRes(
+      {
+        error: "forbidden_credential_field_present",
+        field: forbiddenKey,
+        persisted: false,
+      },
+      400,
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  const surface =
+    body.surface === undefined ? "giftproof" : String(body.surface);
+  if (!ALLOWED_SURFACES.has(surface)) {
+    return jsonRes({ error: "invalid_surface", persisted: false }, 400, {
+      "Cache-Control": "no-store",
+    });
+  }
+
+  const events = body.events;
+  if (!Array.isArray(events)) {
+    return jsonRes({ error: "events_array_required", persisted: false }, 400, {
+      "Cache-Control": "no-store",
+    });
+  }
+
+  const chainCheck = await verifyEventsChain(events);
+  if (!chainCheck.valid) {
+    return jsonRes(
+      {
+        persisted: false,
+        valid: false,
+        reasons: chainCheck.reasons,
+      },
+      422,
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  const canonicalPayloadObj = canonicalSort({ surface, events });
+  const canonicalPayloadJson = JSON.stringify(canonicalPayloadObj);
+  const payloadSha256 = await sha256Hex(canonicalPayloadJson);
+
+  let bundleId: string;
+  if (body.bundle_id !== undefined && body.bundle_id !== null) {
+    const supplied = String(body.bundle_id);
+    if (!BUNDLE_ID_RE.test(supplied)) {
+      return jsonRes({ error: "invalid_bundle_id", persisted: false }, 400, {
+        "Cache-Control": "no-store",
+      });
+    }
+    bundleId = supplied;
+  } else {
+    bundleId = `gp-${payloadSha256.slice(0, 16)}`;
+  }
+
+  await ensureGiftProofAuditTable(db);
+  const existing = await db
+    .prepare(
+      "SELECT bundle_id, surface, chain_head_hash, event_count, payload_sha256, created_at " +
+        "FROM giftproof_audit_bundles WHERE bundle_id = ?1"
+    )
+    .bind(bundleId)
+    .first<Record<string, unknown>>();
+
+  const alreadyExisted = Boolean(existing);
+  const createdAt = alreadyExisted
+    ? String(existing?.created_at || new Date().toISOString())
+    : new Date().toISOString();
+
+  if (!alreadyExisted) {
+    await db
+      .prepare(
+        "INSERT INTO giftproof_audit_bundles " +
+          "(bundle_id, surface, chain_head_hash, event_count, valid, payload_sha256, payload_json, created_at) " +
+          "VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7) " +
+          "ON CONFLICT(bundle_id) DO NOTHING"
+      )
+      .bind(
+        bundleId,
+        surface,
+        chainCheck.head_hash,
+        events.length,
+        payloadSha256,
+        canonicalPayloadJson,
+        createdAt
+      )
+      .run();
+  }
+
+  return jsonRes(
+    {
+      persisted: true,
+      storage: "cloudflare_d1",
+      bundle_id: bundleId,
+      surface,
+      event_count: events.length,
+      chain_head_hash: chainCheck.head_hash,
+      payload_sha256: payloadSha256,
+      created_at: createdAt,
+      retrieval_url: `https://authichain.com/api/giftproof/audit-bundles/${bundleId}`,
+      idempotent_replay: alreadyExisted,
+      live_checkout_enabled: false,
+      public_campaigns_enabled: false,
+    },
+    alreadyExisted ? 200 : 201,
+    { "Cache-Control": "no-store" }
+  );
+}
+
+async function handleGetAuditBundle(
+  request: Request,
+  bundleId: string,
+  env?: GiftProofEnv
+): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method === "OPTIONS")
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  if (method !== "GET" && method !== "HEAD") {
+    return jsonRes({ error: "method_not_allowed" }, 405, {
+      Allow: "GET, HEAD, OPTIONS",
+      "Cache-Control": "no-store",
+    });
+  }
+  if (!BUNDLE_ID_RE.test(bundleId)) {
+    return jsonRes({ error: "invalid_bundle_id" }, 400, {
+      "Cache-Control": "no-store",
+    });
+  }
+  const db = env?.DB;
+  if (!db) {
+    return jsonRes({ error: "d1_storage_unavailable" }, 503, {
+      "Cache-Control": "no-store",
+    });
+  }
+  await ensureGiftProofAuditTable(db);
+  const row = await db
+    .prepare(
+      "SELECT bundle_id, surface, chain_head_hash, event_count, valid, payload_sha256, payload_json, created_at " +
+        "FROM giftproof_audit_bundles WHERE bundle_id = ?1"
+    )
+    .bind(bundleId)
+    .first<Record<string, unknown>>();
+  if (!row) {
+    return jsonRes({ error: "bundle_not_found", bundle_id: bundleId }, 404, {
+      "Cache-Control": "no-store",
+    });
+  }
+  const parsed = JSON.parse(String(row.payload_json || "{}")) as {
+    events?: unknown[];
+  };
+  return jsonRes(
+    {
+      bundle_id: row.bundle_id,
+      surface: row.surface,
+      event_count: row.event_count,
+      chain_head_hash: row.chain_head_hash,
+      valid: Number(row.valid) === 1,
+      payload_sha256: row.payload_sha256,
+      created_at: row.created_at,
+      events: parsed.events ?? [],
+      storage: "cloudflare_d1",
+      live_checkout_enabled: false,
+      public_campaigns_enabled: false,
+    },
+    200,
+    { "Cache-Control": "no-store" },
+    method
   );
 }
 
@@ -550,7 +862,7 @@ function renderGiftProofHtml(): string {
     <section class="card">
       <h2>9-Stage Evidence Chain</h2>
       <p>Authorized Work &rarr; Buyer Acceptance &rarr; Earned Revenue &rarr; Independent Settlement Verification &rarr; Owner Gift Allocation &rarr; Gift Selection &rarr; Exact Purchase Approval &rarr; Purchase Execution &rarr; Fulfillment Verification.</p>
-      <p class="muted">Stateless chain verifier endpoint: <code>POST /api/giftproof/verify-chain</code></p>
+      <p class="muted">Stateless chain verifier: <code>POST /api/giftproof/verify-chain</code> &middot; Durable D1 audit bundles: <code>POST / GET /api/giftproof/audit-bundles</code></p>
     </section>
     <section class="card">
       <h2>Rail Status Registry</h2>
@@ -568,7 +880,8 @@ function renderGiftProofHtml(): string {
 }
 
 export async function tryHandleGiftProofRoutes(
-  request: Request
+  request: Request,
+  env?: GiftProofEnv
 ): Promise<Response | null> {
   const url = new URL(request.url);
   const p = url.pathname;
@@ -627,6 +940,18 @@ export async function tryHandleGiftProofRoutes(
   }
   if (p === "/api/giftproof/verify-chain") {
     return handleVerifyChain(request);
+  }
+  if (
+    p === "/api/giftproof/audit-bundles" ||
+    p === "/api/giftproof/audit-bundles/"
+  ) {
+    return handleAuditBundlesCollection(request, env);
+  }
+  if (p.startsWith("/api/giftproof/audit-bundles/")) {
+    const bundleId = decodeURIComponent(
+      p.slice("/api/giftproof/audit-bundles/".length).replace(/\/+$/, "")
+    );
+    return handleGetAuditBundle(request, bundleId, env);
   }
   return null;
 }
