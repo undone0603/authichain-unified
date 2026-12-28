@@ -1381,7 +1381,7 @@ export function receiptOpenApiPaths(): Record<string, unknown> {
       get: {
         operationId: "x402ReceiptQuote",
         summary: "x402 payment receipt: price quote",
-        "x-payment-info": paymentInfo,
+        security: [],
         parameters: [dryRunParam],
         responses: {
           "200": dryRunOk,

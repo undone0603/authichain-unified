@@ -31,7 +31,7 @@ export const NEGOTIATE_TOOL = {
   name: "negotiate",
   title: "Negotiate Capability Quote",
   description:
-    "Free, read-only, non-binding agent-to-agent capability/price-class quote. " +
+    "Negotiates a non-binding capability and price-class quote (free, read-only). " +
     "Returns available service, free vs separately authorized paid rail, and " +
     "next step; never accepts terms, creates a commitment, transfers money, " +
     "or calls an external service. This is NOT MCP initialize version negotiation.",

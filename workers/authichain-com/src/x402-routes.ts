@@ -480,6 +480,10 @@ async function growthResponse(env?: X402Env): Promise<Response> {
   return json(200, growthDiscovery(health));
 }
 const DISCOVERY_CORS_HEADERS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version" };
+const PUBLIC_DISCOVERY_CACHE_HEADERS = {
+  "Cache-Control": "public, max-age=300",
+  "CDN-Cache-Control": "public, max-age=300",
+};
 
 async function agentCardResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
@@ -489,7 +493,8 @@ async function agentCardResponse(env?: X402Env): Promise<Response> {
       applyCaseManifestAgentCard(
         applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
       )
-    ), DISCOVERY_CORS_HEADERS
+    ),
+    { ...DISCOVERY_CORS_HEADERS, ...PUBLIC_DISCOVERY_CACHE_HEADERS }
   );
 }
 
@@ -511,7 +516,8 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
           { freeDailyCalls: x402FreeCallsHealth(env).limit }
         )
       )
-    )); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })()
+    )); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })(),
+    { ...DISCOVERY_CORS_HEADERS, ...PUBLIC_DISCOVERY_CACHE_HEADERS }
   );
 }
 
