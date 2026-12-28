@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { planPaymentLink } from "../../../src/lib/plans.ts";
 import {
+  isLlmsFullTxtPath,
   isLlmsTxtPath,
   prefersMarkdown,
   renderHomepageMarkdown,
+  renderLlmsFullTxt,
   renderLlmsTxt,
   renderNotFoundMarkdown,
   tryHandleHomepageMarkdown,
@@ -199,5 +201,44 @@ describe("llms.txt", () => {
         })
       )
     ).toBeNull();
+  });
+});
+
+describe("llms-full.txt", () => {
+  it("recognizes /llms-full.txt discovery paths", () => {
+    expect(isLlmsFullTxtPath("/llms-full.txt")).toBe(true);
+    expect(isLlmsFullTxtPath("/llms-full.txt/")).toBe(true);
+    expect(isLlmsFullTxtPath("/.well-known/llms-full.txt")).toBe(true);
+    expect(isLlmsFullTxtPath("/.well-known/llms-full.txt/")).toBe(true);
+    expect(isLlmsFullTxtPath("/llms.txt")).toBe(false);
+  });
+
+  it("renders full index including trust manifests and commercial offer ladder", () => {
+    const text = renderLlmsFullTxt();
+    expect(text).toContain(renderLlmsTxt());
+    expect(text).toContain("https://authichain.com/.well-known/agent-hello");
+    expect(text).toContain("https://authichain.com/.well-known/hi-hello.json");
+    expect(text).toContain("https://authichain.com/.well-known/alion-agent.json");
+    expect(text).toContain("https://authichain.com/.well-known/revocation-list.json");
+    expect(text).toContain("https://authichain.com/trust");
+    expect(text).toContain("https://board.authichain.com/.well-known/agent-hello");
+    expect(text).toContain("$250");
+    expect(text).toContain("$1,500");
+  });
+
+  it("serves GET 200 with CORS/cache headers and OPTIONS 204", async () => {
+    const getRes = tryHandleLlmsTxt(new Request("https://authichain.com/llms-full.txt"));
+    expect(getRes).not.toBeNull();
+    expect(getRes?.status).toBe(200);
+    expect(getRes?.headers.get("content-type")).toMatch(/text\/plain/);
+    expect(getRes?.headers.get("access-control-allow-origin")).toBe("*");
+    expect(getRes?.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(await getRes!.text()).toContain("Live Discovery & Trust Surfaces");
+
+    const optRes = tryHandleLlmsTxt(
+      new Request("https://authichain.com/llms-full.txt", { method: "OPTIONS" })
+    );
+    expect(optRes?.status).toBe(204);
+    expect(optRes?.headers.get("access-control-allow-origin")).toBe("*");
   });
 });

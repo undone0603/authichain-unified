@@ -336,7 +336,97 @@ export function tryHandleAgentDiscovery(request: Request): Response | null {
         "X-Content-Type-Options": "nosniff",
       },
     });
-  } else if (path === "/.well-known/oauth-protected-resource") { body = { resource: ORIGIN, authorization_servers: [], bearer_methods_supported: [], scopes_supported: ["read:public", "x402:verify"], resource_documentation: `${ORIGIN}/x402` }; contentType = "application/json; charset=utf-8"; etag = '"authichain-oauth-protected-resource-20261226"'; } else {
+  } else if (path === "/.well-known/oauth-protected-resource") { body = { resource: ORIGIN, authorization_servers: [], bearer_methods_supported: [], scopes_supported: ["read:public", "x402:verify"], resource_documentation: `${ORIGIN}/x402` }; contentType = "application/json; charset=utf-8"; etag = '"authichain-oauth-protected-resource-20261226"'; } else if (path === "/.well-known/alion-agent.json") {
+    body = {
+      schema: "alion-agent-linkage/v1",
+      issuer: "https://authichain.com",
+      agent_card: "https://authichain.com/.well-known/agent-card.json",
+      jwks: "https://authichain.com/.well-known/jwks.json",
+      http_message_signatures_directory: "https://authichain.com/.well-known/http-message-signatures-directory",
+      updated_at: "2026-12-28T00:00:00Z",
+    };
+    contentType = "application/json; charset=utf-8";
+    etag = '"authichain-alion-agent-20261228"';
+  } else if (path === "/.well-known/revocation-list.json") {
+    body = {
+      issuer: "https://authichain.com",
+      retired_key_ids: [],
+      updated_at: "2026-12-28T00:00:00Z",
+      signature: null,
+      note: "Real signature to be generated locally with production key outside source control.",
+    };
+    contentType = "application/json; charset=utf-8";
+    etag = '"authichain-revocation-list-20261228"';
+  } else if (path === "/trust" || path === "/trust.html") {
+    const trustHeaders = {
+      "Content-Type": "text/html; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+      "Cache-Control": "public, max-age=300",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: trustHeaders });
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response(JSON.stringify({ error: "method_not_allowed" }), {
+        status: 405,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          Allow: "GET, HEAD, OPTIONS",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    const trustHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AuthiChain — Trust &amp; Verification Posture</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 780px; margin: 2.5rem auto; padding: 0 1.25rem; line-height: 1.6; color: #111827; background: #ffffff; }
+    h1 { font-size: 1.75rem; margin-bottom: 0.25rem; }
+    h2 { font-size: 1.2rem; margin-top: 2rem; border-bottom: 1px solid #e5e7eb; padding-bottom: 0.35rem; }
+    ul { padding-left: 1.25rem; }
+    li { margin-bottom: 0.4rem; }
+    code { background: #f3f4f6; padding: 0.12rem 0.35rem; border-radius: 4px; font-size: 0.92em; }
+    .meta { color: #4b5563; font-size: 0.95rem; margin-bottom: 1.5rem; }
+    .notice { background: #f9fafb; border-left: 4px solid #374151; padding: 0.9rem 1.1rem; margin: 1.25rem 0; }
+  </style>
+</head>
+<body>
+  <h1>AuthiChain Trust &amp; Verification Posture</h1>
+  <p class="meta">Accountable operator: Zachary Kietzman, Founder, AuthiChain (<a href="https://authichain.com">https://authichain.com</a>)</p>
+
+  <h2>Public Machine-Readable Endpoints</h2>
+  <ul>
+    <li><code>/.well-known/agent-card.json</code> — Agent Card (v1.3.3)</li>
+    <li><code>/.well-known/agent-hello</code> — Agent Hello handshake (l0/1.0)</li>
+    <li><code>/.well-known/jwks.json</code> — Public JSON Web Key Set</li>
+    <li><code>/.well-known/http-message-signatures-directory</code> — HTTP Message Signatures key directory</li>
+    <li><code>/mcp</code> — Model Context Protocol server (v1.5.0, 11 tools)</li>
+    <li><code>/api/x402</code> — x402 v2 payment endpoint (Base USDC <code>eip155:8453</code>, 50,000 micro-USDC / $0.05)</li>
+  </ul>
+
+  <h2>Honest Non-Certification Disclosure</h2>
+  <div class="notice">
+    <p>AuthiChain does <strong>not</strong> claim any of the following certifications or accreditations: SOC 2, ISO 42001, FIPS 140-3 CMVP module validation, external Certificate Authority (CA) issuance, or FedRAMP authorization.</p>
+    <p>Post-quantum ML-DSA-87 (FIPS 204) + SHA-384 signing has been verified offline. Live production endpoints remain <code>quantum_safe: false</code> until production post-quantum keys are deployed outside source control.</p>
+  </div>
+
+  <h2>Additional Public Manifests</h2>
+  <ul>
+    <li><code>/.well-known/alion-agent.json</code> — Alion agent linkage manifest</li>
+    <li><code>/.well-known/revocation-list.json</code> — Public key revocation list</li>
+  </ul>
+</body>
+</html>`;
+    return new Response(request.method === "HEAD" ? null : trustHtml, {
+      status: 200,
+      headers: trustHeaders,
+    });
+  } else {
     return null;
   }
 
