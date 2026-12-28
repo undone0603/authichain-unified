@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_CARD_JWKS_URL,
   AGENT_CARD_PRODUCTION_SIGNING_ENABLED,
   canonicalizeAgentCard,
   createAgentCardSignatures,
+  normalizeAgentCardForSigning,
   type AgentCardSigningKeyDescriptor,
 } from "./a2a-agent-card-signing";
 import { RECEIPT_PUBLIC_KID } from "./protocol-jwks-route";
@@ -70,6 +72,7 @@ describe("A2A Agent Card JWS signer abstraction", () => {
       alg: "EdDSA",
       typ: "JOSE",
       kid: descriptor.kid,
+      jku: AGENT_CARD_JWKS_URL,
     });
 
     const unsigned = { ...fixture };
@@ -241,11 +244,98 @@ describe("A2A Agent Card JWS signer abstraction", () => {
   });
 
   it("rejects non-JSON values during JCS canonicalization", () => {
-    expect(() => canonicalizeAgentCard({ invalid: Number.NaN }))
+    expect(() => canonicalizeAgentCard({ ...fixture, invalid: Number.NaN }))
       .toThrow("non-finite numbers");
-    expect(() => canonicalizeAgentCard({ invalid: undefined }))
+    expect(() => canonicalizeAgentCard({ ...fixture, invalid: undefined }))
       .toThrow("undefined object values");
-    expect(() => canonicalizeAgentCard({ invalid: [1, undefined, 2] }))
+    expect(() => canonicalizeAgentCard({ ...fixture, invalid: [1, undefined, 2] }))
       .toThrow("undefined array items");
+  });
+});
+
+
+
+describe("A2A v1.0 §8.4 field-presence canonicalization", () => {
+  it("omits non-optional defaults while retaining explicitly set optional false values", () => {
+    const normalized = normalizeAgentCardForSigning({
+      ...fixture,
+      signatures: [{ protected: "ignored", signature: "ignored" }],
+      documentationUrl: "",
+      supportedInterfaces: [{
+        url: "https://agent.example/a2a",
+        protocolBinding: "JSONRPC",
+        protocolVersion: "1.0",
+        tenant: "",
+      }],
+      capabilities: {
+        streaming: false,
+        pushNotifications: false,
+        extendedAgentCard: false,
+        extensions: [{
+          uri: "https://agent.example/ext",
+          description: "Demo",
+          required: false,
+          params: {},
+        }],
+      },
+      securityRequirements: [],
+      skills: [{
+        id: "one", name: "One", description: "One skill", tags: ["demo"],
+        examples: [], inputModes: [], outputModes: [], securityRequirements: [],
+      }],
+    });
+
+    expect(normalized.signatures).toBeUndefined();
+    expect(normalized.documentationUrl).toBe("");
+    expect(normalized.securityRequirements).toBeUndefined();
+    expect((normalized.supportedInterfaces as Array<Record<string, unknown>>)[0]?.tenant).toBeUndefined();
+    const capabilities = normalized.capabilities as Record<string, unknown>;
+    expect(capabilities.streaming).toBe(false);
+    expect(capabilities.pushNotifications).toBe(false);
+    expect(capabilities.extendedAgentCard).toBe(false);
+    const extension = (capabilities.extensions as Array<Record<string, unknown>>)[0]!;
+    expect(extension.required).toBeUndefined();
+    const skill = (normalized.skills as Array<Record<string, unknown>>)[0]!;
+    expect(skill.examples).toBeUndefined();
+    expect(skill.inputModes).toBeUndefined();
+    expect(skill.outputModes).toBeUndefined();
+    expect(skill.securityRequirements).toBeUndefined();
+  });
+
+  it("preserves required repeated fields when empty", () => {
+    const normalized = normalizeAgentCardForSigning({
+      ...fixture,
+      supportedInterfaces: [],
+      defaultInputModes: [],
+      defaultOutputModes: [],
+      skills: [],
+    });
+    expect(normalized.supportedInterfaces).toEqual([]);
+    expect(normalized.defaultInputModes).toEqual([]);
+    expect(normalized.defaultOutputModes).toEqual([]);
+    expect(normalized.skills).toEqual([]);
+  });
+
+  it("preserves empty required AgentSkill tags and rejects an absent provider field", () => {
+    const normalized = normalizeAgentCardForSigning({
+      ...fixture,
+      skills: [{
+        id: "empty-tags",
+        name: "Empty tags",
+        description: "Tags are required even when the list is empty.",
+        tags: [],
+      }],
+    });
+    expect((normalized.skills as Array<Record<string, unknown>>)[0]?.tags).toEqual([]);
+    expect(() => canonicalizeAgentCard({
+      ...fixture,
+      provider: { organization: "AuthiChain" },
+    })).toThrow("AgentProvider required field is missing or invalid: url");
+  });
+
+  it("rejects omitted required AgentCard fields", () => {
+    const incomplete = { ...fixture };
+    delete incomplete.supportedInterfaces;
+    expect(() => canonicalizeAgentCard(incomplete)).toThrow("supportedInterfaces");
   });
 });

@@ -1973,7 +1973,10 @@ test("JWKS and issuer.json are served here, not the stale edge-router proxy", as
 
   const wellKnown = await get("/.well-known/jwks.json");
   assert.equal(wellKnown.status, 200);
-  assert.deepEqual(await wellKnown.json(), jwksBody);
+  const wellKnownBody = await wellKnown.json() as { keys: Array<{ kid: string; d?: string }> };
+  assert.ok(wellKnownBody.keys.some(k => k.kid === "Kye8EB2ZDSjHwvWc847QKVvHpr9PHbKxjev585kNc0w"));
+  assert.ok(wellKnownBody.keys.every(k => k.d === undefined));
+  assert.equal(wellKnownBody.keys.length, jwksBody.keys.length + 1);
 
   const issuer = await get("/protocol/issuer.json");
   assert.equal(issuer.status, 200);
