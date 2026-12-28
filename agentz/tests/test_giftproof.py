@@ -87,12 +87,36 @@ class GiftProofTests(unittest.TestCase):
                 "verification_method": "reconcile", "settlement_status": "pending",
             }, 1000)
 
-    def test_allocation_and_purchase_are_exactly_bounded(self):
-        self.build_to_purchase()
+    def test_purchase_must_match_exact_owner_approved_total(self):
+        self.add("work_accepted", "buyer", "buyer:acme", {
+            "work_reference": "job-17", "acceptance_reference": "accept-17",
+            "deliverable_sha256": "a" * 64,
+        })
+        self.add("payment_settled", "independent_verifier", "verifier:base", {
+            "source_type": "earned_service", "job_reference": "job-17",
+            "provider": "example-provider", "transaction_reference": "tx-17",
+            "proof_sha256": "b" * 64, "verifier_id": "verifier-1",
+            "verification_method": "provider-and-settlement-reconciliation",
+            "settlement_status": "settled",
+        }, 5000)
+        self.add("gift_fund_allocated", "owner", "owner-1", {
+            "owner_authorization_reference": "mandate-1",
+            "allocation_policy_sha256": "c" * 64,
+        }, 3000)
+        self.add("gift_proposed", "agent", "agentz-1", {
+            "product_url": "https://shop.example/item",
+            "product_snapshot_sha256": "d" * 64,
+            "return_policy_sha256": "e" * 64,
+        }, 2500)
+        self.add("gift_approved", "owner", "owner-1", {
+            "owner_approval_reference": "approval-1",
+        }, 2500)
         with self.assertRaises(GiftProofError):
-            self.add("fulfillment_confirmed", "fulfillment_verifier", "carrier", {
-                "fulfillment_reference": "d1", "fulfillment_evidence_sha256": "f" * 64,
-            })
+            self.add("purchase_settled", "commerce_adapter", "checkout-1", {
+                "merchant_order_reference": "order-1", "payment_reference": "payment-1",
+                "idempotency_key": "giftproof-case-1",
+            }, 2501)
+        self.assertEqual(self.ledger.state, "gift_approved")
         self.assertTrue(self.ledger.verify_chain()["valid"])
 
     def test_hash_chain_detects_mutation(self):
