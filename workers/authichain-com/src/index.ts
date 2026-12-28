@@ -3499,6 +3499,9 @@ async function handleAuthichainCom(
     const appHost = tryHandleAppHost(request);
     if (appHost) return appHost;
     const p = url.pathname;
+    // Run before earlier route handlers so /api/a2a/_cogdepot/liveness is not intercepted.
+    const cogDepotLiveness = await tryHandleCogDepotLiveness(request);
+    if (cogDepotLiveness) return cogDepotLiveness;
     // Private sample passports: apex host only, answered before any other
     // route so nothing downstream (sitemap, analytics, OG, caching) touches it.
     if (p.startsWith('/x/') && url.hostname === 'authichain.com') {
@@ -3787,8 +3790,6 @@ async function handleAuthichainCom(
     if (apiCatalog) return apiCatalog;
     const agentDiscovery = tryHandleAgentDiscovery(request, env);
     if (agentDiscovery) return agentDiscovery;
-    const cogDepotLiveness = await tryHandleCogDepotLiveness(request);
-    if (cogDepotLiveness) return cogDepotLiveness;
     const agentBeacon = await tryHandleAgentBeacon(request);
     if (agentBeacon) return agentBeacon;
     // PR2 signed readiness records. Intercept before APP_PREFIXES (/api → APP_WORKER).
