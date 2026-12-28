@@ -18,8 +18,41 @@ const LLMS_PATHS = new Set([
   "/.well-known/llms.txt/",
 ]);
 
+const LLMS_FULL_PATHS = new Set([
+  "/llms-full.txt",
+  "/llms-full.txt/",
+  "/.well-known/llms-full.txt",
+  "/.well-known/llms-full.txt/",
+]);
+
 export function isLlmsTxtPath(pathname: string): boolean {
   return LLMS_PATHS.has(pathname);
+}
+
+export function isLlmsFullTxtPath(pathname: string): boolean {
+  return LLMS_FULL_PATHS.has(pathname);
+}
+
+export function renderLlmsFullTxt(): string {
+  return [
+    renderLlmsTxt(),
+    "",
+    "## Live Discovery & Trust Surfaces (Full Index)",
+    "- Agent Hello (l0/1.0): https://authichain.com/.well-known/agent-hello",
+    "- HI Hello Scorecard & Offer Ladder: https://authichain.com/.well-known/hi-hello.json",
+    "- A2A v1.0 Agent Card: https://authichain.com/.well-known/agent-card.json",
+    "- Public JWKS: https://authichain.com/.well-known/jwks.json",
+    "- Alion Agent Linkage: https://authichain.com/.well-known/alion-agent.json",
+    "- Revocation List: https://authichain.com/.well-known/revocation-list.json",
+    "- Trust & Verification Posture: https://authichain.com/trust",
+    "- Spam-to-A2A Board (l0/1.0): https://board.authichain.com/.well-known/agent-hello",
+    "",
+    "## Commercial Offer Ladder (non-binding)",
+    "- $0 — Read-only probe: /.well-known/agent-hello and /api/x402?dry_run=true",
+    "- $0.05 Base USDC — Single x402 v2 machine-payable check (eip155:8453)",
+    "- $250 — One-Case MCP/A2A Interoperability Verification Pilot (credited in full toward pilot)",
+    "- $1,500 — Implementation Pilot ($1,250 net after $250 credit)",
+  ].join("\n");
 }
 
 export function renderLlmsTxt(): string {
@@ -220,7 +253,9 @@ export function tryHandleHomepageMarkdown(request: Request): Response | null {
 }
 
 export function tryHandleLlmsTxt(request: Request): Response | null {
-  if (!isLlmsTxtPath(new URL(request.url).pathname)) return null;
+  const pathname = new URL(request.url).pathname;
+  const isFull = isLlmsFullTxtPath(pathname);
+  if (!isLlmsTxtPath(pathname) && !isFull) return null;
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -233,7 +268,8 @@ export function tryHandleLlmsTxt(request: Request): Response | null {
       });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return null;
-  return new Response(request.method === "HEAD" ? null : renderLlmsTxt(), {
+  const body = isFull ? renderLlmsFullTxt() : renderLlmsTxt();
+  return new Response(request.method === "HEAD" ? null : body, {
     status: 200,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
