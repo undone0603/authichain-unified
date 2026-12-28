@@ -299,7 +299,7 @@ function caseManifestPath(): Json {
       description: CASE_MANIFEST_DESCRIPTION,
       tags: ["Evidence"],
       "x-payment-info": {
-        protocols: ["x402"],
+        protocols: [{ x402: {} }],
         price: {
           mode: "fixed",
           currency: "USD",
