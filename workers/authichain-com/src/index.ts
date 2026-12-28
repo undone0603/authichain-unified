@@ -3293,6 +3293,11 @@ interface Env {
   RECEIPT_PQ_SIGNING_KEY?: string;
   RECEIPT_PQ_KEYS_URL?: string;
   RECEIPT_PQ_ALGS?: string;
+  /** Optional FIPS 204 ML-DSA-87 receipt signing fields (MlDsa87Env). */
+  RECEIPT_MLDSA87_SIGNING_KEY?: string;
+  RECEIPT_MLDSA87_KID?: string;
+  RECEIPT_MLDSA87_PUBLIC_KEY?: string;
+  RECEIPT_REQUIRE_PQ?: string;
   /** CD-23 receipt kid (RFC 7638 thumbprint of the key). Zac picks it. */
   RECEIPT_SIGNING_KID?: string;
   /** CD-23 public JWKS URL that lists RECEIPT_SIGNING_KID. */
