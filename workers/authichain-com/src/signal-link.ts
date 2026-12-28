@@ -23,8 +23,11 @@ export function signalLinkLines(): string[] {
 
 export function signalFanoutInstructions(): string {
   return [
+    "Note: https://authichain.com/ is the marketing and docs landing page, not an HTTP 402 paywall.",
+    "Real HTTP 402 endpoints on authichain.com: https://authichain.com/api/x402/receipt (POST).",
     "Related x402 origin (not a resource of this host):",
     `AgentZ paper signal at ${SIGNAL_ORIGIN} . Catalog ${SIGNAL_CATALOG_URL} ; agent guide ${SIGNAL_LLMS_URL} .`,
+    `Signal HTTP 402 endpoints: ${SIGNAL_ORIGIN}/api/x402/token-verdict (GET), ${SIGNAL_ORIGIN}/api/x402/signal (GET).`,
     "That origin's own HTTP 402 states its price.",
     SIGNAL_DISCLAIMER,
   ].join(" ");

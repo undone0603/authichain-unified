@@ -51,7 +51,14 @@ import {
   type X402VerifyBinding,
 } from "../../../src/lib/x402";
 import { signalFanoutInstructions } from "./signal-link";
-import { receiptOpenApiPaths } from "./x402-receipt";
+import {
+  RECEIPT_AMOUNT_ATOMIC,
+  RECEIPT_DESCRIPTION,
+  RECEIPT_PATH,
+  RECEIPT_PRICE_USD,
+  RECEIPT_TAGS,
+  receiptOpenApiPaths,
+} from "./x402-receipt";
 import { applyX402PricingAgentCard } from "./agent-card-pricing";
 import {
   isRetainPath,
@@ -427,11 +434,31 @@ async function catalogResponse(
   includeInstructions = false
 ): Promise<Response> {
   hydrateX402(env);
-  const catalog = applyRetentionCatalog(
+  const baseCatalog = applyRetentionCatalog(
     applyCaseManifestCatalog(
       applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)))
     )
   );
+  const receiptUrl = `https://authichain.com${RECEIPT_PATH}`;
+  const catalog = {
+    ...baseCatalog,
+    endpoints: [
+      ...baseCatalog.endpoints.filter(e => e.path !== RECEIPT_PATH),
+      {
+        method: "POST",
+        path: RECEIPT_PATH,
+        paid: true,
+        description: RECEIPT_DESCRIPTION,
+        priceUsd: RECEIPT_PRICE_USD,
+        priceAtomic: RECEIPT_AMOUNT_ATOMIC,
+        unpaidStatus: 402,
+        answersPaidCalls: true,
+        url: receiptUrl,
+        resource: receiptUrl,
+        tags: [...RECEIPT_TAGS],
+      },
+    ],
+  };
   return json(
     200,
     includeInstructions

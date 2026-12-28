@@ -1721,7 +1721,7 @@ export function signalPaidOpenApiPaths(): Record<string, unknown> {
         operationId: "signalTape",
         summary: "AuthiChain Signal paid tape",
         description:
-          "Paid paper-signal tape. Each accepted call requires its own x402 payment. The live HTTP 402 challenge controls exact payment terms. Informational only; no order is placed and this is not financial advice.",
+          "Paid paper-signal tape. Currently quotes 0.10 USDC (100000 atomic) while the first 60-minute pass is unsold; after the first pass sells it quotes 0.01 USDC (10000 atomic) flat. Each accepted call requires its own x402 payment. The live HTTP 402 challenge controls exact payment terms. Informational only; no order is placed and this is not financial advice.",
         "x-payment-info": {
           protocols: ["x402"],
           price: { mode: "dynamic", currency: "USD", min: "0.01", max: "0.10" },
