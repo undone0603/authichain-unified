@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authichain.com/schemas/interop/v1/execution-receipt.schema.json",
+  "title": "ExecutionReceipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "receipt_id",
+    "request_id",
+    "decision_id",
+    "correlation_id",
+    "agent_id",
+    "executor_id",
+    "action",
+    "resource",
+    "status",
+    "nonce",
+    "request_sha256",
+    "decision_sha256",
+    "output_sha256",
+    "executed_at",
+    "signature"
+  ],
+  "properties": {
+    "schema_version": { "const": "interop/v1" },
+    "receipt_id": { "type": "string", "minLength": 4, "maxLength": 128 },
+    "request_id": { "type": "string", "minLength": 4, "maxLength": 128 },
+    "decision_id": { "type": "string", "minLength": 4, "maxLength": 128 },
+    "correlation_id": { "type": "string", "minLength": 4, "maxLength": 128 },
+    "agent_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+    "executor_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+    "action": { "type": "string", "minLength": 2, "maxLength": 128 },
+    "resource": { "type": "string", "minLength": 2, "maxLength": 256 },
+    "status": { "enum": ["completed", "failed", "unresolved", "refused"] },
+    "nonce": { "type": "string", "minLength": 8, "maxLength": 128 },
+    "request_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "decision_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "output_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "executed_at": { "type": "string", "format": "date-time" },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "kid", "sig_b64url"],
+      "properties": {
+        "alg": { "enum": ["Ed25519", "HS256"] },
+        "kid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sig_b64url": { "type": "string", "minLength": 16 }
+      }
+    }
+  }
+}

@@ -179,6 +179,7 @@ case "$task" in
     # production credentials, Cloudflare calls, or external service dependencies.
     /tmp/agentz-ci-venv/bin/python scripts/ops/test_agentz_health_only_workflow.py
     /tmp/agentz-ci-venv/bin/python -m pytest -q agentz/tests --junitxml=/tmp/pytest-results/agentz.xml
+    /tmp/agentz-ci-venv/bin/python -m pytest -q interop/agentz-authichain/tests scripts/verification/test_buyer_verify_standalone.py
     # compliance-audit.yml: dry-run must be refused while the isolated capability broker is absent.
     if /tmp/agentz-ci-venv/bin/python -m agentz.workflows.runner --handler authichain_compliance_audit --mode dry-run; then
       echo "FAIL: compliance audit dry-run reached a handler without the isolated capability broker" >&2
