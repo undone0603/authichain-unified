@@ -51,6 +51,7 @@ import {
   renderAuthenticAgenticEconomyPage,
 } from "./authentic-agentic-economy-page";
 import { tryHandleTrainingRoutes } from "./training-routes";
+import { tryHandleGiftConciergeRoutes } from "./gift-concierge-routes";
 import { tryHandleGiftProofRoutes } from "./giftproof-routes";
 import { APP_PREFIXES } from "./app-prefixes";
 import { tryHandleFoundersApp } from "./founders-routes";
@@ -3574,6 +3575,7 @@ async function handleAuthichainCom(
         { loc: 'https://authichain.com/authentic-agentic-economy', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/training', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/training/labs', freq: 'weekly', pri: '0.8' },
+        { loc: 'https://authichain.com/gift-concierge', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/giftproof', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/llms.txt', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/mcp', freq: 'weekly', pri: '0.7' },
@@ -3753,6 +3755,8 @@ async function handleAuthichainCom(
     }
     const trainingRoute = await tryHandleTrainingRoutes(request);
     if (trainingRoute) return trainingRoute;
+    const giftConcierge = await tryHandleGiftConciergeRoutes(request);
+    if (giftConcierge) return giftConcierge;
     const giftProof = await tryHandleGiftProofRoutes(request);
     if (giftProof) return giftProof;
     // Stable gated checkout: GET /checkout (chooser) and /checkout/<plan>

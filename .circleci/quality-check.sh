@@ -56,6 +56,8 @@ case "$task" in
     node --test scripts/alliances/peer-subject-binding-fixture.test.mjs
     # Descriptor-only A2A audit: no remote tasks, credentials, or paid calls.
     node --test scripts/alliances/a2a-card-evidence-audit.test.mjs
+    # 2026 CycloneDX 1.6 SBOM generator self-tests (zero dependencies).
+    node --test scripts/security/generate-sbom-2026.test.mjs
     ;;
   typecheck-ratchet) node scripts/typecheck-ratchet.mjs ;;
   gha-parity)
