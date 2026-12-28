@@ -9,7 +9,7 @@
  * Uses a deterministic test seed only ($0 spend, zero real private keys).
  */
 import { webcrypto } from "node:crypto";
-if (!globalThis.crypto) {
+if (!(globalThis as { crypto?: unknown }).crypto) {
   Object.defineProperty(globalThis, "crypto", { value: webcrypto });
 }
 
@@ -30,7 +30,10 @@ function toHex(bytes: Uint8Array): string {
 
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
-  const idx = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
+  const idx = Math.min(
+    sorted.length - 1,
+    Math.ceil((p / 100) * sorted.length) - 1
+  );
   return sorted[Math.max(0, idx)]!;
 }
 
@@ -157,7 +160,9 @@ const result = {
     p99_batch_build_and_sign_ms: Number(batchedP99Ms.toFixed(2)),
     receipts_per_sec: Number(batchedReceiptsPerSec.toFixed(2)),
     receipts_per_min: Number(batchedReceiptsPerMin.toFixed(0)),
-    speedup_vs_naive: Number((batchedReceiptsPerSec / naiveReceiptsPerSec).toFixed(2)),
+    speedup_vs_naive: Number(
+      (batchedReceiptsPerSec / naiveReceiptsPerSec).toFixed(2)
+    ),
     avg_proof_bytes_json: Number(avgProofBytes.toFixed(1)),
     max_proof_bytes_json: maxProofBytes,
     tree_depth_siblings: lastSiblings,
