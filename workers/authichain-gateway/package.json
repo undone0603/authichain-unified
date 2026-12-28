@@ -19,7 +19,8 @@
   "pnpm": {
     "overrides": {
       "ws": ">=8.20.1",
-      "proxy-addr@<2.0.8": "2.0.8"
+      "proxy-addr@<2.0.8": "2.0.8",
+      "cross-spawn": ">=7.1.0"
     }
   }
 }

@@ -201,5 +201,12 @@
     "postcss@<8.5.10": "8.5.10",
     "ioredis": "file:./stubs/empty-redis",
     "redis": "file:./stubs/empty-redis"
+  },
+  "pnpm": {
+    "overrides": {
+      "cross-spawn": ">=7.1.0",
+      "next": ">=16.4.5",
+      "vite@>=7.0.0 <7.3.8": ">=7.3.8"
+    }
   }
 }
