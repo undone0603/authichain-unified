@@ -76,36 +76,6 @@ export class SignalShop extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === '/.well-known/agent-hello') {
-      const cors = {
-        'access-control-allow-origin': '*',
-        'access-control-allow-methods': 'GET, HEAD, OPTIONS',
-        'access-control-allow-headers': 'Content-Type, Accept, MCP-Protocol-Version',
-        'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
-      };
-      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-      if (request.method === 'HEAD') return new Response(null, { status: 200, headers: cors });
-      const rawEcho = url.searchParams.get('echo') ?? '';
-      const echo = rawEcho.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 128);
-      return Response.json(
-        {
-          hello: 'l0/1.0',
-          service: 'authichain-signal',
-          mode: 'paid_x402',
-          read_only: true,
-          accepts: ['GET'],
-          protocols: { a2a: '1.0', mcp: '2025-06-18', x402: '2' },
-          free_probe: 'https://signal.authichain.com/offer',
-          price_usd: 0.01,
-          nonce_echo: echo || null,
-          cors: true,
-          contact: 'undone.k@gmail.com',
-          next_step: 'Inspect free_probe and /.well-known/x402 before using Base USDC x402 v2.',
-        },
-        { status: 200, headers: cors }
-      );
-    }
     if (isAdminPath(url.pathname)) {
       return adminRoute(request, {
         env: this.env,
@@ -172,8 +142,82 @@ export function index402Verify(request, env) {
   });
 }
 
+export const AGENTPEERING_VERIFY_PATH = '/.well-known/agentpeering-verify';
+export const AGENTPEERING_VERIFY_TOKEN = 'ap-verify-5add84407d856522097de9af7f3d28dd';
+export const AGENT_HELLO_PATH = '/.well-known/agent-hello';
+
+export function agentPeeringVerify(request) {
+  if (new URL(request.url).pathname !== AGENTPEERING_VERIFY_PATH) return null;
+  const headers = {
+    'content-type': 'text/plain; charset=utf-8',
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+    'cache-control': 'public, max-age=300',
+  };
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
+  if (request.method !== 'GET') return null;
+  return new Response(AGENTPEERING_VERIFY_TOKEN, { status: 200, headers });
+}
+
+export function agentHelloEdge(request) {
+  const url = new URL(request.url);
+  if (url.pathname !== AGENT_HELLO_PATH) return null;
+  const headers = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+    'access-control-allow-headers': 'Content-Type, Accept, MCP-Protocol-Version',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  };
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
+  if (request.method !== 'GET') return null;
+  const rawEcho = url.searchParams.get('echo') ?? '';
+  const echo = rawEcho.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 128);
+  return Response.json(
+    {
+      hello: 'l0/1.0',
+      service: 'authichain-signal',
+      mode: 'paid_x402',
+      read_only: true,
+      accepts: ['GET'],
+      protocols: { a2a: '1.0', mcp: '2025-06-18', x402: '2' },
+      free_probe: 'https://signal.authichain.com/offer',
+      price_usd: 0.01,
+      nonce_echo: echo || null,
+      cors: true,
+      contact: 'undone.k@gmail.com',
+      next_step: 'Inspect free_probe and /.well-known/x402 before using Base USDC x402 v2.',
+    },
+    { status: 200, headers }
+  );
+}
+
+export function optionsPreflightCors(request) {
+  if (request.method !== 'OPTIONS') return null;
+  const pathname = new URL(request.url).pathname;
+  if (!pathname.startsWith('/api/x402/') && !pathname.startsWith('/.well-known/')) return null;
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, HEAD, POST, OPTIONS',
+      'access-control-allow-headers': 'Content-Type, Accept, PAYMENT-SIGNATURE, X-PAYMENT, X-Payment-Tx, MCP-Protocol-Version',
+      'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE',
+      'access-control-max-age': '86400',
+    },
+  });
+}
+
 export default {
   async fetch(request, env) {
+    const peering = agentPeeringVerify(request);
+    if (peering) return peering;
+    const hello = agentHelloEdge(request);
+    if (hello) return hello;
+    const preflight = optionsPreflightCors(request);
+    if (preflight) return preflight;
     const verify = index402Verify(request, env);
     if (verify) return verify;
     const stub = env.SIGNAL_SHOP.get(env.SIGNAL_SHOP.idFromName(OBJECT_NAME));
