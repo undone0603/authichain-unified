@@ -1,0 +1,7 @@
+{
+  "issuer": "https://authichain.com",
+  "retired_key_ids": [],
+  "updated_at": "2026-12-28T00:00:00Z",
+  "signature": null,
+  "note": "Real signature to be generated locally with production key outside source control."
+}
