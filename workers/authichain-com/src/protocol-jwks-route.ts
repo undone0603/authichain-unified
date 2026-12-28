@@ -14,6 +14,7 @@ import {
   PRODUCTION_ISSUER_KID,
   RETIRED_OCT31_ISSUER_KID,
 } from "./mcp-routes";
+import { buildMlDsa87Jwk, type MlDsa87Env } from "./pq/mldsa87";
 
 const CURRENT_X = "MCKE_tTFsmcYVr2PTJgo8X2F3gJTXXrwZev_1UtE5Nk";
 const RETIRED_OCT31_X = "T36jnq2kRJRxGBhtyGG3PSboG_Vb6f-l8TixLr95vG0";
@@ -90,7 +91,7 @@ function jsonResponse(
   return new Response(JSON.stringify(body), { status: 200, headers: h });
 }
 
-export function tryHandleProtocolJwks(request: Request): Response | null {
+export function tryHandleProtocolJwks(request: Request, env?: MlDsa87Env, revokedKeyIds: readonly string[] = []): Response | null {
   const path = normalizePath(new URL(request.url).pathname);
   const isJwks = JWKS_PATHS.has(path);
   const isIssuer = path === ISSUER_PATH;
@@ -115,8 +116,12 @@ export function tryHandleProtocolJwks(request: Request): Response | null {
     path === "/protocol/jwks.json"
       ? "private, no-store"
       : "public, max-age=300, stale-while-revalidate=86400";
+  const mlDsa87Jwk = buildMlDsa87Jwk(env, revokedKeyIds);
+  const keys = mlDsa87Jwk
+    ? [...PROTOCOL_JWKS_KEYS, mlDsa87Jwk]
+    : PROTOCOL_JWKS_KEYS;
   return jsonResponse(
-    { keys: PROTOCOL_JWKS_KEYS },
+    { keys },
     { "Cache-Control": cache },
     request.method
   );

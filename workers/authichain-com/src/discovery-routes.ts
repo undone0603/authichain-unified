@@ -6,6 +6,9 @@
  * Cards remain an experimental extension; tools are discovered at runtime
  * through MCP server/discover and tools/list, never copied into this card.
  */
+import { getMlDsa87Readiness, type MlDsa87Env } from "./pq/mldsa87";
+
+export const REVOKED_KEY_IDS: readonly string[] = [];
 const ORIGIN = "https://authichain.com";
 const AGENT_HELLO_PATH = "/.well-known/agent-hello";
 const HI_HELLO_MANIFEST_PATH = "/.well-known/hi-hello.json";
@@ -164,7 +167,7 @@ function jsonResponse(
   return new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, headers });
 }
 
-export function tryHandleAgentDiscovery(request: Request, env?: { COGDEPOT_DOMAIN_CHALLENGE_TOKEN?: string }): Response | null {
+export function tryHandleAgentDiscovery(request: Request, env?: { COGDEPOT_DOMAIN_CHALLENGE_TOKEN?: string } & MlDsa87Env, revokedKeyIds: readonly string[] = REVOKED_KEY_IDS): Response | null {
   const requestUrl = new URL(request.url);
   // This publisher manifest is anchored to AuthiChain's canonical domain.
   if (requestUrl.hostname.toLowerCase() !== "authichain.com") return null;
@@ -395,7 +398,7 @@ export function tryHandleAgentDiscovery(request: Request, env?: { COGDEPOT_DOMAI
   } else if (path === "/.well-known/revocation-list.json") {
     body = {
       issuer: "https://authichain.com",
-      retired_key_ids: [],
+      retired_key_ids: [...revokedKeyIds],
       updated_at: "2026-12-28T00:00:00Z",
       signature: null,
       note: "Real signature to be generated locally with production key outside source control.",
@@ -457,8 +460,8 @@ export function tryHandleAgentDiscovery(request: Request, env?: { COGDEPOT_DOMAI
   <h2>Honest Non-Certification Disclosure</h2>
   <div class="notice">
     <p>AuthiChain does <strong>not</strong> claim any of the following certifications or accreditations: SOC 2, ISO 42001, FIPS 140-3 CMVP module validation, external Certificate Authority (CA) issuance, or FedRAMP authorization.</p>
-    <p>Post-quantum ML-DSA-87 (FIPS 204) + SHA-384 signing has been verified offline. Live production endpoints remain <code>quantum_safe: false</code> until production post-quantum keys are deployed outside source control.</p>
-  </div>
+     ${(() => { const pqReadiness = getMlDsa87Readiness(env, revokedKeyIds); return pqReadiness.quantum_safe ? `<p>Post-quantum ML-DSA-87 (FIPS 204) + SHA-384 signing is active (<code>quantum_safe: true</code>, kid: <code>${pqReadiness.kid}</code>).</p>` : `<p>Post-quantum ML-DSA-87 (FIPS 204) + SHA-384 signing has been verified offline. Live production endpoints remain <code>quantum_safe: false</code> until production post-quantum keys are deployed outside source control.</p>`; })()}
+ </div>
 
   <h2>Additional Public Manifests</h2>
   <ul>

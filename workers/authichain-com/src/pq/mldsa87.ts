@@ -263,7 +263,7 @@ export function verifyReceiptWithMlDsa87(
   return verifyMlDsa87(pubBytes, signingInput, sigBytes);
 }
 
-export function getMlDsa87Readiness(env: MlDsa87Env | undefined): MlDsa87Readiness {
+export function getMlDsa87Readiness(env: MlDsa87Env | undefined, revokedKeyIds: readonly string[] = []): MlDsa87Readiness {
   const signer = loadMlDsa87Signer(env);
   if (!signer) {
     return {
@@ -271,6 +271,15 @@ export function getMlDsa87Readiness(env: MlDsa87Env | undefined): MlDsa87Readine
       configured: false,
       alg: MLDSA87_ALG,
       reason: "RECEIPT_MLDSA87_SIGNING_KEY or RECEIPT_MLDSA87_KID missing or invalid",
+    };
+  }
+  if (revokedKeyIds.includes(signer.kid)) {
+    return {
+      quantum_safe: false,
+      configured: true,
+      alg: MLDSA87_ALG,
+      kid: signer.kid,
+      reason: "ML-DSA-87 kid is revoked",
     };
   }
   const probe = domainTaggedDigest(`readiness:${signer.kid}`).signingInput;
@@ -300,4 +309,31 @@ export function getMlDsa87Readiness(env: MlDsa87Env | undefined): MlDsa87Readine
       reason: "ML-DSA-87 self-sign threw",
     };
   }
+}
+
+export type MlDsa87Jwk = {
+  kty: "AKP";
+  alg: typeof MLDSA87_ALG;
+  kid: string;
+  use: "sig";
+  status: "active";
+  pub: string;
+};
+
+export function buildMlDsa87Jwk(
+  env: MlDsa87Env | undefined,
+  revokedKeyIds: readonly string[] = []
+): MlDsa87Jwk | null {
+  const readiness = getMlDsa87Readiness(env, revokedKeyIds);
+  if (!readiness.quantum_safe) return null;
+  const signer = loadMlDsa87Signer(env);
+  if (!signer || revokedKeyIds.includes(signer.kid)) return null;
+  return {
+    kty: "AKP",
+    alg: MLDSA87_ALG,
+    kid: signer.kid,
+    use: "sig",
+    status: "active",
+    pub: toBase64url(signer.publicKey),
+  };
 }

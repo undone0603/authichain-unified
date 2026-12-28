@@ -3293,6 +3293,11 @@ interface Env {
   RECEIPT_PQ_SIGNING_KEY?: string;
   RECEIPT_PQ_KEYS_URL?: string;
   RECEIPT_PQ_ALGS?: string;
+  /** Optional FIPS 204 ML-DSA-87 receipt signing fields (MlDsa87Env). */
+  RECEIPT_MLDSA87_SIGNING_KEY?: string;
+  RECEIPT_MLDSA87_KID?: string;
+  RECEIPT_MLDSA87_PUBLIC_KEY?: string;
+  RECEIPT_REQUIRE_PQ?: string;
   /** CD-23 receipt kid (RFC 7638 thumbprint of the key). Zac picks it. */
   RECEIPT_SIGNING_KID?: string;
   /** CD-23 public JWKS URL that lists RECEIPT_SIGNING_KID. */
@@ -3758,7 +3763,7 @@ async function handleAuthichainCom(
     if (isAuthenticAgenticEconomyPath(p)) {
       return new Response(renderAuthenticAgenticEconomyPage(), { headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' } });
     }
-    const trainingRoute = await tryHandleTrainingRoutes(request);
+    const trainingRoute = await tryHandleTrainingRoutes(request, env);
     if (trainingRoute) return trainingRoute;
     const giftConcierge = await tryHandleGiftConciergeRoutes(request);
     if (giftConcierge) return giftConcierge;
@@ -3834,7 +3839,7 @@ async function handleAuthichainCom(
     // Before APP_PREFIXES. /protocol/* otherwise proxies, and the credential
     // subject URL 404s on the edge router. JWKS/issuer are served here because
     // the 8.8 MiB edge-router versions POST cannot complete from authichain-wsl.
-    const protocolJwks = tryHandleProtocolJwks(request);
+    const protocolJwks = tryHandleProtocolJwks(request, env);
     if (protocolJwks) return protocolJwks;
     // EXPERIMENTAL: PQ public keys for receipt pq_signatures (additive).
     const pqKeys = await tryHandlePqKeys(request, env);
