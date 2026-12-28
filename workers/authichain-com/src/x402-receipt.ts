@@ -1339,7 +1339,7 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
 /** OpenAPI 3.1 path item merged into GET /openapi.json. */
 export function receiptOpenApiPaths(): Record<string, unknown> {
   const paymentInfo = {
-    protocols: ["x402"],
+    protocols: [{ x402: {} }],
     price: {
       mode: "fixed",
       currency: "USD",
