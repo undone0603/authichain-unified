@@ -73,7 +73,7 @@ def test_dpp_loop_creds_cover_critical_plus_resend():
 
 def test_credential_snapshot_critical_vs_extra(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
-    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service_role_test_value")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon_test_value")
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_not_a_live_key")
     monkeypatch.setenv("AGENT_SECRET", "agent-secret-test-value")
     monkeypatch.delenv("PINECONE_API_KEY", raising=False)
@@ -86,7 +86,7 @@ def test_credential_snapshot_critical_vs_extra(monkeypatch):
 def test_cli_creds_critical_exits_1_when_missing(monkeypatch, capsys):
     for env in (
         "SUPABASE_URL",
-        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_ANON_KEY",
         "STRIPE_SECRET_KEY",
         "AGENT_SECRET",
         "RESEND_API_KEY",
@@ -160,7 +160,7 @@ def test_cli_help_mentions_creds(capsys):
 def test_governor_secrets_present_is_critical_keys_only(monkeypatch, tmp_path):
     """Full-map green is not required; the four launch-gate keys are."""
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
-    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service_role_test_value")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon_test_value")
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_not_a_live_key")
     monkeypatch.setenv("AGENT_SECRET", "agent-secret-test-value")
     monkeypatch.delenv("PINECONE_API_KEY", raising=False)

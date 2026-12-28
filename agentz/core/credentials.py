@@ -264,7 +264,7 @@ _VERIFIABLE_KEYS = {"hubspot_token", "vercel_session", "stripe_secret"}
 # pressures stuffing unused secrets. Missing Resend must not block these.
 CRITICAL_CREDS = (
     "supabase_url",
-    "supabase_service_key",
+    "supabase_anon",
     "stripe_secret",
     "agent_secret",
 )
