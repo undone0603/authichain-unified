@@ -7,6 +7,7 @@
  * Required Notice: Copyright (c) 2026 Zachary Kietzman (DBA AuthiChain).
  * Commercial licenses: zachary@authichain.com
  */
+import { getMlDsa87Readiness, type MlDsa87Env } from "./pq/mldsa87";
 
 export interface TrainingTrack {
   id: string;
@@ -662,7 +663,7 @@ function renderLabsHtml(): string {
   return pageShell("15 Practical Labs", inner);
 }
 
-function buildCatalogPayload() {
+function buildCatalogPayload(env?: MlDsa87Env, revokedKeyIds: readonly string[] = []) {
   return {
     platform: "Authentic Economy Training Platform",
     version: "1.0.0-draft",
@@ -712,7 +713,7 @@ function buildCatalogPayload() {
       ],
     },
     independent_verification: false,
-    quantum_safe: false,
+    quantum_safe: getMlDsa87Readiness(env, revokedKeyIds).quantum_safe,
     live_checkout_enabled: false,
     integrity_vs_rights_notice: INTEGRITY_VS_RIGHTS_NOTICE,
   };
@@ -840,7 +841,7 @@ async function handleVerifyExercise(request: Request): Promise<Response> {
 }
 
 export async function tryHandleTrainingRoutes(
-  request: Request
+  request: Request, env?: MlDsa87Env, revokedKeyIds: readonly string[] = []
 ): Promise<Response | null> {
   const url = new URL(request.url);
   const p = url.pathname;
@@ -864,7 +865,7 @@ export async function tryHandleTrainingRoutes(
       });
     }
     return jsonRes(
-      buildCatalogPayload(),
+      buildCatalogPayload(env, revokedKeyIds),
       200,
       { "Cache-Control": "public, max-age=300" },
       method
