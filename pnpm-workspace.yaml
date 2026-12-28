@@ -65,4 +65,8 @@ overrides:
   # sharp: next allows ^0.35.4, but miniflare pins exactly 0.35.4, so a
   # lockfile update alone leaves two copies. Patch-level, same libvips ABI.
   'sharp@>=0.35.0 <0.35.5': 0.35.5
+  # GHSA critical (Dec 2026): scoped overrides leaving Next 15.x and Vite 6.x untouched.
+  'cross-spawn@<7.1.0': '>=7.1.0'
+  'next@>=16.0.0 <16.4.1': '>=16.4.5'
+  'vite@>=7.0.0 <7.3.8': '>=7.3.8'
 verifyDepsBeforeRun: false
