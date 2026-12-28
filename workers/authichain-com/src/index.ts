@@ -13,7 +13,7 @@ import { handleSalesInquiry } from './routes/sales';
 import { tryHandleDppRoute } from "./dpp-routes";
 import { tryHandleAgentPresentation } from "./agent-present-page";
 import { tryHandleBotIdentity } from "./bot-identity-routes";
-import { tryHandleAgentDiscovery } from "./discovery-routes";
+import { tryHandleAgentDiscovery, tryHandleCogDepotLiveness } from "./discovery-routes";
 import { tryHandleApiCatalog } from "./api-catalog-routes";
 import { toProblemResponse } from "./agent-readiness";
 import { tryHandleAgentBeacon } from "./agent-beacon-routes";
@@ -3238,6 +3238,8 @@ interface Env {
   STRIPE_PRICE_ID?: string;
   /** Optional override of the live coffee Payment Link fallback. */
   COFFEE_PAYMENT_LINK_URL?: string;
+  /** Optional CogDepot domain verification token. Unset returns 503 placeholder. */
+  COGDEPOT_DOMAIN_CHALLENGE_TOKEN?: string;
   /** Optional live Proof-of-Coffee Ed25519 private JWK. Unset fails closed on JWS minting. */
   COFFEE_RECEIPT_PRIVATE_JWK?: string;
   /** PR2 readiness signing. Must be the string "true" together with FEATURE_ENABLED. */
@@ -3783,8 +3785,10 @@ async function handleAuthichainCom(
     // Descriptor and the RFC 9457 problem-type catalog.
     const apiCatalog = tryHandleApiCatalog(request);
     if (apiCatalog) return apiCatalog;
-    const agentDiscovery = tryHandleAgentDiscovery(request);
+    const agentDiscovery = tryHandleAgentDiscovery(request, env);
     if (agentDiscovery) return agentDiscovery;
+    const cogDepotLiveness = await tryHandleCogDepotLiveness(request);
+    if (cogDepotLiveness) return cogDepotLiveness;
     const agentBeacon = await tryHandleAgentBeacon(request);
     if (agentBeacon) return agentBeacon;
     // PR2 signed readiness records. Intercept before APP_PREFIXES (/api → APP_WORKER).
