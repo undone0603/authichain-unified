@@ -1,0 +1,8 @@
+{
+  "schema": "alion-agent-linkage/v1",
+  "issuer": "https://authichain.com",
+  "agent_card": "https://authichain.com/.well-known/agent-card.json",
+  "jwks": "https://authichain.com/.well-known/jwks.json",
+  "http_message_signatures_directory": "https://authichain.com/.well-known/http-message-signatures-directory",
+  "updated_at": "2026-12-28T00:00:00Z"
+}
