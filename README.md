@@ -15,6 +15,21 @@ This repository is the canonical build/deploy surface for:
 
 > **Core thesis:** one verification protocol, many commercial surfaces. The vertical products should not fork the trust model.
 
+## Primary commercial offer
+
+**AuthiChain Agent Trust & Verification — $250 Fixed-Price MCP/A2A Verification Pilot**
+
+- **Checkout:** [Buy the $250 Pilot on Stripe](https://buy.stripe.com/28E8wP3R71gWaCubDC1NE0m) (`48-hour` manual delivery window; buyer-facing scope at `/pilot`).
+- **Scope:** Fixed-scope review and verification report for one MCP or A2A agent integration (endpoint discovery, card/manifest checks, and honest trust/disclosure posture).
+- **Commercial licensing:** Organizations with **100 or more people** or prior-tax-year revenue at or above the inflation-adjusted PolyForm threshold (US$1M in 2019 dollars, approximately **~$1.26M–$1.29M**) require a commercial license. Contact `zachary@authichain.com` (see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)).
+- **Secondary verticals:**
+  - **EU Battery DPP** — `$299` / `$950` scoped packages
+  - **QRON** (`qron.space`) — artistic, scannable QR verification studio
+  - **StrainChain** (`strainchain.io`) — COA-backed genetics passports (METRC/BioTrack integration on roadmap, not live)
+  - **GovChain** (`govchain.us`) — federal procurement and opportunity workflows
+
+**Entity & honesty disclosures:** Operated by **Zachary Kietzman** (sole proprietor, DBA AuthiChain — *not* AuthiChain, Inc.). Canonical SAM.gov identifiers: UEI `R34XKWRJY9A5`, CAGE `1PUJ6` (EIN provided privately on procurement/W-9 forms). Live post-quantum signing remains `quantum_safe: false` until a live ML-DSA-87 key is deployed and verified; unsigned responses explicitly disclose `signature: null`. No SOC 2, ISO 27001, FIPS 140-2/140-3, FedRAMP, DHS SVIP, or live METRC certifications/integrations are claimed.
+
 ## Architecture at a glance
 
 ```text

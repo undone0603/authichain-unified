@@ -22,8 +22,8 @@ export default function EnterprisePage() {
           </h1>
           
           <p className="max-w-3xl mx-auto text-zinc-500 text-lg md:text-xl font-medium mb-12 leading-relaxed uppercase tracking-tighter">
-            Government-grade cryptographic security, multi-region edge delivery, and 
-            immutable supply chain provenance for the world&apos;s most demanding brands.
+            Cryptographic verification workflows, Cloudflare edge delivery, and
+            structured provenance records for commercial and agentic systems.
           </p>
 
           <div className="flex flex-col sm:flex-row gap-6 justify-center">
@@ -49,7 +49,7 @@ export default function EnterprisePage() {
               {[
                 { 
                   title: 'Global Edge Fleet', 
-                  desc: '12ms global redirect latency through our distributed network of edge workers.',
+                  desc: 'Deployed on Cloudflare Workers for low-latency edge routing across public surfaces.',
                   icon: Globe 
                 },
                 { 
@@ -74,9 +74,9 @@ export default function EnterprisePage() {
           <div className="grid grid-cols-2 gap-4">
              <div className="protocol-card p-8 bg-zinc-950/50">
                 <BarChart3 className="w-8 h-8 text-gold mb-6" />
-                <h4 className="text-[10px] font-black uppercase tracking-widest text-zinc-600 mb-2">Throughput</h4>
-                <p className="text-2xl font-black text-white">50k+</p>
-                <p className="text-[9px] font-bold text-zinc-700 uppercase">Requests / Sec</p>
+                <h4 className="text-[10px] font-black uppercase tracking-widest text-zinc-600 mb-2">Pilot</h4>
+                <p className="text-2xl font-black text-white">$250</p>
+                <p className="text-[9px] font-bold text-zinc-700 uppercase">Fixed-Price MCP/A2A Scope</p>
              </div>
              <div className="protocol-card p-8 bg-zinc-950/50 mt-8">
                 <Server className="w-8 h-8 text-gold mb-6" />
@@ -95,9 +95,9 @@ export default function EnterprisePage() {
              </div>
              <div className="protocol-card p-8 bg-zinc-950/50">
                 <Layers className="w-8 h-8 text-gold mb-6" />
-                <h4 className="text-[10px] font-black uppercase tracking-widest text-zinc-600 mb-2">Integration</h4>
-                <p className="text-2xl font-black text-white">SAP/CRM</p>
-                <p className="text-[9px] font-bold text-zinc-700 uppercase">Native Bridge</p>
+                <h4 className="text-[10px] font-black uppercase tracking-widest text-zinc-600 mb-2">Interfaces</h4>
+                <p className="text-2xl font-black text-white">MCP/A2A</p>
+                <p className="text-[9px] font-bold text-zinc-700 uppercase">REST &amp; JSON-RPC</p>
              </div>
           </div>
         </div>
@@ -107,9 +107,9 @@ export default function EnterprisePage() {
       <section className="bg-zinc-950 py-32 px-6 border-t border-zinc-900">
         <div className="max-w-4xl mx-auto text-center">
             <h3 className="text-3xl font-black uppercase tracking-tight mb-8">Ready to secure your industrial assets?</h3>
-            <button className="btn-gold px-16 py-6 rounded-xl font-black uppercase tracking-[0.2em] text-sm shadow-gold group">
-                Request Pilot Access <ArrowRight className="inline-block ml-3 w-5 h-5 group-hover:translate-x-1 transition-transform" />
-            </button>
+            <Link href="/pilot" className="btn-gold inline-flex items-center px-16 py-6 rounded-xl font-black uppercase tracking-[0.2em] text-sm shadow-gold group">
+                View $250 Pilot <ArrowRight className="inline-block ml-3 w-5 h-5 group-hover:translate-x-1 transition-transform" />
+            </Link>
         </div>
       </section>
 

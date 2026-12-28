@@ -1947,7 +1947,20 @@ export default {
           { status: 503, headers: { "cache-control": "no-store" } },
         );
       }
-      return proxyToApp(request, url, env.APP_ORIGIN);
+      const upstreamRes = await proxyToApp(request, url, env.APP_ORIGIN);
+      if (url.pathname === "/api/strainchain/stats" && upstreamRes.status === 404) {
+        return Response.json(
+          {
+            lab_tests: null,
+            total_chain_events: null,
+            dispensary_receipts: null,
+            status: "unavailable",
+            source: "upstream_404",
+          },
+          { status: 200, headers: { "cache-control": "no-store" } },
+        );
+      }
+      return upstreamRes;
     }
 
     const p = url.pathname;
@@ -2064,11 +2077,13 @@ ${estateTrust([
   { value: "On our roadmap", label: "METRC integration" },
 ])}
 <script>
-fetch('https://strainchain.io/api/strainchain/stats')
-  .then(r=>r.json()).then(function(d){
-    if(d.lab_tests!=null)document.getElementById('sc-lab').textContent=d.lab_tests.toLocaleString();
-    if(d.total_chain_events!=null)document.getElementById('sc-chain').textContent=d.total_chain_events.toLocaleString();
-    if(d.dispensary_receipts!=null)document.getElementById('sc-dispensary').textContent=d.dispensary_receipts.toLocaleString();
+fetch('/api/strainchain/stats')
+  .then(function(r){ if (!r.ok) return null; return r.json(); })
+  .then(function(d){
+    if (!d) return;
+    if (typeof d.lab_tests === 'number') document.getElementById('sc-lab').textContent = d.lab_tests.toLocaleString();
+    if (typeof d.total_chain_events === 'number') document.getElementById('sc-chain').textContent = d.total_chain_events.toLocaleString();
+    if (typeof d.dispensary_receipts === 'number') document.getElementById('sc-dispensary').textContent = d.dispensary_receipts.toLocaleString();
   }).catch(function(){});
 </script>
 
