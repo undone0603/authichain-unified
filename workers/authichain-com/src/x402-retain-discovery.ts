@@ -93,15 +93,12 @@ function retainPostPath(): Json {
       description: `${RETAIN_DESCRIPTION} Unpaid: HTTP 402 with one accepts entry for the plan (1y: 10000 atomic USDC, 8y: 47000). Terms: 1y "${RETAIN_PLANS["1y"].terms}" 8y "${RETAIN_PLANS["8y"].terms}"`,
       tags: ["x402"],
       "x-payment-info": {
-        protocols: ["x402"],
+        protocols: [{ x402: {} }],
         price: {
-          mode: "per-plan",
+          mode: "dynamic",
           currency: "USD",
-          plans: RETAIN_PLAN_IDS.map(id => ({
-            plan: id,
-            amount: String(RETAIN_PLANS[id].priceUsd),
-            amountAtomic: RETAIN_PLANS[id].amount,
-          })),
+          min: String(RETAIN_PLANS["1y"].priceUsd),
+          max: String(RETAIN_PLANS["8y"].priceUsd),
         },
       },
       parameters: [
@@ -148,7 +145,7 @@ function retainPostPath(): Json {
     },
     get: {
       operationId: "retainPlans",
-      summary: "List retention plans (free); with ?plan= returns the 402 quote",
+      summary: "List retention plans (free)",
       tags: ["x402"],
       security: [],
       responses: {
@@ -169,7 +166,7 @@ function retainPostPath(): Json {
             },
           },
         },
-        "402": { description: "Quote for ?plan=1y|8y." },
+         
       },
     },
   };
