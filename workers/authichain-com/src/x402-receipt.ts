@@ -76,6 +76,13 @@ import {
 } from "../../../src/lib/paid-seal-verify";
 import { stableStringify } from "../../../src/lib/x402-tiers";
 import { EVM_ADDRESS_RE, isPersonalSignBy, keccak256Text } from "./eip191";
+import { resolveRevokedKeyIds } from "./discovery-routes";
+import {
+  getMlDsa87Readiness,
+  isReceiptPqRequired,
+  signReceiptWithMlDsa87,
+  type MlDsa87Env,
+} from "./pq/mldsa87";
 import type { PqSignatureEntry } from "./pq/pq-temper";
 
 export const RECEIPT_PATH = "/api/x402/receipt";
@@ -161,7 +168,8 @@ export type ReceiptEnv = {
   /** Coinbase CDP API key secret (secret): Ed25519 base64 or EC P-256 PEM. */
   CDP_API_KEY_SECRET?: string;
   X402_REPLAY_KV?: ReplayStore;
-};
+  REVOKED_KEY_IDS?: string;
+} & MlDsa87Env;
 
 export type ReceiptOptions = {
   fetchImpl?: typeof fetch;
@@ -178,6 +186,10 @@ export type ReceiptOptions = {
    * leaves the receipt exactly as it is without PQ. Unset = no PQ field.
    */
   pqCoSign?: (jws: string) => Promise<PqSignatureEntry[] | null>;
+  /** Optional override for revoked key IDs (defaults to resolveRevokedKeyIds(env)). */
+  revokedKeyIds?: readonly string[];
+  /** Optional override for RECEIPT_REQUIRE_PQ enforcement. */
+  requirePq?: boolean;
 };
 
 const JSON_HEADERS = {
@@ -1817,6 +1829,13 @@ export async function receiptPqSignatures(
   opts: ReceiptOptions
 ): Promise<PqSignatureEntry[] | null> {
   if (!opts.pqCoSign) return null;
+  if (opts.requirePq) {
+    const entries = await opts.pqCoSign(jws);
+    if (!Array.isArray(entries) || entries.length === 0) {
+      throw new Error("receipt_pq_cosign_failed");
+    }
+    return entries;
+  }
   try {
     const entries = await opts.pqCoSign(jws);
     return Array.isArray(entries) && entries.length > 0 ? entries : null;
@@ -1884,6 +1903,8 @@ export async function tryHandleX402Receipt(
   }
 
   // Fail closed before any quote: never ask for money we cannot sign for.
+  const revokedKeyIds = opts.revokedKeyIds ?? resolveRevokedKeyIds(env);
+  const requirePq = opts.requirePq ?? isReceiptPqRequired(env);
   const signer = await loadReceiptSigner(env);
   if (!signer.ok) {
     return json(503, {
@@ -1891,6 +1912,23 @@ export async function tryHandleX402Receipt(
       reason: signer.reason,
       settled: false,
     });
+  }
+  if (revokedKeyIds.includes(signer.signer.kid)) {
+    return json(503, {
+      error: "receipt_signing_key_revoked",
+      kid: signer.signer.kid,
+      settled: false,
+    });
+  }
+  if (requirePq) {
+    const pqReadiness = getMlDsa87Readiness(env, revokedKeyIds);
+    if (!pqReadiness.quantum_safe) {
+      return json(503, {
+        error: "receipt_pq_not_configured",
+        reason: pqReadiness.reason ?? "ML-DSA-87 unavailable or revoked",
+        settled: false,
+      });
+    }
   }
   const payTo = (env.X402_PAY_TO || "").trim();
   if (!EVM_ADDRESS_RE.test(payTo)) {
@@ -2098,7 +2136,22 @@ export async function tryHandleX402Receipt(
   });
 
   const jws = await signer.signer.sign(payload);
-  const pqSignatures = await receiptPqSignatures(jws, opts);
+  const mlDsa87Signature = signReceiptWithMlDsa87(env, jws, revokedKeyIds);
+  if (requirePq && !mlDsa87Signature) {
+    return json(503, {
+      error: "receipt_pq_signing_failed",
+      settled: true,
+    });
+  }
+  let pqSignatures: PqSignatureEntry[] | null;
+  try {
+    pqSignatures = await receiptPqSignatures(jws, { ...opts, requirePq });
+  } catch {
+    return json(503, {
+      error: "receipt_pq_cosign_failed",
+      settled: true,
+    });
+  }
   return json(
     200,
     {
@@ -2109,6 +2162,7 @@ export async function tryHandleX402Receipt(
         kid: signer.signer.kid,
         jwks_url: signer.signer.jwksUrl,
         jws,
+        ...(mlDsa87Signature ? { mldsa87_signature: mlDsa87Signature } : {}),
         ...(pqSignatures ? { pq_signatures: pqSignatures } : {}),
         payload,
       },

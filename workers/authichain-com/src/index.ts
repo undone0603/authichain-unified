@@ -13,7 +13,7 @@ import { handleSalesInquiry } from './routes/sales';
 import { tryHandleDppRoute } from "./dpp-routes";
 import { tryHandleAgentPresentation } from "./agent-present-page";
 import { tryHandleBotIdentity } from "./bot-identity-routes";
-import { tryHandleAgentDiscovery, tryHandleCogDepotLiveness } from "./discovery-routes";
+import { resolveRevokedKeyIds, tryHandleAgentDiscovery, tryHandleCogDepotLiveness } from "./discovery-routes";
 import { tryHandleApiCatalog } from "./api-catalog-routes";
 import { toProblemResponse } from "./agent-readiness";
 import { tryHandleAgentBeacon } from "./agent-beacon-routes";
@@ -3298,6 +3298,7 @@ interface Env {
   RECEIPT_MLDSA87_KID?: string;
   RECEIPT_MLDSA87_PUBLIC_KEY?: string;
   RECEIPT_REQUIRE_PQ?: string;
+  REVOKED_KEY_IDS?: string;
   /** CD-23 receipt kid (RFC 7638 thumbprint of the key). Zac picks it. */
   RECEIPT_SIGNING_KID?: string;
   /** CD-23 public JWKS URL that lists RECEIPT_SIGNING_KID. */
@@ -3763,7 +3764,8 @@ async function handleAuthichainCom(
     if (isAuthenticAgenticEconomyPath(p)) {
       return new Response(renderAuthenticAgenticEconomyPage(), { headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' } });
     }
-    const trainingRoute = await tryHandleTrainingRoutes(request, env);
+    const revokedKeyIds = resolveRevokedKeyIds(env);
+    const trainingRoute = await tryHandleTrainingRoutes(request, env, revokedKeyIds);
     if (trainingRoute) return trainingRoute;
     const giftConcierge = await tryHandleGiftConciergeRoutes(request);
     if (giftConcierge) return giftConcierge;
@@ -3793,7 +3795,7 @@ async function handleAuthichainCom(
     // Descriptor and the RFC 9457 problem-type catalog.
     const apiCatalog = tryHandleApiCatalog(request);
     if (apiCatalog) return apiCatalog;
-    const agentDiscovery = tryHandleAgentDiscovery(request, env);
+    const agentDiscovery = tryHandleAgentDiscovery(request, env, revokedKeyIds);
     if (agentDiscovery) return agentDiscovery;
     const agentBeacon = await tryHandleAgentBeacon(request);
     if (agentBeacon) return agentBeacon;
@@ -3821,7 +3823,8 @@ async function handleAuthichainCom(
     // EXPERIMENTAL PQ co-signature (src/pq/): undefined unless
     // RECEIPT_PQ_SIGNING_KEY is bound, so the receipt is unchanged by default.
     const x402Receipt = await tryHandleX402Receipt(request, env, {
-      pqCoSign: pqCoSignerFor(env),
+      pqCoSign: pqCoSignerFor(env, undefined, revokedKeyIds),
+      revokedKeyIds,
     });
     // Non-402 JSON errors become RFC 9457 problem+json (original members kept).
     if (x402Receipt) return toProblemResponse(x402Receipt);
@@ -3839,10 +3842,10 @@ async function handleAuthichainCom(
     // Before APP_PREFIXES. /protocol/* otherwise proxies, and the credential
     // subject URL 404s on the edge router. JWKS/issuer are served here because
     // the 8.8 MiB edge-router versions POST cannot complete from authichain-wsl.
-    const protocolJwks = tryHandleProtocolJwks(request, env);
+    const protocolJwks = tryHandleProtocolJwks(request, env, revokedKeyIds);
     if (protocolJwks) return protocolJwks;
     // EXPERIMENTAL: PQ public keys for receipt pq_signatures (additive).
-    const pqKeys = await tryHandlePqKeys(request, env);
+    const pqKeys = await tryHandlePqKeys(request, env, undefined, revokedKeyIds);
     if (pqKeys) return pqKeys;
     const publishedExample = tryHandleProtocolExample(request);
     if (publishedExample) return publishedExample;

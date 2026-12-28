@@ -187,7 +187,7 @@ describe("runtime co-signer", () => {
     expect(pqCoSignerFor(undefined, loader)).toBeUndefined();
   });
 
-  it("returns entries when configured and null (never throws) when the module fails", async () => {
+  it("returns entries when configured and fails closed (throws) when module, config, or revocation fails", async () => {
     const co = pqCoSignerFor({ RECEIPT_PQ_SIGNING_KEY: secretHex }, loader)!;
     const entries = await co(JWS);
     expect(entries?.[0].alg).toBe(PQ_ALG_MLDSA65);
@@ -197,7 +197,27 @@ describe("runtime co-signer", () => {
         throw new Error("no wasm");
       }
     )!;
-    await expect(broken(JWS)).resolves.toBeNull();
+    await expect(broken(JWS)).rejects.toThrow("no wasm");
+    const badConfig = pqCoSignerFor(
+      { RECEIPT_PQ_SIGNING_KEY: "zz" },
+      loader
+    )!;
+    await expect(badConfig(JWS)).rejects.toThrow("pq_signer_misconfigured_or_revoked");
+    const revoked = pqCoSignerFor(
+      { RECEIPT_PQ_SIGNING_KEY: secretHex },
+      loader,
+      [entries![0].kid]
+    )!;
+    await expect(revoked(JWS)).rejects.toThrow("pq_signer_misconfigured_or_revoked");
+    expect(
+      verifyPqSignatures(
+        t,
+        JWS,
+        entries,
+        pqKeysDocument(t, t.publicKeys(keys.secret)),
+        [entries![0].kid]
+      )[0].status
+    ).toBe("revoked_key");
   });
 });
 
@@ -241,6 +261,19 @@ describe(`GET ${PQ_KEYS_PATH}`, () => {
       RECEIPT_PQ_SIGNING_KEY: secretHex,
     })!.sign(JWS);
     expect(verifyPqSignatures(t, JWS, entries, doc)[0].status).toBe("valid");
+  });
+
+  it("omits revoked keys from /.well-known/pq-keys.json", async () => {
+    const fullDoc = pqKeysDocument(t, t.publicKeys(keys.secret));
+    const revokedKid = fullDoc.keys[0].kid;
+    const res = (await tryHandlePqKeys(
+      req(),
+      { RECEIPT_PQ_SIGNING_KEY: secretHex },
+      loader,
+      [revokedKid]
+    ))!;
+    const doc = (await res.json()) as any;
+    expect(doc.keys.map((k: any) => k.kid)).not.toContain(revokedKid);
   });
 
   it("HEAD has no body; POST is 405", async () => {

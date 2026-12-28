@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   MLDSA87_ALG,
@@ -6,7 +8,10 @@ import {
   MLDSA87_SEED_LEN,
   MLDSA87_SIG_LEN,
   MLDSA87_SK_LEN,
+  buildMlDsa87Jwk,
+  enforceMlDsa87Envelope,
   getMlDsa87Readiness,
+  isReceiptPqRequired,
   loadMlDsa87Signer,
   mlDsa87KeypairFromSeed,
   signMlDsa87,
@@ -57,16 +62,22 @@ describe("ML-DSA-87 (FIPS 204) runtime signer and verifier", () => {
 
   it("fails closed on malformed key/signature lengths without throwing", () => {
     const msg = new TextEncoder().encode("msg");
-    expect(verifyMlDsa87(new Uint8Array(10), msg, new Uint8Array(MLDSA87_SIG_LEN))).toBe(false);
+    expect(
+      verifyMlDsa87(new Uint8Array(10), msg, new Uint8Array(MLDSA87_SIG_LEN))
+    ).toBe(false);
     expect(verifyMlDsa87(kpA.publicKey, msg, new Uint8Array(10))).toBe(false);
-    expect(() => mlDsa87KeypairFromSeed(new Uint8Array(16))).toThrow("32 bytes");
+    expect(() => mlDsa87KeypairFromSeed(new Uint8Array(16))).toThrow(
+      "32 bytes"
+    );
     expect(() => signMlDsa87(new Uint8Array(16), msg)).toThrow("4896 bytes");
   });
 
   it("fails closed when RECEIPT_MLDSA87_SIGNING_KEY or KID is missing or invalid", () => {
     expect(loadMlDsa87Signer(undefined)).toBeNull();
     expect(loadMlDsa87Signer({})).toBeNull();
-    expect(loadMlDsa87Signer({ RECEIPT_MLDSA87_SIGNING_KEY: toHex(seedA) })).toBeNull();
+    expect(
+      loadMlDsa87Signer({ RECEIPT_MLDSA87_SIGNING_KEY: toHex(seedA) })
+    ).toBeNull();
     expect(loadMlDsa87Signer({ RECEIPT_MLDSA87_KID: "kid-only" })).toBeNull();
     expect(
       loadMlDsa87Signer({
@@ -97,7 +108,10 @@ describe("ML-DSA-87 (FIPS 204) runtime signer and verifier", () => {
   });
 
   it("signs, self-verifies, and enforces SHA-384 receipt envelopes", () => {
-    const payload = JSON.stringify({ receipt_id: "r-1", amount_micro_usdc: 50000 });
+    const payload = JSON.stringify({
+      receipt_id: "r-1",
+      amount_micro_usdc: 50000,
+    });
     const envWithPub = {
       ...testEnvA,
       RECEIPT_MLDSA87_PUBLIC_KEY: toHex(kpA.publicKey),
@@ -108,11 +122,20 @@ describe("ML-DSA-87 (FIPS 204) runtime signer and verifier", () => {
     expect(envelope!.digest_alg).toBe(MLDSA87_DIGEST_ALG);
     expect(envelope!.kid).toBe(testEnvA.RECEIPT_MLDSA87_KID);
 
-    expect(verifyReceiptWithMlDsa87(payload, envelope!, kpA.publicKey)).toBe(true);
-    expect(verifyReceiptWithMlDsa87(payload, envelope!, kpB.publicKey)).toBe(false);
-    expect(verifyReceiptWithMlDsa87(`${payload} `, envelope!, kpA.publicKey)).toBe(false);
+    expect(verifyReceiptWithMlDsa87(payload, envelope!, kpA.publicKey)).toBe(
+      true
+    );
+    expect(verifyReceiptWithMlDsa87(payload, envelope!, kpB.publicKey)).toBe(
+      false
+    );
     expect(
-      verifyReceiptWithMlDsa87(payload, { ...envelope!, digest_alg: "SHA-256" as typeof MLDSA87_DIGEST_ALG })
+      verifyReceiptWithMlDsa87(`${payload} `, envelope!, kpA.publicKey)
+    ).toBe(false);
+    expect(
+      verifyReceiptWithMlDsa87(payload, {
+        ...envelope!,
+        digest_alg: "SHA-256" as typeof MLDSA87_DIGEST_ALG,
+      })
     ).toBe(false);
   });
 
@@ -140,5 +163,87 @@ describe("ML-DSA-87 (FIPS 204) runtime signer and verifier", () => {
     expect(signer).not.toBeNull();
     const msg = new TextEncoder().encode("raw-sk-test");
     expect(signer!.verify(msg, signer!.sign(msg))).toBe(true);
+  });
+
+  it("parses RECEIPT_REQUIRE_PQ fail-closed", () => {
+    expect(isReceiptPqRequired(undefined)).toBe(false);
+    expect(isReceiptPqRequired({})).toBe(false);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "" })).toBe(false);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "false" })).toBe(false);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "0" })).toBe(false);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "true" })).toBe(true);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "1" })).toBe(true);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "TRUE" })).toBe(true);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "ture" })).toBe(true);
+  });
+
+  it("rejects revoked kids during signing and returns typed fail-closed errors on verification", () => {
+    const payload = JSON.stringify({ receipt_id: "r-revoked" });
+    expect(
+      signReceiptWithMlDsa87(testEnvA, payload, [testEnvA.RECEIPT_MLDSA87_KID])
+    ).toBeNull();
+    const env = signReceiptWithMlDsa87(testEnvA, payload)!;
+    expect(enforceMlDsa87Envelope(payload, null)).toEqual({
+      ok: false,
+      reason: "pq_missing",
+    });
+    expect(enforceMlDsa87Envelope(payload, { ...env, alg: "EdDSA" })).toEqual({
+      ok: false,
+      reason: "pq_malformed",
+    });
+    expect(
+      enforceMlDsa87Envelope(payload, env, {
+        revokedKeyIds: [testEnvA.RECEIPT_MLDSA87_KID],
+      })
+    ).toEqual({
+      ok: false,
+      reason: "pq_revoked_kid",
+    });
+    expect(
+      enforceMlDsa87Envelope(payload, env, {
+        knownKeyIds: ["some-other-kid"],
+      })
+    ).toEqual({
+      ok: false,
+      reason: "pq_unknown_kid",
+    });
+    expect(enforceMlDsa87Envelope(`${payload}!`, env)).toEqual({
+      ok: false,
+      reason: "pq_invalid",
+    });
+    expect(
+      enforceMlDsa87Envelope(payload, env, {
+        knownKeyIds: [testEnvA.RECEIPT_MLDSA87_KID],
+        revokedKeyIds: [],
+      })
+    ).toEqual({ ok: true });
+  });
+
+  it("buildMlDsa87Jwk derives the keypair only once and suppresses revoked kids", () => {
+    const jwk = buildMlDsa87Jwk(testEnvA, []);
+    const expectedPub = Buffer.from(kpA.publicKey).toString("base64url");
+    expect(jwk).toEqual({
+      kty: "AKP",
+      alg: MLDSA87_ALG,
+      kid: testEnvA.RECEIPT_MLDSA87_KID,
+      use: "sig",
+      status: "active",
+      pub: expectedPub,
+    });
+    expect(
+      buildMlDsa87Jwk(testEnvA, [testEnvA.RECEIPT_MLDSA87_KID])
+    ).toBeNull();
+    expect(buildMlDsa87Jwk(undefined, [])).toBeNull();
+
+    const source = readFileSync(
+      join(import.meta.dirname, "mldsa87.ts"),
+      "utf8"
+    );
+    const fnMatch = source.match(/export function buildMlDsa87Jwk\b[\s\S]*$/);
+    expect(fnMatch).not.toBeNull();
+    expect(fnMatch![0]).toContain(
+      "evaluateMlDsa87Readiness(env, revokedKeyIds)"
+    );
+    expect(fnMatch![0]).not.toContain("loadMlDsa87Signer(");
   });
 });
