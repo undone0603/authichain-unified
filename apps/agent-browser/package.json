@@ -86,13 +86,5 @@
   },
   "lint-staged": {
     "src/**/*.ts": "prettier --write"
-  },
-  "pnpm": {
-    "overrides": {
-      "cross-spawn": ">=7.1.0",
-      "vite": ">=7.3.8",
-      "next": ">=16.4.5",
-      "vite@>=7.0.0 <7.3.8": ">=7.3.8"
-    }
   }
 }
