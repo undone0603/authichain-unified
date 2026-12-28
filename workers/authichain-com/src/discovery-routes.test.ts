@@ -120,7 +120,8 @@ describe("public agent discovery routes", () => {
     expect(response.status).toBe(405);
     expect(response.headers.get("allow")).toContain("GET");
   });
-
+  it("serves /.well-known/hey-hello.json with read-only metadata_only compliance manifest", async () => { const response = await get("/.well-known/hey-hello.json"); expect(response.status).toBe(200); expect(response.headers.get("content-type")).toContain("application/json"); const body = (await response.json()) as Record<string, any>; expect(body.protocol).toBe("hey-hello/1.0"); expect(body.extends).toBe("l0/1.0"); expect(body.service).toBe("authichain-hey-hello"); expect(body.read_only).toBe(true); expect(body.binding).toBe(false); expect(body.spend_authorized_usd).toBe(0); expect(body.content_policy).toBe("metadata_only"); expect(body.age_gate).toEqual({ mode: "zkp_token|issuer_attestation", stores_pii: false }); expect(body.consent_receipts).toEqual({ alg: "ML-DSA-87", kid: "mldsa87-prod-1", jwks_url: ORIGIN + "/.well-known/jwks.json", receipt_endpoint: ORIGIN + "/api/x402/receipt" }); expect(body.takedown_endpoint).toBeNull(); expect(body.takedown_note).toContain("Placeholder"); expect(body.processor_note).toContain("acceptable-use policy"); });
+  
   it("leaves unrelated paths to the existing worker router", () => {
     expect(
       tryHandleAgentDiscovery(
