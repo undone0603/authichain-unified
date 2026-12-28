@@ -9,11 +9,11 @@
  *   node scripts/security/generate-sbom-2026.mjs --repo <dir> --out <file>
  *
  * Honest disclosure:
- *   - Inventories direct declared npm (package.json) and Python (pyproject.toml)
- *     dependencies and records SHA-256 digests of the source manifests and
- *     pnpm-lock.yaml (when present).
- *   - Does NOT claim full transitive graph resolution or author signing;
- *     author signature must be applied externally with a production key.
+ *   - Inventories direct declared npm (package.json), transitive npm packages
+ *     from pnpm-lock.yaml (with SHA-512/SHA-256 integrity digests), direct
+ *     Python (pyproject.toml), and pinned runtime Python (requirements-agentz.txt).
+ *   - Does NOT apply author signatures; author signature must be applied
+ *     externally with a production key.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -21,7 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TOOL_NAME = "authichain-sbom-2026-generator";
-const TOOL_VERSION = "1.0.0";
+const TOOL_VERSION = "1.1.0";
 
 function sha256File(filePath) {
   const buf = fs.readFileSync(filePath);
@@ -137,6 +137,67 @@ function pypiPurl(name, version) {
   return `pkg:pypi/${encodeURIComponent(norm)}@${encodeURIComponent(cleanVer)}`;
 }
 
+export function parsePnpmLockPackages(content) {
+  const results = [];
+  let inPackages = false;
+  let current = null;
+
+  for (const rawLine of String(content || "").split(/\r?\n/)) {
+    if (/^packages:\s*$/.test(rawLine)) {
+      inPackages = true;
+      continue;
+    }
+    if (!inPackages) continue;
+    if (/^[A-Za-z0-9_-]+:/.test(rawLine)) {
+      // Next top-level YAML section (e.g., snapshots:)
+      break;
+    }
+    const headerMatch = /^ {2}(?:'([^']+)'|"([^"]+)"|([^'\s][^:]*)):\s*$/.exec(
+      rawLine
+    );
+    if (headerMatch) {
+      if (current) results.push(current);
+      const spec = headerMatch[1] || headerMatch[2] || headerMatch[3] || "";
+      const atIdx = spec.lastIndexOf("@");
+      if (atIdx <= 0) {
+        current = null;
+        continue;
+      }
+      const name = spec.slice(0, atIdx);
+      const version = spec.slice(atIdx + 1);
+      if (version.startsWith("file:")) {
+        current = null;
+        continue;
+      }
+      current = { name, version, hashes: [] };
+      continue;
+    }
+    if (current && rawLine.includes("integrity:")) {
+      const intMatch = /integrity:\s*(sha512|sha256)-([A-Za-z0-9+/=]+)/.exec(
+        rawLine
+      );
+      if (intMatch) {
+        const alg = intMatch[1] === "sha512" ? "SHA-512" : "SHA-256";
+        const hex = Buffer.from(intMatch[2], "base64").toString("hex");
+        current.hashes.push({ alg, content: hex });
+      }
+    }
+  }
+  if (current) results.push(current);
+  return results;
+}
+
+export function parseRequirementsTxt(content) {
+  const pinned = [];
+  for (const rawLine of String(content || "").split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const m = /^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?==([^\s;]+)/.exec(line);
+    if (m) pinned.push({ name: m[1], version: m[2] });
+  }
+  return pinned;
+}
+
 export function generateSbom({
   repoDir,
   timestamp = new Date().toISOString(),
@@ -145,6 +206,7 @@ export function generateSbom({
   const pkgPath = path.join(rootPath, "package.json");
   const lockPath = path.join(rootPath, "pnpm-lock.yaml");
   const pyPath = path.join(rootPath, "pyproject.toml");
+  const reqPath = path.join(rootPath, "requirements-agentz.txt");
 
   const manifestHashes = [];
   const components = [];
@@ -155,7 +217,9 @@ export function generateSbom({
   let rootLicense = null;
 
   let npmCount = 0;
+  let npmTransitiveCount = 0;
   let pyCount = 0;
+  let pyPinnedCount = 0;
 
   if (fs.existsSync(pkgPath)) {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
@@ -207,7 +271,28 @@ export function generateSbom({
 
   let lockfileSha256 = null;
   if (fs.existsSync(lockPath)) {
+    const lockText = fs.readFileSync(lockPath, "utf8");
     lockfileSha256 = sha256File(lockPath);
+    for (const pkg of parsePnpmLockPackages(lockText)) {
+      const ref = `npm-lock:${pkg.name}@${pkg.version}`;
+      if (seenRefs.has(ref)) continue;
+      seenRefs.add(ref);
+      components.push({
+        "bom-ref": ref,
+        type: "library",
+        name: pkg.name,
+        version: pkg.version,
+        scope: "required",
+        purl: npmPurl(pkg.name, pkg.version),
+        ...(pkg.hashes.length > 0 ? { hashes: pkg.hashes } : {}),
+        properties: [
+          { name: "authichain:rail", value: "AuthiChain" },
+          { name: "authichain:source_manifest", value: "pnpm-lock.yaml" },
+          { name: "sbom:dependency_type", value: "transitive" },
+        ],
+      });
+      npmTransitiveCount += 1;
+    }
   }
 
   let pyManifestSha256 = null;
@@ -257,6 +342,35 @@ export function generateSbom({
     }
   }
 
+  let reqManifestSha256 = null;
+  if (fs.existsSync(reqPath)) {
+    const reqText = fs.readFileSync(reqPath, "utf8");
+    reqManifestSha256 = sha256File(reqPath);
+    for (const d of parseRequirementsTxt(reqText)) {
+      const ref = `pypi-pin:${d.name}@${d.version}`;
+      if (seenRefs.has(ref)) continue;
+      seenRefs.add(ref);
+      components.push({
+        "bom-ref": ref,
+        type: "library",
+        name: d.name,
+        version: d.version,
+        scope: "required",
+        purl: pypiPurl(d.name, d.version),
+        properties: [
+          { name: "authichain:rail", value: "AgentZ" },
+          {
+            name: "authichain:source_manifest",
+            value: "requirements-agentz.txt",
+          },
+          { name: "sbom:dependency_type", value: "pinned-runtime" },
+        ],
+      });
+      pyPinnedCount += 1;
+    }
+  }
+
+  const hasTransitive = npmTransitiveCount > 0;
   const rootRef = `root:${rootName}@${rootVersion}`;
   const rootComponent = {
     "bom-ref": rootRef,
@@ -268,7 +382,9 @@ export function generateSbom({
     properties: [
       {
         name: "sbom:coverage",
-        value: "direct_declared_manifests_only_transitive_lockfile_hashed",
+        value: hasTransitive
+          ? "direct_plus_transitive_pnpm_lock_and_pinned_requirements"
+          : "direct_declared_manifests_only_transitive_lockfile_hashed",
       },
       { name: "sbom:author_signature", value: "unsigned_pending_external_key" },
       {
@@ -283,6 +399,14 @@ export function generateSbom({
             {
               name: "authichain:pyproject_toml_sha256",
               value: pyManifestSha256,
+            },
+          ]
+        : []),
+      ...(reqManifestSha256
+        ? [
+            {
+              name: "authichain:requirements_agentz_sha256",
+              value: reqManifestSha256,
             },
           ]
         : []),
@@ -318,8 +442,16 @@ export function generateSbom({
           value: "unsigned_pending_external_key",
         },
         { name: "sbom:npm_direct_count", value: String(npmCount) },
+        {
+          name: "sbom:npm_transitive_count",
+          value: String(npmTransitiveCount),
+        },
         { name: "sbom:python_direct_count", value: String(pyCount) },
-        { name: "sbom:complete_transitive_visibility", value: "false" },
+        { name: "sbom:python_pinned_count", value: String(pyPinnedCount) },
+        {
+          name: "sbom:complete_transitive_visibility",
+          value: hasTransitive ? "true" : "false",
+        },
       ],
     },
     components,
@@ -333,7 +465,13 @@ export function generateSbom({
 
   return {
     sbom,
-    summary: { npmCount, pyCount, totalComponents: components.length },
+    summary: {
+      npmCount,
+      npmTransitiveCount,
+      pyCount,
+      pyPinnedCount,
+      totalComponents: components.length,
+    },
   };
 }
 
@@ -367,6 +505,6 @@ if (isMain) {
     process.stdout.write(json);
   }
   process.stderr.write(
-    `SBOM generated: CycloneDX 1.6 | npm=${summary.npmCount} | python=${summary.pyCount} | total=${summary.totalComponents} | sha256=${digest}\n`
+    `SBOM generated: CycloneDX 1.6 | npm_direct=${summary.npmCount} | npm_transitive=${summary.npmTransitiveCount} | python_direct=${summary.pyCount} | python_pinned=${summary.pyPinnedCount} | total=${summary.totalComponents} | sha256=${digest}\n`
   );
 }
