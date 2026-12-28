@@ -73,57 +73,45 @@ export function QronHome() {
       string,
       { url: string; prompt: string; mode: string }
     > = {
-      Tesla: {
-        url: "https://tesla.com",
+      Cybertech: {
+        url: "https://qron.space",
         prompt:
-          "Futuristic glass aesthetic, red glowing circuits, minimalist cybertech",
+          "Futuristic glass aesthetic, warm glowing circuits, minimalist cybertech",
         mode: "living",
       },
-      Nike: {
-        url: "https://nike.com",
+      Motion: {
+        url: "https://qron.space",
         prompt:
-          "Abstract liquid motion, athletic textures, vibrant energetic pulses",
+          "Abstract liquid motion, dynamic geometric textures, vibrant energetic pulses",
         mode: "kinetic",
       },
-      Rolex: {
-        url: "https://rolex.com",
+      Horology: {
+        url: "https://qron.space",
         prompt:
-          "Luxury gold watch mechanisms, intricate gear details, emerald green and gold hues",
+          "Precision mechanical watch gears, brushed brass and emerald glass aesthetic",
         mode: "holographic",
       },
-      Hermes: {
-        url: "https://hermes.com",
+      Botanical: {
+        url: "https://strainchain.io",
         prompt:
-          "Hermes Birkin leather texture, signature orange and brown tones, luxury equestrian aesthetic",
+          "Organic forest textures, deep emerald botanical veins, natural studio lighting",
         mode: "living",
       },
-      Chanel: {
-        url: "https://chanel.com",
-        prompt:
-          "Chanel classic flap quilting, interlocking CC logo gold metal, black and white pearls",
-        mode: "holographic",
-      },
-      Moderna: {
-        url: "https://modernatx.com",
-        prompt:
-          "mRNA molecular structures, medical laboratory aesthetics, clean sterile blue and white",
-        mode: "layered",
-      },
-      Gilmore: {
+      Museum: {
         url: "https://gilmorecarmuseum.org",
         prompt:
-          "1929 Duesenberg Model J at the Gilmore Car Museum. Elegant museum photography, soft studio lighting.",
+          "Classic automotive exhibit photography, soft architectural museum lighting",
         mode: "living",
       },
-      Metrc: {
-        url: "https://metrc.com",
+      Logistics: {
+        url: "https://authichain.com",
         prompt:
-          "StrainChain Bio Jungle AI QR. Organic forest textures, cannabis leaf veins, deep emerald green.",
-        mode: "living",
+          "Clean technical grid patterns, cobalt and silver industrial packaging aesthetic",
+        mode: "layered",
       },
     };
 
-    const ex = examples[brandName] || examples.Tesla;
+    const ex = examples[brandName] || examples.Cybertech;
     setTargetUrl(ex.url);
     setPrompt(ex.prompt);
     const mode = MODES.find(m => m.id === ex.mode);
@@ -338,7 +326,7 @@ export function QronHome() {
       return;
     }
     if (!plan.stripe_price_id) {
-      window.location.assign("mailto:Z@authichain.com");
+      window.location.assign("mailto:zachary@authichain.com");
       return;
     }
     try {
@@ -425,14 +413,12 @@ export function QronHome() {
               Instant Demo:
             </span>
             {[
-              "Tesla",
-              "Nike",
-              "Rolex",
-              "Hermes",
-              "Chanel",
-              "Moderna",
-              "Gilmore",
-              "Metrc",
+              "Cybertech",
+              "Motion",
+              "Horology",
+              "Botanical",
+              "Museum",
+              "Logistics",
             ].map(brand => (
               <button
                 key={brand}
@@ -445,8 +431,8 @@ export function QronHome() {
             ))}
           </div>
           <p className="text-center text-[9px] uppercase tracking-widest text-zinc-700 mt-3">
-            Unaffiliated demo — brand names shown for illustration only, no
-            endorsement implied
+            Illustrative style presets — no third-party brand endorsement
+            implied
           </p>
 
           {/* Stat strip */}
@@ -1603,9 +1589,8 @@ export function QronHome() {
           >
             QRON is the creative studio.{" "}
             <strong style={{ color: "#c8c8c8" }}>authichain.com</strong> is the
-            enterprise authentication command center — NFT marketplace, supply
-            chain tracking, government-grade verification, and DHS SVIP
-            compliance.
+            verification and provenance command center — API/MCP verification,
+            agent trust pilots, and supply-chain documentation.
           </p>
           <a
             href="https://authichain.com"

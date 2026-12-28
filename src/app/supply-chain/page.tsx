@@ -19,7 +19,7 @@ export default function SupplyChainPage() {
       secondaryCta={{ label: 'How a passport works', href: 'https://strainchain.io/passport' }}
       stats={[
         { value: 'QR', label: 'Anchored events' },
-        { value: 'METRC', label: 'Synced' },
+        { value: 'Roadmap', label: 'METRC integration' },
         { value: 'COA', label: 'Hashed' },
         { value: 'DPP', label: 'Per package' },
       ]}
@@ -42,7 +42,7 @@ export default function SupplyChainPage() {
         {
           icon: <ClipboardCheck className="h-6 w-6" />,
           title: 'Regulator-Ready Records',
-          desc: 'METRC and BioTrack integration keeps state reporting in sync with an on-chain backstop for every entry.',
+          desc: 'METRC and BioTrack integrations are on our roadmap; today, custody records and COA panels are published per package.',
         },
         {
           icon: <QrCode className="h-6 w-6" />,

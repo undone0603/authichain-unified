@@ -28,7 +28,7 @@ export function StrainchainHome() {
         {
           icon: <ClipboardCheck className="h-6 w-6" />,
           title: 'Compliance-Grade Records',
-          desc: 'METRC and BioTrack integration keeps state reporting in sync automatically.',
+          desc: 'METRC and BioTrack integrations are on our roadmap and are not currently live.',
         },
         {
           icon: <FlaskConical className="h-6 w-6" />,

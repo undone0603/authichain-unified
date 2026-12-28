@@ -12,9 +12,9 @@ export interface TrustRailItem {
 // they were rendering unchanged (and off-topic, e.g. DFARS on a cannabis
 // site) on every brand. Re-add only with a real cert/award reference.
 const DEFAULT_ITEMS: TrustRailItem[] = [
-  { icon: <Globe className="h-4 w-4" />, label: '38 Global Markets' },
-  { icon: <Zap className="h-4 w-4" />, label: '< 1 Second Verification' },
-  { icon: <BadgeCheck className="h-4 w-4" />, label: 'EU DPP Ready' },
+  { icon: <Globe className="h-4 w-4" />, label: 'Sole Proprietor · DBA AuthiChain' },
+  { icon: <Zap className="h-4 w-4" />, label: 'UEI R34XKWRJY9A5 · CAGE 1PUJ6' },
+  { icon: <BadgeCheck className="h-4 w-4" />, label: 'Protocol: Apache-2.0' },
 ];
 
 /**

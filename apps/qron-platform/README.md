@@ -64,5 +64,5 @@ This project is source-available under your choice of the **PolyForm Small Busin
 - **Security Disclosure**: See `SECURITY.md` for our vulnerability reporting process.
 
 ### Copyright
-Copyright (c) 2026 AuthiChain Inc. All rights reserved. The QRON logo, AuthiChain Protocol branding, and "Living Portal" technology are trademarks of AuthiChain Inc.
+Copyright (c) 2026 Zachary Kietzman (DBA AuthiChain). All rights reserved.
 
