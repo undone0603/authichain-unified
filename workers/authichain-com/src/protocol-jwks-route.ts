@@ -116,10 +116,13 @@ export function tryHandleProtocolJwks(request: Request, env?: MlDsa87Env, revoke
     path === "/protocol/jwks.json"
       ? "private, no-store"
       : "public, max-age=300, stale-while-revalidate=86400";
+  const activeEdKeys = revokedKeyIds.length
+    ? PROTOCOL_JWKS_KEYS.filter(k => !revokedKeyIds.includes(k.kid))
+    : PROTOCOL_JWKS_KEYS;
   const mlDsa87Jwk = buildMlDsa87Jwk(env, revokedKeyIds);
   const keys = mlDsa87Jwk
-    ? [...PROTOCOL_JWKS_KEYS, mlDsa87Jwk]
-    : PROTOCOL_JWKS_KEYS;
+    ? [...activeEdKeys, mlDsa87Jwk]
+    : activeEdKeys;
   return jsonResponse(
     { keys },
     { "Cache-Control": cache },

@@ -317,10 +317,11 @@ export function parsePqAlgs(raw?: string): PqAlg[] | null {
   return out.length ? out : null;
 }
 
-/** Fail-quiet: any missing or bad setting returns null (no PQ field). */
+/** Load PQ signer; returns null on missing, invalid, or revoked config. */
 export function loadPqReceiptSigner(
   t: PqTemper,
-  env: PqEnv | undefined
+  env: PqEnv | undefined,
+  opts?: { revokedKeyIds?: readonly string[] }
 ): PqReceiptSigner | null {
   const raw = (env?.RECEIPT_PQ_SIGNING_KEY || "").trim();
   if (!raw) return null;
@@ -342,6 +343,14 @@ export function loadPqReceiptSigner(
     return null;
   }
   const ids = pqKeyIds(t, publicKeys.mldsaPk, publicKeys.slhdsaPk);
+  const revoked = opts?.revokedKeyIds ?? [];
+  if (revoked.length > 0) {
+    if (revoked.includes(ids.set)) return null;
+    for (const alg of algs) {
+      const kid = alg === PQ_ALG_MLDSA65 ? ids.mldsa : ids.slhdsa;
+      if (revoked.includes(kid)) return null;
+    }
+  }
   return {
     algs,
     keysUrl,
@@ -376,7 +385,13 @@ export function loadPqReceiptSigner(
 export type PqVerifyResult = {
   alg: string;
   kid: string;
-  status: "valid" | "invalid" | "unknown_key" | "unsupported_alg" | "malformed";
+  status:
+    | "valid"
+    | "invalid"
+    | "unknown_key"
+    | "revoked_key"
+    | "unsupported_alg"
+    | "malformed";
 };
 
 /**
@@ -387,7 +402,8 @@ export function verifyPqSignatures(
   t: PqTemper,
   jws: string,
   entries: unknown,
-  keys: PqKeysDocument
+  keys: PqKeysDocument,
+  revokedKeyIds: readonly string[] = []
 ): PqVerifyResult[] {
   if (!Array.isArray(entries)) return [];
   const msg = pqReceiptMessage(jws);
@@ -397,6 +413,9 @@ export function verifyPqSignatures(
     const kid = String(entry.kid ?? "");
     if (alg !== PQ_ALG_MLDSA65 && alg !== PQ_ALG_SLHDSA) {
       return { alg, kid, status: "unsupported_alg" };
+    }
+    if (revokedKeyIds.includes(kid)) {
+      return { alg, kid, status: "revoked_key" };
     }
     const key = keys.keys.find(k => k.kid === kid && k.alg === alg);
     if (!key) return { alg, kid, status: "unknown_key" };

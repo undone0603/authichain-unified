@@ -2482,6 +2482,99 @@ describe("experimental pq_signatures co-signature", () => {
   });
 });
 
+describe("RECEIPT_REQUIRE_PQ and revocation enforcement", () => {
+  const MLDSA_ENV = {
+    RECEIPT_MLDSA87_SIGNING_KEY: "11".repeat(32),
+    RECEIPT_MLDSA87_KID: "mldsa87-receipt-test-1",
+  };
+
+  it("fails closed with 503 when RECEIPT_REQUIRE_PQ=true and ML-DSA-87 is missing or revoked", async () => {
+    const { env } = await configuredEnv();
+    const missingRes = (await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}`),
+      { ...env, RECEIPT_REQUIRE_PQ: "true" }
+    ))!;
+    expect(missingRes.status).toBe(503);
+    expect((await missingRes.json()) as any).toMatchObject({
+      error: "receipt_pq_not_configured",
+      settled: false,
+    });
+
+    const revokedRes = (await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}`),
+      { ...env, ...MLDSA_ENV, RECEIPT_REQUIRE_PQ: "true" },
+      { revokedKeyIds: [MLDSA_ENV.RECEIPT_MLDSA87_KID] }
+    ))!;
+    expect(revokedRes.status).toBe(503);
+    expect((await revokedRes.json()) as any).toMatchObject({
+      error: "receipt_pq_not_configured",
+      settled: false,
+    });
+  });
+
+  it("fails closed with 503 when the Ed25519 signing kid is revoked", async () => {
+    const { env, signing } = await configuredEnv();
+    const res = (await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}`),
+      env,
+      { revokedKeyIds: [signing.kid] }
+    ))!;
+    expect(res.status).toBe(503);
+    expect((await res.json()) as any).toMatchObject({
+      error: "receipt_signing_key_revoked",
+      kid: signing.kid,
+      settled: false,
+    });
+  });
+
+  it("attaches and verifies mldsa87_signature when RECEIPT_REQUIRE_PQ=true, and fails closed if pqCoSign fails", async () => {
+    const { env, signing } = await configuredEnv();
+    const { enforceMlDsa87Envelope } = await import("./pq/mldsa87");
+    const me = owner();
+    const chain = chainFetch(me.address);
+    const okRes = (await tryHandleX402Receipt(
+      post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+      { ...env, ...MLDSA_ENV, RECEIPT_REQUIRE_PQ: "true" },
+      {
+        fetchImpl: chain.impl,
+        now: NOW,
+        settle: okSettle(),
+        replayStore: kvStub(),
+      }
+    ))!;
+    expect(okRes.status).toBe(200);
+    const body = (await okRes.json()) as any;
+    expect((await verifyJws(body.receipt.jws, signing.publicKey)).ok).toBe(true);
+    expect(body.receipt.mldsa87_signature).toBeTruthy();
+    expect(
+      enforceMlDsa87Envelope(body.receipt.jws, body.receipt.mldsa87_signature, {
+        knownKeyIds: [MLDSA_ENV.RECEIPT_MLDSA87_KID],
+      })
+    ).toEqual({ ok: true });
+
+    const me2 = owner();
+    const chain2 = chainFetch(me2.address);
+    const failCoRes = (await tryHandleX402Receipt(
+      post(signedBody(me2.sk, me2.address), { "X-PAYMENT": paymentHeader() }),
+      { ...env, ...MLDSA_ENV, RECEIPT_REQUIRE_PQ: "true" },
+      {
+        fetchImpl: chain2.impl,
+        now: NOW,
+        settle: okSettle(),
+        replayStore: kvStub(),
+        pqCoSign: async () => {
+          throw new Error("pq failed");
+        },
+      }
+    ))!;
+    expect(failCoRes.status).toBe(503);
+    expect((await failCoRes.json()) as any).toMatchObject({
+      error: "receipt_pq_cosign_failed",
+      settled: true,
+    });
+  });
+});
+
 describe("receipt ?dry_run=true (free rehearsal)", () => {
   it("GET and POST dry_run answer 200 with the same price and never settle", async () => {
     const { env } = await configuredEnv();

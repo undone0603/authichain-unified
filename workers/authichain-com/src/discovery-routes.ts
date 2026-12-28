@@ -9,6 +9,18 @@
 import { getMlDsa87Readiness, type MlDsa87Env } from "./pq/mldsa87";
 
 export const REVOKED_KEY_IDS: readonly string[] = [];
+
+/** Merge static REVOKED_KEY_IDS with optional comma-separated env.REVOKED_KEY_IDS. */
+export function resolveRevokedKeyIds(env?: { REVOKED_KEY_IDS?: string }): readonly string[] {
+  const raw = env?.REVOKED_KEY_IDS;
+  if (!raw || !raw.trim()) return REVOKED_KEY_IDS;
+  const merged = new Set<string>(REVOKED_KEY_IDS);
+  for (const part of raw.split(",")) {
+    const kid = part.trim();
+    if (kid) merged.add(kid);
+  }
+  return [...merged];
+}
 const ORIGIN = "https://authichain.com";
 const AGENT_HELLO_PATH = "/.well-known/agent-hello";
 const HI_HELLO_MANIFEST_PATH = "/.well-known/hi-hello.json";

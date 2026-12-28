@@ -38,22 +38,25 @@ export function pqConfigured(env: PqEnv | undefined): boolean {
 
 /**
  * Returns a co-signer for x402 receipts, or undefined when PQ is not
- * configured. The co-signer never throws: any failure yields null, which the
- * receipt route treats as "omit pq_signatures".
+ * configured. Once RECEIPT_PQ_SIGNING_KEY is set, the co-signer fails closed
+ * by throwing if module loading, key config, revocation check, or signing fails.
  */
 export function pqCoSignerFor(
   env: PqEnv | undefined,
-  loader: PqModuleLoader = bundledModule
+  loader: PqModuleLoader = bundledModule,
+  revokedKeyIds: readonly string[] = []
 ): ((jws: string) => Promise<PqSignatureEntry[] | null>) | undefined {
   if (!pqConfigured(env)) return undefined;
   return async jws => {
-    try {
-      const t = await loadPqTemper(loader);
-      const signer = loadPqReceiptSigner(t, env);
-      if (!signer) return null;
-      return signer.sign(jws);
-    } catch {
-      return null;
+    const t = await loadPqTemper(loader);
+    const signer = loadPqReceiptSigner(t, env, { revokedKeyIds });
+    if (!signer) {
+      throw new Error("pq_signer_misconfigured_or_revoked");
     }
+    const entries = signer.sign(jws);
+    if (!Array.isArray(entries) || entries.length === 0) {
+      throw new Error("pq_signing_empty");
+    }
+    return entries;
   };
 }

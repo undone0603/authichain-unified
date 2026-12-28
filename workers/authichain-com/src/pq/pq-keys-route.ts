@@ -31,7 +31,8 @@ export function isPqKeysPath(pathname: string): boolean {
 export async function tryHandlePqKeys(
   request: Request,
   env: PqEnv | undefined,
-  loader?: PqModuleLoader
+  loader?: PqModuleLoader,
+  revokedKeyIds: readonly string[] = []
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (!isPqKeysPath(url.pathname)) return null;
@@ -48,7 +49,19 @@ export async function tryHandlePqKeys(
       const secret = fromHex(env?.RECEIPT_PQ_SIGNING_KEY || "");
       if (secret && secret.length === PQ_SECRET_LEN) {
         const t = await loadPqTemper(loader);
-        doc = pqKeysDocument(t, t.publicKeys(secret));
+        const derived = pqKeysDocument(t, t.publicKeys(secret));
+        if (revokedKeyIds.length > 0) {
+          const activeKeys = derived.keys.filter(
+            k => !revokedKeyIds.includes(k.kid) && !revokedKeyIds.includes(k.key_set)
+          );
+          doc = {
+            ...derived,
+            key_set_id: activeKeys.length > 0 ? derived.key_set_id : null,
+            keys: activeKeys,
+          };
+        } else {
+          doc = derived;
+        }
       }
     } catch {
       doc = pqKeysDocument(null, null);

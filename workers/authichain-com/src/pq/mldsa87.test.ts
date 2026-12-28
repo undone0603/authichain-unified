@@ -6,7 +6,9 @@ import {
   MLDSA87_SEED_LEN,
   MLDSA87_SIG_LEN,
   MLDSA87_SK_LEN,
+  enforceMlDsa87Envelope,
   getMlDsa87Readiness,
+  isReceiptPqRequired,
   loadMlDsa87Signer,
   mlDsa87KeypairFromSeed,
   signMlDsa87,
@@ -140,5 +142,59 @@ describe("ML-DSA-87 (FIPS 204) runtime signer and verifier", () => {
     expect(signer).not.toBeNull();
     const msg = new TextEncoder().encode("raw-sk-test");
     expect(signer!.verify(msg, signer!.sign(msg))).toBe(true);
+  });
+
+  it("parses RECEIPT_REQUIRE_PQ fail-closed", () => {
+    expect(isReceiptPqRequired(undefined)).toBe(false);
+    expect(isReceiptPqRequired({})).toBe(false);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "" })).toBe(false);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "false" })).toBe(false);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "0" })).toBe(false);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "true" })).toBe(true);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "1" })).toBe(true);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "TRUE" })).toBe(true);
+    expect(isReceiptPqRequired({ RECEIPT_REQUIRE_PQ: "ture" })).toBe(true);
+  });
+
+  it("rejects revoked kids during signing and returns typed fail-closed errors on verification", () => {
+    const payload = JSON.stringify({ receipt_id: "r-revoked" });
+    expect(
+      signReceiptWithMlDsa87(testEnvA, payload, [testEnvA.RECEIPT_MLDSA87_KID])
+    ).toBeNull();
+    const env = signReceiptWithMlDsa87(testEnvA, payload)!;
+    expect(enforceMlDsa87Envelope(payload, null)).toEqual({
+      ok: false,
+      reason: "pq_missing",
+    });
+    expect(enforceMlDsa87Envelope(payload, { ...env, alg: "EdDSA" })).toEqual({
+      ok: false,
+      reason: "pq_malformed",
+    });
+    expect(
+      enforceMlDsa87Envelope(payload, env, {
+        revokedKeyIds: [testEnvA.RECEIPT_MLDSA87_KID],
+      })
+    ).toEqual({
+      ok: false,
+      reason: "pq_revoked_kid",
+    });
+    expect(
+      enforceMlDsa87Envelope(payload, env, {
+        knownKeyIds: ["some-other-kid"],
+      })
+    ).toEqual({
+      ok: false,
+      reason: "pq_unknown_kid",
+    });
+    expect(enforceMlDsa87Envelope(`${payload}!`, env)).toEqual({
+      ok: false,
+      reason: "pq_invalid",
+    });
+    expect(
+      enforceMlDsa87Envelope(payload, env, {
+        knownKeyIds: [testEnvA.RECEIPT_MLDSA87_KID],
+        revokedKeyIds: [],
+      })
+    ).toEqual({ ok: true });
   });
 });

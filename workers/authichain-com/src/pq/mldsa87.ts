@@ -214,12 +214,34 @@ export function loadMlDsa87Signer(env: MlDsa87Env | undefined): MlDsa87Signer | 
   };
 }
 
+/**
+ * Parse RECEIPT_REQUIRE_PQ fail-closed:
+ * - undefined, "", "false", "0", "no", "off" (case-insensitive) -> false
+ * - "true", "1", "yes", "on", or any other non-empty value -> true
+ */
+export function isReceiptPqRequired(env: MlDsa87Env | undefined): boolean {
+  const raw = env?.RECEIPT_REQUIRE_PQ;
+  if (raw === undefined) return false;
+  const normalized = raw.trim().toLowerCase();
+  if (
+    normalized === "" ||
+    normalized === "false" ||
+    normalized === "0" ||
+    normalized === "no" ||
+    normalized === "off"
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function signReceiptWithMlDsa87(
   env: MlDsa87Env | undefined,
-  payload: Uint8Array | string
+  payload: Uint8Array | string,
+  revokedKeyIds: readonly string[] = []
 ): MlDsa87SignatureEnvelope | null {
   const signer = loadMlDsa87Signer(env);
-  if (!signer) return null;
+  if (!signer || revokedKeyIds.includes(signer.kid)) return null;
   try {
     const { digest, signingInput } = domainTaggedDigest(payload);
     const sig = signer.sign(signingInput);
@@ -238,29 +260,84 @@ export function signReceiptWithMlDsa87(
   }
 }
 
+export type MlDsa87VerifyOptions = {
+  expectedPublicKey?: Uint8Array;
+  revokedKeyIds?: readonly string[];
+  knownKeyIds?: readonly string[];
+};
+
+export type MlDsa87EnforcementResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason:
+        | "pq_missing"
+        | "pq_malformed"
+        | "pq_unknown_kid"
+        | "pq_revoked_kid"
+        | "pq_invalid";
+    };
+
+export function enforceMlDsa87Envelope(
+  payload: Uint8Array | string,
+  envelope: unknown,
+  opts: MlDsa87VerifyOptions = {}
+): MlDsa87EnforcementResult {
+  if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
+    return { ok: false, reason: "pq_missing" };
+  }
+  const env = envelope as Partial<MlDsa87SignatureEnvelope>;
+  if (
+    env.alg !== MLDSA87_ALG ||
+    env.digest_alg !== MLDSA87_DIGEST_ALG ||
+    env.domain !== MLDSA87_DOMAIN.trim() ||
+    typeof env.kid !== "string" ||
+    !env.kid ||
+    env.kid !== env.kid.trim() ||
+    typeof env.public_key !== "string" ||
+    typeof env.signature !== "string" ||
+    typeof env.payload_sha384 !== "string"
+  ) {
+    return { ok: false, reason: "pq_malformed" };
+  }
+  if (opts.revokedKeyIds?.includes(env.kid)) {
+    return { ok: false, reason: "pq_revoked_kid" };
+  }
+  if (opts.knownKeyIds && !opts.knownKeyIds.includes(env.kid)) {
+    return { ok: false, reason: "pq_unknown_kid" };
+  }
+  const pubBytes = fromBase64url(env.public_key);
+  const sigBytes = fromBase64url(env.signature);
+  const envDigest = fromBase64url(env.payload_sha384);
+  if (
+    !pubBytes ||
+    !sigBytes ||
+    !envDigest ||
+    pubBytes.length !== MLDSA87_PK_LEN ||
+    sigBytes.length !== MLDSA87_SIG_LEN
+  ) {
+    return { ok: false, reason: "pq_malformed" };
+  }
+  if (opts.expectedPublicKey && !bytesEqual(pubBytes, opts.expectedPublicKey)) {
+    return { ok: false, reason: "pq_invalid" };
+  }
+  const { digest, signingInput } = domainTaggedDigest(payload);
+  if (!bytesEqual(digest, envDigest)) return { ok: false, reason: "pq_invalid" };
+  return verifyMlDsa87(pubBytes, signingInput, sigBytes)
+    ? { ok: true }
+    : { ok: false, reason: "pq_invalid" };
+}
+
 export function verifyReceiptWithMlDsa87(
   payload: Uint8Array | string,
   envelope: MlDsa87SignatureEnvelope,
-  expectedPublicKey?: Uint8Array
+  expectedPublicKey?: Uint8Array,
+  opts?: Omit<MlDsa87VerifyOptions, "expectedPublicKey">
 ): boolean {
-  if (
-    envelope.alg !== MLDSA87_ALG ||
-    envelope.digest_alg !== MLDSA87_DIGEST_ALG ||
-    envelope.domain !== MLDSA87_DOMAIN.trim() ||
-    !envelope.kid ||
-    envelope.kid !== envelope.kid.trim()
-  ) {
-    return false;
-  }
-  const pubBytes = fromBase64url(envelope.public_key);
-  const sigBytes = fromBase64url(envelope.signature);
-  const envDigest = fromBase64url(envelope.payload_sha384);
-  if (!pubBytes || !sigBytes || !envDigest) return false;
-  if (expectedPublicKey && !bytesEqual(pubBytes, expectedPublicKey)) return false;
-
-  const { digest, signingInput } = domainTaggedDigest(payload);
-  if (!bytesEqual(digest, envDigest)) return false;
-  return verifyMlDsa87(pubBytes, signingInput, sigBytes);
+  return enforceMlDsa87Envelope(payload, envelope, {
+    ...opts,
+    expectedPublicKey,
+  }).ok;
 }
 
 export function getMlDsa87Readiness(env: MlDsa87Env | undefined, revokedKeyIds: readonly string[] = []): MlDsa87Readiness {
