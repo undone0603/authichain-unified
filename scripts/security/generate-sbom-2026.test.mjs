@@ -18,7 +18,10 @@ test("generates CycloneDX 1.6 SBOM with 2026 minimum elements from fixture manif
         devDependencies: { vitest: "^5.0.0" },
       })
     );
-    fs.writeFileSync(path.join(tmp, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    fs.writeFileSync(
+      path.join(tmp, "pnpm-lock.yaml"),
+      "lockfileVersion: '9.0'\n"
+    );
     fs.writeFileSync(
       path.join(tmp, "pyproject.toml"),
       [
@@ -44,8 +47,14 @@ test("generates CycloneDX 1.6 SBOM with 2026 minimum elements from fixture manif
     assert.equal(sbom.specVersion, "1.6");
     assert.match(sbom.serialNumber, /^urn:uuid:/);
     assert.equal(sbom.metadata.timestamp, "2026-12-28T00:00:00.000Z");
-    assert.equal(sbom.metadata.tools.components[0].name, "authichain-sbom-2026-generator");
-    assert.equal(sbom.metadata.authors[0].name, "Zachary Kietzman — AuthiChain");
+    assert.equal(
+      sbom.metadata.tools.components[0].name,
+      "authichain-sbom-2026-generator"
+    );
+    assert.equal(
+      sbom.metadata.authors[0].name,
+      "Zachary Kietzman — AuthiChain"
+    );
     assert.equal(sbom.metadata.lifecycles[0].phase, "build");
     assert.equal(sbom.metadata.component.hashes[0].alg, "SHA-256");
     assert.match(sbom.metadata.component.hashes[0].content, /^[0-9a-f]{64}$/);
@@ -54,8 +63,13 @@ test("generates CycloneDX 1.6 SBOM with 2026 minimum elements from fixture manif
     assert.equal(summary.totalComponents, 6);
     assert.equal(sbom.dependencies[0].dependsOn.length, 6);
 
-    const propMap = Object.fromEntries(sbom.metadata.properties.map((p) => [p.name, p.value]));
-    assert.equal(propMap["sbom:author_signature"], "unsigned_pending_external_key");
+    const propMap = Object.fromEntries(
+      sbom.metadata.properties.map(p => [p.name, p.value])
+    );
+    assert.equal(
+      propMap["sbom:author_signature"],
+      "unsigned_pending_external_key"
+    );
     assert.equal(propMap["sbom:complete_transitive_visibility"], "false");
     assert.equal(sbom.signature, undefined);
   } finally {
@@ -64,7 +78,12 @@ test("generates CycloneDX 1.6 SBOM with 2026 minimum elements from fixture manif
 });
 
 test("scans real repository manifests without leaking secrets", () => {
-  const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "../..");
+  const repoRoot = path.resolve(
+    path.dirname(
+      new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")
+    ),
+    "../.."
+  );
   const { sbom, summary } = generateSbom({ repoDir: repoRoot });
 
   assert.equal(sbom.bomFormat, "CycloneDX");

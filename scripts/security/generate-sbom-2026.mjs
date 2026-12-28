@@ -68,7 +68,9 @@ function parsePyprojectToml(content) {
       if (/^dependencies\s*=\s*\[/.test(line)) {
         const inline = line.slice(line.indexOf("[") + 1);
         const closes = stripQuoted(inline).includes("]");
-        const slice = closes ? inline.slice(0, inline.lastIndexOf("]")) : inline;
+        const slice = closes
+          ? inline.slice(0, inline.lastIndexOf("]"))
+          : inline;
         for (const m of slice.matchAll(/["']([^"']+)["']/g)) {
           const p = parsePyDep(m[1]);
           if (p) deps.push(p);
@@ -93,7 +95,9 @@ function parsePyprojectToml(content) {
       if (/^[A-Za-z0-9._-]+\s*=\s*\[/.test(line)) {
         const inline = line.slice(line.indexOf("[") + 1);
         const closes = stripQuoted(inline).includes("]");
-        const slice = closes ? inline.slice(0, inline.lastIndexOf("]")) : inline;
+        const slice = closes
+          ? inline.slice(0, inline.lastIndexOf("]"))
+          : inline;
         for (const m of slice.matchAll(/["']([^"']+)["']/g)) {
           const p = parsePyDep(m[1]);
           if (p) devDeps.push(p);
@@ -115,7 +119,9 @@ function parsePyprojectToml(content) {
 }
 
 function npmPurl(name, version) {
-  const cleanVer = String(version || "unspecified").replace(/^[\^~>=<* ]+/, "") || "unspecified";
+  const cleanVer =
+    String(version || "unspecified").replace(/^[\^~>=<* ]+/, "") ||
+    "unspecified";
   if (name.startsWith("@")) {
     const [scope, pkg] = name.split("/");
     return `pkg:npm/${encodeURIComponent(scope)}/${encodeURIComponent(pkg)}@${encodeURIComponent(cleanVer)}`;
@@ -125,11 +131,16 @@ function npmPurl(name, version) {
 
 function pypiPurl(name, version) {
   const norm = name.toLowerCase().replace(/[-_.]+/g, "-");
-  const cleanVer = String(version || "unspecified").replace(/^[\^~>=<!= ]+/, "") || "unspecified";
+  const cleanVer =
+    String(version || "unspecified").replace(/^[\^~>=<!= ]+/, "") ||
+    "unspecified";
   return `pkg:pypi/${encodeURIComponent(norm)}@${encodeURIComponent(cleanVer)}`;
 }
 
-export function generateSbom({ repoDir, timestamp = new Date().toISOString() }) {
+export function generateSbom({
+  repoDir,
+  timestamp = new Date().toISOString(),
+}) {
   const rootPath = path.resolve(repoDir);
   const pkgPath = path.join(rootPath, "package.json");
   const lockPath = path.join(rootPath, "pnpm-lock.yaml");
@@ -255,11 +266,26 @@ export function generateSbom({ repoDir, timestamp = new Date().toISOString() }) 
     hashes: manifestHashes,
     ...(rootLicense ? { licenses: [{ license: { id: rootLicense } }] } : {}),
     properties: [
-      { name: "sbom:coverage", value: "direct_declared_manifests_only_transitive_lockfile_hashed" },
+      {
+        name: "sbom:coverage",
+        value: "direct_declared_manifests_only_transitive_lockfile_hashed",
+      },
       { name: "sbom:author_signature", value: "unsigned_pending_external_key" },
-      { name: "sbom:generation_context", value: "offline_source_manifest_scan" },
-      ...(lockfileSha256 ? [{ name: "authichain:pnpm_lock_sha256", value: lockfileSha256 }] : []),
-      ...(pyManifestSha256 ? [{ name: "authichain:pyproject_toml_sha256", value: pyManifestSha256 }] : []),
+      {
+        name: "sbom:generation_context",
+        value: "offline_source_manifest_scan",
+      },
+      ...(lockfileSha256
+        ? [{ name: "authichain:pnpm_lock_sha256", value: lockfileSha256 }]
+        : []),
+      ...(pyManifestSha256
+        ? [
+            {
+              name: "authichain:pyproject_toml_sha256",
+              value: pyManifestSha256,
+            },
+          ]
+        : []),
     ],
   };
 
@@ -283,8 +309,14 @@ export function generateSbom({ repoDir, timestamp = new Date().toISOString() }) 
       authors: [{ name: "Zachary Kietzman — AuthiChain" }],
       component: rootComponent,
       properties: [
-        { name: "sbom:standard_baseline", value: "NSA/CISA 2026 Minimum Elements for SBOM (advisory)" },
-        { name: "sbom:author_signature", value: "unsigned_pending_external_key" },
+        {
+          name: "sbom:standard_baseline",
+          value: "NSA/CISA 2026 Minimum Elements for SBOM (advisory)",
+        },
+        {
+          name: "sbom:author_signature",
+          value: "unsigned_pending_external_key",
+        },
         { name: "sbom:npm_direct_count", value: String(npmCount) },
         { name: "sbom:python_direct_count", value: String(pyCount) },
         { name: "sbom:complete_transitive_visibility", value: "false" },
@@ -294,12 +326,15 @@ export function generateSbom({ repoDir, timestamp = new Date().toISOString() }) 
     dependencies: [
       {
         ref: rootRef,
-        dependsOn: components.map((c) => c["bom-ref"]),
+        dependsOn: components.map(c => c["bom-ref"]),
       },
     ],
   };
 
-  return { sbom, summary: { npmCount, pyCount, totalComponents: components.length } };
+  return {
+    sbom,
+    summary: { npmCount, pyCount, totalComponents: components.length },
+  };
 }
 
 function parseCliArgs(argv) {
@@ -316,7 +351,10 @@ function parseCliArgs(argv) {
   return out;
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+const isMain =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) ===
+    path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   const { repo, outFile } = parseCliArgs(process.argv.slice(2));
   const { sbom, summary } = generateSbom({ repoDir: repo });
