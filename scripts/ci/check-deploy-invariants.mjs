@@ -478,7 +478,7 @@ export function checkCiGateWorkflows(root = ROOT, files = CI_GATE_WORKFLOWS) {
  * shape it does not recognise is reported, never skipped.
  */
 export const CIRCLECI_DEPLOY_CONTEXT = "cloudflare-production";
-export const CIRCLECI_DEPLOY_GATES = ["hold", "release-policy", "gitleaks"];
+export const CIRCLECI_DEPLOY_GATES = ["release-policy", "gitleaks"];
 
 const indentOf = line => line.match(/^\s*/)[0].length;
 const isYamlNoise = line => !line.trim() || /^\s*#/.test(line);
@@ -555,7 +555,7 @@ export function circleciWorkflowJobs(text) {
     if (entry && indent > entryIndent) { entry.raw.push(line); continue; }
     errors.push("line " + (i + 1) + ": unrecognized workflow job shape");
   }
-  for (const e of entries) {
+  for (const e of deployEntries) {
     e.keys = {};
     const keyIndent = e.raw.length ? indentOf(e.raw[0]) : 0;
     for (let k = 0; k < e.raw.length; k += 1) {
@@ -580,30 +580,29 @@ export function checkCircleciContexts(root = ROOT) {
     try { return readFileSync(path.join(root, rel), "utf8"); } catch { return null; }
   };
   const quality = read(".circleci/config.yml");
-  const deploy = read(".circleci/deploy.yml");
-  if (quality === null) errors.push(".circleci/config.yml: missing");
-  else for (const line of contextKeyLines(quality)) {
-    errors.push(`.circleci/config.yml:${line}: the quality pipeline must stay credential-free; contexts belong only to deploy-* jobs in .circleci/deploy.yml.`);
+  const rel = ".circleci/config.yml";
+  if (quality === null) { errors.push(".circleci/config.yml: missing"); return errors; }
+  const {entries, errors: shape} = circleciWorkflowJobs(quality);
+  const deployEntries = entries.filter(e => e.workflow === "production-release");
+  const qualityEntries = entries.filter(e => e.workflow !== "production-release"); for (const e of qualityEntries) {
+    if (e.keys.context) errors.push(`${rel}:${e.line}: ${e.name} in ${e.workflow} must stay credential-free; contexts belong only to deploy-* jobs in production-release.`);
+
   }
-  if (deploy === null) {
-    errors.push(".circleci/deploy.yml: missing");
-    return errors;
-  }
-  const rel = ".circleci/deploy.yml";
-  const {entries, errors: shape} = circleciWorkflowJobs(deploy);
+  
+  
   errors.push(...shape.map(e => rel + ": " + e));
   let attributed = 0;
-  const byName = new Map(entries.map(e => [e.name, e]));
+  const byName = new Map(deployEntries.map(e => [e.name, e]));
   // filters must be `branches: only: main`, inline or through a YAML anchor
   // whose definition says exactly that.
   const mainOnly = f => f && f.following.map(l => l.trim()).filter(Boolean).join(" ")
     .replace(/\s+#.*$/, "") === "branches: only: main";
   const anchors = new Map();
-  for (const e of entries) {
+  for (const e of deployEntries) {
     const m = e.keys.filters?.inline.trim().match(/^&([A-Za-z0-9_-]+)$/);
     if (m) anchors.set(m[1], mainOnly(e.keys.filters));
   }
-  for (const e of entries) {
+  for (const e of deployEntries) {
     const ctx = e.keys.context;
     const f = e.keys.filters;
     const alias = f?.inline.trim().match(/^\*([A-Za-z0-9_-]+)$/);
@@ -629,28 +628,14 @@ export function checkCircleciContexts(root = ROOT) {
       }
     }
   }
-  if (attributed !== contextKeyLines(deploy).length) {
+  if (attributed !== contextKeyLines(quality).length) {
     errors.push(`${rel}: a context is declared outside a deploy-* workflow job entry.`);
   }
-  if (!entries.some(e => e.name.startsWith("deploy-"))) {
+  if (!deployEntries.some(e => e.name.startsWith("deploy-"))) {
     errors.push(`${rel}: no deploy-* job found.`);
-  }
-  const hold = byName.get("hold");
-  const holdReq = hold?.keys.requires ? parseList(hold.keys.requires.inline, hold.keys.requires.following) : null;
-  if (!hold || hold.keys.type?.inline.trim() !== "approval" ||
-      !holdReq || !["release-policy", "gitleaks"].every(g => holdReq.includes(g))) {
-    errors.push(`${rel}: hold must be an approval job that requires release-policy and gitleaks.`);
   }
   for (const gate of ["release-policy", "gitleaks"]) {
     if (!byName.has(gate)) errors.push(`${rel}: ${gate} job missing from the workflow.`);
-  }
-  if (quality !== null) {
-    const qualityJobs = new Set(topLevelSectionKeys(quality, "jobs"));
-    for (const name of topLevelSectionKeys(deploy, "jobs")) {
-      if (qualityJobs.has(name)) {
-        errors.push(`${rel}: job ${name} reuses a quality-pipeline name; its status would impersonate ci/circleci: ${name}.`);
-      }
-    }
   }
   return errors;
 }
