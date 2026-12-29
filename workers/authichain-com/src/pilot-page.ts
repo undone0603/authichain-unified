@@ -31,11 +31,9 @@ export function renderPilotPage(): string {
 <meta property="og:image" content="https://authichain.com/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{background:#fff;color:#0f172a;font-family:'Plus Jakarta Sans',system-ui,sans-serif;line-height:1.6}
+body{background:#fff;color:#0f172a;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6}
 a{color:${ACCENT};text-decoration:none}
 a:focus-visible{outline:2px solid ${ACCENT};outline-offset:3px}
 .nav{display:flex;justify-content:space-between;align-items:center;padding:1.2rem 1.5rem;border-bottom:1px solid #e2e8f0;max-width:1040px;margin:0 auto}
@@ -69,7 +67,7 @@ footer .links{display:flex;gap:1.25rem;flex-wrap:wrap}
 <section class="hero">
 <div class="eyebrow">AuthiChain Trust &amp; Verification</div>
 <h1>$250 Fixed-Price Verification Pilot</h1>
-<p class="lede">A bounded, read-only technical review for teams shipping an MCP/A2A endpoint or a Digital Product Passport (DPP) record. Evidence-linked findings report delivered within two business days (48 hours) of written scope acceptance, agreed test access, and settled payment.</p>
+<p class="lede">A bounded, read-only technical review for teams shipping an MCP/A2A endpoint or a Digital Product Passport (DPP) record. Evidence-linked findings report delivered within two business days of written scope acceptance, agreed test access, and settled payment.</p>
 <p class="price-note"><strong>Pricing &amp; tax:</strong> <strong>$250.00 USD</strong> fixed one-time <strong>service fee</strong>. Stripe calculates applicable checkout/sales tax separately based on buyer jurisdiction.</p>
 <div class="cta-row">
 <a class="btn" href="${PILOT_REQUEST_SOW_MAILTO}">Request 1-Page SOW →</a>
@@ -100,7 +98,7 @@ footer .links{display:flex;gap:1.25rem;flex-wrap:wrap}
 <div class="card">
 <h2>Deliverable &amp; Rubric</h2>
 <ul>
-<li>Concise, evidence-linked findings report delivered within two business days / 48 hours after written acceptance, agreed access, and settled payment.</li>
+<li>Concise, evidence-linked findings report delivered within two business days after written acceptance, agreed access, and settled payment.</li>
 <li>Includes test boundaries, client/server and tool versions, UTC timestamps, redacted request/response artifacts, SHA-256 hashes, reproducible steps, and explicit limitations.</li>
 <li>Every check is marked <code>PASS</code>, <code>FAIL</code>, <code>INCONCLUSIVE</code>, or <code>BLOCKED</code>. A blocked or unavailable test is never reported as a pass.</li>
 </ul>
