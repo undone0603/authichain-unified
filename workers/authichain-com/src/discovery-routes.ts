@@ -24,6 +24,7 @@ export function resolveRevokedKeyIds(env?: { REVOKED_KEY_IDS?: string }): readon
 const ORIGIN = "https://authichain.com";
 const AGENT_HELLO_PATH = "/.well-known/agent-hello";
 const HI_HELLO_MANIFEST_PATH = "/.well-known/hi-hello.json";
+const HEY_HELLO_MANIFEST_PATH = "/.well-known/hey-hello.json";
 
 function sanitizeEchoNonce(raw: string | null): string | null {
   if (!raw) return null;
@@ -395,7 +396,8 @@ export function tryHandleAgentDiscovery(request: Request, env?: { COGDEPOT_DOMAI
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       },
-    });
+    }); } else if (path === HEY_HELLO_MANIFEST_PATH) { if (request.method === "OPTIONS") { return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version", "Access-Control-Max-Age": "86400" } }); } if (request.method !== "GET" && request.method !== "HEAD") { return new Response(JSON.stringify({ error: "method_not_allowed" }), { status: 405, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", Allow: "GET, HEAD, OPTIONS", "Cache-Control": "no-store" } }); } const payload = { protocol: "hey-hello/1.0", extends: "l0/1.0", service: "authichain-hey-hello", read_only: true, binding: false, spend_authorized_usd: 0, content_policy: "metadata_only", age_gate: { mode: "zkp_token|issuer_attestation", stores_pii: false }, consent_receipts: { alg: "ML-DSA-87", kid: "mldsa87-prod-1", jwks_url: `${ORIGIN}/.well-known/jwks.json`, receipt_endpoint: `${ORIGIN}/api/x402/receipt` }, takedown_endpoint: null, takedown_note: "Placeholder: takedown endpoint not yet provisioned.", processor_note: "Confirm merchant acceptable-use policy before billing regulated adult platforms directly." }; return new Response(request.method === "HEAD" ? null : JSON.stringify(payload, null, 2), { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+                                                       
   } else if (path === "/.well-known/oauth-protected-resource") { body = { resource: ORIGIN, authorization_servers: [], bearer_methods_supported: [], scopes_supported: ["read:public", "x402:verify"], resource_documentation: `${ORIGIN}/x402` }; contentType = "application/json; charset=utf-8"; etag = '"authichain-oauth-protected-resource-20261226"'; } else if (path === "/.well-known/alion-agent.json") {
     body = {
       schema: "alion-agent-linkage/v1",
