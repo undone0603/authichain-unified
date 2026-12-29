@@ -64,13 +64,42 @@ def _utf16_key(s: str) -> bytes:
 
 
 def _number(n: Union[int, float]) -> str:
+    """RFC 8785 / ECMAScript §7.1.12.1 number serialization (zero dependencies)."""
     if isinstance(n, int):
         return str(n)
     if math.isnan(n) or math.isinf(n):
         return "null"  # what JSON.stringify emits
-    if n.is_integer() and abs(n) < 1e21:
-        return str(int(n))
-    return repr(n)
+    if n == 0.0:
+        return "0"  # collapses -0.0 and +0.0
+    sign = "-" if n < 0 else ""
+    s = repr(abs(n))
+    if "e" in s or "E" in s:
+        mant, exp_s = s.lower().split("e")
+        exp = int(exp_s)
+    else:
+        mant, exp = s, 0
+    if "." in mant:
+        int_part, frac_part = mant.split(".")
+    else:
+        int_part, frac_part = mant, ""
+    raw_digits = (int_part + frac_part).lstrip("0")
+    if not raw_digits:
+        return "0"
+    digits = raw_digits.rstrip("0")
+    leading_zeros = len(int_part + frac_part) - len(raw_digits)
+    # Position of decimal point relative to the start of `digits` (10**(k-1) <= |n| < 10**k).
+    k = len(int_part) + exp - leading_zeros
+    if len(digits) <= k <= 21:
+        return sign + digits + "0" * (k - len(digits))
+    if 0 < k <= 21:
+        return sign + digits[:k] + "." + digits[k:]
+    if -6 < k <= 0:
+        return sign + "0." + "0" * (-k) + digits
+    sci_exp = k - 1
+    exp_str = f"+{sci_exp}" if sci_exp > 0 else str(sci_exp)
+    if len(digits) == 1:
+        return f"{sign}{digits}e{exp_str}"
+    return f"{sign}{digits[0]}.{digits[1:]}e{exp_str}"
 
 
 def canonicalize(value: Json) -> str:
