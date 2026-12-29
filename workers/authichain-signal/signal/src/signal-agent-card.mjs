@@ -149,7 +149,7 @@ export function signalAgentCard({
     authorization: 'authorized',
     name: SIGNAL_AGENT_NAME,
     description: `Paid Base launchpad tape and optional 60-minute pass at ${base}. Amounts are taken from the live x402 quote on each skill URL. ${SIGNAL_DISCLAIMER}`,
-    version: String(version),
+    version: String(version), url: base,
     documentationUrl: `${base}/offer`,
     provider: {
       organization: 'AuthiChain',
