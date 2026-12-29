@@ -46,6 +46,9 @@ test("GET /pilot and /pilot/ return 200 HTML with pricing, tax, disclosures, and
     assert.match(html, /SOC 2/, `${path} missing exclusions`);
     assert.match(html, /quantum_safe: false/, `${path} missing crypto posture`);
     assert.match(html, /zachary@authichain\.com/, `${path} missing contact`);
+    assert.ok(!html.includes("fonts.googleapis.com"), `${path} has CSP-blocked Google Fonts link`);
+    assert.ok(html.includes("two business days"), `${path} missing two business days deadline`);
+    assert.ok(!/48\s*hours/i.test(html), `${path} should use one delivery deadline consistently`);
   }
 });
 
