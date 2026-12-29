@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,4 +77,76 @@ test('unsupported-version variant: an unsupported negotiated version is FAIL', (
 test('offline preflight passes on the package', () => {
   const out = execFileSync(process.execPath, [join(ROOT, 'preflight.mjs')], { cwd: ROOT, stdio: 'pipe' }).toString();
   assert.equal(JSON.parse(out).state, 'PREFLIGHT_OK');
+});
+
+function captureWithCustomServer(name, serverSource) {
+  const dir = join(tmp, name);
+  cpSync(ROOT, dir, { recursive: true });
+  writeFileSync(join(dir, 'fixture', 'server.mjs'), serverSource, 'utf8');
+  const out = join(dir, 'out.json');
+  execFileSync(process.execPath, [join(dir, 'capture.mjs'), '--out', out], { cwd: dir, stdio: 'pipe' });
+  return JSON.parse(readFileSync(out, 'utf8'));
+}
+
+test('manifest embeds limitations L-01 through L-15 including L-12, L-13, L-14, and CX-06 note', () => {
+  const { manifest } = capture('lims');
+  const ids = new Set(manifest.limitations.map((l) => l.id));
+  for (let i = 1; i <= 15; i++) {
+    const id = `L-${String(i).padStart(2, '0')}`;
+    assert.ok(ids.has(id), `missing limitation ${id}`);
+  }
+  const l15 = manifest.limitations.find((l) => l.id === 'L-15');
+  assert.match(l15.text, /semantic correctness/i);
+});
+
+test('CX-01: response with neither result nor error cannot PASS INV-1 or INV-2', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "return result(id, out);",
+    "if (params && params.name === 'echo_text') return send({ jsonrpc: '2.0', id }); return result(id, out);"
+  );
+  const manifest = captureWithCustomServer('cx01', altered);
+  const echo = manifest.invocations.find((i) => i.tool === 'echo_text');
+  assert.equal(echo.observedOutcome, 'malformed_response');
+  assert.equal(status(manifest, 'INV-1'), 'INCONCLUSIVE');
+  assert.equal(status(manifest, 'INV-2'), 'FAIL');
+  assert.equal(manifest.overall, 'FAIL');
+});
+
+test('CX-02: garbage line and duplicate response prevent PROC-1 from passing', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "return result(id, out);",
+    "if (params && params.name === 'echo_text') { process.stdout.write('not-json\\n'); result(id, out); return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'contradictory' }], isError: false } }); } return result(id, out);"
+  );
+  const manifest = captureWithCustomServer('cx02', altered);
+  assert.equal(status(manifest, 'PROC-1'), 'INCONCLUSIVE');
+  assert.match(manifest.checks.find((c) => c.id === 'PROC-1').reason, /parse errors [1-9]/);
+  assert.match(manifest.checks.find((c) => c.id === 'PROC-1').reason, /duplicate responses [1-9]/);
+});
+
+test('CX-03: nextCursor on tools/list marks TOOLS-1 INCONCLUSIVE', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "if (method === 'tools/list') return result(id, { tools: TOOLS });",
+    "if (method === 'tools/list') return result(id, { tools: TOOLS, nextCursor: 'page-2' });"
+  );
+  const manifest = captureWithCustomServer('cx03', altered);
+  assert.equal(status(manifest, 'TOOLS-1'), 'INCONCLUSIVE');
+  assert.match(manifest.checks.find((c) => c.id === 'TOOLS-1').reason, /nextCursor/);
+});
+
+test('CX-04: networkAccess is derived from source files instead of hardcoded constant', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace("import { createInterface } from 'node:readline';", "import net from 'node:net';\nimport { createInterface } from 'node:readline';");
+  const manifest = captureWithCustomServer('cx04', altered);
+  assert.match(manifest.authorizationBoundary.networkAccess, /network module import pattern detected in: fixture\/server\.mjs/);
+  assert.equal(status(manifest, 'AUTH-1'), 'FAIL');
+});
+
+test('CX-05: silent server marks AUTH-1 INCONCLUSIVE instead of hardcoded PASS', () => {
+  const silentServer = "process.stdin.resume(); process.stdin.on('end', () => {});\n";
+  const manifest = captureWithCustomServer('cx05', silentServer);
+  assert.equal(status(manifest, 'AUTH-1'), 'INCONCLUSIVE');
+  assert.notEqual(manifest.overall, 'PASS');
 });
