@@ -565,7 +565,7 @@ export function enrichOpenApiForAgents(
   if (battery) {
     paths["/battery-passport"] = {
       get: {
-        ...battery,
+        ...battery, operationId: "getBatteryPassport",
         tags: ["Free"],
         security: [],
         responses: {
@@ -577,7 +577,7 @@ export function enrichOpenApiForAgents(
                 example: '<!DOCTYPE html><html lang="en">...</html>',
               },
             },
-          },
+          }, "400": { description: "Invalid request parameters." }, "404": { description: "Battery passport page not found." },
         },
       },
     };
@@ -589,7 +589,7 @@ export function enrichOpenApiForAgents(
       p.name === "object_id" ? { ...p, example: "qron:url:1a2b3c4d" } : p
     );
     paths["/qron/r/{object_id}"] = {
-      get: { ...qron, tags: ["Free"], security: [], parameters: params },
+      get: { ...qron, description: "Resolves a QRON object identifier and redirects to its target verification or destination URL. Free endpoint; not an x402 payment route.", tags: ["Free"], security: [], parameters: params },
     };
   }
   return {
