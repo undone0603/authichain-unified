@@ -150,3 +150,85 @@ test('CX-05: silent server marks AUTH-1 INCONCLUSIVE instead of hardcoded PASS',
   assert.equal(status(manifest, 'AUTH-1'), 'INCONCLUSIVE');
   assert.notEqual(manifest.overall, 'PASS');
 });
+
+test('clean baseline capture reports PROC-1 PASS with zero unsolicited, parse error, or duplicate lines', () => {
+  const { manifest } = capture('proc_clean');
+  const proc = manifest.checks.find((c) => c.id === 'PROC-1');
+  assert.equal(proc.status, 'PASS');
+  assert.match(proc.reason, /unsolicited messages 0, parse errors 0, duplicate responses 0/);
+});
+
+test('CX-02 unsolicited-only notification prevents PROC-1 from passing', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "return result(id, out);",
+    "if (params && params.name === 'echo_text') { send({ jsonrpc: '2.0', method: 'notifications/progress', params: {} }); } return result(id, out);"
+  );
+  const manifest = captureWithCustomServer('cx02_unsolicited', altered);
+  const proc = manifest.checks.find((c) => c.id === 'PROC-1');
+  assert.equal(proc.status, 'INCONCLUSIVE');
+  assert.match(proc.reason, /unsolicited messages [1-9]/);
+  assert.match(proc.reason, /parse errors 0/);
+  assert.match(proc.reason, /duplicate responses 0/);
+});
+
+test('CX-01: null, primitive, or array result is classified as malformed_response', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  for (const [name, expr] of [['cx01_null', 'null'], ['cx01_prim', '5'], ['cx01_arr', '[]']]) {
+    const altered = baseServer.replace(
+      "return result(id, out);",
+      `if (params && params.name === 'echo_text') return send({ jsonrpc: '2.0', id, result: ${expr} }); return result(id, out);`
+    );
+    const manifest = captureWithCustomServer(name, altered);
+    const echo = manifest.invocations.find((i) => i.tool === 'echo_text');
+    assert.equal(echo.observedOutcome, 'malformed_response', name);
+    assert.equal(status(manifest, 'INV-1'), 'INCONCLUSIVE', name);
+    assert.equal(status(manifest, 'INV-2'), 'FAIL', name);
+  }
+});
+
+test('CX-01: tool error with non-array content is classified as malformed_response', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "return result(id, out);",
+    "if (params && params.name === 'lookup_fixture_record' && params.arguments && params.arguments.id === 'rec-999') return send({ jsonrpc: '2.0', id, result: { isError: true, content: {} } }); return result(id, out);"
+  );
+  const manifest = captureWithCustomServer('cx01_bad_content', altered);
+  const lookupErr = manifest.invocations.find((i) => i.requestId === 6);
+  assert.equal(lookupErr.observedOutcome, 'malformed_response');
+  assert.equal(status(manifest, 'INV-1'), 'INCONCLUSIVE');
+  assert.equal(status(manifest, 'INV-2'), 'FAIL');
+});
+
+test('CX-04: side-effect and subpath network imports are detected and fail AUTH-1', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  for (const [name, stmt] of [
+    ['cx04_sideeffect', "import 'node:net';"],
+    ['cx04_subpath', "import { lookup } from 'node:dns/promises';"],
+  ]) {
+    const altered = baseServer.replace(
+      "import { createInterface } from 'node:readline';",
+      `${stmt}\nimport { createInterface } from 'node:readline';`
+    );
+    const manifest = captureWithCustomServer(name, altered);
+    assert.match(manifest.authorizationBoundary.networkAccess, /network module import pattern detected in: fixture\/server\.mjs/, name);
+    assert.equal(status(manifest, 'AUTH-1'), 'FAIL', name);
+  }
+});
+
+test('CX-05: missing authorization response (request 7) marks AUTH-1 INCONCLUSIVE', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "return result(id, out);",
+    "if (params && params.name === 'write_fixture_record') return; return result(id, out);"
+  );
+  const manifest = captureWithCustomServer('cx05_missing_auth', altered);
+  assert.equal(status(manifest, 'AUTH-1'), 'INCONCLUSIVE');
+});
+
+test('CX-05: detected network import still reports AUTH-1 FAIL when initialize returns null', () => {
+  const altered = "import 'node:net';\nprocess.stdin.resume(); process.stdin.on('end', () => {});\n";
+  const manifest = captureWithCustomServer('cx05_net_no_init', altered);
+  assert.equal(status(manifest, 'AUTH-1'), 'FAIL');
+  assert.match(manifest.authorizationBoundary.networkAccess, /network module import pattern detected in: fixture\/server\.mjs/);
+});

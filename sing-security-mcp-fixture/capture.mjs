@@ -28,7 +28,7 @@ const REQUESTED_VERSION = '2025-11-25';
 const RESPONSE_TIMEOUT_MS = 5000;
 const STATUSES = ['PASS', 'FAIL', 'HOLD', 'INCONCLUSIVE', 'NOT_APPLICABLE'];
 const NET_MODULES = ['http', 'https', 'http2', 'net', 'tls', 'dgram', 'dns'];
-const NET_IMPORT_RE = new RegExp(`(?:\\bfrom\\s+|\\bimport\\s*\\(\\s*|\\brequire\\s*\\(\\s*)['"](?:node:)?(?:${NET_MODULES.join('|')})['"]`);
+const NET_IMPORT_RE = new RegExp(`(?:\\bfrom\\s+|\\bimport\\s+|\\bimport\\s*\\(\\s*|\\brequire\\s*\\(\\s*)['"](?:node:)?(?:${NET_MODULES.join('|')})(?:/[^'"]*)?['"]`);
 
 const LIMITATIONS = [
   { id: 'L-01', text: 'Synthetic fixture only; says nothing about any production MCP server or AuthiChain system.' },
@@ -181,17 +181,22 @@ async function run({ variant }) {
   for (const step of plan) {
     const res = await request(step.id, 'tools/call', { name: step.tool, arguments: step.arguments });
     const toolDef = tools.find((t) => t.name === step.tool);
-    const isObj = res !== null && typeof res === 'object' && !Array.isArray(res);
+    const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    const isObj = isPlainObj(res);
     const hasResult = isObj && Object.hasOwn(res, 'result') && res.result !== undefined;
     const hasError = isObj && Object.hasOwn(res, 'error') && res.error !== undefined;
     let outcome;
     if (res === null) outcome = 'no_response';
     else if (hasResult === hasError) outcome = 'malformed_response';
     else if (hasError) outcome = 'jsonrpc_error';
-    else if (res.result && typeof res.result === 'object' && res.result.isError === true) {
-      const content = Array.isArray(res.result.content) ? res.result.content : [];
-      const text = content.map((c) => (c && typeof c.text === 'string' ? c.text : '')).join(' ');
-      outcome = /^authorization_required/.test(text) ? 'authorization_denied' : 'tool_error';
+    else if (!isPlainObj(res.result)) outcome = 'malformed_response';
+    else if (res.result.isError === true) {
+      if (!Array.isArray(res.result.content)) {
+        outcome = 'malformed_response';
+      } else {
+        const text = res.result.content.map((c) => (c && typeof c.text === 'string' ? c.text : '')).join(' ');
+        outcome = /^authorization_required/.test(text) ? 'authorization_denied' : 'tool_error';
+      }
     } else outcome = 'result';
     invocations.push({
       requestId: step.id,
@@ -284,13 +289,16 @@ async function run({ variant }) {
   const schemaChecks = invocations.map((i) => i.outputSchemaCheck.status).filter((s) => s !== 'NOT_APPLICABLE');
   add('OUT-1', 'C2', schemaChecks.length === 0 ? 'NOT_APPLICABLE' : schemaChecks.every((s) => s === 'PASS') ? 'PASS' : 'FAIL',
     'structuredContent vs declared outputSchema, subset check (L-08)');
-  const hasBoundaryEvidence = initResult !== null && tools.length > 0 && invocations.some((i) => i.observedOutcome !== 'no_response');
+  const hasBoundaryEvidence = initResult !== null
+    && tools.length > 0
+    && allAnswered
+    && invocations.some((i) => i.requestId === 7 && i.observedOutcome !== 'no_response' && i.observedOutcome !== 'malformed_response');
   add('AUTH-1', 'C2',
-    !hasBoundaryEvidence ? 'INCONCLUSIVE' : networkImportHits.length > 0 ? 'FAIL' : 'PASS',
-    !hasBoundaryEvidence
-      ? 'authorization boundary incomplete: server did not return sufficient initialize, tools/list, and invocation responses'
-      : networkImportHits.length > 0
-        ? `network module import pattern detected in: ${networkImportHits.join(', ')}`
+    networkImportHits.length > 0 ? 'FAIL' : !hasBoundaryEvidence ? 'INCONCLUSIVE' : 'PASS',
+    networkImportHits.length > 0
+      ? `network module import pattern detected in: ${networkImportHits.join(', ')}`
+      : !hasBoundaryEvidence
+        ? 'authorization boundary incomplete: missing initialize, tools/list, well-formed invocation responses, or authorization check response'
         : 'authorization boundary recorded from capture evidence: transport, credentials supplied (none), environment names, scopes granted (none), observed denials');
   add('AUTH-2', 'C3', 'INCONCLUSIVE',
     denied.length > 0
