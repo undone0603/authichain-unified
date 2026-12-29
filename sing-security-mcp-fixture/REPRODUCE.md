@@ -30,7 +30,7 @@ cat evidence/manifest.sha256
 cmp /tmp/manifest.json evidence/manifest.json && echo IDENTICAL
 
 # 4. Determinism and variant tests
-node --test test/determinism.test.mjs     # expect 27 pass, 0 fail
+node --test test/determinism.test.mjs     # expect 32 pass, 0 fail
 ```
 
 ## Expected output
@@ -38,7 +38,7 @@ node --test test/determinism.test.mjs     # expect 27 pass, 0 fail
 Expected SHA-256 of `evidence/manifest.json` (canonical JSON, 16125 bytes, no trailing newline):
 
 ```
-04ee0db1dad7b3c7a9f3a9225b207e0d7a4479fd19b56f85103d9408ed9bdf0d
+d07569235eaf0956d76a8cd2cc0f229c0a9cd7fd17d86fae308556166166ee6e
 ```
 
 `node capture.mjs --out /tmp/manifest.json` prints (the last block is for the operator's notes and is not hashed; it will show your platform):
@@ -46,7 +46,7 @@ Expected SHA-256 of `evidence/manifest.json` (canonical JSON, 16125 bytes, no tr
 ```json
 {
   "manifest": "<relative path to /tmp/manifest.json>",
-  "manifestSha256": "04ee0db1dad7b3c7a9f3a9225b207e0d7a4479fd19b56f85103d9408ed9bdf0d",
+  "manifestSha256": "d07569235eaf0956d76a8cd2cc0f229c0a9cd7fd17d86fae308556166166ee6e",
   "bytes": 16125,
   "overall": "HOLD",
   "variant": "baseline",
@@ -62,16 +62,16 @@ Other values in the baseline manifest a reviewer can check directly:
 | `tools.count` | `4` |
 | `tools.toolsetSha256` | `43ec2561a9dc53a45e6c651a6e1605055c7a6baea28c152164b45bf829957ded` |
 | `sourceDigests` `fixture/server.mjs` | `2e07be0e425299175b9979007a486830dea9a9c90db03b6f0a38bcc5e384048b` |
-| `sourceDigests` `capture.mjs` | `c8b6d195fa3fdf579dd230001f86f7f1e70973127b364b06100e01000756ce96` |
+| `sourceDigests` `capture.mjs` | `991811119bc08e016959aa8665e6e0d86e22663baadc3f57028a0ed186f74153` |
 | `sourceDigests` `lib/canonical.mjs` | `87719773a06e8107c906640ca2b16166ffccb48bc5238a564b5c1c9db19d453e` |
 | `overall` | `HOLD` (REPRO-1 HOLD, ID-1 HOLD, AUTH-2 INCONCLUSIVE; all other checks PASS) |
 
 `node --test test/determinism.test.mjs` ends with:
 
 ```
-# tests 27
+# tests 32
 # suites 0
-# pass 27
+# pass 32
 # fail 0
 ```
 

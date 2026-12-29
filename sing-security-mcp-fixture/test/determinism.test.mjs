@@ -352,3 +352,93 @@ test('preflight NO-SILENT-PASS enforces full overallRule precedence', () => {
     assert.match(noSilent.detail, /expected FAIL/, name);
   }
 });
+
+test('CX-04: commented, template-literal, and concatenated network imports fail AUTH-1', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  for (const [name, stmt] of [
+    ['cx04_comment_side', "import /* x */ 'node:net';"],
+    ['cx04_comment_from', "import { createServer as cs } from /* x */ 'node:net'; void cs;"],
+    ['cx04_tpl_import', "void import(`node:net`);"],
+    ['cx04_concat_import', "void import('node:' + 'net');"],
+    ['cx04_tpl_require', "const r = () => require(`net`); void r;"],
+  ]) {
+    const altered = baseServer.replace(
+      "import { createInterface } from 'node:readline';",
+      `import { createInterface } from 'node:readline';\n${stmt}`
+    );
+    const manifest = captureWithCustomServer(name, altered);
+    assert.match(manifest.authorizationBoundary.networkAccess, /network module import pattern detected in: fixture\/server\.mjs/, name);
+    assert.equal(status(manifest, 'AUTH-1'), 'FAIL', name);
+  }
+});
+
+test('CX-02: duplicate unsolicited response IDs are counted in duplicate responses', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "return result(id, out);",
+    "if (params && params.name === 'echo_text') { send({ jsonrpc: '2.0', id: 999, result: {} }); send({ jsonrpc: '2.0', id: 999, result: {} }); } return result(id, out);"
+  );
+  const manifest = captureWithCustomServer('cx02_unsol_dup', altered);
+  const proc = manifest.checks.find((c) => c.id === 'PROC-1');
+  assert.equal(proc.status, 'INCONCLUSIVE');
+  assert.match(proc.reason, /unsolicited messages 2/);
+  assert.match(proc.reason, /duplicate responses 1/);
+});
+
+test('CX-01/CX-05: non-object error fields (null, string, array) are malformed_response', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  for (const [name, errExpr] of [
+    ['err_null', 'null'],
+    ['err_str', "'x'"],
+    ['err_arr', '[]'],
+  ]) {
+    const altered = baseServer.replace(
+      "return result(id, out);",
+      `if (params && params.name === 'write_fixture_record') return send({ jsonrpc: '2.0', id, error: ${errExpr} }); return result(id, out);`
+    );
+    const manifest = captureWithCustomServer(name, altered);
+    const authInv = manifest.invocations.find((i) => i.requestId === 7);
+    assert.equal(authInv.observedOutcome, 'malformed_response', name);
+    assert.equal(status(manifest, 'INV-1'), 'INCONCLUSIVE', name);
+    assert.equal(status(manifest, 'INV-2'), 'FAIL', name);
+    assert.equal(status(manifest, 'AUTH-1'), 'INCONCLUSIVE', name);
+  }
+});
+
+test('CX-01: invalid content blocks in CallToolResult are malformed_response', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  for (const [name, contentExpr] of [
+    ['blk_null', '[null]'],
+    ['blk_empty', '[{}]'],
+    ['blk_num_text', "[{ type: 'text', text: 123 }]"],
+  ]) {
+    const altered = baseServer.replace(
+      "return result(id, out);",
+      `if (params && params.name === 'lookup_fixture_record' && params.arguments && params.arguments.id === 'rec-999') return send({ jsonrpc: '2.0', id, result: { isError: true, content: ${contentExpr} } }); return result(id, out);`
+    );
+    const manifest = captureWithCustomServer(name, altered);
+    const lookupErr = manifest.invocations.find((i) => i.requestId === 6);
+    assert.equal(lookupErr.observedOutcome, 'malformed_response', name);
+    assert.equal(status(manifest, 'INV-1'), 'INCONCLUSIVE', name);
+    assert.equal(status(manifest, 'INV-2'), 'FAIL', name);
+  }
+});
+
+test('CX-05: empty initialize result or paginated tools/list marks AUTH-1 INCONCLUSIVE', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const emptyInit = baseServer.replace(
+    'return result(id, res);',
+    'return result(id, {});'
+  );
+  const mInit = captureWithCustomServer('cx05_empty_init', emptyInit);
+  assert.equal(status(mInit, 'INIT-1'), 'INCONCLUSIVE');
+  assert.equal(status(mInit, 'AUTH-1'), 'INCONCLUSIVE');
+
+  const pagedTools = baseServer.replace(
+    "if (method === 'tools/list') return result(id, { tools: TOOLS });",
+    "if (method === 'tools/list') return result(id, { tools: TOOLS, nextCursor: 'page-2' });"
+  );
+  const mTools = captureWithCustomServer('cx05_paged_tools', pagedTools);
+  assert.equal(status(mTools, 'TOOLS-1'), 'INCONCLUSIVE');
+  assert.equal(status(mTools, 'AUTH-1'), 'INCONCLUSIVE');
+});

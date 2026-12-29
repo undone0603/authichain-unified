@@ -28,7 +28,18 @@ const REQUESTED_VERSION = '2025-11-25';
 const RESPONSE_TIMEOUT_MS = 5000;
 const STATUSES = ['PASS', 'FAIL', 'HOLD', 'INCONCLUSIVE', 'NOT_APPLICABLE'];
 const NET_MODULES = ['http', 'https', 'http2', 'net', 'tls', 'dgram', 'dns'];
-const NET_IMPORT_RE = new RegExp(`(?:\\bfrom\\s+|\\bimport\\s+|\\bimport\\s*\\(\\s*|\\brequire\\s*\\(\\s*)['"](?:node:)?(?:${NET_MODULES.join('|')})(?:/[^'"]*)?['"]`);
+const NET_IMPORT_RE = new RegExp(`(?:\\bfrom\\s+|\\bimport\\s+|\\bimport\\s*\\(\\s*|\\brequire\\s*\\(\\s*)['"\`](?:node:)?(?:${NET_MODULES.join('|')})(?:/[^'"\`]*)?['"\`]`);
+function hasNetworkImport(source) {
+  const stripped = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, ' ');
+  if (NET_IMPORT_RE.test(stripped)) return true;
+  let folded = stripped;
+  for (let i = 0; i < 8; i++) {
+    const next = folded.replace(/(['"`])([^'"`\\]*)\1\s*\+\s*(['"`])([^'"`\\]*)\3/g, '$1$2$4$1');
+    if (next === folded) break;
+    folded = next;
+  }
+  return NET_IMPORT_RE.test(folded);
+}
 
 const LIMITATIONS = [
   { id: 'L-01', text: 'Synthetic fixture only; says nothing about any production MCP server or AuthiChain system.' },
@@ -126,15 +137,18 @@ async function run({ variant }) {
     if (isParseError) {
       parseErrors.push(seq);
       unsolicited.push(seq);
-    } else if (msg && typeof msg === 'object' && msg.jsonrpc === '2.0' && msg.id !== undefined && pending.has(msg.id)) {
+    } else if (msg && typeof msg === 'object' && msg.id !== undefined && msg.method === undefined) {
+      const isDuplicate = seenResponseIds.has(msg.id);
       seenResponseIds.add(msg.id);
-      const r = pending.get(msg.id);
-      pending.delete(msg.id);
-      r(msg);
-    } else {
-      if (msg && typeof msg === 'object' && msg.id !== undefined && seenResponseIds.has(msg.id)) {
-        duplicateIds.push(seq);
+      if (msg.jsonrpc === '2.0' && pending.has(msg.id) && !isDuplicate) {
+        const r = pending.get(msg.id);
+        pending.delete(msg.id);
+        r(msg);
+      } else {
+        if (isDuplicate) duplicateIds.push(seq);
+        unsolicited.push(seq);
       }
+    } else {
       unsolicited.push(seq);
     }
   });
@@ -190,12 +204,13 @@ async function run({ variant }) {
     let outcome;
     if (res === null) outcome = 'no_response';
     else if (hasResult === hasError) outcome = 'malformed_response';
-    else if (hasError) outcome = 'jsonrpc_error';
+    else if (hasError) outcome = isPlainObj(res.error) ? 'jsonrpc_error' : 'malformed_response';
     else if (!isPlainObj(res.result)) outcome = 'malformed_response';
     else if (!Array.isArray(res.result.content)) outcome = 'malformed_response';
     else if (hasIsError && typeof res.result.isError !== 'boolean') outcome = 'malformed_response';
+    else if (res.result.content.some((c) => !isPlainObj(c) || typeof c.type !== 'string' || (c.type === 'text' && typeof c.text !== 'string'))) outcome = 'malformed_response';
     else if (res.result.isError === true) {
-      const text = res.result.content.map((c) => (c && typeof c.text === 'string' ? c.text : '')).join(' ');
+      const text = res.result.content.filter((c) => c.type === 'text').map((c) => c.text).join(' ');
       outcome = /^authorization_required/.test(text) ? 'authorization_denied' : 'tool_error';
     } else outcome = 'result';
     invocations.push({
@@ -245,7 +260,7 @@ async function run({ variant }) {
   });
   const sourceDigests = sourceEntries.map(({ path, sha256 }) => ({ path, sha256 }));
   const networkImportHits = sourceEntries
-    .filter((e) => NET_IMPORT_RE.test(e.text))
+    .filter((e) => hasNetworkImport(e.text))
     .map((e) => e.path);
   const networkAccess = networkImportHits.length === 0
     ? 'no static or dynamic network module imports detected in fixture/server.mjs, capture.mjs, or lib/canonical.mjs at capture time; not OS-sandboxed (L-10)'
@@ -290,8 +305,8 @@ async function run({ variant }) {
   const schemaChecks = invocations.map((i) => i.outputSchemaCheck.status).filter((s) => s !== 'NOT_APPLICABLE');
   add('OUT-1', 'C2', schemaChecks.length === 0 ? 'NOT_APPLICABLE' : schemaChecks.every((s) => s === 'PASS') ? 'PASS' : 'FAIL',
     'structuredContent vs declared outputSchema, subset check (L-08)');
-  const hasBoundaryEvidence = initResult !== null
-    && tools.length > 0
+  const hasBoundaryEvidence = initWellFormed
+    && toolsComplete
     && allAnswered
     && invocations.some((i) => i.requestId === 7 && i.observedOutcome !== 'no_response' && i.observedOutcome !== 'malformed_response');
   add('AUTH-1', 'C2',
