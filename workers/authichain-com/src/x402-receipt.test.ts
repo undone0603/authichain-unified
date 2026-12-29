@@ -1683,7 +1683,7 @@ describe("OpenAPI", () => {
     expect(spec.paths["/api/v1/agent-verify"]).toBeTruthy();
     const item = spec.paths[RECEIPT_PATH];
     expect(item.post["x-payment-info"]).toMatchObject({
-      protocols: ["x402"],
+      protocols: [{ x402: {} }],
       price: { mode: "fixed", currency: "USD", amount: "0.01" },
       amountAtomic: "10000",
       network: "eip155:8453",
