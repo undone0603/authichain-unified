@@ -554,6 +554,7 @@ export const PAY_TIMEOUT_SECONDS = 180;
 export const NETWORK = 'eip155:8453';
 export const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 export const TX_RE = /^0x[0-9a-fA-F]{64}$/;
+export const DEFAULT_PAY_TO = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 export const HOUSE_PAYERS = new Set([
   '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2',
   '0x92dd23e0ef520d30ed1fd10b93586e6188934ae7',
@@ -2305,7 +2306,7 @@ export function shortPayer(payer) {
   return `${text.slice(0, 6)}…`;
 }
 
-export function outsideRevenue(revenue) {
+export function outsideRevenue(revenue, { payTo = DEFAULT_PAY_TO } = {}) {
   const payers = revenue?.payers || {};
   let payments = 0;
   let usdcInTotal = 0;
@@ -2314,7 +2315,7 @@ export function outsideRevenue(revenue) {
   let lastSku = null;
   let payerCount = 0;
   for (const [addr, row] of Object.entries(payers)) {
-    if (isHousePayer(addr)) continue;
+    if (isWashPayer(addr, payTo)) continue;
     payerCount += 1;
     payments += Number(row.count || 0);
     usdcInTotal += Number(row.usdcAtomic || 0);
@@ -2404,7 +2405,7 @@ export function publicOffer({ publicUrl, payTo, hasSetup, live, revenue, passAct
         `Pay exactly ${amount} atomic Base USDC to payTo on eip155:8453.`,
         `Retry GET ${pay} with PAYMENT-SIGNATURE, or with X-Payment-Tx set to the confirmed transfer hash.`,
       ],
-    outside: outsideRevenue(revenue),
+    outside: outsideRevenue(revenue, { payTo }),
     signalQuote: (() => { const q = signalUrlQuote({ hasSetup, revenue }); return { url: base ? `${base}${q.path}` : q.path, sku: q.sku, amount: q.amount, price: q.price }; })(),
     ...(allTiers ? { tiers: x402Tiers({ publicUrl: base, hasSetup, passActive, allTiers, signalQuote: signalUrlQuote({ hasSetup, revenue }) }) } : {}),
   };

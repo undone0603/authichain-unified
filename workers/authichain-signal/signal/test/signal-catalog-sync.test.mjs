@@ -18,7 +18,7 @@ import {
   listingKeepResources, agentBazaarWant, wantsOfferHtml, offerHtmlPage,
   lowestOpenAmount, usdcPrice, omitPublicPayerFields, isWashPayer, isHousePayer,
   HOUSE_PAYERS, stableResourceLead, signalServiceName, legacyRoutesClosed,
-  agentLlmsTxt, publicOperatingRecord, operatingRecord, redactPublicText,
+  agentLlmsTxt, publicOperatingRecord, operatingRecord, redactPublicText, outsideRevenue,
 } from '../src/x402.mjs';
 
 const base = 'https://signal.authichain.com';
@@ -326,6 +326,16 @@ test('house self-pay is a wash payer; payTo is not changed', () => {
   assert.equal(isHousePayer('0x92dd23e0ef520d30ed1fd10b93586e6188934ae7'), true);
   assert.equal(isWashPayer(BUYER, payTo), false);
   assert.ok(HOUSE_PAYERS.has('0x5db511706fb6317cd23a7655f67450c5ac6e6aa2'));
+  const out = outsideRevenue({
+    payers: {
+      [payTo.toLowerCase()]: { count: 2, usdcAtomic: 100000, lastSku: 'alpha', lastAt: 3 },
+      '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2': { count: 1, usdcAtomic: 50000, lastSku: 'alpha', lastAt: 2 },
+      [BUYER]: { count: 1, usdcAtomic: 10000, lastSku: 'discovery', lastAt: 1 },
+    },
+  }, { payTo });
+  assert.equal(out.payerCount, 1);
+  assert.equal(out.payments, 1);
+  assert.equal(out.usdcInTotal, 10000);
 });
 
 // Live server crawl: no 0x40-hex besides payTo/asset, and no buyer prefix.

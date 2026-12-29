@@ -1749,11 +1749,13 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(catalogHealth.offer.sku, 'discovery');
   const housePayer = '0x92dd23e0ef520d30ed1fd10b93586e6188934ae7';
   const receiveWallet = '0xc0d26735fd9e868eacc60400ef3171fa4161177f';
+  const legacyReceiveWallet = '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2';
   const independentPayer = '0x1111111111111111111111111111111111111111';
   const outsideTill = outsideRevenue({
     payers: {
       [housePayer]: { count: 50, usdcAtomic: 2500000, lastSku: 'alpha', lastAt: 9 },
       [receiveWallet]: { count: 1, usdcAtomic: 50000, lastSku: 'alpha', lastAt: 8 },
+      [legacyReceiveWallet]: { count: 2, usdcAtomic: 100000, lastSku: 'alpha', lastAt: 8 },
       [independentPayer]: { count: 3, usdcAtomic: 30000, lastSku: 'discovery', lastAt: 7 },
     },
   });

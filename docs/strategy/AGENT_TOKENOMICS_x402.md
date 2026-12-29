@@ -4,9 +4,9 @@
 
 This is the canonical economics document for the **already live** x402 micropayment rail. Wallet names, chains, and “do not mix with `$QRON` / Stripe / the NFT deployer” live in [`WEB3_IDENTITY.md`](./WEB3_IDENTITY.md). This file does not invent a token, a second `payTo`, or a new facilitator. Implementation lives in `src/lib/x402.ts` (shared helpers), `workers/authichain-com/src/x402-routes.ts` (apex intercept), `worker-app/x402-routes.ts` (edge-router mount), and the Next.js mirrors under `src/app/api/x402/`.
 
-**Do not change** `X402_PAY_TO`, `X402_FACILITATOR_URL`, or `X402_USDC_ASSET`. Bind workflow: `.github/workflows/bind-x402-secrets.yml`. Public HTML: `https://authichain.com/x402`. Machine catalog: `https://authichain.com/api/x402/catalog` and `https://authichain.com/.well-known/x402.json`.
+Deploys preserve existing bindings via `--keep-vars`, so `X402_PAY_TO` must be rotated manually one Worker per dispatch via `.github/workflows/bind-x402-secrets.yml` (`authichain-com` first so sister-forwarded settlements align, then `authichain-edge-router`, `qron-space`, `strainchain-io`, `govchain-us`), retaining `X402_FACILITATOR_URL` and `X402_USDC_ASSET`. Confirm each Worker's `GET /api/x402/health` reports the Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` before treating it as live; do not rebind away once cut over. Public HTML: `https://authichain.com/x402`. Machine catalog: `https://authichain.com/api/x402/catalog` and `https://authichain.com/.well-known/x402.json`.
 
-Owner-authorized treasury is the Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` (distinct from Polygon `$QRON` holder `0x5db5…6AA2` / `QRON_HOLDER_EOA`). Do not rebind `X402_PAY_TO` away from that address.
+Owner-authorized (approved) treasury is the Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` (distinct from Polygon `$QRON` holder `0x5db5…6AA2` / `QRON_HOLDER_EOA`). Treat it as live only after the post-binding health check confirms it on each Worker; do not rebind `X402_PAY_TO` away from that address.
 
 Verified live on 2026-09-20: `GET https://authichain.com/api/x402/health` → `ready` / `trustless`; unpaid `POST /api/x402` → HTTP 402.
 

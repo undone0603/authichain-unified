@@ -12,7 +12,9 @@
  * (X402_PUBLISHED_PAY_TO = 0xC0D26735fd9e868eacc60400ef3171Fa4161177f, Base USDC, $0.05). Do not rebind
  * X402_FACILITATOR_URL. Do not invent a second wallet. Settle needs the
  * same secret bind as authichain-com (bind-x402-secrets.yml + Deploy
- * Workers). Without X402_FACILITATOR_URL, health is not_configured and a
+ * Workers). Cutover order: bind authichain-com via bind-x402-secrets.yml
+ * before sister Workers so forwarded settlements and quotes stay aligned.
+ * Without X402_FACILITATOR_URL, health is not_configured and a
  * third-party pay is a dead listing.
  */
 import {
@@ -232,7 +234,6 @@ async function catalogResponse(
   const brand = sisterBrandFromHost(new URL(request.url).hostname);
   return json(200, await sisterX402Catalog(brand, healthEnv(env, bound)));
 }
-
 
 function parseJsonObject(text: string): Record<string, unknown> {
   if (!text.trim()) return {};
