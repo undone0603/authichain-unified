@@ -45,6 +45,82 @@ const A2A_CARD_URL = ORIGIN + "/.well-known/agent-card.json";
 const MCP_ENDPOINT = ORIGIN + "/mcp";
 const SERVER_VERSION = "1.5.0";
 
+const AGENT_SKILLS_INDEX_PATH = "/.well-known/agent-skills/index.json";
+const AGENT_SKILLS_INDEX_ETAG = '"authichain-agent-skills-index-v1-20261228"';
+
+const AGENT_SKILLS_INDEX = {
+  version: "1.0.0",
+  publisher: "AuthiChain",
+  websiteUrl: ORIGIN,
+  mcp: {
+    endpoint: MCP_ENDPOINT,
+    version: SERVER_VERSION,
+    serverCardUrl: `${ORIGIN}${MCP_SERVER_CARD_WELL_KNOWN_PATH}`,
+    openApiUrl: `${ORIGIN}/openapi.json`,
+    tools: [
+      { name: "get_pricing" },
+      { name: "get_dpp_workspace_checkout" },
+      { name: "verify" },
+      { name: "query_provenance" },
+      { name: "verify_attestation" },
+      { name: "verify_record" },
+      { name: "dpp_readiness_check" },
+      { name: "scan_living_qr" },
+      { name: "discover_services" },
+      { name: "quote_service" },
+      { name: "negotiate" },
+    ],
+  },
+  skills: [
+    {
+      name: "a2a-mcp-offer-call",
+      description:
+        "Convert fixed-scope service proposals and SOWs into structured A2A JSON-RPC 2.0 message/send payloads with embedded MCP tools/call descriptors.",
+    },
+    {
+      name: "agentz-exec-deck-architect",
+      description:
+        "Executive presentation, strategy proposal, software architecture documentation, and ADR drafting workflow.",
+    },
+    {
+      name: "claimpilot",
+      description:
+        "Claim discovery, eligibility verification, deadline tracking, and claim preparation workflow.",
+    },
+    {
+      name: "finding-hidden-content",
+      description:
+        "Locate and extract collapsed, paginated, or dynamically loaded content across web portals, multi-step forms, and repositories.",
+    },
+    {
+      name: "mso-incentive-analyzer",
+      description:
+        "Analyze and evaluate incentive, rebate, volume-tier, co-op marketing, and risk-sharing structures for Multi-State Operators (MSOs).",
+    },
+    {
+      name: "remote-cloud-browser",
+      description:
+        "Inspect and execute web workflows, CI logs, PR diffs, and external portals through a remote cloud browser.",
+    },
+    {
+      name: "remote-cloud-desktop",
+      description:
+        "Configure and operate remote cloud desktop, Codespaces, devcontainer, and sandbox execution environments.",
+    },
+    {
+      name: "signal-identification",
+      description:
+        "Identify, classify, and verify actionable commercial, technical, and market signals across services, pipelines, and communications.",
+    },
+    {
+      name: "windows-hardblock-troubleshooter",
+      description:
+        "Diagnose and resolve Windows 10/11 upgrade safeguard holds and compatibility blocks using setup XML logs and driver cleanup.",
+    },
+  ],
+};
+
+
 const A2A_ENTRY = {
   "@context": "https://agenticresourcediscovery.org/context/v1",
   identifier: "urn:air:authichain.com:a2a:authichain-agent",
@@ -246,6 +322,10 @@ export function tryHandleAgentDiscovery(request: Request, env?: { COGDEPOT_DOMAI
     body = MCP_SERVER_CARD;
     contentType = "application/mcp-server-card+json; charset=utf-8";
     etag = SERVER_CARD_ETAG;
+  } else if (path === AGENT_SKILLS_INDEX_PATH) {
+    body = AGENT_SKILLS_INDEX;
+    contentType = "application/json; charset=utf-8";
+    etag = AGENT_SKILLS_INDEX_ETAG;
   } else if (path === "/.well-known/security.txt") { body = ["Contact: mailto:support@authichain.com", "Contact: https://authichain.com/contact", "Expires: 2027-12-26T00:00:00.000Z", "Preferred-Languages: en", `Canonical: ${ORIGIN}/.well-known/security.txt`, ""].join("\n"); contentType = "text/plain; charset=utf-8"; etag = '"authichain-security-txt-20261226"'; 
   } else if (path === AGENT_HELLO_PATH) {
     if (request.method === "OPTIONS") {
