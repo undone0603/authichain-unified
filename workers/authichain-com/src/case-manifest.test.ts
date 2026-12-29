@@ -844,7 +844,7 @@ describe("Case Manifest discovery", () => {
     };
     const op = openapi.paths[CASE_MANIFEST_PATH].post;
     expect(op["x-payment-info"]).toEqual({
-      protocols: ["x402"],
+      protocols: [{ x402: {} }],
       price: { mode: "fixed", currency: "USD", amount: "0.5" },
     });
     expect(openapi.components.schemas.CaseManifest).toBeTruthy();
