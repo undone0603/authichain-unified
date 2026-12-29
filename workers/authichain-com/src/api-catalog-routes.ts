@@ -22,7 +22,7 @@ const CONTACT_EMAIL = "zachary@authichain.com";
 export const API_CATALOG_PATH = "/.well-known/api-catalog";
 export const API_ONBOARDING_PATH = "/.well-known/api-onboarding";
 const APIS_JSON_PATHS = new Set(["/apis.json", "/.well-known/apis.json"]);
-const APIS_YML_PATH = "/apis.yml";
+const APIS_YML_PATH = "/apis.yml"; const WELL_KNOWN_APIS_YML_PATH = "/.well-known/apis.yml";
 const PROBLEMS_PATH = "/problems";
 
 const HOSTS = new Set(["authichain.com", "www.authichain.com"]);
@@ -435,7 +435,7 @@ export function tryHandleApiCatalog(request: Request): Response | null {
   const isCatalog = path === API_CATALOG_PATH;
   const isOnboarding = path === API_ONBOARDING_PATH;
   const isApisJson = APIS_JSON_PATHS.has(path);
-  const isApisYml = path === APIS_YML_PATH;
+  const isApisYml = path === APIS_YML_PATH || path === WELL_KNOWN_APIS_YML_PATH;
   const isProblems =
     path === PROBLEMS_PATH || path.startsWith(PROBLEMS_PATH + "/");
   if (!isCatalog && !isOnboarding && !isApisJson && !isApisYml && !isProblems) {
