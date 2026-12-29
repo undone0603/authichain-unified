@@ -601,6 +601,7 @@ describe("402 quote", () => {
       );
       // Compact header: same terms, no outputSchema / bazaar extension.
       expect(header).toEqual(compactPaymentRequiredForHeader(body));
+      expect(header.accepts).toEqual(body.accepts);
       expect(header.accepts[0].outputSchema).toBeUndefined();
       const { bazaar: headerBazaar, ...headerOthers } = header.extensions;
       expect(headerOthers).toEqual(retentionExtension());
@@ -623,7 +624,9 @@ describe("402 quote", () => {
     const res = (await tryHandleX402Receipt(post({}), env))!;
     const body = (await res.json()) as any;
     const accept = body.accepts[0];
-    expect(accept.outputSchema.input).toMatchObject({
+    expect(accept.outputSchema).toBeUndefined();
+    const info = body.extensions.bazaar.info;
+    expect(info.input).toMatchObject({
       type: "http",
       method: "POST",
       bodyType: "json",
@@ -635,13 +638,9 @@ describe("402 quote", () => {
     expect(schema.properties.output.properties.example).toEqual(
       receiptOutputSchema()
     );
-    expect(validate(schema, body.extensions.bazaar.info)).toEqual([]);
-    expect(
-      validate(receiptInputSchema(), accept.outputSchema.input.body)
-    ).toEqual([]);
-    expect(validate(receiptOutputSchema(), accept.outputSchema.output)).toEqual(
-      []
-    );
+    expect(validate(schema, info)).toEqual([]);
+    expect(validate(receiptInputSchema(), info.input.body)).toEqual([]);
+    expect(validate(receiptOutputSchema(), info.output.example)).toEqual([]);
     expect(validate(receiptInputSchema(), receiptInputExample())).toEqual([]);
     expect(validate(receiptOutputSchema(), receiptOutputExample())).toEqual([]);
     expect(receiptInputSchema().required).toEqual([
