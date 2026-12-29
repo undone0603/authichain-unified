@@ -1284,7 +1284,6 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
           ...BASE_USDC_EIP712,
           facilitator: RECEIPT_CDP_FACILITATOR_URL,
         },
-        outputSchema: { input, output: receiptOutputExample() },
       },
     ],
     extensions: {
