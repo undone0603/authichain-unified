@@ -442,3 +442,30 @@ test('CX-05: empty initialize result or paginated tools/list marks AUTH-1 INCONC
   assert.equal(status(mTools, 'TOOLS-1'), 'INCONCLUSIVE');
   assert.equal(status(mTools, 'AUTH-1'), 'INCONCLUSIVE');
 });
+
+test('TOOLS-1: tools array containing null does not crash and marks TOOLS-1 and AUTH-1 INCONCLUSIVE', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "if (method === 'tools/list') return result(id, { tools: TOOLS });",
+    "if (method === 'tools/list') return result(id, { tools: [null] });"
+  );
+  const manifest = captureWithCustomServer('tools_null_entry', altered);
+  assert.equal(status(manifest, 'TOOLS-1'), 'INCONCLUSIVE');
+  assert.equal(status(manifest, 'AUTH-1'), 'INCONCLUSIVE');
+});
+
+test('PROC-1: JSON literal null line counts as unsolicited, not a parse error', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "return result(id, out);",
+    "if (params && params.name === 'echo_text') { process.stdout.write('null\\n'); } return result(id, out);"
+  );
+  const manifest = captureWithCustomServer('proc_json_null', altered);
+  const proc = manifest.checks.find((c) => c.id === 'PROC-1');
+  assert.equal(proc.status, 'INCONCLUSIVE');
+  assert.match(proc.reason, /unsolicited messages 1/);
+  assert.match(proc.reason, /parse errors 0/);
+  const nullEntry = manifest.transcript.find((e) => e.direction === 'server->client' && e.message === null);
+  assert.ok(nullEntry);
+  assert.equal(nullEntry.parseError, false);
+});

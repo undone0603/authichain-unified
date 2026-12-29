@@ -131,8 +131,8 @@ async function run({ variant }) {
   const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
   rl.on('line', (line) => {
     let msg = null;
-    try { msg = JSON.parse(line); } catch { /* recorded below as unparsable */ }
-    const isParseError = msg === null;
+    let isParseError = false;
+    try { msg = JSON.parse(line); } catch { isParseError = true; }
     transcript.push({ seq: ++seq, direction: 'server->client', lineSha256: sha256Hex(Buffer.from(line, 'utf8')), message: msg, parseError: isParseError });
     if (isParseError) {
       parseErrors.push(seq);
@@ -180,7 +180,9 @@ async function run({ variant }) {
   // 3. tools/list
   const listRes = await request(2, 'tools/list', {});
   const listResult = isPlainObj(listRes) && !Object.hasOwn(listRes, 'error') && isPlainObj(listRes.result) ? listRes.result : null;
-  const tools = (listResult && Array.isArray(listResult.tools)) ? listResult.tools : [];
+  const rawTools = (listResult && Array.isArray(listResult.tools)) ? listResult.tools : [];
+  const tools = rawTools.filter((t) => isPlainObj(t));
+  const allToolsObjects = rawTools.length === tools.length;
   const hasNextCursor = Boolean(
     listResult && listResult.nextCursor !== undefined && listResult.nextCursor !== null && listResult.nextCursor !== ''
   );
@@ -292,7 +294,7 @@ async function run({ variant }) {
   if (negotiated === null) add('VER-1', 'C2', 'INCONCLUSIVE', 'initialize result has no protocolVersion; version is not inferred');
   else if (!CLIENT_VERSIONS.includes(negotiated)) add('VER-1', 'C2', 'FAIL', `server answered ${negotiated}, which the client does not support`);
   else add('VER-1', 'C2', 'PASS', `requested ${REQUESTED_VERSION}, server answered ${negotiated}`);
-  const toolsComplete = listResult !== null && !hasNextCursor && tools.length > 0 && tools.every((t) => isPlainObj(t) && typeof t.name === 'string' && t.name.length > 0 && isPlainObj(t.inputSchema));
+  const toolsComplete = listResult !== null && !hasNextCursor && allToolsObjects && tools.length > 0 && tools.every((t) => typeof t.name === 'string' && t.name.length > 0 && isPlainObj(t.inputSchema));
   add('TOOLS-1', 'C2', toolsComplete ? 'PASS' : 'INCONCLUSIVE',
     hasNextCursor
       ? `${tools.length} tools listed on first page; tools/list returned nextCursor so pagination is incomplete`
