@@ -58,6 +58,7 @@ import { tryHandleFoundersApp } from "./founders-routes";
 import { tryHandleGeneticsRoutes } from "./genetics-routes";
 import { findVsPage, renderVsIndex, renderVsPage, vsUrls } from "./vs-pages.ts";
 import { renderContactPage } from "./contact-page.ts";
+import { isPilotPath, renderPilotPage } from "./pilot-page";
 import { legalRoute } from "./legal-pages.ts";
 import { seoPassportResponse } from "../../../src/lib/seo-pages";
 import {
@@ -3595,6 +3596,7 @@ async function handleAuthichainCom(
         { loc: MINIAPP_CANONICAL, freq: 'weekly', pri: '0.8' },
         ...DESK_SITEMAP.map((path) => ({ loc: `https://authichain.com${path}`, freq: 'weekly' as const, pri: '0.8' })),
         { loc: 'https://authichain.com/contact', freq: 'monthly', pri: '0.7' },
+        { loc: 'https://authichain.com/pilot', freq: 'weekly', pri: '0.9' },
         { loc: 'https://authichain.com/privacy', freq: 'yearly', pri: '0.4' },
         { loc: 'https://authichain.com/terms', freq: 'yearly', pri: '0.4' },
       ];
@@ -3630,6 +3632,20 @@ async function handleAuthichainCom(
           'Cache-Control': 'public, max-age=300',
         },
       });
+    }
+    if (p === '/.well-known/a2a-marketplace-claim.txt' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(
+        request.method === 'HEAD' ? null : 'claim_b611a3ac2c1dc07fd6b801d629066887',
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'public, max-age=300',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        }
+      );
     }
     const index402Verify = tryHandle402IndexVerify(request);
     if (index402Verify) return index402Verify;
@@ -3878,6 +3894,17 @@ async function handleAuthichainCom(
     // (e.g. '/api/' would make p.startsWith('/api/'+ '/') = p.startsWith('/api//') which never matches).
     if (p === '/contact') {
       return new Response(renderContactPage(), { headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' } });
+    }
+    if (isPilotPath(p)) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return new Response('method not allowed', {
+          status: 405,
+          headers: { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' },
+        });
+      }
+      return new Response(request.method === 'HEAD' ? null : renderPilotPage(), {
+        headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+      });
     }
     const legal = legalRoute(p);
     if (legal?.kind === 'redirect') {
