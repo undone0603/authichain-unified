@@ -1450,10 +1450,14 @@ function publicState() {
     rejections: pruneRejections(state.recentRejections),
     hasSetup: alphaShopReady(),
     revenue: {
-      ...publicRevenueSummary(state.revenue, { hasSetup: alphaShopReady() }),
+      ...publicRevenueSummary(state.revenue, { hasSetup: alphaShopReady(), payTo: CONFIG.X402_RECEIVER }),
       ledger: (() => {
         try {
-          return chainCache.memo(`ledgerPaymentSummary:${state.chainVerified}`, (c) => ledgerPaymentSummary(c.rows, { verified: state.chainVerified }), stepLedgerPaymentSummary);
+          return chainCache.memo(
+            `ledgerPaymentSummary:${state.chainVerified}:${CONFIG.X402_RECEIVER || ''}`,
+            (c) => ledgerPaymentSummary(c.rows, { verified: state.chainVerified, payTo: CONFIG.X402_RECEIVER }),
+            (prev, row) => stepLedgerPaymentSummary(prev, row, { payTo: CONFIG.X402_RECEIVER })
+          );
         } catch {
           return ledgerPaymentSummary([], { verified: false });
         }
@@ -2507,6 +2511,7 @@ function handleRequest(req, res) {
       reinvestmentUsdc: Number(flywheel?.capitalDeployedUsdc || 0),
       operatingCostUsdc: 0,
       nextAction: checkoutNextAction({ hasSetup: alphaShopReady() }),
+      payTo: CONFIG.X402_RECEIVER,
     });
     send(res, 200, publicOperatingRecord(ops, { revealTreasury: payerCoverVisible(req.headers), payTo: CONFIG.X402_RECEIVER }));
     return;

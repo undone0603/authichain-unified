@@ -19,6 +19,7 @@ import {
   lowestOpenAmount, usdcPrice, omitPublicPayerFields, isWashPayer, isHousePayer,
   HOUSE_PAYERS, stableResourceLead, signalServiceName, legacyRoutesClosed,
   agentLlmsTxt, publicOperatingRecord, operatingRecord, redactPublicText, outsideRevenue,
+  ledgerPaymentSummary, outsidePaymentEvents, outsideDaySeries, repeatPurchaseCount,
 } from '../src/x402.mjs';
 
 const base = 'https://signal.authichain.com';
@@ -336,6 +337,37 @@ test('house self-pay is a wash payer; payTo is not changed', () => {
   assert.equal(out.payerCount, 1);
   assert.equal(out.payments, 1);
   assert.equal(out.usdcInTotal, 10000);
+
+  const legacyPayer = '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2';
+  const customPayTo = '0x2222222222222222222222222222222222222222';
+  const now = Date.parse('2026-12-29T12:00:00Z');
+  const iso = new Date(now).toISOString();
+  const makeReceipts = (payer) => [
+    { tag: 'PAYMENT', iso, rightNote: '0.01 USDC', meta: { sku: 'discovery', payer } },
+    { tag: 'PAYMENT', iso, rightNote: '0.01 USDC', meta: { sku: 'discovery', payer } },
+  ];
+  const makeRev = (payer) => ({
+    payers: { [payer.toLowerCase()]: { count: 2, usdcAtomic: 20000, lastSku: 'discovery', lastAt: now } },
+  });
+
+  for (const [selfPayer, cfgPayTo] of [
+    [payTo, payTo],
+    [legacyPayer, payTo],
+    [customPayTo, customPayTo],
+  ]) {
+    const receipts = makeReceipts(selfPayer);
+    const rev = makeRev(selfPayer);
+    assert.equal(ledgerPaymentSummary(receipts, { verified: true, payTo: cfgPayTo }).outsideReceipts, 0);
+    assert.equal(outsidePaymentEvents(receipts, { payTo: cfgPayTo }).length, 0);
+    assert.equal(outsideDaySeries(receipts, { now, payTo: cfgPayTo }).today.outsideUsd, 0);
+    assert.equal(repeatPurchaseCount(rev, { payTo: cfgPayTo }), 0);
+  }
+
+  const buyerReceipts = makeReceipts(BUYER);
+  assert.equal(ledgerPaymentSummary(buyerReceipts, { verified: true, payTo }).outsideReceipts, 2);
+  assert.equal(outsidePaymentEvents(buyerReceipts, { payTo }).length, 2);
+  assert.equal(outsideDaySeries(buyerReceipts, { now, payTo }).today.outsideUsd, 0.02);
+  assert.equal(repeatPurchaseCount(makeRev(BUYER), { payTo }), 1);
 });
 
 // Live server crawl: no 0x40-hex besides payTo/asset, and no buyer prefix.

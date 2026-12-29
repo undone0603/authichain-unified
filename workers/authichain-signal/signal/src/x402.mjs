@@ -1924,8 +1924,8 @@ export function bazaarHostPolicy(resourceUrl) {
   }
 }
 
-export function tillFromRevenue(revenue, { hasSetup = false } = {}) {
-  const fromPayers = outsideRevenue(revenue);
+export function tillFromRevenue(revenue, { hasSetup = false, payTo = DEFAULT_PAY_TO } = {}) {
+  const fromPayers = outsideRevenue(revenue, { payTo });
   if (fromPayers.payerCount || fromPayers.payments || fromPayers.usdcInTotal) return fromPayers;
   const nested = revenue?.outside;
   if (nested && typeof nested === 'object') {
@@ -2268,7 +2268,7 @@ export function revenueSummary(revenue) {
  * Ledger counter for /api/state: verified PAYMENT receipts only. When the
  * receipt chain does not verify, nothing is counted.
  */
-export function ledgerPaymentSummary(rows, { verified = false } = {}) {
+export function ledgerPaymentSummary(rows, { verified = false, payTo = DEFAULT_PAY_TO } = {}) {
   if (!verified) return { verified: false, receipts: 0, outsideReceipts: 0, houseReceipts: 0, unattributedReceipts: 0, source: 'receipt chain did not verify' };
   let receipts = 0;
   let houseReceipts = 0;
@@ -2278,7 +2278,7 @@ export function ledgerPaymentSummary(rows, { verified = false } = {}) {
     receipts += 1;
     const payer = payerFromReceipt(row);
     if (!payer) unattributedReceipts += 1;
-    else if (isHousePayer(payer)) houseReceipts += 1;
+    else if (isWashPayer(payer, payTo)) houseReceipts += 1;
   }
   return {
     verified: true,
@@ -2341,10 +2341,10 @@ export function outsideRevenue(revenue, { payTo = DEFAULT_PAY_TO } = {}) {
   };
 }
 
-export function publicRevenueSummary(revenue, { hasSetup = false } = {}) {
+export function publicRevenueSummary(revenue, { hasSetup = false, payTo = DEFAULT_PAY_TO } = {}) {
   const summary = revenueSummary(revenue);
   const lastPayer = shortPayer(summary.lastPayer);
-  const outside = tillFromRevenue(revenue);
+  const outside = tillFromRevenue(revenue, { hasSetup, payTo });
   if (!hasSetup) {
     return {
       lastPayer: outside.lastPayer,
@@ -2489,12 +2489,12 @@ export function utcDate(ms = Date.now()) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function outsidePaymentEvents(receipts) {
+export function outsidePaymentEvents(receipts, { payTo = DEFAULT_PAY_TO } = {}) {
   const events = [];
   for (const row of receipts || []) {
     if (row?.tag !== 'PAYMENT') continue;
     const payer = payerFromReceipt(row);
-    if (!payer || isHousePayer(payer)) continue;
+    if (!payer || isWashPayer(payer, payTo)) continue;
     const sku = row.meta?.sku || (String(row.rightNote || '').includes('0.10') ? 'pass' : String(row.rightNote || '').includes('0.05') ? 'alpha' : 'discovery');
     const at = Date.parse(row.iso) || 0;
     events.push({
@@ -2509,8 +2509,8 @@ export function outsidePaymentEvents(receipts) {
   return events;
 }
 
-export function outsideDaySeries(receipts, { now = Date.now(), days = 7, operatingCostUsdc = 0 } = {}) {
-  const events = outsidePaymentEvents(receipts);
+export function outsideDaySeries(receipts, { now = Date.now(), days = 7, operatingCostUsdc = 0, payTo = DEFAULT_PAY_TO } = {}) {
+  const events = outsidePaymentEvents(receipts, { payTo });
   const byDay = new Map();
   for (const ev of events) {
     const row = byDay.get(ev.day) || { date: ev.day, usdcAtomic: 0, payments: 0, payers: new Set() };
@@ -2537,10 +2537,10 @@ export function outsideDaySeries(receipts, { now = Date.now(), days = 7, operati
   return { today, days: series, sevenDayNet };
 }
 
-export function repeatPurchaseCount(revenue) {
+export function repeatPurchaseCount(revenue, { payTo = DEFAULT_PAY_TO } = {}) {
   let n = 0;
   for (const [addr, row] of Object.entries(revenue?.payers || {})) {
-    if (isHousePayer(addr)) continue;
+    if (isWashPayer(addr, payTo)) continue;
     if (Number(row.count || 0) > 1) n += 1;
   }
   return n;
@@ -2563,8 +2563,9 @@ export function operatingRecord({
   reinvestmentUsdc = 0,
   operatingCostUsdc = 0,
   now = Date.now(),
+  payTo = DEFAULT_PAY_TO,
 } = {}) {
-  const fromPayers = outsideRevenue(revenue);
+  const fromPayers = outsideRevenue(revenue, { payTo });
   const outside = fromPayers.payerCount || fromPayers.payments
     ? fromPayers
     : {
@@ -2579,8 +2580,8 @@ export function operatingRecord({
     payerUsdc,
     outsideUsdc: outside.usdcInTotal / 1e6,
   });
-  const series = outsideDaySeries(receipts, { now, operatingCostUsdc });
-  const repeats = repeatPurchaseCount(revenue);
+  const series = outsideDaySeries(receipts, { now, operatingCostUsdc, payTo });
+  const repeats = repeatPurchaseCount(revenue, { payTo });
   return {
     independentPayingCustomers: outside.payerCount,
     outsideTransactions: outside.payments,
