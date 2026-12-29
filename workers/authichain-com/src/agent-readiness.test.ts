@@ -419,8 +419,8 @@ describe("GET /openapi.json agent-readiness contract", () => {
     expect(spec.paths["/api/x402/receipt"].post.security).toBeUndefined();
     expect(spec.paths["/api/v1/case-manifest"].post.security).toBeUndefined();
     expect(spec.paths["/api/retain"].post.security).toBeUndefined();
-    expect(spec.paths["/battery-passport"].get.security).toEqual([]);
-    expect(spec.paths["/qron/r/{object_id}"].get.security).toEqual([]);
+    expect(spec.paths["/battery-passport"].get.security).toEqual([]); expect(spec.paths["/battery-passport"].get.operationId).toBe("getBatteryPassport"); expect(spec.paths["/battery-passport"].get.responses["400"]).toBeDefined(); expect(spec.paths["/battery-passport"].get.responses["404"]).toBeDefined();
+    expect(spec.paths["/qron/r/{object_id}"].get.security).toEqual([]); expect(spec.paths["/qron/r/{object_id}"].get.description).toBeTruthy();
     expect(spec.paths["/api/x402/receipt"].get.security).toEqual([]);
     expect(spec.paths["/api/x402/receipt"].get["x-payment-info"]).toBeUndefined();
     expect(spec.paths["/api/v1/agent-verify/receipt/{id}"].get.security).toEqual([]);
