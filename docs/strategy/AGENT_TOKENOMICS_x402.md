@@ -6,7 +6,7 @@ This is the canonical economics document for the **already live** x402 micropaym
 
 **Do not change** `X402_PAY_TO`, `X402_FACILITATOR_URL`, or `X402_USDC_ASSET`. Bind workflow: `.github/workflows/bind-x402-secrets.yml`. Public HTML: `https://authichain.com/x402`. Machine catalog: `https://authichain.com/api/x402/catalog` and `https://authichain.com/.well-known/x402.json`.
 
-Owner-authorized treasury is `0x5db511706FB6317cd23A7655F67450c5AC6e6AA2`. Do not rebind `X402_PAY_TO` away from that address.
+Owner-authorized treasury is the Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` (distinct from Polygon `$QRON` holder `0x5db5…6AA2` / `QRON_HOLDER_EOA`). Do not rebind `X402_PAY_TO` away from that address.
 
 Verified live on 2026-09-20: `GET https://authichain.com/api/x402/health` → `ready` / `trustless`; unpaid `POST /api/x402` → HTTP 402.
 
@@ -33,7 +33,7 @@ There is **no new token launch** in this work and none is required for agent-to-
 - **Asset (do not rebind):** `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`.
 - **Meter:** one priced **verification (or seal) call**. Default **$0.05** = **50000** atomic units (USDC 6 decimals). Override only via `X402_PRICE_USD` in the same config `x402HealthReport` / `x402Catalog` already read. The tier schedule below is the only schedule; it lives in `src/lib/x402-tiers.ts` and nowhere else.
 - **Signal tiers (select with `?tier=` on the paid URL; none = `verify`):** `ping` **$0.01** (10000 atomic) registry existence only; `verify` **$0.05** (50000, default, follows `X402_PRICE_USD`) signature/validity baseline; `evidence` **$0.10** (100000) baseline plus a SHA-256 digest of the answer. An unknown tier is HTTP 400 before any quote. No tier claims real-world authenticity. The daily free allowance applies to `verify` only.
-- **Recipient / treasury (do not rebind away):** owner-authorized payTo / tokenomics EOA `0x5db511706FB6317cd23A7655F67450c5AC6e6AA2` (`X402_PAY_TO`). The same EOA holds `$QRON`; that does **not** make `$QRON` the rail. Distinct from the NFT deployer EOA `0xbad4…`. Map: [`WEB3_IDENTITY.md`](./WEB3_IDENTITY.md).
+- **Recipient / treasury (do not rebind away):** owner-authorized Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` (`X402_PAY_TO`). Polygon `$QRON` remains on `0x5db5…6AA2` (`QRON_HOLDER_EOA`); that does **not** make `$QRON` the rail. Distinct from the NFT deployer EOA `0xbad4…`. Map: [`WEB3_IDENTITY.md`](./WEB3_IDENTITY.md).
 - **Cap:** `dailyCapUsd` default **10** (`X402_DAILY_CAP_USD`). 200 calls/day at $0.05. Next.js `POST /api/v1/agent-verify` also rate-limits 120/window and writes `automation_logs`: `x402_spend` (verify, legacy name), `x402_spend_ping`, `x402_spend_evidence`. The cap sums each row at its own tier's price (200 verify calls, or 1000 pings, or 100 evidence calls per day).
 - **Facilitator:** PayAI, reachable. URL is an operational secret/binding — **not republished** on `/x402` or in this file. The edge calls `/settle`; agents use any compatible x402 client.
 
@@ -45,14 +45,14 @@ There is **no new token launch** in this work and none is required for agent-to-
 
 Stripe, x402 USDC, and `$QRON` are **three** paths. Full wallet map: [`WEB3_IDENTITY.md`](./WEB3_IDENTITY.md).
 
-|                 | Human checkout                       | Agent rail                                 | `$QRON` ERC-20                         |
-| --------------- | ------------------------------------ | ------------------------------------------ | -------------------------------------- |
-| Buyer           | Person with a card                   | Funded agent wallet (KYC'd owner off-loop) | n/a — not a payment rail               |
-| Protocol        | Stripe Payment Link / Checkout       | HTTP 402 + x402 `exact`                    | Polygon ERC-20                         |
-| SKUs            | Passport $49 · DPP $299 · QRON packs | $0.05 / verify call (Base USDC)            | 1B supply; speculative / theater       |
-| Receipt         | Stripe charge                        | On-chain USDC to `payTo`                   | Token transfer, not agent settlement   |
-| Source of truth | `src/lib/plans.ts`                   | `src/lib/x402.ts` + live health JSON       | `docs/strategy/WEB3_IDENTITY.md`       |
-| Wallet          | Stripe acct `acct_1SXIyEGqTruSqV8T`  | payTo / tokenomics EOA `0x5db511706FB6317cd23A7655F67450c5AC6e6AA2` on Base | Same EOA holds the Polygon token; `0xAebf…E437` is the $QRON contract, never payTo |
+|                 | Human checkout                       | Agent rail                                                                 | `$QRON` ERC-20                                                                                                 |
+| --------------- | ------------------------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Buyer           | Person with a card                   | Funded agent wallet (KYC'd owner off-loop)                                 | n/a — not a payment rail                                                                                       |
+| Protocol        | Stripe Payment Link / Checkout       | HTTP 402 + x402 `exact`                                                    | Polygon ERC-20                                                                                                 |
+| SKUs            | Passport $49 · DPP $299 · QRON packs | $0.05 / verify call (Base USDC)                                            | 1B supply; speculative / theater                                                                               |
+| Receipt         | Stripe charge                        | On-chain USDC to `payTo`                                                   | Token transfer, not agent settlement                                                                           |
+| Source of truth | `src/lib/plans.ts`                   | `src/lib/x402.ts` + live health JSON                                       | `docs/strategy/WEB3_IDENTITY.md`                                                                               |
+| Wallet          | Stripe acct `acct_1SXIyEGqTruSqV8T`  | Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` on Base | Polygon `$QRON` remains on `0x5db5…6AA2` (`QRON_HOLDER_EOA`); `0xAebf…E437` is the $QRON contract, never payTo |
 
 A passport or DPP purchase does **not** credit x402 calls. An x402 payment does **not** publish a genetics passport. Genetics public verify (`GET /api/genetics/verify`) remains **free** and is not a second paid skill.
 
@@ -64,16 +64,16 @@ Production apex is `authichain-com`. `tryHandleX402` runs **before** `APP_PREFIX
 
 ### 4.1 Free (no payment header)
 
-| Method | Path                     | Result                                                  |
-| ------ | ------------------------ | ------------------------------------------------------- |
-| GET    | `/api/x402`              | 200 health JSON (`x402HealthReport`)                    |
-| GET    | `/api/x402/health`       | 200 health JSON                                         |
-| GET    | `/api/v1/agent-verify`   | 200 health JSON (alias; GET is not a verify)            |
-| GET    | `/api/x402/catalog`      | 200 catalog (`x402Catalog` — prices copied from health) |
-| GET    | `/.well-known/x402.json` | 200 catalog                                             |
-| GET    | `/x402`, `/docs/x402`    | 200 HTML docs                                           |
-| HEAD   | `/api/x402`, `/api/v1/agent-verify` | **402** (empty body, `PAYMENT-REQUIRED` header) |
-| HEAD   | other x402 API paths     | 204                                                     |
+| Method | Path                                | Result                                                  |
+| ------ | ----------------------------------- | ------------------------------------------------------- |
+| GET    | `/api/x402`                         | 200 health JSON (`x402HealthReport`)                    |
+| GET    | `/api/x402/health`                  | 200 health JSON                                         |
+| GET    | `/api/v1/agent-verify`              | 200 health JSON (alias; GET is not a verify)            |
+| GET    | `/api/x402/catalog`                 | 200 catalog (`x402Catalog` — prices copied from health) |
+| GET    | `/.well-known/x402.json`            | 200 catalog                                             |
+| GET    | `/x402`, `/docs/x402`               | 200 HTML docs                                           |
+| HEAD   | `/api/x402`, `/api/v1/agent-verify` | **402** (empty body, `PAYMENT-REQUIRED` header)         |
+| HEAD   | other x402 API paths                | 204                                                     |
 
 Health is safe to scrape: `payTo`, `asset`, `network`, `chainId`, `pricePerCall`, `dailyCapUsd`, `status`, `mode`, facilitator **reachability** (not the URL).
 
@@ -105,7 +105,7 @@ If `X402_PAY_TO` is missing: POST returns **503** `payments_not_configured` (the
       "network": "eip155:8453",
       "amount": "50000",
       "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-      "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+      "payTo": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
       "maxTimeoutSeconds": 60,
       "extra": { "name": "USD Coin", "version": "2" },
       "outputSchema": {
@@ -239,16 +239,16 @@ Owner-only live settle smoke: `scripts/x402-smoke.ts`. Do not dispatch another l
 
 ## 6. Discovery surfaces
 
-| URL                                                          | Audience                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `https://authichain.com/x402`                                | Humans + crawlers. JSON-LD Service/Offer. In `sitemap.xml`. Do **not** IndexNow this URL while live HTML still has one-click `/api/checkout` hrefs — wait for the `authichain-com` deploy that ships email + Payment Links.                                                                                                                       |
-| `GET /.well-known/x402`                                      | x402scan fan-out (`version` + `resources`). IndexNow + sitemap after that same deploy. Live today this path is still the catalog document.                                                                                                                                                                                                        |
-| `GET /openapi.json`                                          | OpenAPI 3.1 with `x-payment-info` on unpaid `POST /api/x402`. IndexNow after deploy (live is 404).                                                                                                                                                                                                                                                |
-| `GET /api/x402/health`                                       | Agents. Live bindings.                                                                                                                                                                                                                                                                                                                            |
-| `GET /api/x402/catalog`                                      | Agents / MCP / OpenAPI-style clients. Paid endpoints + price + payTo.                                                                                                                                                                                                                                                                             |
-| `GET /.well-known/x402.json`                                 | Same catalog, well-known path.                                                                                                                                                                                                                                                                                                                    |
+| URL                                                          | Audience                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `https://authichain.com/x402`                                | Humans + crawlers. JSON-LD Service/Offer. In `sitemap.xml`. Do **not** IndexNow this URL while live HTML still has one-click `/api/checkout` hrefs — wait for the `authichain-com` deploy that ships email + Payment Links.                                                                                                                                                                                                                |
+| `GET /.well-known/x402`                                      | x402scan fan-out (`version` + `resources`). IndexNow + sitemap after that same deploy. Live today this path is still the catalog document.                                                                                                                                                                                                                                                                                                 |
+| `GET /openapi.json`                                          | OpenAPI 3.1 with `x-payment-info` on unpaid `POST /api/x402`. IndexNow after deploy (live is 404).                                                                                                                                                                                                                                                                                                                                         |
+| `GET /api/x402/health`                                       | Agents. Live bindings.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `GET /api/x402/catalog`                                      | Agents / MCP / OpenAPI-style clients. Paid endpoints + price + payTo.                                                                                                                                                                                                                                                                                                                                                                      |
+| `GET /.well-known/x402.json`                                 | Same catalog, well-known path.                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Unpaid `POST /api/x402` 402 body + `PAYMENT-REQUIRED` header | `extensions.bazaar` (info + schema), `accepts[0].outputSchema.input` (`type` + `method`), and `accepts[0].outputSchema.output` (unwrapped paid HTTP body sample, no `authenticityScore`). JSON body and header are the v2 envelope (`x402Version: 2`, `resource` object, `accepts[].amount`, CAIP-2 `eip155:8453`) so CDP Bazaar validate can pass. PayAI `/settle` still uses the v1 requirement with `outputSchema`. No facilitator URL. |
-| `server/mcp` `get_pricing` / `verify_paid`                   | MCP tools. Must point at **Base**, not Polygon.                                                                                                                                                                                                                                                                                                   |
+| `server/mcp` `get_pricing` / `verify_paid`                   | MCP tools. Must point at **Base**, not Polygon.                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Catalog **must** call `x402HealthReport` (or the same env readers). A hardcoded $0.05 that disagrees with `X402_PRICE_USD` is a bug.
 
@@ -260,7 +260,7 @@ Sitemap includes `/x402`, `/.well-known/x402`, `/openapi.json`, and `/llms.txt`.
 
 ## 7. Forbidden changes
 
-- Do **not** invent a `payTo` or rotate `X402_PAY_TO` away from the owner-authorized treasury `0x5db511706FB6317cd23A7655F67450c5AC6e6AA2` (never the `$QRON` contract `0xAebf…E437`, not the NFT deployer).
+- Do **not** invent a `payTo` or rotate `X402_PAY_TO` away from the owner-authorized Coinbase Smart Wallet treasury `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` (never the `$QRON` contract `0xAebf…E437`, not the NFT deployer; Polygon `$QRON` remains on `0x5db5…6AA2` / `QRON_HOLDER_EOA`).
 - Do **not** rebind `X402_FACILITATOR_URL` or publish it on HTML/docs.
 - Do **not** replace Circle USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` with a ticker-only asset or another chain.
 - Do **not** add `$QRON`, a governance token, or a mint to `accepts[]`.

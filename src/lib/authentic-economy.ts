@@ -50,7 +50,7 @@ export const AGENT_TOKENOMICS_DOC =
 
 /**
  * Three money rails as code — same story as WEB3_IDENTITY.md.
- * payTo is the named published identity (tokenomics EOA). Runtime x402 still
+ * payTo is the named published identity (Coinbase Smart Wallet). Runtime x402 still
  * reads `X402_PAY_TO` from the Worker/env binding.
  */
 export const MONEY_RAILS = {
@@ -178,7 +178,7 @@ export function agentPricingDiscovery() {
       chainId: "137",
       contract: POLYGON_AUTHICHAIN_NFT,
       deployer: NFT_DEPLOYER_EOA,
-      note: "ERC-721 on Polygon only. Distinct from payTo / tokenomics EOA. Not an x402 asset.",
+      note: "ERC-721 on Polygon only. Distinct from x402 payTo (Coinbase Smart Wallet) and QRON holder EOA. Not an x402 asset.",
     },
   } as const;
 }

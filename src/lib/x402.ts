@@ -12,8 +12,8 @@
  * docs/strategy/WEB3_IDENTITY.md. Do not rebind X402_PAY_TO away from
  * the owner-authorized treasury 0xC0D26735fd9e868eacc60400ef3171Fa4161177f.
  * Do not rebind X402_FACILITATOR_URL or X402_USDC_ASSET. payTo is the
- * owner's tokenomics EOA (0xC0D26735fd9e868eacc60400ef3171Fa4161177f, also the $QRON holder), not
- * the NFT deployer EOA (0xbad4…), and not the Coinbase Smart Wallet.
+ * owner's passkey-backed Coinbase Smart Wallet (0xC0D26735fd9e868eacc60400ef3171Fa4161177f),
+ * distinct from QRON_HOLDER_EOA (0x5db5…6AA2) and the NFT deployer EOA (0xbad4…).
  *
  * Pure helpers here are fully unit-tested; settlement verification has a single
  * documented integration point (`verifyPaymentProof`) to wire to an x402
@@ -286,7 +286,7 @@ export const USDC_DECIMALS = 6;
 export const BASE_USDC_ASSET = BASE_USDC;
 
 /**
- * Live published X402_PAY_TO — owner-authorized treasury / tokenomics EOA
+ * Live published X402_PAY_TO — owner-authorized Coinbase Smart Wallet treasury
  * 0xC0D26735fd9e868eacc60400ef3171Fa4161177f. Never the $QRON
  * ERC-20 contract (0xAebf…E437) or the NFT deployer EOA (0xbad4…). Canonical map:
  * docs/strategy/WEB3_IDENTITY.md. Do not rebind away from this address.
@@ -552,7 +552,7 @@ function buildPaymentRequiredV2(opts: {
       serviceName: "AuthiChain",
       tags: [...(opts.tags ?? X402_RESOURCE_TAGS)],
     },
-    accepts: dedupeAccepts( [
+    accepts: dedupeAccepts([
       {
         scheme: "exact",
         network: x402Caip2Network(opts.network),
@@ -1546,7 +1546,12 @@ export type X402AgentCard = {
     streaming: false;
     pushNotifications: false;
     extendedAgentCard: false;
-    extensions?: Array<{ uri: string; description?: string; required?: boolean; params?: Record<string, unknown> }>;
+    extensions?: Array<{
+      uri: string;
+      description?: string;
+      required?: boolean;
+      params?: Record<string, unknown>;
+    }>;
   };
   defaultInputModes: string[];
   defaultOutputModes: string[];
@@ -1606,7 +1611,20 @@ export async function x402AgentCard(
       streaming: false,
       pushNotifications: false,
       extendedAgentCard: false,
-      extensions: [{ uri: "https://a2a-registry.org/extensions/registry/v1", description: "Base eip155:8453 x402 payment terms.", required: false, params: { protocol: "x402", network: catalog.network, asset: catalog.asset, payTo: catalog.payTo, amount: catalog.pricePerCall.atomic } }],
+      extensions: [
+        {
+          uri: "https://a2a-registry.org/extensions/registry/v1",
+          description: "Base eip155:8453 x402 payment terms.",
+          required: false,
+          params: {
+            protocol: "x402",
+            network: catalog.network,
+            asset: catalog.asset,
+            payTo: catalog.payTo,
+            amount: catalog.pricePerCall.atomic,
+          },
+        },
+      ],
     },
     defaultInputModes: ["application/json"],
     defaultOutputModes: ["application/json"],

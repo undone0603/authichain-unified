@@ -56,7 +56,8 @@ const ESTATE: { surface: string; state: DeskState; detail: string }[] = [
   {
     surface: "x402 agent pay",
     state: "live",
-    detail: "$0.05 USDC on Base. PayTo is the tokenomics EOA. Do not rebind.",
+    detail:
+      "$0.05 USDC on Base. PayTo is the Coinbase Smart Wallet. Do not rebind.",
   },
   {
     surface: "SEO hubs /p",
@@ -697,7 +698,7 @@ function token(): string {
      </div>
      <div class="card" style="margin-top:1rem">
        <p class="kicker">Do not call two keys ops</p>
-       <p>payTo / tokenomics EOA ≠ NFT deployer EOA ≠ Coinbase Smart Wallet.</p>
+       <p>payTo (Coinbase Smart Wallet) ≠ NFT deployer EOA.</p>
        <p class="mono">deployer ${DEPLOYER}</p>
        <p class="mono">smart wallet ${SMART}</p>
      </div>`

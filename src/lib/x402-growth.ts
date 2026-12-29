@@ -4,7 +4,7 @@
  * Health is the only source of payTo / price / asset / network.
  * Listing packs, directory rows, skills, and sister aliases copy those
  * fields. Do not hardcode a second wallet. Do not put $QRON on this rail.
- * X402_PAY_TO is the owner's keyed EOA 0x5db5…6AA2. Never list the $QRON
+ * X402_PAY_TO is the owner's Coinbase Smart Wallet 0xC0D2…177f. Never list the $QRON
  * ERC-20 contract 0xAebf…E437 as a wallet.
  */
 
@@ -58,7 +58,8 @@ export const GROWTH_DIRECTORIES: GrowthDirectory[] = [
     url: "https://www.x402scan.com",
     probe: `GET ${GROWTH_ORIGIN}/openapi.json`,
     status: "live",
-    notes: "x402scan reads OpenAPI first: /openapi.json lists GET/POST /api/x402 and /api/v1/agent-verify with x-payment-info. /.well-known/x402 now serves the v2 catalog, not the v1 fan-out.",
+    notes:
+      "x402scan reads OpenAPI first: /openapi.json lists GET/POST /api/x402 and /api/v1/agent-verify with x-payment-info. /.well-known/x402 now serves the v2 catalog, not the v1 fan-out.",
   },
   {
     id: "payapi",
