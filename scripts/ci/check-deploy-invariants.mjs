@@ -555,7 +555,7 @@ export function circleciWorkflowJobs(text) {
     if (entry && indent > entryIndent) { entry.raw.push(line); continue; }
     errors.push("line " + (i + 1) + ": unrecognized workflow job shape");
   }
-  for (const e of deployEntries) {
+  for (const e of entries) {
     e.keys = {};
     const keyIndent = e.raw.length ? indentOf(e.raw[0]) : 0;
     for (let k = 0; k < e.raw.length; k += 1) {
