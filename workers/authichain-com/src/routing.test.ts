@@ -1299,7 +1299,7 @@ test("GET /openapi.json declares x-payment-info for unpaid POST /api/x402", asyn
     paths: {
       "/api/x402": {
         post: {
-          "x-payment-info": { protocols: string[]; price: { amount: string } };
+          "x-payment-info": { protocols: Array<Record<string, unknown>>; price: { amount: string } };
           responses: { "402": unknown };
         };
       };
@@ -1307,7 +1307,7 @@ test("GET /openapi.json declares x-payment-info for unpaid POST /api/x402", asyn
   };
   assert.equal(spec.openapi, "3.1.0");
   assert.deepEqual(spec.paths["/api/x402"].post["x-payment-info"].protocols, [
-    "x402",
+    { x402: {} },
   ]);
   assert.ok(spec.paths["/api/x402"].post.responses["402"]);
   const raw = JSON.stringify(spec);
