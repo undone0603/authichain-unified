@@ -1,5 +1,6 @@
 # AuthiChain Unified
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/undone0603/authichain-unified)
+[Listed on Stepthrough AI Tools Directory](https://learn.ynteractive.com/content/ai-tools/ai-agents#tool-authichain)
 
 **AUTHentic I CHannel on AI Network — the canonical implementation of AuthiChain's physical-world trust layer.**
 
