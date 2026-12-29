@@ -551,7 +551,7 @@ describe("tryHandleX402", () => {
           get?: unknown;
           post: {
             "x-payment-info": {
-              protocols: string[];
+              protocols: Array<Record<string, unknown>>;
               price: { amount: string };
             };
           };
@@ -560,7 +560,7 @@ describe("tryHandleX402", () => {
     };
     expect(spec.openapi).toBe("3.1.0");
     expect(spec.paths["/api/x402"].post["x-payment-info"].protocols).toEqual([
-      "x402",
+      { x402: {} },
     ]);
     expect(spec.paths["/api/x402"].post["x-payment-info"].price.amount).toBe(
       "0.05"

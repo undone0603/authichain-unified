@@ -429,6 +429,45 @@ async function healthResponse(env?: X402Env): Promise<Response> {
   return json(200, { ...report, freeCalls: x402FreeCallsHealth(env) });
 }
 
+const X402_OPENAPI_GUIDANCE = "AuthiChain serves pay-per-call x402 v2 endpoints settled in USDC on Base (eip155:8453): GET/POST /api/x402 and /api/v1/agent-verify ($0.05), GET/POST /api/x402/receipt ($0.01), POST /api/v1/case-manifest ($0.50), and POST /api/retain?plan=1y|8y ($0.01 for 1y, $0.047 for 8y; append ?plan= for the live HTTP 402 quote). Unpaid calls to paid endpoints return HTTP 402 with the authoritative PAYMENT-REQUIRED challenge; retry with PAYMENT-SIGNATURE or X-PAYMENT. Free discovery routes include GET /api/x402/health, GET /api/x402/catalog, GET /.well-known/x402, GET /api/retain, GET /api/retain/{id}, and GET /mcp (POST /mcp and POST /api/mcp provide MCP tools/call with free discovery tools and paid verify). Signal endpoints (/api/x402/signal and /api/x402/pass) live on https://signal.authichain.com.";
+
+const X402SCAN_DEAD_ORIGIN_PATHS = new Set(["/api/x402/signal", "/api/x402/pass"]);
+const NON_402_MCP_PATHS = new Set(["/mcp", "/api/mcp"]);
+
+function normalizePaymentProtocols(obj: Record<string, unknown>): Record<string, unknown> {
+  const protocols = obj.protocols;
+  if (!Array.isArray(protocols)) return obj;
+  return {
+    ...obj,
+    protocols: protocols.map(p => (typeof p === "string" ? { [p]: {} } : p)),
+  };
+}
+
+function applyX402ScanOriginComplianceOpenApi(doc: Record<string, unknown>): Record<string, unknown> {
+  const rawInfo = (doc.info && typeof doc.info === "object" ? doc.info : {}) as Record<string, unknown>;
+  const info = { ...rawInfo, "x-guidance": X402_OPENAPI_GUIDANCE };
+  const rawPaths = (doc.paths && typeof doc.paths === "object" ? doc.paths : {}) as Record<string, Record<string, unknown>>;
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const [pathKey, pathItem] of Object.entries(rawPaths)) {
+    if (X402SCAN_DEAD_ORIGIN_PATHS.has(pathKey)) continue;
+    if (!pathItem || typeof pathItem !== "object") continue;
+    const nextItem: Record<string, unknown> = {};
+    for (const [method, op] of Object.entries(pathItem)) {
+      if (op && typeof op === "object" && !Array.isArray(op)) {
+        const opObj = op as Record<string, unknown>;
+        const pi = opObj["x-payment-info"];
+        if (pi && typeof pi === "object" && !Array.isArray(pi)) {
+          nextItem[method] = { ...opObj, "x-payment-info": normalizePaymentProtocols(pi as Record<string, unknown>) };
+          continue;
+        }
+      }
+      nextItem[method] = op;
+    }
+    paths[pathKey] = nextItem;
+  }
+  return { ...doc, info, paths };
+}
+
 async function catalogResponse(
   env?: X402Env,
   includeInstructions = false
@@ -443,7 +482,20 @@ async function catalogResponse(
   const catalog = {
     ...baseCatalog,
     endpoints: [
-      ...baseCatalog.endpoints.filter(e => e.path !== RECEIPT_PATH),
+      ...baseCatalog.endpoints.filter(e => e.path !== RECEIPT_PATH && !NON_402_MCP_PATHS.has(e.path)),
+      {
+        method: "GET",
+        path: RECEIPT_PATH,
+        paid: true,
+        description: `${RECEIPT_DESCRIPTION} Unpaid GET returns HTTP 402 quote.`,
+        priceUsd: RECEIPT_PRICE_USD,
+        priceAtomic: RECEIPT_AMOUNT_ATOMIC,
+        unpaidStatus: 402,
+        answersPaidCalls: true,
+        url: receiptUrl,
+        resource: receiptUrl,
+        tags: [...RECEIPT_TAGS],
+      },
       {
         method: "POST",
         path: RECEIPT_PATH,
@@ -506,7 +558,7 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
   // RateLimit headers, x402 security schemes and examples.
   return json(
     200,
-    (() => { const facilitatorUrl = env?.X402_FACILITATOR_URL?.trim(); const enriched = applyRetentionOpenApi(applyCaseManifestOpenApi(
+    (() => { const facilitatorUrl = env?.X402_FACILITATOR_URL?.trim(); const enriched = applyX402ScanOriginComplianceOpenApi(applyRetentionOpenApi(applyCaseManifestOpenApi(
       applyDriftWitnessOpenApi(
         enrichOpenApiForAgents(
           {
@@ -516,7 +568,7 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
           { freeDailyCalls: x402FreeCallsHealth(env).limit }
         )
       )
-    )); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })(),
+    ))); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })(),
     { ...DISCOVERY_CORS_HEADERS, ...PUBLIC_DISCOVERY_CACHE_HEADERS }
   );
 }
