@@ -15,12 +15,12 @@ A seal proves the record the issuer published has not been altered since it was 
 
 ## Public money URLs (only these)
 
-| URL | SKU | Price |
-|---|---|---|
-| https://authichain.com/battery-passport | dpp_readiness | $299 one-time |
-| https://qron.space/generate | starter / creator | $29 / $99 one-time |
-| https://strainchain.io/onboard | strainchain_passport | $49 one-time |
-| https://authichain.com/x402 | agent verify | $0.05 USDC |
+| URL                                     | SKU                  | Price              |
+| --------------------------------------- | -------------------- | ------------------ |
+| https://authichain.com/battery-passport | dpp_readiness        | $299 one-time      |
+| https://qron.space/generate             | starter / creator    | $29 / $99 one-time |
+| https://strainchain.io/onboard          | strainchain_passport | $49 one-time       |
+| https://authichain.com/x402             | agent verify         | $0.05 USDC         |
 
 Apex product CTAs stay `/onboard`, `/dapp`, `/verify`. Never a `*.vercel.app` URL.
 
@@ -86,7 +86,7 @@ Wine, pharma packaging, auto parts, luxury receipts, diplomas, tickets are field
 - Mechanism: HTTP 402 + $0.05 USDC on Base → retry with `X-PAYMENT`
 - CVR estimate: unknown. Daily cap $10/payer already set.
 - Events: `x402_challenge`, `x402_settled`, `agent_verify_ok`
-- Kill: facilitator down 48h or payTo drift from `0x5db511706FB6317cd23A7655F67450c5AC6e6AA2`
+- Kill: facilitator down 48h or payTo drift from `0xC0D26735fd9e868eacc60400ef3171Fa4161177f`
 
 Do not run outreach-trigger, b2b-outreach, ghost-traffic, or brand-pitch microsites as acquisition. Historical result: 0 replies.
 

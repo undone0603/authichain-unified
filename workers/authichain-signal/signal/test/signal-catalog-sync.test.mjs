@@ -18,11 +18,12 @@ import {
   listingKeepResources, agentBazaarWant, wantsOfferHtml, offerHtmlPage,
   lowestOpenAmount, usdcPrice, omitPublicPayerFields, isWashPayer, isHousePayer,
   HOUSE_PAYERS, stableResourceLead, signalServiceName, legacyRoutesClosed,
-  agentLlmsTxt, publicOperatingRecord, operatingRecord, redactPublicText,
+  agentLlmsTxt, publicOperatingRecord, operatingRecord, redactPublicText, outsideRevenue,
+  ledgerPaymentSummary, outsidePaymentEvents, outsideDaySeries, repeatPurchaseCount,
 } from '../src/x402.mjs';
 
 const base = 'https://signal.authichain.com';
-const payTo = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const payTo = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const unsold = { usdcIn: { discovery: 0, alpha: 0, pass: 0 }, payers: {} };
 const sold = { usdcIn: { discovery: 10000, alpha: 50000, pass: 100000 }, payers: {} };
 const live = { symbol: '$T', status: 'WATCH', lp: 12000, bytecode: 'RPC OK 3.5KB' };
@@ -325,7 +326,48 @@ test('house self-pay is a wash payer; payTo is not changed', () => {
   assert.equal(isWashPayer('0x92dd23e0ef520d30ed1fd10b93586e6188934ae7', payTo), true);
   assert.equal(isHousePayer('0x92dd23e0ef520d30ed1fd10b93586e6188934ae7'), true);
   assert.equal(isWashPayer(BUYER, payTo), false);
-  assert.ok(HOUSE_PAYERS.has(payTo.toLowerCase()));
+  assert.ok(HOUSE_PAYERS.has('0x5db511706fb6317cd23a7655f67450c5ac6e6aa2'));
+  const out = outsideRevenue({
+    payers: {
+      [payTo.toLowerCase()]: { count: 2, usdcAtomic: 100000, lastSku: 'alpha', lastAt: 3 },
+      '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2': { count: 1, usdcAtomic: 50000, lastSku: 'alpha', lastAt: 2 },
+      [BUYER]: { count: 1, usdcAtomic: 10000, lastSku: 'discovery', lastAt: 1 },
+    },
+  }, { payTo });
+  assert.equal(out.payerCount, 1);
+  assert.equal(out.payments, 1);
+  assert.equal(out.usdcInTotal, 10000);
+
+  const legacyPayer = '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2';
+  const customPayTo = '0x2222222222222222222222222222222222222222';
+  const now = Date.parse('2026-12-29T12:00:00Z');
+  const iso = new Date(now).toISOString();
+  const makeReceipts = (payer) => [
+    { tag: 'PAYMENT', iso, rightNote: '0.01 USDC', meta: { sku: 'discovery', payer } },
+    { tag: 'PAYMENT', iso, rightNote: '0.01 USDC', meta: { sku: 'discovery', payer } },
+  ];
+  const makeRev = (payer) => ({
+    payers: { [payer.toLowerCase()]: { count: 2, usdcAtomic: 20000, lastSku: 'discovery', lastAt: now } },
+  });
+
+  for (const [selfPayer, cfgPayTo] of [
+    [payTo, payTo],
+    [legacyPayer, payTo],
+    [customPayTo, customPayTo],
+  ]) {
+    const receipts = makeReceipts(selfPayer);
+    const rev = makeRev(selfPayer);
+    assert.equal(ledgerPaymentSummary(receipts, { verified: true, payTo: cfgPayTo }).outsideReceipts, 0);
+    assert.equal(outsidePaymentEvents(receipts, { payTo: cfgPayTo }).length, 0);
+    assert.equal(outsideDaySeries(receipts, { now, payTo: cfgPayTo }).today.outsideUsd, 0);
+    assert.equal(repeatPurchaseCount(rev, { payTo: cfgPayTo }), 0);
+  }
+
+  const buyerReceipts = makeReceipts(BUYER);
+  assert.equal(ledgerPaymentSummary(buyerReceipts, { verified: true, payTo }).outsideReceipts, 2);
+  assert.equal(outsidePaymentEvents(buyerReceipts, { payTo }).length, 2);
+  assert.equal(outsideDaySeries(buyerReceipts, { now, payTo }).today.outsideUsd, 0.02);
+  assert.equal(repeatPurchaseCount(makeRev(BUYER), { payTo }), 1);
 });
 
 // Live server crawl: no 0x40-hex besides payTo/asset, and no buyer prefix.

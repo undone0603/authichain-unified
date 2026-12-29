@@ -3,7 +3,7 @@
 // Zero private keys, zero signing, zero wallet writes, zero transactions.
 
 export const BASE_USDC_ADDRESS = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
-export const DEFAULT_PAYOUT_WALLET = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+export const DEFAULT_PAYOUT_WALLET = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 export const DEFAULT_BASE_RPC_URL = 'https://mainnet.base.org';
 export const TRANSFER_EVENT_TOPIC =
   '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';

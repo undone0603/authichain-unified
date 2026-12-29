@@ -54,7 +54,7 @@ import { stableStringify } from "../../../src/lib/x402-tiers";
 // The banned label is built at runtime so this file itself has 0 occurrences.
 const BANNED = new RegExp(["w", "a", "s", "h"].join(""), "i");
 
-const TREASURY = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+const TREASURY = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 const BUYER = "0x1234567890abcdef1234567890abcdef12345678";
 const PAYER = "0x00000000000000000000000000000000000000aa";
 const OTHER = "0x00000000000000000000000000000000000000bb";

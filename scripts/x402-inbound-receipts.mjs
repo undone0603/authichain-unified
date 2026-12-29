@@ -5,7 +5,7 @@
  * private credentials, vendor costs, or new storage. Never classify payer
  * independence or product delivery solely from a token Transfer event.
  */
-export const TREASURY = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+export const TREASURY = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const UNIT_ATOMIC = "50000";
 export const BLOCKSCOUT = "https://base.blockscout.com";

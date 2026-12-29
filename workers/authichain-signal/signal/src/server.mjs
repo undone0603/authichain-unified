@@ -209,7 +209,7 @@ import { TOKEN_VERDICT_PATH, TOKEN_VERDICT_SKU, handleTokenVerdict, withTokenVer
 import { publishedCdpRow, sanitizeCdpRow } from './listing-health.mjs';
 
 const HERE = runtimeSourceDir(import.meta.url);
-const TREASURY = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const TREASURY = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const BURN = new Set([
   '0x0000000000000000000000000000000000000000',
   '0x000000000000000000000000000000000000dead',
@@ -1450,10 +1450,14 @@ function publicState() {
     rejections: pruneRejections(state.recentRejections),
     hasSetup: alphaShopReady(),
     revenue: {
-      ...publicRevenueSummary(state.revenue, { hasSetup: alphaShopReady() }),
+      ...publicRevenueSummary(state.revenue, { hasSetup: alphaShopReady(), payTo: CONFIG.X402_RECEIVER }),
       ledger: (() => {
         try {
-          return chainCache.memo(`ledgerPaymentSummary:${state.chainVerified}`, (c) => ledgerPaymentSummary(c.rows, { verified: state.chainVerified }), stepLedgerPaymentSummary);
+          return chainCache.memo(
+            `ledgerPaymentSummary:${state.chainVerified}:${CONFIG.X402_RECEIVER || ''}`,
+            (c) => ledgerPaymentSummary(c.rows, { verified: state.chainVerified, payTo: CONFIG.X402_RECEIVER }),
+            (prev, row) => stepLedgerPaymentSummary(prev, row, { payTo: CONFIG.X402_RECEIVER })
+          );
         } catch {
           return ledgerPaymentSummary([], { verified: false });
         }
@@ -2507,6 +2511,7 @@ function handleRequest(req, res) {
       reinvestmentUsdc: Number(flywheel?.capitalDeployedUsdc || 0),
       operatingCostUsdc: 0,
       nextAction: checkoutNextAction({ hasSetup: alphaShopReady() }),
+      payTo: CONFIG.X402_RECEIVER,
     });
     send(res, 200, publicOperatingRecord(ops, { revealTreasury: payerCoverVisible(req.headers), payTo: CONFIG.X402_RECEIVER }));
     return;

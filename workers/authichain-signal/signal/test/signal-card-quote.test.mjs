@@ -9,7 +9,7 @@ import {
 } from '../src/x402.mjs';
 
 const base = 'https://signal.authichain.com';
-const payTo = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const payTo = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const live = { symbol: '$T', lp: 20000, bytecode: 'RPC OK 1KB', status: 'WATCH' };
 const unsold = { usdcIn: { discovery: 0, alpha: 0, pass: 0 }, payers: {} };
 const sold = { usdcIn: { discovery: 10000, alpha: 50000, pass: 100000 }, payers: {} };

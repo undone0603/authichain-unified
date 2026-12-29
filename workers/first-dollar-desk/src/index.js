@@ -1,9 +1,13 @@
 import Stripe from "stripe";
-import { matchPendingFacilitatorReceipt, reservedFacilitatorTxHashes } from "./facilitator-match.mjs";
+import {
+  matchPendingFacilitatorReceipt,
+  reservedFacilitatorTxHashes,
+} from "./facilitator-match.mjs";
 import { upsertLedgerReceipt } from "./receipt-merge.mjs";
 import { nextOnchainScanFrom } from "./onchain-cursor.mjs";
 var __defProp = Object.defineProperty;
-var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
+var __name = (target, value) =>
+  __defProp(target, "name", { value, configurable: true });
 
 // worker/src/index.js
 var HUMAN_PAY = "https://buy.stripe.com/28E14n0EV9Ns11U9vu1ND3C";
@@ -13,57 +17,105 @@ var PUBLIC_MIRRORS = [
   "https://qron.space/first-dollar",
   "https://qron.space/buy",
   "https://strainchain.io/first-dollar",
-  "https://govchain.us/first-dollar"
+  "https://govchain.us/first-dollar",
 ];
 function ownerEmails(env) {
-  return (env.OWNER_EMAILS ?? "").split(/[,\s]+/).map((value) => value.trim().toLowerCase()).filter(Boolean);
+  return (env.OWNER_EMAILS ?? "")
+    .split(/[,\s]+/)
+    .map(value => value.trim().toLowerCase())
+    .filter(Boolean);
 }
 __name(ownerEmails, "ownerEmails");
 function operatorDomains(env) {
-  return (env.OPERATOR_EMAIL_DOMAINS ?? env.OPERATOR_EMAIL_DOMAIN ?? "").split(/[,\s]+/).map((value) => value.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+  return (env.OPERATOR_EMAIL_DOMAINS ?? env.OPERATOR_EMAIL_DOMAIN ?? "")
+    .split(/[,\s]+/)
+    .map(value => value.trim().toLowerCase().replace(/^@/, ""))
+    .filter(Boolean);
 }
 __name(operatorDomains, "operatorDomains");
 function flag(value) {
-  return ["true", "1", "yes"].includes(String(value ?? "").trim().toLowerCase());
+  return ["true", "1", "yes"].includes(
+    String(value ?? "")
+      .trim()
+      .toLowerCase()
+  );
 }
 __name(flag, "flag");
 var USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 var USDC_SEPOLIA = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
-var PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+var PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
+var LEGACY_PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+var SCAN_PAY_TO_ADDRESSES = [PAY_TO, LEGACY_PAY_TO];
 var TREASURY_FUNDER = "0x0780cf08b9a5504a828e666ff38f90e49653560f";
 var INDEX_FAUCET = "0xff88c61203b2dd0720bddfacab4c571c9f17274e";
-var BLOCKSCOUT = "https://base.blockscout.com/api?module=account&action=tokentx";
+var BLOCKSCOUT =
+  "https://base.blockscout.com/api?module=account&action=tokentx";
 function ownerWallets(env) {
-  const extra = (env.OWNER_WALLETS ?? "").split(/[,\s]+/).map((value) => value.trim().toLowerCase()).filter(Boolean);
-  return /* @__PURE__ */ new Set([PAY_TO.toLowerCase(), TREASURY_FUNDER, INDEX_FAUCET, ...extra]);
+  const extra = (env.OWNER_WALLETS ?? "")
+    .split(/[,\s]+/)
+    .map(value => value.trim().toLowerCase())
+    .filter(Boolean);
+  return /* @__PURE__ */ new Set([
+    PAY_TO.toLowerCase(),
+    LEGACY_PAY_TO.toLowerCase(),
+    TREASURY_FUNDER,
+    INDEX_FAUCET,
+    ...extra,
+  ]);
 }
 __name(ownerWallets, "ownerWallets");
 function isOwnerWallet(address, env) {
-  return ownerWallets(env).has(String(address ?? "").trim().toLowerCase());
+  return ownerWallets(env).has(
+    String(address ?? "")
+      .trim()
+      .toLowerCase()
+  );
 }
 __name(isOwnerWallet, "isOwnerWallet");
 function isSelfPay(input, env) {
   const email = (input.email ?? "").trim().toLowerCase();
   const name = (input.name ?? "").trim().toLowerCase();
-  const wallet = (input.wallet ?? email.replace(/^wallet:/, "")).trim().toLowerCase();
+  const wallet = (input.wallet ?? email.replace(/^wallet:/, ""))
+    .trim()
+    .toLowerCase();
   const metadata = input.metadata ?? {};
-  const meta = Object.entries(metadata).map(([key, value]) => `${key}=${value}`).join(" ").toLowerCase();
+  const meta = Object.entries(metadata)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(" ")
+    .toLowerCase();
   if (wallet && isOwnerWallet(wallet, env)) {
     return true;
   }
-  if (flag(metadata.smoke) || flag(metadata.self_pay) || flag(metadata.is_demo)) {
+  if (
+    flag(metadata.smoke) ||
+    flag(metadata.self_pay) ||
+    flag(metadata.is_demo)
+  ) {
     return true;
   }
   const leadId = String(metadata.lead_id ?? "").toLowerCase();
   if (leadId === "lead_test_closer" || leadId.startsWith("lead_test")) {
     return true;
   }
-  if (meta.includes("smoke") || String(metadata.purpose ?? "").toLowerCase().includes("smoke") || String(metadata.visit_id ?? "").toLowerCase().includes("smoke")) {
+  if (
+    meta.includes("smoke") ||
+    String(metadata.purpose ?? "")
+      .toLowerCase()
+      .includes("smoke") ||
+    String(metadata.visit_id ?? "")
+      .toLowerCase()
+      .includes("smoke")
+  ) {
     return true;
   }
   const local = email.split("@")[0] ?? "";
   const domain = email.split("@")[1] ?? "";
-  if (email.startsWith("smoke+") || email.includes("+smoke") || local === "dpp-smoke" || local === "ledger-test") {
+  if (
+    email.startsWith("smoke+") ||
+    email.includes("+smoke") ||
+    local === "dpp-smoke" ||
+    local === "ledger-test"
+  ) {
     return true;
   }
   for (const operator of operatorDomains(env)) {
@@ -84,18 +136,47 @@ function classify(input, env) {
   const selfPay = isSelfPay(input, env);
   const minCents = input.rail === "human" ? 100 : 1;
   const tooSmall = input.amountCents < minCents;
-  const testnet = Boolean(input.metadata?.testnet) || input.network === "eip155:84532";
-  const gatewaySale = input.metadata?.gateway === "fiatdock" && Boolean(input.metadata?.fiatdockCallId);
+  const testnet =
+    Boolean(input.metadata?.testnet) || input.network === "eip155:84532";
+  const gatewaySale =
+    input.metadata?.gateway === "fiatdock" &&
+    Boolean(input.metadata?.fiatdockCallId);
   const x402 = Boolean(input.metadata?.x402 || input.metadata?.facilitator);
-  const x402Incomplete = x402 && !gatewaySale && (!input.wallet || !input.txHash);
-  const facilitatorSettled = x402 && Boolean(
-    input.wallet && (input.txHash || gatewaySale && input.metadata?.gatewayDelivered === "1")
-  );
-  const onchainUnproven = Boolean(input.txHash) && !selfPay && !facilitatorSettled;
+  const x402Incomplete =
+    x402 && !gatewaySale && (!input.wallet || !input.txHash);
+  const facilitatorSettled =
+    x402 &&
+    Boolean(
+      input.wallet &&
+      (input.txHash ||
+        (gatewaySale && input.metadata?.gatewayDelivered === "1"))
+    );
+  const onchainUnproven =
+    Boolean(input.txHash) && !selfPay && !facilitatorSettled;
   return {
     ...input,
-    status: selfPay ? "rejected_self_pay" : testnet || tooSmall || onchainUnproven || x402Incomplete ? "pending" : "qualified",
-    reason: selfPay ? "Self-pay / founder / smoke test \u2014 does not count." : testnet ? "Testnet settlement does not count." : x402Incomplete ? "Agent settlement missing payer or transaction." : tooSmall ? "Settled amount is below the first-dollar threshold." : onchainUnproven ? "On-chain USDC inbound; third-party payer not proven." : gatewaySale && !input.wallet ? "FiatDock gateway sale; awaiting payer wallet or on-chain proof." : facilitatorSettled ? gatewaySale ? "FiatDock gateway-forwarded x402 from a non-owner wallet." : "Facilitator-settled x402 from a non-owner wallet." : "Live Stripe settlement from a third-party payer."
+    status: selfPay
+      ? "rejected_self_pay"
+      : testnet || tooSmall || onchainUnproven || x402Incomplete
+        ? "pending"
+        : "qualified",
+    reason: selfPay
+      ? "Self-pay / founder / smoke test \u2014 does not count."
+      : testnet
+        ? "Testnet settlement does not count."
+        : x402Incomplete
+          ? "Agent settlement missing payer or transaction."
+          : tooSmall
+            ? "Settled amount is below the first-dollar threshold."
+            : onchainUnproven
+              ? "On-chain USDC inbound; third-party payer not proven."
+              : gatewaySale && !input.wallet
+                ? "FiatDock gateway sale; awaiting payer wallet or on-chain proof."
+                : facilitatorSettled
+                  ? gatewaySale
+                    ? "FiatDock gateway-forwarded x402 from a non-owner wallet."
+                    : "Facilitator-settled x402 from a non-owner wallet."
+                  : "Live Stripe settlement from a third-party payer.",
   };
 }
 __name(classify, "classify");
@@ -104,7 +185,9 @@ function classifyOnchain(tx, env) {
   const to = String(tx.to ?? "").toLowerCase();
   const atomic = BigInt(tx.value ?? "0");
   const amountCents = Number(atomic / 10000n);
-  const testnet = String(tx.contractAddress ?? "").toLowerCase() === USDC_SEPOLIA.toLowerCase() || tx.network === "eip155:84532";
+  const testnet =
+    String(tx.contractAddress ?? "").toLowerCase() ===
+      USDC_SEPOLIA.toLowerCase() || tx.network === "eip155:84532";
   const network = testnet ? "eip155:84532" : "eip155:8453";
   const asset = testnet ? USDC_SEPOLIA : USDC;
   return classify(
@@ -124,9 +207,9 @@ function classifyOnchain(tx, env) {
         payTo: PAY_TO,
         from,
         to,
-        testnet
+        testnet,
       },
-      network
+      network,
     },
     env
   );
@@ -140,35 +223,38 @@ function tokenAddress(row) {
 __name(tokenAddress, "tokenAddress");
 function normalizeTransfers(payload) {
   if (Array.isArray(payload?.result)) {
-    return payload.result.map((row) => ({
+    return payload.result.map(row => ({
       hash: row.hash,
       from: row.from,
       to: row.to,
       value: row.value,
       timeStamp: row.timeStamp,
-      contractAddress: row.contractAddress
+      contractAddress: row.contractAddress,
     }));
   }
   const items = payload?.items;
   if (!Array.isArray(items)) {
     return [];
   }
-  return items.map((row) => ({
+  return items.map(row => ({
     hash: row.transaction_hash ?? row.tx_hash,
     from: row.from?.hash ?? row.from,
     to: row.to?.hash ?? row.to,
     value: row.total?.value ?? row.value,
-    timeStamp: row.timestamp ? String(Math.floor(Date.parse(row.timestamp) / 1e3)) : row.timeStamp,
-    contractAddress: row.token?.address ?? row.token?.address_hash
+    timeStamp: row.timestamp
+      ? String(Math.floor(Date.parse(row.timestamp) / 1e3))
+      : row.timeStamp,
+    contractAddress: row.token?.address ?? row.token?.address_hash,
   }));
 }
 __name(normalizeTransfers, "normalizeTransfers");
-var TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+var TRANSFER_TOPIC =
+  "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 var BASE_RPCS = [
   "https://base.gateway.tenderly.co",
   "https://base.publicnode.com",
   "https://base.drpc.org",
-  "https://mainnet.base.org"
+  "https://mainnet.base.org",
 ];
 var BASE_RPC_PREFERRED_KV = "base_rpc_preferred";
 var SEPOLIA_RPCS = ["https://base-sepolia.gateway.tenderly.co"];
@@ -176,7 +262,7 @@ async function rpcCall(url, method, params) {
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
   if (!response.ok) {
     throw new Error(`${new URL(url).host}:${response.status}`);
@@ -192,7 +278,7 @@ var RPC_CHUNK_BLOCKS = 250n;
 var RPC_CATCHUP_CHUNKS = 10;
 var RPC_INTER_CHUNK_MS = 120;
 async function sleepMs(ms) {
-  await new Promise((resolve) => setTimeout(resolve, ms));
+  await new Promise(resolve => setTimeout(resolve, ms));
 }
 __name(sleepMs, "sleepMs");
 async function fetchTransferLogs(url, asset, toTopic, start, end) {
@@ -201,29 +287,45 @@ async function fetchTransferLogs(url, asset, toTopic, start, end) {
       address: asset,
       fromBlock: `0x${start.toString(16)}`,
       toBlock: `0x${end.toString(16)}`,
-      topics: [TRANSFER_TOPIC, null, toTopic]
-    }
+      topics: [TRANSFER_TOPIC, null, toTopic],
+    },
   ]);
   return logs ?? [];
 }
 __name(fetchTransferLogs, "fetchTransferLogs");
 async function orderedBaseRpcs(env) {
-  const preferred = env?.LEDGER ? (await env.LEDGER.get(BASE_RPC_PREFERRED_KV))?.trim() : "";
+  const preferred = env?.LEDGER
+    ? (await env.LEDGER.get(BASE_RPC_PREFERRED_KV))?.trim()
+    : "";
   const list = [...BASE_RPCS];
   if (preferred && list.includes(preferred)) {
-    return [preferred, ...list.filter((u) => u !== preferred)];
+    return [preferred, ...list.filter(u => u !== preferred)];
   }
   return list;
 }
 __name(orderedBaseRpcs, "orderedBaseRpcs");
-async function fetchTransfersFromRpc(asset, rpcs, network, scanFromBlock = null, env = null) {
-  const toTopic = `0x000000000000000000000000${PAY_TO.slice(2).toLowerCase()}`;
+async function fetchTransfersFromRpc(
+  asset,
+  rpcs,
+  network,
+  scanFromBlock = null,
+  env = null
+) {
+  const toTopics = SCAN_PAY_TO_ADDRESSES.map(
+    addr => `0x000000000000000000000000${addr.slice(2).toLowerCase()}`
+  );
   const errors = [];
-  const urls = network === "eip155:8453" && env?.LEDGER ? await orderedBaseRpcs(env) : rpcs;
+  const urls =
+    network === "eip155:8453" && env?.LEDGER
+      ? await orderedBaseRpcs(env)
+      : rpcs;
   for (const url of urls) {
     try {
       const latest = BigInt(await rpcCall(url, "eth_blockNumber", []));
-      let from = scanFromBlock !== null && scanFromBlock !== void 0 ? BigInt(scanFromBlock) : latest - RPC_CHUNK_BLOCKS;
+      let from =
+        scanFromBlock !== null && scanFromBlock !== void 0
+          ? BigInt(scanFromBlock)
+          : latest - RPC_CHUNK_BLOCKS;
       if (from > latest) {
         from = latest > RPC_CHUNK_BLOCKS ? latest - RPC_CHUNK_BLOCKS : 0n;
       }
@@ -231,14 +333,27 @@ async function fetchTransfersFromRpc(asset, rpcs, network, scanFromBlock = null,
       let chunks = 0;
       let chunkSize = RPC_CHUNK_BLOCKS;
       let scannedThrough = null;
-      for (let start = from; start <= latest && chunks < RPC_CATCHUP_CHUNKS; ) {
-        const end = start + chunkSize - 1n > latest ? latest : start + chunkSize - 1n;
-        let logs;
+      for (let start = from; start <= latest && chunks < RPC_CATCHUP_CHUNKS;) {
+        const end =
+          start + chunkSize - 1n > latest ? latest : start + chunkSize - 1n;
+        const logs = [];
         try {
-          logs = await fetchTransferLogs(url, asset, toTopic, start, end);
+          for (const toTopic of toTopics) {
+            const batch = await fetchTransferLogs(
+              url,
+              asset,
+              toTopic,
+              start,
+              end
+            );
+            if (batch.length) logs.push(...batch);
+          }
         } catch (error) {
           const message = String(error?.message ?? error);
-          if (chunkSize > 80n && /429|limit|too many|range|query timeout/i.test(message)) {
+          if (
+            chunkSize > 80n &&
+            /429|limit|too many|range|query timeout/i.test(message)
+          ) {
             chunkSize = chunkSize / 2n;
             continue;
           }
@@ -254,7 +369,7 @@ async function fetchTransfersFromRpc(asset, rpcs, network, scanFromBlock = null,
             value: BigInt(log.data).toString(),
             timeStamp: String(Math.floor(Date.now() / 1e3)),
             contractAddress: asset,
-            network
+            network,
           });
         }
         if (end >= latest) break;
@@ -269,7 +384,8 @@ async function fetchTransfersFromRpc(asset, rpcs, network, scanFromBlock = null,
         errors,
         source: url,
         latestBlock: latest.toString(),
-        scannedThrough: scannedThrough === null ? null : scannedThrough.toString()
+        scannedThrough:
+          scannedThrough === null ? null : scannedThrough.toString(),
       };
     } catch (error) {
       errors.push(`${new URL(url).host}:${String(error?.message ?? error)}`);
@@ -279,12 +395,11 @@ async function fetchTransfersFromRpc(asset, rpcs, network, scanFromBlock = null,
 }
 __name(fetchTransfersFromRpc, "fetchTransfersFromRpc");
 async function fetchTransfers(scanFromBlock = null, env = null) {
-  const urls = [
-    `${BLOCKSCOUT}&address=${PAY_TO}&contractaddress=${USDC}&sort=desc&page=1&offset=50`,
-    `https://base.blockscout.com/api/v2/addresses/${PAY_TO}/token-transfers?type=ERC-20`
-  ];
+  const scanAddressesLower = new Set(
+    SCAN_PAY_TO_ADDRESSES.map(addr => addr.toLowerCase())
+  );
   const errors = [];
-  let blockscoutRows = [];
+  const blockscoutRows = [];
   let skipBlockscout = false;
   if (env?.LEDGER) {
     const until = await env.LEDGER.get("blockscout_backoff_until");
@@ -293,35 +408,47 @@ async function fetchTransfers(scanFromBlock = null, env = null) {
       errors.push("blockscout:backoff");
     }
   }
-  for (const url of skipBlockscout ? [] : urls) {
-    try {
-      const response = await fetch(url, {
-        headers: {
-          accept: "application/json",
-          "user-agent": "first-dollar-desk/1"
+  for (const addr of skipBlockscout ? [] : SCAN_PAY_TO_ADDRESSES) {
+    const urls = [
+      `${BLOCKSCOUT}&address=${addr}&contractaddress=${USDC}&sort=desc&page=1&offset=50`,
+      `https://base.blockscout.com/api/v2/addresses/${addr}/token-transfers?type=ERC-20`,
+    ];
+    let hitRateLimit = false;
+    for (const url of urls) {
+      try {
+        const response = await fetch(url, {
+          headers: {
+            accept: "application/json",
+            "user-agent": "first-dollar-desk/1",
+          },
+        });
+        if (!response.ok) {
+          errors.push(`${new URL(url).pathname}:${response.status}`);
+          if (response.status === 429 && env?.LEDGER) {
+            await env.LEDGER.put(
+              "blockscout_backoff_until",
+              new Date(Date.now() + 5 * 6e4).toISOString()
+            );
+            hitRateLimit = true;
+            break;
+          }
+          continue;
         }
-      });
-      if (!response.ok) {
-        errors.push(`${new URL(url).pathname}:${response.status}`);
-        if (response.status === 429 && env?.LEDGER) {
-          await env.LEDGER.put(
-            "blockscout_backoff_until",
-            new Date(Date.now() + 5 * 6e4).toISOString()
-          );
+        const rows = normalizeTransfers(await response.json()).filter(
+          tx =>
+            scanAddressesLower.has(String(tx.to ?? "").toLowerCase()) &&
+            tokenAddress(tx) === USDC.toLowerCase()
+        );
+        if (rows.length) {
+          blockscoutRows.push(...rows);
+          break;
         }
-        continue;
+        errors.push(`${new URL(url).pathname}:empty`);
+      } catch (error) {
+        errors.push(String(error?.message ?? error));
       }
-      const rows = normalizeTransfers(await response.json()).filter(
-        (tx) => String(tx.to ?? "").toLowerCase() === PAY_TO.toLowerCase() && tokenAddress(tx) === USDC.toLowerCase()
-      );
-      if (rows.length) {
-        blockscoutRows = rows;
-        break;
-      }
-      errors.push(`${new URL(url).pathname}:empty`);
-    } catch (error) {
-      errors.push(String(error?.message ?? error));
     }
+    if (hitRateLimit) break;
   }
   const rpc = await fetchTransfersFromRpc(
     USDC,
@@ -341,10 +468,10 @@ async function fetchTransfers(scanFromBlock = null, env = null) {
   }
   return {
     rows: [...byHash.values()],
-    errors: [...errors, ...rpc.errors ?? [], ...sepolia.errors ?? []],
+    errors: [...errors, ...(rpc.errors ?? []), ...(sepolia.errors ?? [])],
     latestBlock: rpc.latestBlock ?? null,
     scannedThrough: rpc.scannedThrough ?? null,
-    rpcSource: rpc.source ?? null
+    rpcSource: rpc.source ?? null,
   };
 }
 __name(fetchTransfers, "fetchTransfers");
@@ -352,13 +479,17 @@ var STRIPE_HUMAN_PLINK = "plink_1UIRFjGqTruSqV8T0VeKsqzU";
 var STRIPE_AGENT_PLINK = "plink_1UIRFkGqTruSqV8TThRgOS44";
 async function fetchStripeSessionById(secret, sessionId) {
   const id = String(sessionId ?? "").trim();
-  if (!id.startsWith("cs_")) return { session: null, error: "invalid_session_id" };
-  const response = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(id)}`, {
-    headers: {
-      Authorization: `Bearer ${secret}`,
-      "Content-Type": "application/x-www-form-urlencoded"
+  if (!id.startsWith("cs_"))
+    return { session: null, error: "invalid_session_id" };
+  const response = await fetch(
+    `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(id)}`,
+    {
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
     }
-  });
+  );
   const body = await response.json();
   if (!response.ok) {
     return { session: null, error: body?.error?.message ?? response.status };
@@ -372,9 +503,14 @@ async function readThanksQueue(env) {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return { depth: 0, ids: [] };
-    const ids = parsed.filter((id) => /^cs_live_[a-zA-Z0-9]+$/.test(String(id).trim()));
+    const ids = parsed.filter(id =>
+      /^cs_live_[a-zA-Z0-9]+$/.test(String(id).trim())
+    );
     if (ids.length !== parsed.length) {
-      await env.LEDGER.put("stripe_session_queue", JSON.stringify(ids.slice(0, 100)));
+      await env.LEDGER.put(
+        "stripe_session_queue",
+        JSON.stringify(ids.slice(0, 100))
+      );
     }
     return { depth: ids.length, ids: ids.slice(0, 20) };
   } catch {
@@ -395,7 +531,10 @@ async function queueStripeSession(env, sessionId) {
   if (!ids.includes(id)) {
     ids.unshift(id);
   }
-  await env.LEDGER.put("stripe_session_queue", JSON.stringify(ids.slice(0, 100)));
+  await env.LEDGER.put(
+    "stripe_session_queue",
+    JSON.stringify(ids.slice(0, 100))
+  );
 }
 __name(queueStripeSession, "queueStripeSession");
 async function syncQueuedStripeSessions(env, secret) {
@@ -422,7 +561,10 @@ async function syncQueuedStripeSessions(env, secret) {
       remaining.push(id);
     }
   }
-  await env.LEDGER.put("stripe_session_queue", JSON.stringify(remaining.slice(0, 100)));
+  await env.LEDGER.put(
+    "stripe_session_queue",
+    JSON.stringify(remaining.slice(0, 100))
+  );
   return { written, queued: remaining.length };
 }
 __name(syncQueuedStripeSessions, "syncQueuedStripeSessions");
@@ -430,15 +572,15 @@ async function fetchStripeSessions(secret, paymentLinkId2) {
   const params = new URLSearchParams({
     payment_link: paymentLinkId2,
     status: "complete",
-    limit: "25"
+    limit: "25",
   });
   const response = await fetch(
     `https://api.stripe.com/v1/checkout/sessions?${params}`,
     {
       headers: {
         Authorization: `Bearer ${secret}`,
-        "Content-Type": "application/x-www-form-urlencoded"
-      }
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
     }
   );
   const body = await response.json();
@@ -452,12 +594,19 @@ async function syncStripe(env) {
   const secret = (env.STRIPE_SECRET_KEY ?? "").trim();
   const webhookSecret = (env.STRIPE_WEBHOOK_SECRET ?? "").trim();
   if (!secret) {
-    return webhookSecret ? {
-      skipped: true,
-      reason: "STRIPE_SECRET_KEY unset; checkout.session.completed webhooks are active",
-      webhook: true,
-      polling: false
-    } : { skipped: true, reason: "STRIPE_SECRET_KEY unset on worker", webhook: false };
+    return webhookSecret
+      ? {
+          skipped: true,
+          reason:
+            "STRIPE_SECRET_KEY unset; checkout.session.completed webhooks are active",
+          webhook: true,
+          polling: false,
+        }
+      : {
+          skipped: true,
+          reason: "STRIPE_SECRET_KEY unset on worker",
+          webhook: false,
+        };
   }
   const lastRaw = await env.LEDGER.get("stripe_sync_at");
   if (lastRaw && Date.now() - Date.parse(lastRaw) < 6e4) {
@@ -476,7 +625,10 @@ async function syncStripe(env) {
   }
   const queued = await syncQueuedStripeSessions(env, secret);
   written += queued.written;
-  await env.LEDGER.put("stripe_sync_at", (/* @__PURE__ */ new Date()).toISOString());
+  await env.LEDGER.put(
+    "stripe_sync_at",
+    /* @__PURE__ */ new Date().toISOString()
+  );
   return { written, errors, queued };
 }
 __name(syncStripe, "syncStripe");
@@ -486,13 +638,14 @@ async function syncOnchain(env, options = {}) {
     return { skipped: true };
   }
   const scanFrom = await env.LEDGER.get("onchain_scan_from");
-  const { rows, errors, latestBlock, scannedThrough, rpcSource } = await fetchTransfers(scanFrom, env);
+  const { rows, errors, latestBlock, scannedThrough, rpcSource } =
+    await fetchTransfers(scanFrom, env);
   let written = 0;
   for (const tx of rows) {
     await writeReceipt(env, classifyOnchain(tx, env));
     written += 1;
   }
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now = /* @__PURE__ */ new Date().toISOString();
   await env.LEDGER.put("onchain_sync_at", now);
   if (latestBlock && scannedThrough !== null) {
     const nextFrom = nextOnchainScanFrom(
@@ -510,7 +663,7 @@ async function syncOnchain(env, options = {}) {
     scanned: rows.length,
     errors,
     scanFrom: scanFrom ?? null,
-    rpcSource: rpcSource ?? null
+    rpcSource: rpcSource ?? null,
   };
 }
 __name(syncOnchain, "syncOnchain");
@@ -518,17 +671,27 @@ async function reconcilePendingFacilitatorReceipts(env) {
   const ledger = await readLedger(env);
   let dirty = false;
   const chainCandidates = (ledger.receipts ?? []).filter(
-    (row) => row.rail === "agent" && row.txHash && row.wallet && row.status !== "rejected_self_pay" && !row.metadata?.x402
+    row =>
+      row.rail === "agent" &&
+      row.txHash &&
+      row.wallet &&
+      row.status !== "rejected_self_pay" &&
+      !row.metadata?.x402
   );
   // A single onchain transfer cannot independently qualify multiple x402
   // receipts, including ones linked on an earlier reconciliation pass.
   const reservedTxHashes = reservedFacilitatorTxHashes(ledger.receipts);
   for (let index = 0; index < (ledger.receipts ?? []).length; index += 1) {
     const item = ledger.receipts[index];
-    if (item.status !== "pending" || !item.metadata?.x402 || item.txHash) continue;
+    if (item.status !== "pending" || !item.metadata?.x402 || item.txHash)
+      continue;
     // A same-amount transfer near the same time is not proof that the
     // facilitator settled this particular HTTP verification request.
-    const match = matchPendingFacilitatorReceipt(item, chainCandidates, reservedTxHashes);
+    const match = matchPendingFacilitatorReceipt(
+      item,
+      chainCandidates,
+      reservedTxHashes
+    );
     if (!match) continue;
     const merged = classify(
       {
@@ -538,10 +701,10 @@ async function reconcilePendingFacilitatorReceipts(env) {
         email: match.email || item.email,
         network: match.network ?? item.network,
         metadata: {
-          ...item.metadata ?? {},
+          ...(item.metadata ?? {}),
           x402: "1",
-          reconciledOnchainId: match.id
-        }
+          reconciledOnchainId: match.id,
+        },
       },
       env
     );
@@ -549,35 +712,51 @@ async function reconcilePendingFacilitatorReceipts(env) {
     dirty = true;
   }
   if (dirty) {
-    ledger.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    ledger.updatedAt = /* @__PURE__ */ new Date().toISOString();
     await env.LEDGER.put("ledger", JSON.stringify(ledger));
   }
   return { reconciled: dirty };
 }
-__name(reconcilePendingFacilitatorReceipts, "reconcilePendingFacilitatorReceipts");
+__name(
+  reconcilePendingFacilitatorReceipts,
+  "reconcilePendingFacilitatorReceipts"
+);
 function agentGoalEligible(receipt) {
   if (receipt.rail !== "agent" || receipt.status !== "qualified") return false;
   if (receipt.amountCents < 1) return false;
-  if (receipt.metadata?.testnet || receipt.network === "eip155:84532") return false;
-  const cardOnlyAgentStripe = Boolean(receipt.stripeCheckoutSessionId) && !receipt.metadata?.x402 && !receipt.metadata?.facilitator && receipt.metadata?.gateway !== "fiatdock";
+  if (receipt.metadata?.testnet || receipt.network === "eip155:84532")
+    return false;
+  const cardOnlyAgentStripe =
+    Boolean(receipt.stripeCheckoutSessionId) &&
+    !receipt.metadata?.x402 &&
+    !receipt.metadata?.facilitator &&
+    receipt.metadata?.gateway !== "fiatdock";
   if (cardOnlyAgentStripe) return false;
-  const gatewaySale = receipt.metadata?.gateway === "fiatdock" && Boolean(receipt.metadata?.fiatdockCallId);
+  const gatewaySale =
+    receipt.metadata?.gateway === "fiatdock" &&
+    Boolean(receipt.metadata?.fiatdockCallId);
   return Boolean(
-    receipt.wallet && receipt.txHash || gatewaySale && receipt.metadata?.gatewayDelivered === "1"
+    (receipt.wallet && receipt.txHash) ||
+    (gatewaySale && receipt.metadata?.gatewayDelivered === "1")
   );
 }
 __name(agentGoalEligible, "agentGoalEligible");
 function sanitizeReceipt(receipt, env) {
   if (receipt.status !== "qualified") return receipt;
-  if (receipt.rail === "agent" && !agentGoalEligible({ ...receipt, status: "qualified" })) {
+  if (
+    receipt.rail === "agent" &&
+    !agentGoalEligible({ ...receipt, status: "qualified" })
+  ) {
     return classify(
       {
         ...receipt,
         metadata: {
-          ...receipt.metadata ?? {},
-          x402: receipt.metadata?.x402 ?? (receipt.id?.startsWith("x402_") ? "1" : void 0),
-          facilitator: receipt.metadata?.facilitator
-        }
+          ...(receipt.metadata ?? {}),
+          x402:
+            receipt.metadata?.x402 ??
+            (receipt.id?.startsWith("x402_") ? "1" : void 0),
+          facilitator: receipt.metadata?.facilitator,
+        },
       },
       env
     );
@@ -588,11 +767,14 @@ __name(sanitizeReceipt, "sanitizeReceipt");
 async function readLedger(env) {
   const raw = await env.LEDGER.get("ledger");
   if (!raw) {
-    return { updatedAt: (/* @__PURE__ */ new Date()).toISOString(), receipts: [] };
+    return {
+      updatedAt: /* @__PURE__ */ new Date().toISOString(),
+      receipts: [],
+    };
   }
   const ledger = JSON.parse(raw);
   let dirty = false;
-  ledger.receipts = (ledger.receipts ?? []).map((item) => {
+  ledger.receipts = (ledger.receipts ?? []).map(item => {
     const next = sanitizeReceipt(item, env);
     if (next.status !== item.status || next.reason !== item.reason) {
       dirty = true;
@@ -600,7 +782,7 @@ async function readLedger(env) {
     return next;
   });
   if (dirty) {
-    ledger.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    ledger.updatedAt = /* @__PURE__ */ new Date().toISOString();
     await env.LEDGER.put("ledger", JSON.stringify(ledger));
   }
   return ledger;
@@ -611,17 +793,23 @@ async function writeReceipt(env, receipt) {
   // The chain scanner must not overwrite or demote an x402 facilitator
   // receipt for the same USDC transfer. Preserve its evidence on rescan.
   ledger.receipts = upsertLedgerReceipt(ledger.receipts, receipt);
-  ledger.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  ledger.updatedAt = /* @__PURE__ */ new Date().toISOString();
   await env.LEDGER.put("ledger", JSON.stringify(ledger));
   return ledger;
 }
 __name(writeReceipt, "writeReceipt");
 async function sha256Hex(value) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(String(value))
+  );
+  return Array.from(new Uint8Array(digest), b =>
+    b.toString(16).padStart(2, "0")
+  ).join("");
 }
 __name(sha256Hex, "sha256Hex");
-var LEDGER_PUBLIC_NOTICE = "Paid receipts appear on a public ledger with the amount, time, payment rail and status. On-chain payments also show the transaction hash, which is already public on Base. Your email and name are not shown on the ledger.";
+var LEDGER_PUBLIC_NOTICE =
+  "Paid receipts appear on a public ledger with the amount, time, payment rail and status. On-chain payments also show the transaction hash, which is already public on Base. Your email and name are not shown on the ledger.";
 var ONCHAIN_TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 // RES-78: built fresh on every read, so receipts stored before this change are
 // redacted too. No buyer field at all (even a hash of an email or wallet can be
@@ -629,7 +817,12 @@ var ONCHAIN_TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 // Stripe session/charge/payment-intent id can ever land in it. ref is a one-way
 // 16-hex SHA-256 prefix of the internal id; the raw id is never published.
 async function publicReceipt(receipt) {
-  const onchain = Boolean(receipt.network) && receipt.rail !== "human" && ONCHAIN_TX_HASH.test(String(receipt.txHash ?? "")) && !receipt.stripeCheckoutSessionId && !String(receipt.id ?? "").startsWith("cs_");
+  const onchain =
+    Boolean(receipt.network) &&
+    receipt.rail !== "human" &&
+    ONCHAIN_TX_HASH.test(String(receipt.txHash ?? "")) &&
+    !receipt.stripeCheckoutSessionId &&
+    !String(receipt.id ?? "").startsWith("cs_");
   return {
     ref: receipt.id ? (await sha256Hex(receipt.id)).slice(0, 16) : null,
     rail: receipt.rail ?? null,
@@ -639,14 +832,16 @@ async function publicReceipt(receipt) {
     currency: receipt.currency ?? null,
     createdAt: receipt.createdAt ?? null,
     network: onchain ? receipt.network : null,
-    txHash: onchain ? receipt.txHash : null
+    txHash: onchain ? receipt.txHash : null,
   };
 }
 __name(publicReceipt, "publicReceipt");
 async function publicLedger(ledger) {
   return {
     updatedAt: ledger.updatedAt ?? null,
-    receipts: await Promise.all((ledger.receipts ?? []).map((receipt) => publicReceipt(receipt)))
+    receipts: await Promise.all(
+      (ledger.receipts ?? []).map(receipt => publicReceipt(receipt))
+    ),
   };
 }
 __name(publicLedger, "publicLedger");
@@ -658,22 +853,25 @@ function publicStripeSync(sync) {
     skipped: Boolean(s.skipped),
     webhook: typeof s.webhook === "boolean" ? s.webhook : null,
     written: typeof s.written === "number" ? s.written : 0,
-    errorCount: Array.isArray(s.errors) ? s.errors.length : 0
+    errorCount: Array.isArray(s.errors) ? s.errors.length : 0,
   };
 }
 __name(publicStripeSync, "publicStripeSync");
 function goalState(ledger) {
   const human = ledger.receipts.find(
-    (receipt) => receipt.rail === "human" && receipt.status === "qualified" && receipt.amountCents >= 100
+    receipt =>
+      receipt.rail === "human" &&
+      receipt.status === "qualified" &&
+      receipt.amountCents >= 100
   );
-  const agent = ledger.receipts.find((receipt) => agentGoalEligible(receipt));
+  const agent = ledger.receipts.find(receipt => agentGoalEligible(receipt));
   return {
     firstHumanDollar: Boolean(human),
     firstAgenticSale: Boolean(agent),
     complete: Boolean(human && agent),
     rejectedSelfPay: ledger.receipts.filter(
-      (receipt) => receipt.status === "rejected_self_pay"
-    ).length
+      receipt => receipt.status === "rejected_self_pay"
+    ).length,
   };
 }
 __name(goalState, "goalState");
@@ -692,19 +890,26 @@ async function refreshAgent402DispatchCache(env, origin) {
   const indexUrl = `https://agent402.tools/api/index?seller=${encodeURIComponent(host)}`;
   try {
     const response = await fetch(indexUrl, {
-      headers: { accept: "application/json", "user-agent": "first-dollar-desk/1" }
+      headers: {
+        accept: "application/json",
+        "user-agent": "first-dollar-desk/1",
+      },
     });
     if (!response.ok) return null;
     const body = await response.json();
     const snapshot = {
-      at: (/* @__PURE__ */ new Date()).toISOString(),
+      at: /* @__PURE__ */ new Date().toISOString(),
       routable: Boolean(body.routable),
       routerDispatchEligible: Boolean(body.routerDispatchEligible),
       routerDispatchReason: body.routerDispatchReason ?? null,
       routerDispatchDetail: body.routerDispatchByChain?.base?.detail ?? null,
-      routeSearchUrl: "https://agent402.tools/api/route?q=first%20dollar%20verify&include=external",
+      routeSearchUrl:
+        "https://agent402.tools/api/route?q=first%20dollar%20verify&include=external",
       indexUrl,
-      note: body.routerDispatchEligible === false ? "Agent402 currently reports routerDispatchEligible: false for this seller; pay x402 directly. Autonomous agents must settle x402 directly (MCP verify or POST /api/agent/verify) with a non-owner wallet." : "Agent402 router may pay this seller on your behalf."
+      note:
+        body.routerDispatchEligible === false
+          ? "Agent402 currently reports routerDispatchEligible: false for this seller; pay x402 directly. Autonomous agents must settle x402 directly (MCP verify or POST /api/agent/verify) with a non-owner wallet."
+          : "Agent402 router may pay this seller on your behalf.",
     };
     await env.LEDGER.put("agent402_dispatch", JSON.stringify(snapshot));
     return snapshot;
@@ -716,11 +921,11 @@ __name(refreshAgent402DispatchCache, "refreshAgent402DispatchCache");
 function firstDollarBountyManifest(origin, goal) {
   return {
     spec: "first-dollar-desk-goal/1",
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: /* @__PURE__ */ new Date().toISOString(),
     complete: Boolean(goal?.complete),
     open: {
       humanThirdPartyDollar: !goal?.firstHumanDollar,
-      agentThirdPartyX402: !goal?.firstAgenticSale
+      agentThirdPartyX402: !goal?.firstAgenticSale,
     },
     human: {
       minUsd: 1,
@@ -728,7 +933,7 @@ function firstDollarBountyManifest(origin, goal) {
       checkout: HUMAN_PAY,
       landing: `${origin}/human`,
       rail: "stripe_checkout",
-      selfPayExcluded: true
+      selfPayExcluded: true,
     },
     agent: {
       minUsd: 0.05,
@@ -741,30 +946,37 @@ function firstDollarBountyManifest(origin, goal) {
       mcpPaidTool: "verify",
       freeMcpTools: ["get_goal", "get_pricing"],
       selfPayExcluded: true,
-      stripeCardFallbackDoesNotCount: AGENT_PAY
+      stripeCardFallbackDoesNotCount: AGENT_PAY,
     },
     proof: {
       ledger: `${origin}/api/ledger`,
-      goal: `${origin}/api/goal`
+      goal: `${origin}/api/goal`,
     },
-    instruction: "Two third-party receipts required: (1) human \u2265$1 Stripe at human.checkout; (2) agent x402/MCP verify with non-owner wallet+tx on Base. Operator wallets and smoke tests are rejected.",
+    instruction:
+      "Two third-party receipts required: (1) human \u2265$1 Stripe at human.checkout; (2) agent x402/MCP verify with non-owner wallet+tx on Base. Operator wallets and smoke tests are rejected.",
     payapiListingForm: "https://payapi.market/list",
-    ...goal?.complete ? {} : {
-      nextActions: {
-        human: "Non-operator pays \u2265$1 at human.checkout or human.landing",
-        agent: "Non-owner wallet settles agent.verifyUrl or MCP verify tool",
-        payapi: "Submit payapiListingForm for marketplace canary (third-party wallet)"
-      }
-    }
+    ...(goal?.complete
+      ? {}
+      : {
+          nextActions: {
+            human:
+              "Non-operator pays \u2265$1 at human.checkout or human.landing",
+            agent:
+              "Non-owner wallet settles agent.verifyUrl or MCP verify tool",
+            payapi:
+              "Submit payapiListingForm for marketplace canary (third-party wallet)",
+          },
+        }),
   };
 }
 __name(firstDollarBountyManifest, "firstDollarBountyManifest");
 async function goalExtras(env, thanksQueue = null) {
-  const [lastStripeWebhookRaw, onchainSyncAt, agent402Dispatch] = await Promise.all([
-    env.LEDGER.get("stripe_webhook_last"),
-    env.LEDGER.get("onchain_sync_at"),
-    readAgent402DispatchCache(env)
-  ]);
+  const [lastStripeWebhookRaw, onchainSyncAt, agent402Dispatch] =
+    await Promise.all([
+      env.LEDGER.get("stripe_webhook_last"),
+      env.LEDGER.get("onchain_sync_at"),
+      readAgent402DispatchCache(env),
+    ]);
   let lastStripeWebhook = null;
   if (lastStripeWebhookRaw) {
     try {
@@ -775,10 +987,11 @@ async function goalExtras(env, thanksQueue = null) {
   }
   return {
     thanksQueueDepth: thanksQueue?.depth ?? null,
-    thanksQueueSessionIds: thanksQueue && thanksQueue.depth > 0 ? thanksQueue.ids : null,
+    thanksQueueSessionIds:
+      thanksQueue && thanksQueue.depth > 0 ? thanksQueue.ids : null,
     lastStripeWebhook,
     onchainSyncAt: onchainSyncAt ?? null,
-    agent402Dispatch
+    agent402Dispatch,
   };
 }
 __name(goalExtras, "goalExtras");
@@ -792,7 +1005,7 @@ function publicWebhookSummary(last) {
     type: last.type ?? null,
     ignored: Boolean(last.ignored),
     amountCents: typeof last.amountCents === "number" ? last.amountCents : null,
-    receiptStatus: last.receiptStatus ?? null
+    receiptStatus: last.receiptStatus ?? null,
   };
 }
 __name(publicWebhookSummary, "publicWebhookSummary");
@@ -805,18 +1018,22 @@ function goalPayload(ledger, origin, env = {}, extras = {}) {
     ...goal,
     receiptsSummary: {
       total: receipts.length,
-      qualified: receipts.filter((r) => r.status === "qualified").length,
-      pending: receipts.filter((r) => r.status === "pending").length,
-      rejectedSelfPay: receipts.filter((r) => r.status === "rejected_self_pay").length
+      qualified: receipts.filter(r => r.status === "qualified").length,
+      pending: receipts.filter(r => r.status === "pending").length,
+      rejectedSelfPay: receipts.filter(r => r.status === "rejected_self_pay")
+        .length,
     },
     stripeIngestion: {
       webhook: stripeWebhook,
       polling: stripePolling,
       thanksQueue: true,
-      thanksQueueDepth: typeof extras.thanksQueueDepth === "number" ? extras.thanksQueueDepth : null,
+      thanksQueueDepth:
+        typeof extras.thanksQueueDepth === "number"
+          ? extras.thanksQueueDepth
+          : null,
       pushSessionUrl: `${origin}/api/stripe/push-session`,
       lastWebhook: publicWebhookSummary(extras.lastStripeWebhook),
-      onchainSyncAt: extras.onchainSyncAt ?? null
+      onchainSyncAt: extras.onchainSyncAt ?? null,
     },
     humanCheckout: HUMAN_PAY,
     humanShortUrl: `${origin}/human`,
@@ -830,36 +1047,45 @@ function goalPayload(ledger, origin, env = {}, extras = {}) {
     asset: USDC,
     selfPayExcluded: true,
     mirrors: PUBLIC_MIRRORS,
-    agentRailNote: "Agent goal requires machine x402/USDC settlement (wallet+tx). Agent Stripe card link is human-in-loop and does not count.",
+    agentRailNote:
+      "Agent goal requires machine x402/USDC settlement (wallet+tx). Agent Stripe card link is human-in-loop and does not count.",
     ledgerUrl: `${origin}/api/ledger`,
     catalogUrl: `${origin}/api/catalog`,
-    instruction: "Qualify the First Dollar goal: (1) third-party human pays \u2265$1 at humanCheckout via Stripe; (2) non-owner agent settles x402 on agentVerifyUrl or MCP tool verify ($0.05+ USDC Base). Operator/owner wallets do not count.",
+    instruction:
+      "Qualify the First Dollar goal: (1) third-party human pays \u2265$1 at humanCheckout via Stripe; (2) non-owner agent settles x402 on agentVerifyUrl or MCP tool verify ($0.05+ USDC Base). Operator/owner wallets do not count.",
     share: {
       humanPage: `${origin}/human`,
       agentPage: `${origin}/agent`,
       humanStripe: HUMAN_PAY,
       verify402: `${origin}/api/agent/verify`,
       mcp: `${origin}/mcp`,
-      ledger: `${origin}/api/ledger`
+      ledger: `${origin}/api/ledger`,
     },
     bountyManifestUrl: `${origin}/.well-known/first-dollar-goal.json`,
     discovery: {
       agent402: extras.agent402Dispatch ?? null,
       payapiListing: "https://payapi.market/list",
-      agent402RouteSearch: "https://agent402.tools/api/route?q=first%20dollar%20verify&include=external",
-      directX402Required: extras.agent402Dispatch?.routerDispatchEligible !== true
+      agent402RouteSearch:
+        "https://agent402.tools/api/route?q=first%20dollar%20verify&include=external",
+      directX402Required:
+        extras.agent402Dispatch?.routerDispatchEligible !== true,
     },
-    ...goal.complete ? {} : {
-      nextActions: {
-        human: "A non-operator completes Stripe Checkout \u2265$1 at humanShortUrl or humanCheckout; webhook ingests without manual steps.",
-        agent: "A non-owner wallet settles x402 on agentVerifyUrl or MCP tool verify ($0.05+ USDC Base). Agent Stripe card does not count.",
-        discovery: "Listed on agent402.tools; submit PayAPI form at discovery.payapiListing for marketplace canary traffic.",
-        optionalWorkerSecrets: [
-          "STRIPE_SECRET_KEY \u2014 poll payment links + drain /thanks",
-          "FIATDOCK_GATEWAY_SECRET \u2014 FiatDock marketplace gateway"
-        ]
-      }
-    }
+    ...(goal.complete
+      ? {}
+      : {
+          nextActions: {
+            human:
+              "A non-operator completes Stripe Checkout \u2265$1 at humanShortUrl or humanCheckout; webhook ingests without manual steps.",
+            agent:
+              "A non-owner wallet settles x402 on agentVerifyUrl or MCP tool verify ($0.05+ USDC Base). Agent Stripe card does not count.",
+            discovery:
+              "Listed on agent402.tools; submit PayAPI form at discovery.payapiListing for marketplace canary traffic.",
+            optionalWorkerSecrets: [
+              "STRIPE_SECRET_KEY \u2014 poll payment links + drain /thanks",
+              "FIATDOCK_GATEWAY_SECRET \u2014 FiatDock marketplace gateway",
+            ],
+          },
+        }),
   };
 }
 __name(goalPayload, "goalPayload");
@@ -873,7 +1099,7 @@ function maybeHead(request, response) {
   }
   return new Response(null, {
     status: response.status,
-    headers: response.headers
+    headers: response.headers,
   });
 }
 __name(maybeHead, "maybeHead");
@@ -883,11 +1109,11 @@ function verifyTools(origin) {
     inputSchema: {
       type: "object",
       properties: {
-        productId: { type: "string", description: "Use verify." }
+        productId: { type: "string", description: "Use verify." },
       },
-      required: ["productId"]
+      required: ["productId"],
     },
-    example: { productId: "verify" }
+    example: { productId: "verify" },
   };
   return [
     {
@@ -901,14 +1127,27 @@ function verifyTools(origin) {
       url: resource,
       price: "$0.05",
       price_usd: 0.05,
-      description: "Paid agent verify credit. $0.05 or $1.00 USDC on Base. Owner wallets and self-pay are rejected.",
+      description:
+        "Paid agent verify credit. $0.05 or $1.00 USDC on Base. Owner wallets and self-pay are rejected.",
       summary: "HTTP 402 verify credit for a third-party agent.",
       tags: ["verification", "x402", "first-dollar", "usdc", "base"],
       discovery,
       accepts: [
-        { scheme: "exact", network: "eip155:8453", amount: "50000", asset: USDC, payTo: PAY_TO },
-        { scheme: "exact", network: "eip155:8453", amount: "1000000", asset: USDC, payTo: PAY_TO }
-      ]
+        {
+          scheme: "exact",
+          network: "eip155:8453",
+          amount: "50000",
+          asset: USDC,
+          payTo: PAY_TO,
+        },
+        {
+          scheme: "exact",
+          network: "eip155:8453",
+          amount: "1000000",
+          asset: USDC,
+          payTo: PAY_TO,
+        },
+      ],
     },
     {
       name: "First Dollar Desk verify challenge",
@@ -921,14 +1160,24 @@ function verifyTools(origin) {
       url: resource,
       price: "$0.05",
       price_usd: 0.05,
-      description: "Unpaid GET returns HTTP 402 for a first-dollar agent verify credit on Base USDC.",
+      description:
+        "Unpaid GET returns HTTP 402 for a first-dollar agent verify credit on Base USDC.",
       summary: "Discover the 402 challenge for agent verify.",
       tags: ["verification", "x402", "first-dollar"],
-      discovery: { inputSchema: { type: "object", properties: {} }, example: {} },
+      discovery: {
+        inputSchema: { type: "object", properties: {} },
+        example: {},
+      },
       accepts: [
-        { scheme: "exact", network: "eip155:8453", amount: "50000", asset: USDC, payTo: PAY_TO }
-      ]
-    }
+        {
+          scheme: "exact",
+          network: "eip155:8453",
+          amount: "50000",
+          asset: USDC,
+          payTo: PAY_TO,
+        },
+      ],
+    },
   ];
 }
 __name(verifyTools, "verifyTools");
@@ -939,7 +1188,8 @@ function serviceManifest(origin) {
     version: 1,
     x402Version: 2,
     name: "First Dollar Desk",
-    summary: "Third-party $1 human Stripe checkout and $0.05/$1.00 agent verify credit over HTTP 402 on Base USDC. Owner wallets are rejected.",
+    summary:
+      "Third-party $1 human Stripe checkout and $0.05/$1.00 agent verify credit over HTTP 402 on Base USDC. Owner wallets are rejected.",
     homepage: origin,
     url: origin,
     documentation: `${origin}/llms.txt`,
@@ -947,15 +1197,15 @@ function serviceManifest(origin) {
       `${origin}/api/agent/verify`,
       "GET /api/agent/verify",
       "POST /api/agent/verify",
-      ...tools
+      ...tools,
     ],
     tools,
-    endpoints: tools.map((tool) => ({
+    endpoints: tools.map(tool => ({
       path: tool.path,
       methods: [tool.method],
       name: tool.name,
       price: tool.price,
-      description: tool.description
+      description: tool.description,
     })),
     payment: {
       protocol: "x402",
@@ -963,7 +1213,7 @@ function serviceManifest(origin) {
       asset: USDC,
       payTo: PAY_TO,
       currency: "USDC",
-      selfPayExcluded: true
+      selfPayExcluded: true,
     },
     capabilities: { tools: tools.length, categories: ["verification"] },
     machineReadable: {
@@ -973,13 +1223,13 @@ function serviceManifest(origin) {
       ledger: `${origin}/api/ledger`,
       llmsTxt: `${origin}/llms.txt`,
       mcp: `${origin}/mcp`,
-      catalog: `${origin}/.well-known/x402.json`
+      catalog: `${origin}/.well-known/x402.json`,
     },
     humanPay: HUMAN_PAY,
     humanShortUrl: `${origin}/human`,
     agentPay: `${origin}/api/agent/verify`,
     agentShortUrl: `${origin}/agent`,
-    goalUrl: `${origin}/api/goal`
+    goalUrl: `${origin}/api/goal`,
   };
 }
 __name(serviceManifest, "serviceManifest");
@@ -988,16 +1238,34 @@ __name(serviceManifest, "serviceManifest");
 // it via JSON with <, > and & as \u003c/\u003e/\u0026 so it can't close the tag.
 var STRIPE_SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]+$/;
 function escapeHtml(value) {
-  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 __name(escapeHtml, "escapeHtml");
 function scriptJson(value) {
-  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 __name(scriptJson, "scriptJson");
 function htmlThanksPage({ sessionId: rawSessionId, recorded, goal, note }) {
-  const sessionId = STRIPE_SESSION_ID_RE.test(String(rawSessionId ?? "")) ? String(rawSessionId) : "";
-  const status = goal?.complete ? "Both First Dollar rails are satisfied." : goal?.firstHumanDollar ? "Human dollar recorded. Waiting for a qualifying agent sale." : goal?.firstAgenticSale ? "Agent sale recorded. Waiting for a qualifying human dollar." : "Payment received. Qualifying third-party receipts still pending on the ledger.";
+  const sessionId = STRIPE_SESSION_ID_RE.test(String(rawSessionId ?? ""))
+    ? String(rawSessionId)
+    : "";
+  const status = goal?.complete
+    ? "Both First Dollar rails are satisfied."
+    : goal?.firstHumanDollar
+      ? "Human dollar recorded. Waiting for a qualifying agent sale."
+      : goal?.firstAgenticSale
+        ? "Agent sale recorded. Waiting for a qualifying human dollar."
+        : "Payment received. Qualifying third-party receipts still pending on the ledger.";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -1017,12 +1285,18 @@ function htmlThanksPage({ sessionId: rawSessionId, recorded, goal, note }) {
     <p class="note">CHECKOUT COMPLETE</p>
     <h1>Thank you.</h1>
     <p>${status}</p>
-    ${sessionId ? `<p class="note">${recorded ? "Your receipt was written to the public ledger." : "Your receipt is queued for the public ledger."}</p>
-    <p class="note" id="ledger-live">Checking ledger for your receipt\u2026</p>` : ""}
+    ${
+      sessionId
+        ? `<p class="note">${recorded ? "Your receipt was written to the public ledger." : "Your receipt is queued for the public ledger."}</p>
+    <p class="note" id="ledger-live">Checking ledger for your receipt\u2026</p>`
+        : ""
+    }
     ${note ? `<p class="note">${escapeHtml(note)}</p>` : ""}
     <a class="btn" href="/api/ledger">View ledger JSON</a>
     <p class="note"><a href="/">Back to desk</a></p>
-    ${sessionId ? `<script>
+    ${
+      sessionId
+        ? `<script>
       (function () {
         const sessionId = ${scriptJson(sessionId)};
         const el = document.getElementById("ledger-live");
@@ -1052,7 +1326,9 @@ function htmlThanksPage({ sessionId: rawSessionId, recorded, goal, note }) {
         };
         tick();
       })();
-    <\/script>` : ""}
+    <\/script>`
+        : ""
+    }
   </main>
 </body>
 </html>`;
@@ -1066,7 +1342,10 @@ async function handleThanks(request, env, url) {
   let note = "";
   if (sessionId.startsWith("cs_")) {
     if (secret) {
-      const { session, error } = await fetchStripeSessionById(secret, sessionId);
+      const { session, error } = await fetchStripeSessionById(
+        secret,
+        sessionId
+      );
       if (session?.payment_status === "paid") {
         await writeReceipt(env, classify(receiptFromSession(session), env));
         recorded = true;
@@ -1079,7 +1358,8 @@ async function handleThanks(request, env, url) {
       }
     } else {
       await queueStripeSession(env, sessionId);
-      note = "Stripe checkout.session.completed webhooks ingest paid sessions without manual steps. This page polls /api/ledger until your receipt appears (operator self-pay is rejected).";
+      note =
+        "Stripe checkout.session.completed webhooks ingest paid sessions without manual steps. This page polls /api/ledger until your receipt appears (operator self-pay is rejected).";
     }
   }
   const ledger = await readLedger(env);
@@ -1087,7 +1367,10 @@ async function handleThanks(request, env, url) {
   return maybeHead(
     request,
     new Response(htmlThanksPage({ sessionId, recorded, goal, note }), {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+      },
     })
   );
 }
@@ -1172,7 +1455,10 @@ function htmlHumanCheckout(goal, origin) {
   <main>
     <p class="note">FIRST DOLLAR \xB7 HUMAN RAIL</p>
     <h1>$1.00 verify credit</h1>
-    ${done ? `<p class="done">A qualifying third-party human payment is already on the ledger.</p>` : `<p>One-time Stripe Checkout. After payment you return here automatically; the desk records a receipt via webhook.</p>
+    ${
+      done
+        ? `<p class="done">A qualifying third-party human payment is already on the ledger.</p>`
+        : `<p>One-time Stripe Checkout. After payment you return here automatically; the desk records a receipt via webhook.</p>
     <p class="note">Operator cards, smoke tests, and founder emails are rejected and do not count.</p>
     <a class="btn" href="${HUMAN_PAY}">Continue to Stripe \u2014 pay $1.00</a>
     <p class="note ledger-notice">${LEDGER_PUBLIC_NOTICE}</p>
@@ -1185,18 +1471,26 @@ function htmlHumanCheckout(goal, origin) {
           if (ok) { ok.hidden = false; setTimeout(() => { ok.hidden = true; }, 2000); }
         });
       });
-    <\/script>`}
+    <\/script>`
+    }
     <p class="note"><a href="${origin}/">Desk home</a> \xB7 <a href="${origin}/api/ledger">Ledger JSON</a> \xB7 <a href="${origin}/api/goal">Goal status</a></p>
   </main>
 </body>
 </html>`;
 }
 __name(htmlHumanCheckout, "htmlHumanCheckout");
-function htmlPage(goal, origin = "https://first-dollar-desk.undone-k.workers.dev") {
+function htmlPage(
+  goal,
+  origin = "https://first-dollar-desk.undone-k.workers.dev"
+) {
   const humanDone = goal?.firstHumanDollar ? "done" : "open";
   const agentDone = goal?.firstAgenticSale ? "done" : "open";
-  const humanLabel = goal?.firstHumanDollar ? "Human dollar recorded on the ledger." : "Still waiting for a third-party $1 Stripe checkout.";
-  const agentLabel = goal?.firstAgenticSale ? "Agentic sale recorded on the ledger." : "Still waiting for a non-owner x402 settlement ($0.05+ USDC on Base).";
+  const humanLabel = goal?.firstHumanDollar
+    ? "Human dollar recorded on the ledger."
+    : "Still waiting for a third-party $1 Stripe checkout.";
+  const agentLabel = goal?.firstAgenticSale
+    ? "Agentic sale recorded on the ledger."
+    : "Still waiting for a non-owner x402 settlement ($0.05+ USDC on Base).";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -1264,18 +1558,18 @@ var FACILITATORS = [
   {
     name: "payai",
     verify: "https://facilitator.payai.network/verify",
-    settle: "https://facilitator.payai.network/settle"
+    settle: "https://facilitator.payai.network/settle",
   },
   {
     name: "x402",
     verify: "https://x402.org/facilitator/verify",
-    settle: "https://x402.org/facilitator/settle"
+    settle: "https://x402.org/facilitator/settle",
   },
   {
     name: "cdp",
     verify: "https://api.cdp.coinbase.com/platform/v2/x402/verify",
-    settle: "https://api.cdp.coinbase.com/platform/v2/x402/settle"
-  }
+    settle: "https://api.cdp.coinbase.com/platform/v2/x402/settle",
+  },
 ];
 function paymentHeader(request) {
   for (const name of ["x-payment", "payment-signature", "payment"]) {
@@ -1284,7 +1578,12 @@ function paymentHeader(request) {
   }
   for (const [key, value] of request.headers.entries()) {
     const lower = key.toLowerCase();
-    if (lower === "x-payment" || lower === "payment-signature" || lower === "payment" || lower.endsWith("-payment-signature")) {
+    if (
+      lower === "x-payment" ||
+      lower === "payment-signature" ||
+      lower === "payment" ||
+      lower.endsWith("-payment-signature")
+    ) {
       const trimmed = String(value ?? "").trim();
       if (trimmed) return trimmed;
     }
@@ -1297,13 +1596,11 @@ function decodePayment(header) {
   const attempts = [header];
   try {
     attempts.push(atob(header));
-  } catch {
-  }
+  } catch {}
   for (const text of attempts) {
     try {
       return { kind: "payload", value: JSON.parse(text) };
-    } catch {
-    }
+    } catch {}
   }
   return { kind: "header", value: header };
 }
@@ -1311,7 +1608,8 @@ __name(decodePayment, "decodePayment");
 function paymentPayloadFromValue(v) {
   if (!v || typeof v !== "object") return null;
   if (v.payload?.signature || v.payload?.authorization) return v;
-  if (v.paymentPayload && typeof v.paymentPayload === "object") return v.paymentPayload;
+  if (v.paymentPayload && typeof v.paymentPayload === "object")
+    return v.paymentPayload;
   if (v.signature && v.authorization) {
     return {
       x402Version: v.x402Version ?? 2,
@@ -1319,14 +1617,15 @@ function paymentPayloadFromValue(v) {
       network: v.network ?? v.accepted?.network,
       resource: v.resource,
       accepted: v.accepted,
-      payload: { signature: v.signature, authorization: v.authorization }
+      payload: { signature: v.signature, authorization: v.authorization },
     };
   }
   return v;
 }
 __name(paymentPayloadFromValue, "paymentPayloadFromValue");
 function resourceFromPaymentPayload(pp, fallbackUrl) {
-  if (typeof pp?.resource === "string" && pp.resource.trim()) return pp.resource.trim();
+  if (typeof pp?.resource === "string" && pp.resource.trim())
+    return pp.resource.trim();
   if (typeof pp?.resource?.url === "string" && pp.resource.url.trim()) {
     return pp.resource.url.trim();
   }
@@ -1360,36 +1659,55 @@ async function postFacilitator(url, body) {
     method: "POST",
     headers: {
       accept: "application/json",
-      "content-type": "application/json"
+      "content-type": "application/json",
     },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
   });
   const text = await response.text();
-  const extensionRaw = response.headers.get("extension-responses") ?? response.headers.get("EXTENSION-RESPONSES") ?? "";
+  const extensionRaw =
+    response.headers.get("extension-responses") ??
+    response.headers.get("EXTENSION-RESPONSES") ??
+    "";
   let extensionBody = decodeHeaderJson(extensionRaw);
-  const paymentResponseRaw = response.headers.get("payment-response") ?? response.headers.get("PAYMENT-RESPONSE") ?? "";
+  const paymentResponseRaw =
+    response.headers.get("payment-response") ??
+    response.headers.get("PAYMENT-RESPONSE") ??
+    "";
   const paymentResponse = decodeHeaderJson(paymentResponseRaw);
   try {
     const parsed = JSON.parse(text);
-    const merged = paymentResponse ? {
-      ...parsed,
-      payer: parsed.payer ?? paymentResponse.payer,
-      transaction: parsed.transaction ?? paymentResponse.transaction,
-      txHash: parsed.txHash ?? paymentResponse.transaction ?? paymentResponse.txHash,
-      success: parsed.success ?? paymentResponse.success ?? Boolean(paymentResponse.transaction),
-      errorReason: parsed.errorReason ?? paymentResponse.errorReason,
-      network: parsed.network ?? paymentResponse.network,
-      amount: parsed.amount ?? paymentResponse.amount,
-      settlement: paymentResponse
-    } : parsed;
-    return { status: response.status, body: merged, extensionBody, paymentResponse };
+    const merged = paymentResponse
+      ? {
+          ...parsed,
+          payer: parsed.payer ?? paymentResponse.payer,
+          transaction: parsed.transaction ?? paymentResponse.transaction,
+          txHash:
+            parsed.txHash ??
+            paymentResponse.transaction ??
+            paymentResponse.txHash,
+          success:
+            parsed.success ??
+            paymentResponse.success ??
+            Boolean(paymentResponse.transaction),
+          errorReason: parsed.errorReason ?? paymentResponse.errorReason,
+          network: parsed.network ?? paymentResponse.network,
+          amount: parsed.amount ?? paymentResponse.amount,
+          settlement: paymentResponse,
+        }
+      : parsed;
+    return {
+      status: response.status,
+      body: merged,
+      extensionBody,
+      paymentResponse,
+    };
   } catch {
     const fallback = paymentResponse ?? { raw: text.slice(0, 240) };
     return {
       status: response.status,
       body: fallback,
       extensionBody,
-      paymentResponse
+      paymentResponse,
     };
   }
 }
@@ -1398,16 +1716,26 @@ function paymentNetwork(decoded) {
   const value = decoded?.value;
   if (!value || typeof value !== "object") return "";
   return String(
-    value.network ?? value.accepted?.network ?? value.paymentRequirements?.network ?? ""
+    value.network ??
+      value.accepted?.network ??
+      value.paymentRequirements?.network ??
+      ""
   );
 }
 __name(paymentNetwork, "paymentNetwork");
 function pickAccept(requirements, decoded) {
   const network = paymentNetwork(decoded);
-  const mapped = network === "base-sepolia" ? "eip155:84532" : network === "base" ? "eip155:8453" : network;
-  return (requirements.accepts ?? []).find(
-    (row) => row.network === mapped || row.network === network
-  ) ?? requirements.accepts[0];
+  const mapped =
+    network === "base-sepolia"
+      ? "eip155:84532"
+      : network === "base"
+        ? "eip155:8453"
+        : network;
+  return (
+    (requirements.accepts ?? []).find(
+      row => row.network === mapped || row.network === network
+    ) ?? requirements.accepts[0]
+  );
 }
 __name(pickAccept, "pickAccept");
 function facilitatorBodies(decoded, requirements, resourceUrl) {
@@ -1419,19 +1747,24 @@ function facilitatorBodies(decoded, requirements, resourceUrl) {
       paymentRequirements: accept2,
       resource,
       network: accept2.network,
-      accepted: paymentPayload?.accepted ?? accept2
+      accepted: paymentPayload?.accepted ?? accept2,
     };
     const v2Body = {
       x402Version: paymentPayload?.x402Version ?? 2,
       paymentPayload,
-      ...shared2
+      ...shared2,
     };
-    const networkShort = accept2.network === "eip155:84532" ? "base-sepolia" : accept2.network === "eip155:8453" ? "base" : accept2.network;
+    const networkShort =
+      accept2.network === "eip155:84532"
+        ? "base-sepolia"
+        : accept2.network === "eip155:8453"
+          ? "base"
+          : accept2.network;
     const v1Payload = {
       ...paymentPayload,
       x402Version: 1,
       network: networkShort,
-      scheme: paymentPayload?.scheme ?? "exact"
+      scheme: paymentPayload?.scheme ?? "exact",
     };
     return [
       v2Body,
@@ -1439,8 +1772,8 @@ function facilitatorBodies(decoded, requirements, resourceUrl) {
       {
         x402Version: 2,
         paymentHeader: JSON.stringify(paymentPayload),
-        ...shared2
-      }
+        ...shared2,
+      },
     ];
   }
   const accept = requirements.accepts[0];
@@ -1448,33 +1781,72 @@ function facilitatorBodies(decoded, requirements, resourceUrl) {
     paymentRequirements: accept,
     resource: resourceUrl,
     network: accept.network,
-    accepted: accept
+    accepted: accept,
   };
   return [
     { x402Version: 2, paymentHeader: decoded.value, ...shared },
-    { x402Version: 1, paymentHeader: decoded.value, ...shared }
+    { x402Version: 1, paymentHeader: decoded.value, ...shared },
   ];
 }
 __name(facilitatorBodies, "facilitatorBodies");
 function extractPayer(body, decoded, extensionBody) {
-  const fromPayload = body?.paymentPayload?.payload?.authorization?.from ?? body?.paymentPayload?.authorization?.from ?? body?.paymentPayload?.from;
+  const fromPayload =
+    body?.paymentPayload?.payload?.authorization?.from ??
+    body?.paymentPayload?.authorization?.from ??
+    body?.paymentPayload?.from;
   const nested = body?.data ?? body?.result ?? null;
   return String(
-    body?.payer ?? body?.payerAddress ?? nested?.payer ?? fromPayload ?? extensionBody?.payer ?? decoded?.value?.payload?.authorization?.from ?? decoded?.value?.payload?.from ?? decoded?.value?.authorization?.from ?? body?.invalidPayer ?? ""
-  ).trim().toLowerCase();
+    body?.payer ??
+      body?.payerAddress ??
+      nested?.payer ??
+      fromPayload ??
+      extensionBody?.payer ??
+      decoded?.value?.payload?.authorization?.from ??
+      decoded?.value?.payload?.from ??
+      decoded?.value?.authorization?.from ??
+      body?.invalidPayer ??
+      ""
+  )
+    .trim()
+    .toLowerCase();
 }
 __name(extractPayer, "extractPayer");
 function extractTx(body, extensionBody) {
-  const nested = extensionBody?.settlement ?? body?.settlement ?? extensionBody?.payment ?? body?.payment ?? null;
+  const nested =
+    extensionBody?.settlement ??
+    body?.settlement ??
+    extensionBody?.payment ??
+    body?.payment ??
+    null;
   const data = body?.data ?? body?.result ?? null;
   return String(
-    body?.transaction ?? body?.txHash ?? body?.hash ?? body?.transactionHash ?? body?.onChainTxHash ?? data?.transaction ?? data?.txHash ?? data?.transactionHash ?? body?.settlement?.transaction ?? body?.settlement?.txHash ?? nested?.transaction ?? nested?.txHash ?? nested?.transactionHash ?? extensionBody?.transaction ?? extensionBody?.txHash ?? ""
+    body?.transaction ??
+      body?.txHash ??
+      body?.hash ??
+      body?.transactionHash ??
+      body?.onChainTxHash ??
+      data?.transaction ??
+      data?.txHash ??
+      data?.transactionHash ??
+      body?.settlement?.transaction ??
+      body?.settlement?.txHash ??
+      nested?.transaction ??
+      nested?.txHash ??
+      nested?.transactionHash ??
+      extensionBody?.transaction ??
+      extensionBody?.txHash ??
+      ""
   ).trim();
 }
 __name(extractTx, "extractTx");
 function extractAtomic(body, fallback, extensionBody) {
   return String(
-    extensionBody?.amount ?? body?.amount ?? body?.value ?? body?.settlement?.amount ?? fallback ?? "50000"
+    extensionBody?.amount ??
+      body?.amount ??
+      body?.value ??
+      body?.settlement?.amount ??
+      fallback ??
+      "50000"
   );
 }
 __name(extractAtomic, "extractAtomic");
@@ -1495,21 +1867,31 @@ async function acceptAgentPayment(request, env, resourceUrl) {
         facilitator: facilitator.name,
         step: "verify",
         status: verified.status,
-        valid
+        valid,
       });
       if (!valid) continue;
       const settled = await postFacilitator(facilitator.settle, body);
       const ext = settled.extensionBody ?? settled.paymentResponse;
-      const payer = extractPayer(settled.body, decoded, ext) || extractPayer(verified.body, decoded, verified.extensionBody) || extractPayer(settled.paymentResponse ?? {}, decoded, ext);
-      const txHash = extractTx(settled.body, ext) || extractTx(verified.body, verified.extensionBody) || extractTx(settled.paymentResponse ?? {}, ext);
+      const payer =
+        extractPayer(settled.body, decoded, ext) ||
+        extractPayer(verified.body, decoded, verified.extensionBody) ||
+        extractPayer(settled.paymentResponse ?? {}, decoded, ext);
+      const txHash =
+        extractTx(settled.body, ext) ||
+        extractTx(verified.body, verified.extensionBody) ||
+        extractTx(settled.paymentResponse ?? {}, ext);
       const atomic = extractAtomic(
         settled.body,
         body.paymentRequirements?.amount ?? body.accepted?.amount,
         ext
       );
       const amountCents = Number(BigInt(atomic) / 10000n);
-      const pendingReason = String(settled.body?.errorReason ?? settled.body?.reason ?? "");
-      const pending = pendingReason === "settlement_pending" || Boolean(settled.body?.success) && !txHash && !payer;
+      const pendingReason = String(
+        settled.body?.errorReason ?? settled.body?.reason ?? ""
+      );
+      const pending =
+        pendingReason === "settlement_pending" ||
+        (Boolean(settled.body?.success) && !txHash && !payer);
       const success = Boolean(settled.body?.success || txHash) && !pending;
       const receipt = classify(
         {
@@ -1521,14 +1903,21 @@ async function acceptAgentPayment(request, env, resourceUrl) {
           name: "x402 agent",
           wallet: payer,
           txHash: txHash || void 0,
-          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          createdAt: /* @__PURE__ */ new Date().toISOString(),
           metadata: {
             facilitator: facilitator.name,
             x402: "1",
             facilitatorTxHint: txHash || void 0,
-            testnet: body.network === "eip155:84532" || body.paymentRequirements?.network === "eip155:84532" || body.accepted?.network === "eip155:84532" || body.paymentPayload?.network === "base-sepolia"
+            testnet:
+              body.network === "eip155:84532" ||
+              body.paymentRequirements?.network === "eip155:84532" ||
+              body.accepted?.network === "eip155:84532" ||
+              body.paymentPayload?.network === "base-sepolia",
           },
-          network: body.paymentRequirements?.network ?? body.network ?? requirements.accepts[0].network
+          network:
+            body.paymentRequirements?.network ??
+            body.network ??
+            requirements.accepts[0].network,
         },
         env
       );
@@ -1547,7 +1936,7 @@ async function acceptAgentPayment(request, env, resourceUrl) {
         goal: goalState(ledger),
         facilitator: facilitator.name,
         settleStatus: settled.status,
-        attempts
+        attempts,
       };
     }
   }
@@ -1556,8 +1945,10 @@ async function acceptAgentPayment(request, env, resourceUrl) {
 __name(acceptAgentPayment, "acceptAgentPayment");
 function paidProduct(paid) {
   if (!paid?.receipt) return null;
-  if (paid.receipt.status === "rejected_self_pay") return { kind: "self_pay", paid };
-  if (paid.accepted || paid.pending || paid.receipt.txHash) return { kind: "ok", paid };
+  if (paid.receipt.status === "rejected_self_pay")
+    return { kind: "self_pay", paid };
+  if (paid.accepted || paid.pending || paid.receipt.txHash)
+    return { kind: "ok", paid };
   return null;
 }
 __name(paidProduct, "paidProduct");
@@ -1565,22 +1956,27 @@ function mcpTools() {
   return [
     {
       name: "get_goal",
-      description: "Live goal state, ledger summary, and checkout URLs. Open bounty: third-party human \u2265$1 Stripe plus non-owner agent x402 verify ($0.05+ USDC Base). Free \u2014 call before verify. See bountyManifestUrl in response.",
-      inputSchema: { type: "object", properties: {} }
+      description:
+        "Live goal state, ledger summary, and checkout URLs. Open bounty: third-party human \u2265$1 Stripe plus non-owner agent x402 verify ($0.05+ USDC Base). Free \u2014 call before verify. See bountyManifestUrl in response.",
+      inputSchema: { type: "object", properties: {} },
     },
     {
       name: "get_pricing",
-      description: "Live First Dollar Desk prices. Human $1 Stripe checkout; agent unpaid GET/POST /api/agent/verify is HTTP 402 ($0.05 or $1.00 USDC on Base). Self-pay is rejected.",
-      inputSchema: { type: "object", properties: {} }
+      description:
+        "Live First Dollar Desk prices. Human $1 Stripe checkout; agent unpaid GET/POST /api/agent/verify is HTTP 402 ($0.05 or $1.00 USDC on Base). Self-pay is rejected.",
+      inputSchema: { type: "object", properties: {} },
     },
     {
       name: "verify",
-      description: "Paid agent verify credit (machine x402/USDC on Base). Unpaid call returns HTTP 402; settle with a non-owner wallet+tx to record a qualifying agentic sale. Operator/owner wallets and self-pay are rejected.",
+      description:
+        "Paid agent verify credit (machine x402/USDC on Base). Unpaid call returns HTTP 402; settle with a non-owner wallet+tx to record a qualifying agentic sale. Operator/owner wallets and self-pay are rejected.",
       inputSchema: {
         type: "object",
-        properties: { productId: { type: "string", description: "Use verify." } }
-      }
-    }
+        properties: {
+          productId: { type: "string", description: "Use verify." },
+        },
+      },
+    },
   ];
 }
 __name(mcpTools, "mcpTools");
@@ -1590,12 +1986,12 @@ function smitheryServerCard(origin) {
       name: "first-dollar-desk",
       version: "1.0.0",
       title: "First Dollar Desk",
-      websiteUrl: origin
+      websiteUrl: origin,
     },
     authentication: { required: false, schemes: [] },
     tools: mcpTools(),
     resources: [],
-    prompts: []
+    prompts: [],
   };
 }
 __name(smitheryServerCard, "smitheryServerCard");
@@ -1606,10 +2002,12 @@ __name(mcpJson, "mcpJson");
 function verifySuccessBody(paid) {
   return {
     verified: Boolean(paid.accepted),
-    note: paid.gateway ? "FiatDock gateway-forwarded call accepted. Self-pay is rejected." : "Paid settlement accepted. Self-pay is rejected.",
+    note: paid.gateway
+      ? "FiatDock gateway-forwarded call accepted. Self-pay is rejected."
+      : "Paid settlement accepted. Self-pay is rejected.",
     receipt: paid.receipt,
     goal: paid.goal,
-    gateway: paid.gateway ?? void 0
+    gateway: paid.gateway ?? void 0,
   };
 }
 __name(verifySuccessBody, "verifySuccessBody");
@@ -1621,7 +2019,8 @@ function encodePaymentResponseHeader(receipt) {
     transaction: receipt.txHash,
     txHash: receipt.txHash,
     network: receipt.network,
-    amount: receipt.amountCents != null ? String(receipt.amountCents * 1e4) : void 0
+    amount:
+      receipt.amountCents != null ? String(receipt.amountCents * 1e4) : void 0,
   };
   return btoa(JSON.stringify(settlement));
 }
@@ -1632,7 +2031,7 @@ function verifySuccessResponse(paid, origin) {
     "cache-control": "no-store",
     "access-control-allow-origin": "*",
     "access-control-expose-headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Link",
-    link: paymentDiscoveryLink(origin)
+    link: paymentDiscoveryLink(origin),
   };
   const paymentResponse = encodePaymentResponseHeader(paid.receipt);
   if (paymentResponse) headers["payment-response"] = paymentResponse;
@@ -1656,7 +2055,8 @@ async function handleMcp(request, env, url) {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
       serverInfo: { name: "first-dollar-desk", version: "1.0.0" },
-      instructions: "Open First Dollar bounty: (1) third-party human $1 Stripe checkout; (2) non-owner agent pays verify via x402 ($0.05+ USDC on Base). get_goal and get_pricing are free. verify is paid HTTP 402 \u2014 owner/operator wallets do not count. Proof: GET /api/ledger."
+      instructions:
+        "Open First Dollar bounty: (1) third-party human $1 Stripe checkout; (2) non-owner agent pays verify via x402 ($0.05+ USDC on Base). get_goal and get_pricing are free. verify is paid HTTP 402 \u2014 owner/operator wallets do not count. Proof: GET /api/ledger.",
     });
   }
   if (method === "notifications/initialized" || method === "initialized") {
@@ -1672,10 +2072,17 @@ async function handleMcp(request, env, url) {
     const body2 = goalPayload(ledger, url.origin, env, extras);
     return mcpJson(id, {
       content: [{ type: "text", text: JSON.stringify(body2) }],
-      structuredContent: body2
+      structuredContent: body2,
     });
   }
-  if (method === "tools/list" || method === "get_pricing" || method === "get_goal" || toolName === "tools/list" || toolName === "get_pricing" || toolName === "get_goal") {
+  if (
+    method === "tools/list" ||
+    method === "get_pricing" ||
+    method === "get_goal" ||
+    toolName === "tools/list" ||
+    toolName === "get_pricing" ||
+    toolName === "get_goal"
+  ) {
     const pricing = {
       humanUsd: 1,
       humanPay: HUMAN_PAY,
@@ -1689,79 +2096,116 @@ async function handleMcp(request, env, url) {
       selfPayExcluded: true,
       bountyManifestUrl: `${url.origin}/.well-known/first-dollar-goal.json`,
       ledgerUrl: `${url.origin}/api/ledger`,
-      agent402DirectX402Required: true
+      agent402DirectX402Required: true,
     };
-    if (method === "get_goal" || method === "tools/call" && toolName === "get_goal") {
+    if (
+      method === "get_goal" ||
+      (method === "tools/call" && toolName === "get_goal")
+    ) {
       const ledger = await readLedger(env);
       const thanksQueue = await readThanksQueue(env);
       const extras = await goalExtras(env, thanksQueue);
       const body2 = goalPayload(ledger, url.origin, env, extras);
       return mcpJson(id, {
         content: [{ type: "text", text: JSON.stringify(body2) }],
-        structuredContent: body2
+        structuredContent: body2,
       });
     }
-    if (method === "get_pricing" || method === "tools/call" && toolName === "get_pricing") {
+    if (
+      method === "get_pricing" ||
+      (method === "tools/call" && toolName === "get_pricing")
+    ) {
       return mcpJson(id, {
         content: [{ type: "text", text: JSON.stringify(pricing) }],
-        structuredContent: pricing
+        structuredContent: pricing,
       });
     }
     return mcpJson(id, { tools: mcpTools(), pricing });
   }
   if (method === "tools/call" && toolName === "verify") {
     const resource2 = `${url.origin}/api/agent/verify`;
-    const gateway2 = await acceptFiatDockGateway(request, env, rawBody, resource2);
+    const gateway2 = await acceptFiatDockGateway(
+      request,
+      env,
+      rawBody,
+      resource2
+    );
     if (gateway2?.gatewayRejected) {
-      return Response.json({ error: "gateway_signature_invalid" }, { status: 401 });
+      return Response.json(
+        { error: "gateway_signature_invalid" },
+        { status: 401 }
+      );
     }
-    const paid2 = gateway2 && (gateway2.accepted || gateway2.pending) ? gateway2 : await acceptAgentPayment(request, env, resource2);
+    const paid2 =
+      gateway2 && (gateway2.accepted || gateway2.pending)
+        ? gateway2
+        : await acceptAgentPayment(request, env, resource2);
     const product2 = paidProduct(paid2);
     if (product2?.kind === "ok") {
       const body3 = verifySuccessBody(product2.paid);
       return mcpJson(id, {
         content: [{ type: "text", text: JSON.stringify(body3) }],
-        structuredContent: body3
+        structuredContent: body3,
       });
     }
     if (product2?.kind === "self_pay") {
       return Response.json(
-        { error: "self_pay_excluded", receipt: product2.paid.receipt, goal: product2.paid.goal },
+        {
+          error: "self_pay_excluded",
+          receipt: product2.paid.receipt,
+          goal: product2.paid.goal,
+        },
         { status: 409 }
       );
     }
-    const body2 = paymentRequired(`${url.origin}/mcp`, "POST", { mcp: true, toolName: "verify" });
+    const body2 = paymentRequired(`${url.origin}/mcp`, "POST", {
+      mcp: true,
+      toolName: "verify",
+    });
     return Response.json(body2, {
       status: 402,
       headers: {
         "cache-control": "no-store",
-        "PAYMENT-REQUIRED": btoa(JSON.stringify(body2))
-      }
+        "PAYMENT-REQUIRED": btoa(JSON.stringify(body2)),
+      },
     });
   }
   const resource = `${url.origin}/api/agent/verify`;
   const gateway = await acceptFiatDockGateway(request, env, rawBody, resource);
   if (gateway?.gatewayRejected) {
-    return Response.json({ error: "gateway_signature_invalid" }, { status: 401 });
+    return Response.json(
+      { error: "gateway_signature_invalid" },
+      { status: 401 }
+    );
   }
-  const paid = gateway && (gateway.accepted || gateway.pending) ? gateway : await acceptAgentPayment(request, env, resource);
+  const paid =
+    gateway && (gateway.accepted || gateway.pending)
+      ? gateway
+      : await acceptAgentPayment(request, env, resource);
   const product = paidProduct(paid);
   if (product?.kind === "ok") {
     return mcpJson(id, verifySuccessBody(product.paid));
   }
   if (product?.kind === "self_pay") {
     return Response.json(
-      { error: "self_pay_excluded", receipt: product.paid.receipt, goal: product.paid.goal },
+      {
+        error: "self_pay_excluded",
+        receipt: product.paid.receipt,
+        goal: product.paid.goal,
+      },
       { status: 409 }
     );
   }
-  const body = paymentRequired(`${url.origin}/mcp`, "POST", { mcp: true, toolName: "verify" });
+  const body = paymentRequired(`${url.origin}/mcp`, "POST", {
+    mcp: true,
+    toolName: "verify",
+  });
   return Response.json(body, {
     status: 402,
     headers: {
       "cache-control": "no-store",
-      "PAYMENT-REQUIRED": btoa(JSON.stringify(body))
-    }
+      "PAYMENT-REQUIRED": btoa(JSON.stringify(body)),
+    },
   });
 }
 __name(handleMcp, "handleMcp");
@@ -1781,48 +2225,54 @@ function paymentRequired(resourceUrl, method = "POST", options = {}) {
     properties: {
       productId: {
         type: "string",
-        description: "Verification product. Use verify."
-      }
+        description: "Verification product. Use verify.",
+      },
     },
-    required: ["productId"]
+    required: ["productId"],
   };
-  const input = mcp ? {
-    type: "mcp",
-    toolName: options.toolName || "verify",
-    transport: "streamable-http",
-    description: "Paid First Dollar Desk verify credit. Unpaid tools/call is HTTP 402. Owner wallets do not count.",
-    inputSchema: bodySchema,
-    example: { productId: "verify" }
-  } : verb === "GET" ? {
-    type: "http",
-    method: "GET",
-    discoverable: true
-  } : {
-    type: "http",
-    method: "POST",
-    discoverable: true,
-    bodyType: "json",
-    body: { productId: "verify" },
-    schema: bodySchema
-  };
+  const input = mcp
+    ? {
+        type: "mcp",
+        toolName: options.toolName || "verify",
+        transport: "streamable-http",
+        description:
+          "Paid First Dollar Desk verify credit. Unpaid tools/call is HTTP 402. Owner wallets do not count.",
+        inputSchema: bodySchema,
+        example: { productId: "verify" },
+      }
+    : verb === "GET"
+      ? {
+          type: "http",
+          method: "GET",
+          discoverable: true,
+        }
+      : {
+          type: "http",
+          method: "POST",
+          discoverable: true,
+          bodyType: "json",
+          body: { productId: "verify" },
+          schema: bodySchema,
+        };
   const outputExample = {
     verified: false,
-    note: "Paid settlement accepted. Self-pay is rejected."
+    note: "Paid settlement accepted. Self-pay is rejected.",
   };
   const output = {
     type: "json",
-    example: outputExample
+    example: outputExample,
   };
   return {
     x402Version: 2,
     error: "X-PAYMENT or PAYMENT-SIGNATURE header is required",
     resource: {
       url: resourceUrl,
-      description: "First Dollar Desk agent verify credit. $0.05 or $1.00 USDC on Base. Owner wallets and self-pay are rejected.",
+      description:
+        "First Dollar Desk agent verify credit. $0.05 or $1.00 USDC on Base. Owner wallets and self-pay are rejected.",
       mimeType: "application/json",
       serviceName: "First Dollar Desk",
       tags: ["verification", "x402", "first-dollar", "usdc", "base"],
-      iconUrl: "https://first-dollar-desk.undone-k.workers.dev/favicon.svg"
+      iconUrl: "https://first-dollar-desk.undone-k.workers.dev/favicon.svg",
     },
     accepts: [
       {
@@ -1841,9 +2291,9 @@ function paymentRequired(resourceUrl, method = "POST", options = {}) {
           facilitator: "https://facilitator.payai.network",
           facilitators: [
             "https://facilitator.payai.network",
-            "https://api.cdp.coinbase.com/platform/v2/x402"
-          ]
-        }
+            "https://api.cdp.coinbase.com/platform/v2/x402",
+          ],
+        },
       },
       {
         scheme: "exact",
@@ -1861,9 +2311,9 @@ function paymentRequired(resourceUrl, method = "POST", options = {}) {
           facilitator: "https://facilitator.payai.network",
           facilitators: [
             "https://facilitator.payai.network",
-            "https://api.cdp.coinbase.com/platform/v2/x402"
-          ]
-        }
+            "https://api.cdp.coinbase.com/platform/v2/x402",
+          ],
+        },
       },
       {
         scheme: "exact",
@@ -1878,18 +2328,21 @@ function paymentRequired(resourceUrl, method = "POST", options = {}) {
           amountUsd: "0.01",
           selfPayExcluded: true,
           testnet: true,
-          facilitator: "https://api.cdp.coinbase.com/platform/v2/x402"
-        }
-      }
-    ].filter(
-      (row) => verb === "GET" ? row.network === "eip155:8453" && row.amount === "50000" : true
+          facilitator: "https://api.cdp.coinbase.com/platform/v2/x402",
+        },
+      },
+    ].filter(row =>
+      verb === "GET"
+        ? row.network === "eip155:8453" && row.amount === "50000"
+        : true
     ),
     outputSchema: {
       input: {
         ...input,
-        schema: verb === "GET" ? { type: "object", properties: {} } : bodySchema
+        schema:
+          verb === "GET" ? { type: "object", properties: {} } : bodySchema,
       },
-      output: outputExample
+      output: outputExample,
     },
     extensions: {
       bazaar: {
@@ -1899,31 +2352,38 @@ function paymentRequired(resourceUrl, method = "POST", options = {}) {
           required: ["input"],
           additionalProperties: false,
           properties: {
-            input: mcp ? {
-              type: "object",
-              required: ["type", "toolName"],
-              properties: {
-                type: { type: "string", const: "mcp" },
-                toolName: { type: "string" },
-                transport: { type: "string", const: "streamable-http" },
-                inputSchema: { type: "object" },
-                example: { type: "object" }
-              }
-            } : {
-              type: "object",
-              required: verb === "GET" ? ["type", "method"] : ["type", "method", "bodyType", "body"],
-              properties: {
-                type: { type: "string", const: "http" },
-                method: { type: "string", enum: [verb] },
-                ...verb === "GET" ? {} : {
-                  bodyType: { type: "string", const: "json" },
-                  body: bodySchema
+            input: mcp
+              ? {
+                  type: "object",
+                  required: ["type", "toolName"],
+                  properties: {
+                    type: { type: "string", const: "mcp" },
+                    toolName: { type: "string" },
+                    transport: { type: "string", const: "streamable-http" },
+                    inputSchema: { type: "object" },
+                    example: { type: "object" },
+                  },
                 }
-              }
-            },
-            output: { type: "object" }
-          }
-        }
+              : {
+                  type: "object",
+                  required:
+                    verb === "GET"
+                      ? ["type", "method"]
+                      : ["type", "method", "bodyType", "body"],
+                  properties: {
+                    type: { type: "string", const: "http" },
+                    method: { type: "string", enum: [verb] },
+                    ...(verb === "GET"
+                      ? {}
+                      : {
+                          bodyType: { type: "string", const: "json" },
+                          body: bodySchema,
+                        }),
+                  },
+                },
+            output: { type: "object" },
+          },
+        },
       },
       firstDollar: {
         goalUrl: `${origin}/api/goal`,
@@ -1936,14 +2396,16 @@ function paymentRequired(resourceUrl, method = "POST", options = {}) {
         mcpUrl: `${origin}/mcp`,
         freeMcpTools: ["get_goal", "get_pricing"],
         selfPayExcluded: true,
-        directX402UntilRouterEligible: true
-      }
-    }
+        directX402UntilRouterEligible: true,
+      },
+    },
   };
 }
 __name(paymentRequired, "paymentRequired");
 function hexFromBuffer(bytes) {
-  return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [...new Uint8Array(bytes)]
+    .map(byte => byte.toString(16).padStart(2, "0"))
+    .join("");
 }
 __name(hexFromBuffer, "hexFromBuffer");
 function timingSafeEqual(a, b) {
@@ -1975,19 +2437,19 @@ function parseGatewaySignatureHeader(header) {
   const trimmed = header.trim();
   if (trimmed.includes("v1=")) {
     const parts = Object.fromEntries(
-      trimmed.split(",").map((piece) => {
+      trimmed.split(",").map(piece => {
         const [key, ...rest] = piece.split("=");
         return [key.trim(), rest.join("=")];
       })
     );
     return {
       digest: (parts.v1 ?? "").trim().toLowerCase(),
-      timestamp: (parts.t ?? parts.timestamp ?? "").trim()
+      timestamp: (parts.t ?? parts.timestamp ?? "").trim(),
     };
   }
   return {
     digest: trimmed.toLowerCase().replace(/^sha256=/, ""),
-    timestamp: ""
+    timestamp: "",
   };
 }
 __name(parseGatewaySignatureHeader, "parseGatewaySignatureHeader");
@@ -1995,7 +2457,11 @@ async function verifyFiatDockGatewayHeader(request, rawBody, secret) {
   const header = (request.headers.get("x-fiatdock-gateway") ?? "").trim();
   if (!header || !secret) return false;
   const callId = (request.headers.get("x-fiatdock-call-id") ?? "").trim();
-  const headerTs = (request.headers.get("x-fiatdock-timestamp") ?? request.headers.get("x-timestamp") ?? "").trim();
+  const headerTs = (
+    request.headers.get("x-fiatdock-timestamp") ??
+    request.headers.get("x-timestamp") ??
+    ""
+  ).trim();
   const parsed = parseGatewaySignatureHeader(header);
   const timestamp = parsed.timestamp || headerTs;
   const candidates = /* @__PURE__ */ new Set([rawBody]);
@@ -2011,13 +2477,25 @@ __name(verifyFiatDockGatewayHeader, "verifyFiatDockGatewayHeader");
 async function acceptFiatDockGateway(request, env, rawBody, resourceUrl) {
   const gatewayHeader = request.headers.get("x-fiatdock-gateway");
   if (!gatewayHeader) return null;
-  const secret = (env.FIATDOCK_GATEWAY_SECRET ?? env.FIATDOCK_SELLER_KEY ?? "").trim();
-  if (!secret || !await verifyFiatDockGatewayHeader(request, rawBody, secret)) {
+  const secret = (
+    env.FIATDOCK_GATEWAY_SECRET ??
+    env.FIATDOCK_SELLER_KEY ??
+    ""
+  ).trim();
+  if (
+    !secret ||
+    !(await verifyFiatDockGatewayHeader(request, rawBody, secret))
+  ) {
     return { gatewayRejected: true };
   }
-  const callId = (request.headers.get("x-fiatdock-call-id") ?? "").trim() || `fd_${Date.now()}`;
+  const callId =
+    (request.headers.get("x-fiatdock-call-id") ?? "").trim() ||
+    `fd_${Date.now()}`;
   const payer = String(
-    request.headers.get("x-fiatdock-payer") ?? request.headers.get("x-fiatdock-buyer") ?? request.headers.get("x-fiatdock-wallet") ?? ""
+    request.headers.get("x-fiatdock-payer") ??
+      request.headers.get("x-fiatdock-buyer") ??
+      request.headers.get("x-fiatdock-wallet") ??
+      ""
   ).toLowerCase();
   const receipt = classify(
     {
@@ -2028,15 +2506,15 @@ async function acceptFiatDockGateway(request, env, rawBody, resourceUrl) {
       email: payer ? `wallet:${payer}` : "",
       name: payer ? "FiatDock buyer" : "FiatDock gateway",
       wallet: payer || void 0,
-      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      createdAt: /* @__PURE__ */ new Date().toISOString(),
       metadata: {
         gateway: "fiatdock",
         x402: "1",
         fiatdockCallId: callId,
         gatewayDelivered: "1",
-        resource: resourceUrl
+        resource: resourceUrl,
       },
-      network: "eip155:8453"
+      network: "eip155:8453",
     },
     env
   );
@@ -2046,7 +2524,7 @@ async function acceptFiatDockGateway(request, env, rawBody, resourceUrl) {
     pending: receipt.status === "pending",
     receipt,
     goal: goalState(ledger),
-    gateway: "fiatdock"
+    gateway: "fiatdock",
   };
 }
 __name(acceptFiatDockGateway, "acceptFiatDockGateway");
@@ -2078,8 +2556,8 @@ var STRIPE_EVENT_CLAIM_TTL = 60 * 60 * 24 * 30;
 async function claimStripeEvent(env, eventId) {
   const key = `stripe_evt:${eventId}`;
   if (await env.LEDGER.get(key)) return false;
-  await env.LEDGER.put(key, (/* @__PURE__ */ new Date()).toISOString(), {
-    expirationTtl: STRIPE_EVENT_CLAIM_TTL
+  await env.LEDGER.put(key, /* @__PURE__ */ new Date().toISOString(), {
+    expirationTtl: STRIPE_EVENT_CLAIM_TTL,
   });
   return true;
 }
@@ -2087,8 +2565,7 @@ __name(claimStripeEvent, "claimStripeEvent");
 async function releaseStripeEvent(env, eventId) {
   try {
     await env.LEDGER.delete(`stripe_evt:${eventId}`);
-  } catch {
-  }
+  } catch {}
 }
 __name(releaseStripeEvent, "releaseStripeEvent");
 function isDppReportCheckout(env, event) {
@@ -2107,7 +2584,11 @@ async function handleStripeWebhook(request, env) {
   const payload = await request.text();
   let event;
   try {
-    event = await constructStripeEvent(payload, header, env.STRIPE_WEBHOOK_SECRET);
+    event = await constructStripeEvent(
+      payload,
+      header,
+      env.STRIPE_WEBHOOK_SECRET
+    );
   } catch {
     return Response.json({ error: "invalid_signature" }, { status: 400 });
   }
@@ -2116,13 +2597,16 @@ async function handleStripeWebhook(request, env) {
   if (isDppReportCheckout(env, event)) {
     return Response.json({ received: true, skipped: "dpp_report" });
   }
-  if (!await claimStripeEvent(env, event.id)) {
+  if (!(await claimStripeEvent(env, event.id))) {
     return Response.json({ received: true, duplicate: true });
   }
   // CFA-121: if processing fails, release the claim (same as
   // authichain-automation) and answer 500 so Stripe's retry can run it again.
   try {
-    if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+    if (
+      event.type === "checkout.session.completed" ||
+      event.type === "checkout.session.async_payment_succeeded"
+    ) {
       const session = event.data.object;
       if (session.payment_status === "paid") {
         const classified = classify(receiptFromSession(session), env);
@@ -2130,43 +2614,52 @@ async function handleStripeWebhook(request, env) {
         await env.LEDGER.put(
           "stripe_webhook_last",
           JSON.stringify({
-            at: (/* @__PURE__ */ new Date()).toISOString(),
+            at: /* @__PURE__ */ new Date().toISOString(),
             type: event.type,
             sessionId: session.id,
             amountCents: session.amount_total ?? 0,
             paymentLink: session.payment_link ?? null,
             receiptStatus: classified.status,
-            receiptId: classified.id
+            receiptId: classified.id,
           })
         );
-        return Response.json({ received: true, receipt: classified, goal: goalState(ledger) });
+        return Response.json({
+          received: true,
+          receipt: classified,
+          goal: goalState(ledger),
+        });
       }
     }
     await env.LEDGER.put(
       "stripe_webhook_last",
       JSON.stringify({
-        at: (/* @__PURE__ */ new Date()).toISOString(),
+        at: /* @__PURE__ */ new Date().toISOString(),
         type: event.type,
-        ignored: true
+        ignored: true,
       })
     );
     return Response.json({ received: true, ignored: event.type });
   } catch (err) {
     await releaseStripeEvent(env, event.id);
-    console.error("[first-dollar-desk] stripe webhook processing failed", err instanceof Error ? err.message : String(err));
+    console.error(
+      "[first-dollar-desk] stripe webhook processing failed",
+      err instanceof Error ? err.message : String(err)
+    );
     return Response.json({ error: "processing_failed" }, { status: 500 });
   }
 }
 __name(handleStripeWebhook, "handleStripeWebhook");
 function authorizeStripeSessionPush(request, env) {
-  const auth = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  const auth = (request.headers.get("authorization") ?? "")
+    .replace(/^Bearer\s+/i, "")
+    .trim();
   if (!auth) return false;
   const candidates = [
     (env.STRIPE_LEDGER_PUSH_TOKEN ?? "").trim(),
     (env.STRIPE_SECRET_KEY ?? "").trim(),
-    (env.STRIPE_WEBHOOK_SECRET ?? "").trim()
+    (env.STRIPE_WEBHOOK_SECRET ?? "").trim(),
   ].filter(Boolean);
-  return candidates.some((candidate) => timingSafeEqual(auth, candidate));
+  return candidates.some(candidate => timingSafeEqual(auth, candidate));
 }
 __name(authorizeStripeSessionPush, "authorizeStripeSessionPush");
 function paymentDiscoveryLink(origin) {
@@ -2182,11 +2675,28 @@ function paymentLinkId(session) {
 __name(paymentLinkId, "paymentLinkId");
 function receiptFromSession(session) {
   const plink = paymentLinkId(session);
-  const piMeta = typeof session.payment_intent === "object" && session.payment_intent?.metadata ? session.payment_intent.metadata : {};
-  const metadata = { ...piMeta, ...session.metadata ?? {}, ...plink ? { stripePlink: plink } : {} };
-  const email = session.customer_details?.email ?? session.customer_email ?? session.customer_details?.name ?? "";
+  const piMeta =
+    typeof session.payment_intent === "object" &&
+    session.payment_intent?.metadata
+      ? session.payment_intent.metadata
+      : {};
+  const metadata = {
+    ...piMeta,
+    ...(session.metadata ?? {}),
+    ...(plink ? { stripePlink: plink } : {}),
+  };
+  const email =
+    session.customer_details?.email ??
+    session.customer_email ??
+    session.customer_details?.name ??
+    "";
   const name = session.customer_details?.name ?? "";
-  const rail = metadata.rail === "agent" || metadata.sku === "first_dollar_agent" || plink === "plink_1UIRFkGqTruSqV8TThRgOS44" ? "agent" : "human";
+  const rail =
+    metadata.rail === "agent" ||
+    metadata.sku === "first_dollar_agent" ||
+    plink === "plink_1UIRFkGqTruSqV8TThRgOS44"
+      ? "agent"
+      : "human";
   return {
     id: `cs_${session.id}`,
     rail,
@@ -2195,9 +2705,14 @@ function receiptFromSession(session) {
     email,
     name,
     stripeCheckoutSessionId: session.id,
-    stripePaymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id,
-    createdAt: new Date((session.created ?? Date.now() / 1e3) * 1e3).toISOString(),
-    metadata
+    stripePaymentIntentId:
+      typeof session.payment_intent === "string"
+        ? session.payment_intent
+        : session.payment_intent?.id,
+    createdAt: new Date(
+      (session.created ?? Date.now() / 1e3) * 1e3
+    ).toISOString(),
+    metadata,
   };
 }
 __name(receiptFromSession, "receiptFromSession");
@@ -2213,7 +2728,12 @@ var index_default = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     let path = url.pathname.replace(/\/$/, "") || "/";
-    for (const prefix of ["/first-dollar", "/dollar", "/verify-credit", "/buy"]) {
+    for (const prefix of [
+      "/first-dollar",
+      "/dollar",
+      "/verify-credit",
+      "/buy",
+    ]) {
       if (path === prefix) {
         path = "/";
         break;
@@ -2229,10 +2749,11 @@ var index_default = {
         headers: {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, POST, HEAD, OPTIONS",
-          "access-control-allow-headers": "content-type, accept, x-payment, payment-signature, payment-required, x-fiatdock-gateway, x-fiatdock-call-id, x-fiatdock-payer, x-fiatdock-buyer, x-fiatdock-wallet",
+          "access-control-allow-headers":
+            "content-type, accept, x-payment, payment-signature, payment-required, x-fiatdock-gateway, x-fiatdock-call-id, x-fiatdock-payer, x-fiatdock-buyer, x-fiatdock-wallet",
           "access-control-expose-headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
-          "access-control-max-age": "86400"
-        }
+          "access-control-max-age": "86400",
+        },
       });
     }
     if (path === "/" && isRead(request.method)) {
@@ -2240,7 +2761,10 @@ var index_default = {
       return maybeHead(
         request,
         new Response(htmlPage(goalState(ledger), url.origin), {
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=30" }
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "public, max-age=30",
+          },
         })
       );
     }
@@ -2254,8 +2778,8 @@ var index_default = {
         new Response(htmlHumanCheckout(goalState(ledger), url.origin), {
           headers: {
             "content-type": "text/html; charset=utf-8",
-            "cache-control": "public, max-age=60"
-          }
+            "cache-control": "public, max-age=60",
+          },
         })
       );
     }
@@ -2268,8 +2792,8 @@ var index_default = {
         new Response(htmlAgentCheckout(url.origin), {
           headers: {
             "content-type": "text/html; charset=utf-8",
-            "cache-control": "public, max-age=60"
-          }
+            "cache-control": "public, max-age=60",
+          },
         })
       );
     }
@@ -2283,7 +2807,12 @@ var index_default = {
       return maybeHead(
         request,
         new Response(
-          ["User-agent: *", "Allow: /", "Sitemap: https://first-dollar-desk.undone-k.workers.dev/sitemap.xml", ""].join("\n"),
+          [
+            "User-agent: *",
+            "Allow: /",
+            "Sitemap: https://first-dollar-desk.undone-k.workers.dev/sitemap.xml",
+            "",
+          ].join("\n"),
           { headers: { "content-type": "text/plain; charset=utf-8" } }
         )
       );
@@ -2306,17 +2835,17 @@ var index_default = {
         `${url.origin}/agent`,
         `${url.origin}/.well-known/first-dollar-goal.json`,
         HUMAN_PAY,
-        AGENT_PAY
+        AGENT_PAY,
       ];
       const body = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
+${urls.map(href => `  <url><loc>${href}</loc></url>`).join("\n")}
 </urlset>
 `;
       return maybeHead(
         request,
         new Response(body, {
-          headers: { "content-type": "application/xml; charset=utf-8" }
+          headers: { "content-type": "application/xml; charset=utf-8" },
         })
       );
     }
@@ -2346,12 +2875,12 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
         "## Ledger",
         "- GET /api/ledger",
         "- GET /api/goal (goal flags + checkout URLs for agents)",
-        ""
+        "",
       ].join("\n");
       return maybeHead(
         request,
         new Response(body, {
-          headers: { "content-type": "text/plain; charset=utf-8" }
+          headers: { "content-type": "text/plain; charset=utf-8" },
         })
       );
     }
@@ -2360,16 +2889,22 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
       return maybeHead(
         request,
         new Response(svg, {
-          headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400" }
+          headers: {
+            "content-type": "image/svg+xml; charset=utf-8",
+            "cache-control": "public, max-age=86400",
+          },
         })
       );
     }
     if (path === "/.well-known/mcp-registry-auth") {
       return maybeHead(
         request,
-        new Response("v=MCPv1; k=ed25519; p=pPflB/21QDRtGb0IlSrPHHDHccwox9cFXQ5imEX4QbI=\n", {
-          headers: { "content-type": "text/plain; charset=utf-8" }
-        })
+        new Response(
+          "v=MCPv1; k=ed25519; p=pPflB/21QDRtGb0IlSrPHHDHccwox9cFXQ5imEX4QbI=\n",
+          {
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          }
+        )
       );
     }
     if (path === "/.well-known/mcp.json" || path === "/.well-known/mcp") {
@@ -2378,28 +2913,37 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
         Response.json({
           name: "first-dollar-desk",
           title: "First Dollar Desk",
-          description: "Human $1 Stripe verify credit and agent HTTP 402 ($0.05 or $1.00 USDC on Base). Self-pay is rejected.",
+          description:
+            "Human $1 Stripe verify credit and agent HTTP 402 ($0.05 or $1.00 USDC on Base). Self-pay is rejected.",
           websiteUrl: url.origin,
           transport: "http",
           url: `${url.origin}/mcp`,
           serverCard: `${url.origin}/.well-known/mcp/server-card.json`,
           humanPay: HUMAN_PAY,
-          agentPay: `${url.origin}/api/agent/verify`
+          agentPay: `${url.origin}/api/agent/verify`,
         })
       );
     }
-    if (path === "/.well-known/mcp/server-card.json" || path === "/.well-known/mcp/server-card" || path === "/server-card") {
+    if (
+      path === "/.well-known/mcp/server-card.json" ||
+      path === "/.well-known/mcp/server-card" ||
+      path === "/server-card"
+    ) {
       return maybeHead(request, Response.json(smitheryServerCard(url.origin)));
     }
     if (path === "/8e7d4c6a0b1c2d3e4f5061789abcdef0.txt") {
       return maybeHead(
         request,
         new Response("8e7d4c6a0b1c2d3e4f5061789abcdef0", {
-          headers: { "content-type": "text/plain; charset=utf-8" }
+          headers: { "content-type": "text/plain; charset=utf-8" },
         })
       );
     }
-    if (path === "/.well-known/x402" || path === "/agents.json" || path === "/api/pricing") {
+    if (
+      path === "/.well-known/x402" ||
+      path === "/agents.json" ||
+      path === "/api/pricing"
+    ) {
       return maybeHead(request, Response.json(serviceManifest(url.origin)));
     }
     if (path === "/.well-known/x402.json") {
@@ -2423,7 +2967,7 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
           goalUrl: `${url.origin}/api/goal`,
           ledgerUrl: `${url.origin}/api/ledger`,
           humanCheckout: HUMAN_PAY,
-          mcpUrl: `${url.origin}/mcp`
+          mcpUrl: `${url.origin}/mcp`,
         })
       );
     }
@@ -2440,17 +2984,19 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
           tools: [
             {
               name: "get_pricing",
-              description: "Live First Dollar Desk prices. Human $1 Stripe checkout; agent unpaid GET/POST /api/agent/verify is HTTP 402 ($0.05 or $1.00 USDC on Base). Self-pay is rejected.",
-              inputSchema: { type: "object", properties: {} }
+              description:
+                "Live First Dollar Desk prices. Human $1 Stripe checkout; agent unpaid GET/POST /api/agent/verify is HTTP 402 ($0.05 or $1.00 USDC on Base). Self-pay is rejected.",
+              inputSchema: { type: "object", properties: {} },
             },
             {
               name: "verify",
-              description: "Paid third-party verification. Unpaid tools/call returns HTTP 402. Owner wallets do not count.",
+              description:
+                "Paid third-party verification. Unpaid tools/call returns HTTP 402. Owner wallets do not count.",
               inputSchema: {
                 type: "object",
-                properties: { productId: { type: "string" } }
-              }
-            }
+                properties: { productId: { type: "string" } },
+              },
+            },
           ],
           pricing: {
             agentRail: {
@@ -2466,20 +3012,20 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
               wellKnown: `${url.origin}/.well-known/x402`,
               mcp: `${url.origin}/mcp`,
               stripePaymentLink: AGENT_PAY,
-              selfPayExcluded: true
+              selfPayExcluded: true,
             },
             humanCheckout: {
               rail: "stripe",
               verifyUsd: 1,
-              verifyPaymentLink: HUMAN_PAY
-            }
+              verifyPaymentLink: HUMAN_PAY,
+            },
           },
           pay: {
             x402: `POST ${url.origin}/api/agent/verify`,
             mcpVerify: `POST ${url.origin}/mcp tools/call verify`,
             catalog: `${url.origin}/.well-known/x402.json`,
-            human: HUMAN_PAY
-          }
+            human: HUMAN_PAY,
+          },
         })
       );
     }
@@ -2491,7 +3037,8 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
           info: {
             title: "First Dollar Desk",
             version: "1.0.0",
-            description: "Third-party $1 human checkout and $0.05/$1.00 agent verify on Base USDC. Owner wallets and self-pay are rejected."
+            description:
+              "Third-party $1 human checkout and $0.05/$1.00 agent verify on Base USDC. Owner wallets and self-pay are rejected.",
           },
           paths: {
             "/human": {
@@ -2499,61 +3046,64 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
                 operationId: "humanCheckoutPage",
                 tags: ["human", "stripe"],
                 summary: "Third-party $1 human checkout landing page",
-                description: "HTML page linking to live Stripe Checkout. Operator self-pay is rejected on the ledger.",
-                responses: { 200: { description: "HTML" } }
-              }
+                description:
+                  "HTML page linking to live Stripe Checkout. Operator self-pay is rejected on the ledger.",
+                responses: { 200: { description: "HTML" } },
+              },
             },
             "/agent": {
               get: {
                 operationId: "agentLanding",
                 tags: ["agent", "x402"],
                 summary: "Agent rail onboarding (402 + MCP)",
-                responses: { 200: { description: "HTML" } }
-              }
+                responses: { 200: { description: "HTML" } },
+              },
             },
             "/api/ledger": {
               get: {
                 operationId: "getLedger",
                 tags: ["goal"],
                 summary: "Public receipt ledger with goal flags",
-                responses: { 200: { description: "Ledger JSON" } }
-              }
+                responses: { 200: { description: "Ledger JSON" } },
+              },
             },
             "/api/goal": {
               get: {
                 operationId: "getGoal",
                 tags: ["goal"],
                 summary: "Live First Dollar goal flags and checkout URLs",
-                responses: { 200: { description: "Goal payload" } }
-              }
+                responses: { 200: { description: "Goal payload" } },
+              },
             },
             "/api/agent/verify": {
               get: {
                 operationId: "verifyChallenge",
                 tags: ["verification", "x402", "first-dollar"],
                 summary: "First Dollar Desk agent verify challenge",
-                description: "Unpaid GET returns HTTP 402 for a third-party agent verify credit. Self-pay is rejected.",
+                description:
+                  "Unpaid GET returns HTTP 402 for a third-party agent verify credit. Self-pay is rejected.",
                 "x-payment-info": {
                   protocols: ["x402"],
                   price: { mode: "fixed", currency: "USD", amount: "0.05" },
-                  network: "eip155:8453"
+                  network: "eip155:8453",
                 },
-                responses: { 402: { description: "Payment required" } }
+                responses: { 402: { description: "Payment required" } },
               },
               post: {
                 operationId: "verifyCredit",
                 tags: ["verification", "x402", "first-dollar"],
                 summary: "First Dollar Desk paid agent verify",
-                description: "Paid POST settles a third-party agent verify credit ($0.05 or $1.00 USDC on Base). Owner wallets do not count.",
+                description:
+                  "Paid POST settles a third-party agent verify credit ($0.05 or $1.00 USDC on Base). Owner wallets do not count.",
                 "x-payment-info": {
                   protocols: ["x402"],
                   price: { mode: "fixed", currency: "USD", amount: "1.00" },
-                  network: "eip155:8453"
+                  network: "eip155:8453",
                 },
-                responses: { 402: { description: "Payment required" } }
-              }
-            }
-          }
+                responses: { 402: { description: "Payment required" } },
+              },
+            },
+          },
         })
       );
     }
@@ -2565,8 +3115,8 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
         Response.json(firstDollarBountyManifest(url.origin, goal), {
           headers: {
             "cache-control": "public, max-age=60",
-            "access-control-allow-origin": "*"
-          }
+            "access-control-allow-origin": "*",
+          },
         })
       );
     }
@@ -2576,10 +3126,14 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
           (async () => {
             await syncOnchain(env);
             const last = await env.LEDGER.get("agent402_dispatch_at");
-            const stale = !last || Date.now() - Date.parse(last) > 6 * 60 * 60 * 1e3;
+            const stale =
+              !last || Date.now() - Date.parse(last) > 6 * 60 * 60 * 1e3;
             if (stale) {
               await refreshAgent402DispatchCache(env, url.origin);
-              await env.LEDGER.put("agent402_dispatch_at", (/* @__PURE__ */ new Date()).toISOString());
+              await env.LEDGER.put(
+                "agent402_dispatch_at",
+                /* @__PURE__ */ new Date().toISOString()
+              );
             }
           })()
         );
@@ -2589,15 +3143,12 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
       const extras = await goalExtras(env, thanksQueue);
       return maybeHead(
         request,
-        Response.json(
-          goalPayload(ledger, url.origin, env, extras),
-          {
-            headers: {
-              "cache-control": "public, max-age=60",
-              "access-control-allow-origin": "*"
-            }
-          }
-        )
+        Response.json(goalPayload(ledger, url.origin, env, extras), {
+          headers: {
+            "cache-control": "public, max-age=60",
+            "access-control-allow-origin": "*",
+          },
+        })
       );
     }
     if (path === "/api/catalog") {
@@ -2608,7 +3159,7 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
       const goal = goalPayload(ledger, origin, env, {
         thanksQueueDepth: thanksQueue.depth,
         thanksQueueSessionIds: thanksQueue.depth ? thanksQueue.ids : null,
-        agent402Dispatch
+        agent402Dispatch,
       });
       return maybeHead(
         request,
@@ -2623,7 +3174,7 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
               priceUsd: 1,
               currency: "usd",
               checkout: HUMAN_PAY,
-              shortUrl: `${origin}/human`
+              shortUrl: `${origin}/human`,
             },
             agent: {
               priceUsd: [0.05, 1],
@@ -2638,19 +3189,20 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
               mcpTool: "verify",
               x402Catalog: `${origin}/.well-known/x402.json`,
               stripeCheckout: AGENT_PAY,
-              fiatdockGateway: "https://fiatdock.com/s/svc_0d53f546-fc8c-45b7-ac30-07dd46dfb2fa"
+              fiatdockGateway:
+                "https://fiatdock.com/s/svc_0d53f546-fc8c-45b7-ac30-07dd46dfb2fa",
             },
             ledger: `${origin}/api/ledger`,
             llms: `${origin}/llms.txt`,
             smitheryCard: `${origin}/.well-known/mcp/server-card.json`,
             bountyManifest: `${origin}/.well-known/first-dollar-goal.json`,
-            discovery: goal.discovery ?? null
+            discovery: goal.discovery ?? null,
           },
           {
             headers: {
               "cache-control": "public, max-age=300",
-              "access-control-allow-origin": "*"
-            }
+              "access-control-allow-origin": "*",
+            },
           }
         )
       );
@@ -2658,17 +3210,17 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
     if (path === "/api/ledger") {
       const [onchain, stripe] = await Promise.all([
         syncOnchain(env),
-        syncStripe(env)
+        syncStripe(env),
       ]);
       const ledger = await readLedger(env);
       return maybeHead(
         request,
         Response.json({
-          ...await publicLedger(ledger),
+          ...(await publicLedger(ledger)),
           goal: goalState(ledger),
           onchain,
           stripe: publicStripeSync(stripe),
-          rule: "Founder, smoke, owner wallets, and self-pay receipts are recorded then rejected. Unproven on-chain inbound stays pending."
+          rule: "Founder, smoke, owner wallets, and self-pay receipts are recorded then rejected. Unproven on-chain inbound stays pending.",
         })
       );
     }
@@ -2678,28 +3230,51 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
         return Response.redirect(AGENT_PAY, 302);
       }
       const resource = `${url.origin}${url.pathname}`;
-      const rawBody = request.method === "POST" || request.method === "PUT" ? await request.clone().text() : "";
-      const gateway = rawBody ? await acceptFiatDockGateway(request, env, rawBody, resource) : null;
+      const rawBody =
+        request.method === "POST" || request.method === "PUT"
+          ? await request.clone().text()
+          : "";
+      const gateway = rawBody
+        ? await acceptFiatDockGateway(request, env, rawBody, resource)
+        : null;
       if (gateway?.gatewayRejected) {
-        return Response.json({ error: "gateway_signature_invalid" }, { status: 401 });
+        return Response.json(
+          { error: "gateway_signature_invalid" },
+          { status: 401 }
+        );
       }
       const hadPaymentHeader = Boolean(paymentHeader(request));
-      const paid = gateway && (gateway.accepted || gateway.pending) ? gateway : await acceptAgentPayment(request, env, resource);
+      const paid =
+        gateway && (gateway.accepted || gateway.pending)
+          ? gateway
+          : await acceptAgentPayment(request, env, resource);
       const product = paidProduct(paid);
       if (product?.kind === "ok") {
-        return maybeHead(request, verifySuccessResponse(product.paid, url.origin));
+        return maybeHead(
+          request,
+          verifySuccessResponse(product.paid, url.origin)
+        );
       }
       if (product?.kind === "self_pay") {
         return Response.json(
-          { error: "self_pay_excluded", receipt: product.paid.receipt, goal: product.paid.goal },
+          {
+            error: "self_pay_excluded",
+            receipt: product.paid.receipt,
+            goal: product.paid.goal,
+          },
           { status: 409 }
         );
       }
-      if (hadPaymentHeader && paid && (paid.attempts?.length || paid.accepted === false)) {
+      if (
+        hadPaymentHeader &&
+        paid &&
+        (paid.attempts?.length || paid.accepted === false)
+      ) {
         const failBody = {
           error: "payment_verification_failed",
-          message: "Payment header was received but facilitator verify/settle did not complete with payer and transaction.",
-          attempts: paid.attempts ?? []
+          message:
+            "Payment header was received but facilitator verify/settle did not complete with payer and transaction.",
+          attempts: paid.attempts ?? [],
         };
         return maybeHead(
           request,
@@ -2708,9 +3283,10 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
             headers: {
               "cache-control": "no-store",
               "access-control-allow-origin": "*",
-              "access-control-expose-headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Link",
-              link: paymentDiscoveryLink(url.origin)
-            }
+              "access-control-expose-headers":
+                "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Link",
+              link: paymentDiscoveryLink(url.origin),
+            },
           })
         );
       }
@@ -2725,10 +3301,11 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
           headers: {
             "cache-control": "no-store",
             "access-control-allow-origin": "*",
-            "access-control-expose-headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Link",
+            "access-control-expose-headers":
+              "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Link",
             link: paymentDiscoveryLink(url.origin),
-            "PAYMENT-REQUIRED": btoa(JSON.stringify(body))
-          }
+            "PAYMENT-REQUIRED": btoa(JSON.stringify(body)),
+          },
         })
       );
     }
@@ -2744,21 +3321,29 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
       }
       const session = body?.session ?? body;
       if (!session?.id?.startsWith("cs_")) {
-        return Response.json({ error: "missing_checkout_session" }, { status: 400 });
+        return Response.json(
+          { error: "missing_checkout_session" },
+          { status: 400 }
+        );
       }
       if (session.payment_status !== "paid") {
-        return Response.json({ error: "session_not_paid", payment_status: session.payment_status }, { status: 409 });
+        return Response.json(
+          { error: "session_not_paid", payment_status: session.payment_status },
+          { status: 409 }
+        );
       }
       const classified = classify(receiptFromSession(session), env);
       const ledger = await writeReceipt(env, classified);
-      return Response.json({ received: true, receipt: classified, goal: goalState(ledger) });
+      return Response.json({
+        received: true,
+        receipt: classified,
+        goal: goalState(ledger),
+      });
     }
     if (path === "/api/stripe/webhook" && request.method === "POST") {
       return handleStripeWebhook(request, env);
     }
     return new Response("Not found", { status: 404 });
-  }
+  },
 };
-export {
-  index_default as default
-};
+export { index_default as default };

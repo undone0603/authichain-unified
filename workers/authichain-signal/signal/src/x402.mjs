@@ -554,6 +554,7 @@ export const PAY_TIMEOUT_SECONDS = 180;
 export const NETWORK = 'eip155:8453';
 export const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 export const TX_RE = /^0x[0-9a-fA-F]{64}$/;
+export const DEFAULT_PAY_TO = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 export const HOUSE_PAYERS = new Set([
   '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2',
   '0x92dd23e0ef520d30ed1fd10b93586e6188934ae7',
@@ -869,7 +870,7 @@ export function assertCheckoutInvariants() {
   if (!String(pay).endsWith('/api/x402/signal')) throw new Error('coinbase_hasSetup_signal');
   const catalog = wellKnownCatalog({
     publicUrl: base,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     revenue: sold,
     passActive: false,
@@ -891,7 +892,7 @@ export function assertCheckoutInvariants() {
   if (!String(catalog.pay || '').endsWith('/api/x402/signal')) throw new Error('catalog_pay_signal');
   const challenge = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     revenue: sold,
     lastPayerCover: { covers: false },
@@ -899,7 +900,7 @@ export function assertCheckoutInvariants() {
   if (challenge.lastPayerCover) throw new Error('challenge_hides_payer_cover');
   const alphaDoc = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     revenue: sold,
     publicUrl: base,
@@ -922,7 +923,7 @@ export function assertCheckoutInvariants() {
   };
   const mixedTillDoc = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     revenue: mixedTillRev,
     publicUrl: base,
@@ -954,7 +955,7 @@ export function assertCheckoutInvariants() {
   if (!idlePrice || idlePrice.mode !== 'dynamic') throw new Error('openapi_idle_signal_pay');
   if (idleSpec.paths?.['/api/x402/discovery']?.get?.['x-payment-info']?.price?.amount !== DISCOVERY_PRICE) throw new Error('openapi_idle_discovery_price');
   const liveHealth = paymentHealth({
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     facilitatorUrl: 'https://facilitator.payai.network',
     hasSetup: true,
     publicUrl: base,
@@ -965,7 +966,7 @@ export function assertCheckoutInvariants() {
   const unsoldCharge = String(liveHealth.charge || '');
   if (!unsoldCharge.includes(`exactly ${PASS_AMOUNT} Base USDC with PAYMENT-SIGNATURE only`) || /same 50000/.test(unsoldCharge) || /\b10000\b/.test(unsoldCharge)) throw new Error('health_charge_unsold_pass');
   const bookedHealth = paymentHealth({
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     facilitatorUrl: 'https://facilitator.payai.network',
     hasSetup: true,
     publicUrl: base,
@@ -1038,7 +1039,7 @@ export function assertCheckoutInvariants() {
   if (!facilitatorNeedsPayaiAuth(PAYAI_FACILITATOR_URL)) throw new Error('payai_auth_required');
   const credited = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     error: 'facilitator credits exhausted',
     hasSetup: true,
     revenue: sold,
@@ -1092,7 +1093,7 @@ export function assertCheckoutInvariants() {
   if (originHealthyDespiteSearch(false, { ok: true, extra: [] })) throw new Error('search_drift_keeps_origin_fail');
   const soldPassDoc = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/pass`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     passShop: true,
     publicUrl: base,
@@ -1115,7 +1116,7 @@ export function assertCheckoutInvariants() {
   if (soldPassDoc.action?.action !== 'wait_rpc_ok') throw new Error('sold_pass_pay');
   const idleSignal = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: false,
     revenue: sold,
     publicUrl: base,
@@ -1135,7 +1136,7 @@ export function assertCheckoutInvariants() {
   if (openRoute.signature === 'unavailable') throw new Error('open_signature_closed');
   if (idleSignal.accepts?.[0]?.amount !== DISCOVERY_AMOUNT) throw new Error('open_accept');
   const idleHealth = paymentHealth({
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     facilitatorUrl: 'https://facilitator.payai.network',
     hasSetup: false,
     lastRejection: '$TIBBIR · launchpad 0 m5 sells',
@@ -1157,7 +1158,7 @@ export function assertCheckoutInvariants() {
   if (idleHealth.offer?.sku !== 'discovery' || idleHealth.offer?.amount !== DISCOVERY_AMOUNT) throw new Error('idle_offer');
   const idleSoldCatalog = wellKnownCatalog({
     publicUrl: base,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: false,
     revenue: sold,
     passActive: false,
@@ -1193,7 +1194,7 @@ export function assertCheckoutInvariants() {
   if (String(idlePubTill.lastPayer || '').startsWith('0x92dd')) throw new Error('idle_public_house');
   const idleDiscovery = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/discovery`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'discovery',
     hasSetup: false,
     revenue: sold,
@@ -1923,8 +1924,8 @@ export function bazaarHostPolicy(resourceUrl) {
   }
 }
 
-export function tillFromRevenue(revenue, { hasSetup = false } = {}) {
-  const fromPayers = outsideRevenue(revenue);
+export function tillFromRevenue(revenue, { hasSetup = false, payTo = DEFAULT_PAY_TO } = {}) {
+  const fromPayers = outsideRevenue(revenue, { payTo });
   if (fromPayers.payerCount || fromPayers.payments || fromPayers.usdcInTotal) return fromPayers;
   const nested = revenue?.outside;
   if (nested && typeof nested === 'object') {
@@ -2267,7 +2268,7 @@ export function revenueSummary(revenue) {
  * Ledger counter for /api/state: verified PAYMENT receipts only. When the
  * receipt chain does not verify, nothing is counted.
  */
-export function ledgerPaymentSummary(rows, { verified = false } = {}) {
+export function ledgerPaymentSummary(rows, { verified = false, payTo = DEFAULT_PAY_TO } = {}) {
   if (!verified) return { verified: false, receipts: 0, outsideReceipts: 0, houseReceipts: 0, unattributedReceipts: 0, source: 'receipt chain did not verify' };
   let receipts = 0;
   let houseReceipts = 0;
@@ -2277,7 +2278,7 @@ export function ledgerPaymentSummary(rows, { verified = false } = {}) {
     receipts += 1;
     const payer = payerFromReceipt(row);
     if (!payer) unattributedReceipts += 1;
-    else if (isHousePayer(payer)) houseReceipts += 1;
+    else if (isWashPayer(payer, payTo)) houseReceipts += 1;
   }
   return {
     verified: true,
@@ -2305,7 +2306,7 @@ export function shortPayer(payer) {
   return `${text.slice(0, 6)}…`;
 }
 
-export function outsideRevenue(revenue) {
+export function outsideRevenue(revenue, { payTo = DEFAULT_PAY_TO } = {}) {
   const payers = revenue?.payers || {};
   let payments = 0;
   let usdcInTotal = 0;
@@ -2314,7 +2315,7 @@ export function outsideRevenue(revenue) {
   let lastSku = null;
   let payerCount = 0;
   for (const [addr, row] of Object.entries(payers)) {
-    if (isHousePayer(addr)) continue;
+    if (isWashPayer(addr, payTo)) continue;
     payerCount += 1;
     payments += Number(row.count || 0);
     usdcInTotal += Number(row.usdcAtomic || 0);
@@ -2340,10 +2341,10 @@ export function outsideRevenue(revenue) {
   };
 }
 
-export function publicRevenueSummary(revenue, { hasSetup = false } = {}) {
+export function publicRevenueSummary(revenue, { hasSetup = false, payTo = DEFAULT_PAY_TO } = {}) {
   const summary = revenueSummary(revenue);
   const lastPayer = shortPayer(summary.lastPayer);
-  const outside = tillFromRevenue(revenue);
+  const outside = tillFromRevenue(revenue, { hasSetup, payTo });
   if (!hasSetup) {
     return {
       lastPayer: outside.lastPayer,
@@ -2404,7 +2405,7 @@ export function publicOffer({ publicUrl, payTo, hasSetup, live, revenue, passAct
         `Pay exactly ${amount} atomic Base USDC to payTo on eip155:8453.`,
         `Retry GET ${pay} with PAYMENT-SIGNATURE, or with X-Payment-Tx set to the confirmed transfer hash.`,
       ],
-    outside: outsideRevenue(revenue),
+    outside: outsideRevenue(revenue, { payTo }),
     signalQuote: (() => { const q = signalUrlQuote({ hasSetup, revenue }); return { url: base ? `${base}${q.path}` : q.path, sku: q.sku, amount: q.amount, price: q.price }; })(),
     ...(allTiers ? { tiers: x402Tiers({ publicUrl: base, hasSetup, passActive, allTiers, signalQuote: signalUrlQuote({ hasSetup, revenue }) }) } : {}),
   };
@@ -2435,7 +2436,7 @@ export function advertisedFacilitator(configured) {
 
 export function agentLlmsTxt({ publicUrl = 'https://signal.authichain.com', hasSetup = false, signalQuote = null, allTiers = false, staleTape = null, payTo = null } = {}) {
   // F989-3: show the receiver the live 402 quotes (the server passes CONFIG.X402_RECEIVER); the constant is only a fallback.
-  const payToLine = /^0x[0-9a-fA-F]{40}$/.test(String(payTo || '')) ? String(payTo) : '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+  const payToLine = /^0x[0-9a-fA-F]{40}$/.test(String(payTo || '')) ? String(payTo) : '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
   const base = String(publicUrl || 'https://signal.authichain.com').replace(/\/$/, '');
   const quote = signalQuote || legacySignalQuote(hasSetup);
   if (staleTape?.stale) {
@@ -2488,12 +2489,12 @@ export function utcDate(ms = Date.now()) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function outsidePaymentEvents(receipts) {
+export function outsidePaymentEvents(receipts, { payTo = DEFAULT_PAY_TO } = {}) {
   const events = [];
   for (const row of receipts || []) {
     if (row?.tag !== 'PAYMENT') continue;
     const payer = payerFromReceipt(row);
-    if (!payer || isHousePayer(payer)) continue;
+    if (!payer || isWashPayer(payer, payTo)) continue;
     const sku = row.meta?.sku || (String(row.rightNote || '').includes('0.10') ? 'pass' : String(row.rightNote || '').includes('0.05') ? 'alpha' : 'discovery');
     const at = Date.parse(row.iso) || 0;
     events.push({
@@ -2508,8 +2509,8 @@ export function outsidePaymentEvents(receipts) {
   return events;
 }
 
-export function outsideDaySeries(receipts, { now = Date.now(), days = 7, operatingCostUsdc = 0 } = {}) {
-  const events = outsidePaymentEvents(receipts);
+export function outsideDaySeries(receipts, { now = Date.now(), days = 7, operatingCostUsdc = 0, payTo = DEFAULT_PAY_TO } = {}) {
+  const events = outsidePaymentEvents(receipts, { payTo });
   const byDay = new Map();
   for (const ev of events) {
     const row = byDay.get(ev.day) || { date: ev.day, usdcAtomic: 0, payments: 0, payers: new Set() };
@@ -2536,10 +2537,10 @@ export function outsideDaySeries(receipts, { now = Date.now(), days = 7, operati
   return { today, days: series, sevenDayNet };
 }
 
-export function repeatPurchaseCount(revenue) {
+export function repeatPurchaseCount(revenue, { payTo = DEFAULT_PAY_TO } = {}) {
   let n = 0;
   for (const [addr, row] of Object.entries(revenue?.payers || {})) {
-    if (isHousePayer(addr)) continue;
+    if (isWashPayer(addr, payTo)) continue;
     if (Number(row.count || 0) > 1) n += 1;
   }
   return n;
@@ -2562,8 +2563,9 @@ export function operatingRecord({
   reinvestmentUsdc = 0,
   operatingCostUsdc = 0,
   now = Date.now(),
+  payTo = DEFAULT_PAY_TO,
 } = {}) {
-  const fromPayers = outsideRevenue(revenue);
+  const fromPayers = outsideRevenue(revenue, { payTo });
   const outside = fromPayers.payerCount || fromPayers.payments
     ? fromPayers
     : {
@@ -2578,8 +2580,8 @@ export function operatingRecord({
     payerUsdc,
     outsideUsdc: outside.usdcInTotal / 1e6,
   });
-  const series = outsideDaySeries(receipts, { now, operatingCostUsdc });
-  const repeats = repeatPurchaseCount(revenue);
+  const series = outsideDaySeries(receipts, { now, operatingCostUsdc, payTo });
+  const repeats = repeatPurchaseCount(revenue, { payTo });
   return {
     independentPayingCustomers: outside.payerCount,
     outsideTransactions: outside.payments,

@@ -40,7 +40,7 @@ import {
   skipIdleSignalIndex,
 } from '../src/x402.mjs';
 
-const PAYTO = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const PAYTO = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const NOW = Date.parse('2026-12-11T16:00:00.000Z');
 const res = (status, body, { json = true } = {}) => ({
   ok: status >= 200 && status < 300,

@@ -335,7 +335,7 @@ test('paper marks use the quoted price and settle the book', () => {
 test('x402 challenge is v2 and a USDC transfer is checked on the receipt', () => {
   const doc = paymentRequiredDocument({
     resourceUrl: 'http://127.0.0.1:3099/api/x402/signal',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
   });
   assert.equal(doc.x402Version, 2);
   assert.equal(doc.accepts.length, 1);
@@ -345,7 +345,7 @@ test('x402 challenge is v2 and a USDC transfer is checked on the receipt', () =>
   assert.equal(doc.till.payerCount, 0);
   const liveDoc = paymentRequiredDocument({
     resourceUrl: 'http://127.0.0.1:3099/api/x402/signal',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     revenue: { usdcIn: { pass: 100000 }, payers: {} },
   });
@@ -354,7 +354,7 @@ test('x402 challenge is v2 and a USDC transfer is checked on the receipt', () =>
   assert.equal(liveDoc.accepts[0].amount, DISCOVERY_AMOUNT);
   const discoveryDoc = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/discovery',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     kind: 'discovery',
   });
@@ -362,7 +362,7 @@ test('x402 challenge is v2 and a USDC transfer is checked on the receipt', () =>
   assert.deepEqual(discoveryDoc.accepts.map((row) => row.amount), [DISCOVERY_AMOUNT]);
   const passDoc = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     kind: 'pass',
   });
@@ -372,7 +372,7 @@ test('x402 challenge is v2 and a USDC transfer is checked on the receipt', () =>
   assert.equal(passDoc.resource.tags.includes('pass'), true);
   const signalPass = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/signal',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'signal',
     revenue: { usdcIn: { pass: 0 }, payers: {} },
     lastClear: { symbol: '$SPACEX', lp: 17014, bytecode: 'RPC OK 3.5KB' },
@@ -587,7 +587,7 @@ test('x402 challenge is v2 and a USDC transfer is checked on the receipt', () =>
   assert.equal(extractPaymentTx({ headerSignature: payload, headerTx: '', queryTx: '' }), `0x${'ab'.repeat(32)}`);
   assert.equal(extractPaymentTx({ headerSignature: Buffer.from('{}').toString('base64'), headerTx: 'paid', queryTx: '' }), null);
 
-  const payTo = '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2';
+  const payTo = '0xc0d26735fd9e868eacc60400ef3171fa4161177f';
   const from = '0x1111111111111111111111111111111111111111';
   const receipt = {
     status: '0x1',
@@ -629,7 +629,7 @@ test('x402 challenge is v2 and a USDC transfer is checked on the receipt', () =>
   assert.equal(doc.extensions.fallback.query, null);
   const passUrlDoc = paymentRequiredDocument({
     resourceUrl: 'http://127.0.0.1:3099/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
   });
   assert.equal(passUrlDoc.fallback.header, 'X-Payment-Tx');
@@ -788,7 +788,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   );
   const idle = paymentRequiredDocument({
     resourceUrl: 'http://127.0.0.1:3099/api/x402/signal',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     error: 'NO_LIVE_SETUP',
     lastRejection: IDLE_REJECTION,
     hasSetup: false,
@@ -801,7 +801,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(bazaarHostPolicy('https://agentz.example.com/api/x402/signal').ok, true);
   assert.equal(bazaarHostPolicy('https://foo.trycloudflare.com/api/x402/signal').reason, 'resource_host_ephemeral');
   const health = paymentHealth({
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     facilitatorUrl: 'https://facilitator.payai.network',
     hasSetup: false,
     lastRejection: IDLE_REJECTION,
@@ -948,7 +948,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(consumePassAlpha(used, 1_700_000_000_000 + 1000), null);
   const unpaidLive = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/signal',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     live: liveCard,
     lastRejection: '$DRB · launchpad 0 m5 sells',
@@ -978,7 +978,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(unpaidLive.till.payerCount, 0);
   const heldSignal = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/signal',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     live: liveCard,
     publicUrl: 'https://signal.authichain.com',
@@ -993,7 +993,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(heldSignal.resource.description.includes('A live WATCH is listed.'), true);
   const unpaidPass = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     live: liveCard,
     publicUrl: 'https://signal.authichain.com',
@@ -1015,7 +1015,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   ];
   const idlePass = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     publicUrl: 'https://signal.authichain.com',
     tape: shopTape,
@@ -1035,7 +1035,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(tapeUpgrade(shopTape).symbol, '$HYPE');
   const deferredPass = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     live: { symbol: '$GM', lp: 7476, bytecode: 'RPC deferred (sizer flat)', status: 'WATCH' },
     tape: shopTape,
@@ -1049,7 +1049,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(/\$[A-Z0-9]{2,}/.test(deferredPass.resource.description), false, 'catalog text carries no tape symbol');
   const readyPass = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     live: liveCard,
     publicUrl: 'https://signal.authichain.com',
@@ -1062,7 +1062,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(readyPass.lastClear.symbol, '$PEPKIN');
   const missedHold = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     live: liveCard,
     publicUrl: 'https://signal.authichain.com',
@@ -1081,7 +1081,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(missedHold.alphaReady, false);
   const pinnedSame = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     passShop: true,
     live: { symbol: '$SPACEX', lp: 18525, bytecode: 'RPC OK 3.5KB', status: 'WATCH' },
@@ -1108,7 +1108,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(pinnedSame.action.resource, 'https://signal.authichain.com/api/x402/pass');
   const deadHold = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     live: liveCard,
     publicUrl: 'https://signal.authichain.com',
@@ -1127,7 +1127,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(/\$[A-Z0-9]{2,}/.test(deadHold.resource.description), false, 'catalog text carries no tape symbol');
   const soldReady = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/pass',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     live: liveCard,
     publicUrl: 'https://signal.authichain.com',
@@ -1135,14 +1135,14 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
     lastClear: { symbol: '$PEPKIN', lp: 12000, bytecode: 'RPC OK 3.5KB' },
   });
   assert.equal(soldReady.live.symbol, '$TREG');
-  const waiting = coinbaseAction({ alphaReady: false, payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2', resource: 'https://signal.authichain.com/api/x402/coinbase.json' });
+  const waiting = coinbaseAction({ alphaReady: false, payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f', resource: 'https://signal.authichain.com/api/x402/coinbase.json' });
   assert.equal(waiting.action, 'wait_rpc_ok');
-  const bankedPass = coinbaseAction({ alphaReady: false, passShop: true, payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2', resource: 'https://signal.authichain.com/api/x402/pass', amount: PASS_AMOUNT });
+  const bankedPass = coinbaseAction({ alphaReady: false, passShop: true, payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f', resource: 'https://signal.authichain.com/api/x402/pass', amount: PASS_AMOUNT });
   assert.equal(bankedPass.action, 'wait_rpc_ok');
-  const paying = coinbaseAction({ alphaReady: true, payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2', resource: 'https://signal.authichain.com/api/x402/coinbase.json', amount: PASS_AMOUNT });
+  const paying = coinbaseAction({ alphaReady: true, payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f', resource: 'https://signal.authichain.com/api/x402/coinbase.json', amount: PASS_AMOUNT });
   assert.equal(paying.action, 'coinbase_x402_pay');
   assert.equal(paying.amount, PASS_AMOUNT);
-  assert.equal(paying.payTo, '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2');
+  assert.equal(paying.payTo, '0xC0D26735fd9e868eacc60400ef3171Fa4161177f');
   assert.equal(unpaidPass.resource.description.includes('$'+'TREG'), false, 'catalog text carries no tape symbol');
   assert.equal(unpaidPass.resource.description.includes('A live WATCH is listed.'), true);
   const passCard = passOfferCard({ publicUrl: 'https://signal.authichain.com' });
@@ -1182,7 +1182,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   const hourLive = { symbol: '$TEVA', status: 'WATCH', bytecode: 'IMPL RPC OK 14.0KB', lp: 44293 };
   const hourSignal = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/signal',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'signal',
     hasSetup: true,
     live: hourLive,
@@ -1202,7 +1202,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(hourSignal.till.payerCount, 0);
   const hourDiscovery = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/discovery',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'discovery',
     live: hourLive,
     publicUrl: 'https://signal.authichain.com',
@@ -1216,7 +1216,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(hourDiscovery.pass.amount, PASS_AMOUNT);
   const coldSignal = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/signal',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'signal',
     hasSetup: false,
     live: { symbol: '$TEVA', lp: 44293, status: 'TAPE' },
@@ -1278,7 +1278,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.match(creditRoute.transfer.instruction, /WATCH alpha print/);
   const creditDoc = paymentRequiredDocument({
     resourceUrl: 'https://signal.authichain.com/api/x402/signal',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     error: 'facilitator credits exhausted',
     hasSetup: true,
     live: liveCard,
@@ -1336,9 +1336,9 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   const cb = coinbaseChallengeDoc({
     status: 402,
     sku: 'pass',
-    accept: paymentRequirements({ payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2', amount: PASS_AMOUNT }),
+    accept: paymentRequirements({ payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f', amount: PASS_AMOUNT }),
     live: liveCard,
-    next: withX402Pay(checkout, { payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2', resource: checkout.pay, sku: 'pass' }),
+    next: withX402Pay(checkout, { payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f', resource: checkout.pay, sku: 'pass' }),
     resource: 'https://signal.authichain.com/api/x402/pass',
     payResource: 'https://signal.authichain.com/api/x402/pass',
     lastClear: { symbol: '$PEPKIN', lp: 12000, bytecode: 'RPC OK 3.5KB' },
@@ -1348,7 +1348,7 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(cb.portfolioId, COINBASE_X402_PORTFOLIO);
   assert.equal(cb.usdcAccountId, COINBASE_X402_USDC_ACCOUNT);
   assert.equal(cb.pay.amount, PASS_AMOUNT);
-  assert.equal(cb.pay.pay_to, '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2');
+  assert.equal(cb.pay.pay_to, '0xC0D26735fd9e868eacc60400ef3171Fa4161177f');
   assert.equal(cb.accepts.length, 1);
   assert.equal(cb.accepts[0].amount, PASS_AMOUNT);
   assert.equal(cb.live.symbol, '$PEPKIN');
@@ -1748,12 +1748,14 @@ test('idle book does not count as a payable setup and lastRejection ages out', (
   assert.equal(catalogHealth.live.x402.sku, 'discovery');
   assert.equal(catalogHealth.offer.sku, 'discovery');
   const housePayer = '0x92dd23e0ef520d30ed1fd10b93586e6188934ae7';
-  const receiveWallet = '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2';
+  const receiveWallet = '0xc0d26735fd9e868eacc60400ef3171fa4161177f';
+  const legacyReceiveWallet = '0x5db511706fb6317cd23a7655f67450c5ac6e6aa2';
   const independentPayer = '0x1111111111111111111111111111111111111111';
   const outsideTill = outsideRevenue({
     payers: {
       [housePayer]: { count: 50, usdcAtomic: 2500000, lastSku: 'alpha', lastAt: 9 },
       [receiveWallet]: { count: 1, usdcAtomic: 50000, lastSku: 'alpha', lastAt: 8 },
+      [legacyReceiveWallet]: { count: 2, usdcAtomic: 100000, lastSku: 'alpha', lastAt: 8 },
       [independentPayer]: { count: 3, usdcAtomic: 30000, lastSku: 'discovery', lastAt: 7 },
     },
   });
@@ -1926,7 +1928,7 @@ test('signal copy carries the paper/not-advice/not-affiliated disclaimer', async
   }
   const offer = publicOffer({
     publicUrl: 'https://signal.authichain.com',
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     live: { symbol: '$TEST' },
     revenue: {},

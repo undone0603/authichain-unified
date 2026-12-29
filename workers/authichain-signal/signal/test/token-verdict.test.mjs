@@ -17,7 +17,7 @@ import {
 import { ERC1967_SLOT } from '../src/bytecode.mjs';
 
 const base = 'https://signal.authichain.com';
-const payTo = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const payTo = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const TOKEN = '0x' + 'aB'.repeat(20);
 const IMPL = '0x' + 'cd'.repeat(20);

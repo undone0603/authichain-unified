@@ -21,7 +21,7 @@
  *      over VERIFY_APP, or refused 503 before settlement when neither is set.
  *
  * Do not rebind X402_PAY_TO away from the owner-authorized payTo EOA
- * 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2. Do not rebind
+ * 0xC0D26735fd9e868eacc60400ef3171Fa4161177f. Do not rebind
  * X402_FACILITATOR_URL / X402_USDC_ASSET.
  *
  * Facilitator is optional. Without X402_FACILITATOR_URL the health report is

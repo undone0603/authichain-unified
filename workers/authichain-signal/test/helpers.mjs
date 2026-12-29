@@ -18,7 +18,7 @@ export const LOOPBACK_ONLY = path.join(WORKER_DIR, 'signal', 'test', 'fixtures',
 
 export const USDC = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
 export const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
-export const PAY_TO = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+export const PAY_TO = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 export const BUYER = '0x2222222222222222222222222222222222222222';
 export const pad = (a) => `0x${a.slice(2).padStart(64, '0')}`;
 
