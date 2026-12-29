@@ -87,12 +87,14 @@ export const POLYGON_DEPLOYER = NFT_DEPLOYER_EOA;
 export const QRON_HOLDER_EOA = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
 
 /**
- * Owner-authorized x402 payTo (X402_PAY_TO / tokenomics EOA).
- * Receives Base USDC for live agent pay. Same keyed EOA as QRON_HOLDER_EOA;
- * distinct from the NFT deployer. Never QRON_ERC20 (a Polygon token contract
- * with no code or key on Base — USDC sent there on Base is unrecoverable).
+ * Owner-authorized x402 payTo (X402_PAY_TO).
+ * Receives Base USDC for live agent pay via the passkey-backed Coinbase Smart
+ * Wallet (ERC-1271/ERC-4337). Distinct from QRON_HOLDER_EOA (Polygon $QRON
+ * holder / legacy anchor EOA) and NFT_DEPLOYER_EOA. Never QRON_ERC20 (a Polygon
+ * token contract with no code or key on Base — USDC sent there on Base is
+ * unrecoverable).
  */
-export const TOKENOMICS_PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2"; // pragma: allowlist secret
+export const TOKENOMICS_PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f"; // pragma: allowlist secret
 
 /** Historical $QRON Smithii factory caller. Not an ops wallet. */
 export const QRON_FACTORY_CALLER = "0x8df0057ffb210444b927511b2d416ad7854fb81e";

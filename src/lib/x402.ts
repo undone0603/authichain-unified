@@ -10,9 +10,9 @@
  * `$QRON` and any governance token stay off this rail (see
  * docs/strategy/AGENT_TOKENOMICS_x402.md). Wallets vs rails:
  * docs/strategy/WEB3_IDENTITY.md. Do not rebind X402_PAY_TO away from
- * the owner-authorized treasury 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2.
+ * the owner-authorized treasury 0xC0D26735fd9e868eacc60400ef3171Fa4161177f.
  * Do not rebind X402_FACILITATOR_URL or X402_USDC_ASSET. payTo is the
- * owner's tokenomics EOA (0x5db511706FB6317cd23A7655F67450c5AC6e6AA2, also the $QRON holder), not
+ * owner's tokenomics EOA (0xC0D26735fd9e868eacc60400ef3171Fa4161177f, also the $QRON holder), not
  * the NFT deployer EOA (0xbad4…), and not the Coinbase Smart Wallet.
  *
  * Pure helpers here are fully unit-tested; settlement verification has a single
@@ -287,7 +287,7 @@ export const BASE_USDC_ASSET = BASE_USDC;
 
 /**
  * Live published X402_PAY_TO — owner-authorized treasury / tokenomics EOA
- * 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2. Never the $QRON
+ * 0xC0D26735fd9e868eacc60400ef3171Fa4161177f. Never the $QRON
  * ERC-20 contract (0xAebf…E437) or the NFT deployer EOA (0xbad4…). Canonical map:
  * docs/strategy/WEB3_IDENTITY.md. Do not rebind away from this address.
  * Runtime health still reads the Worker/env binding; this constant

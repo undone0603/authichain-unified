@@ -133,7 +133,7 @@ describe("tryHandleX402", () => {
     expect(body.endpoints).toBe(2);
     expect(body.tools).toBe(3);
     expect(JSON.stringify(body)).not.toContain(
-      "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2"
+      "0xC0D26735fd9e868eacc60400ef3171Fa4161177f"
     );
   });
 

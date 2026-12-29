@@ -27,7 +27,7 @@
  *      Real UUIDs still get 3/IP/UTC-day. Empty unpaid POST stays 402.
  *
  * Do not rebind X402_PAY_TO away from the owner-authorized treasury
- * 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2. Do not rebind
+ * 0xC0D26735fd9e868eacc60400ef3171Fa4161177f. Do not rebind
  * X402_FACILITATOR_URL / X402_USDC_ASSET.
  */
 import {

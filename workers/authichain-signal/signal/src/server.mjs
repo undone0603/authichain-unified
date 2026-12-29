@@ -209,7 +209,7 @@ import { TOKEN_VERDICT_PATH, TOKEN_VERDICT_SKU, handleTokenVerdict, withTokenVer
 import { publishedCdpRow, sanitizeCdpRow } from './listing-health.mjs';
 
 const HERE = runtimeSourceDir(import.meta.url);
-const TREASURY = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const TREASURY = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const BURN = new Set([
   '0x0000000000000000000000000000000000000000',
   '0x000000000000000000000000000000000000dead',

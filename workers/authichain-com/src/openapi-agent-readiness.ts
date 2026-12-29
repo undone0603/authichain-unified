@@ -20,7 +20,7 @@ type Json = Record<string, unknown>;
 const PROBLEM_REF = { $ref: "#/components/schemas/Problem" };
 const PAYMENT_REQUIRED_REF = { $ref: "#/components/schemas/PaymentRequired" };
 const EXAMPLE_SEAL = "11111111-2222-4333-8444-555555555555";
-const EXAMPLE_PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+const EXAMPLE_PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 const PAID_PATHS = ["/api/x402", "/api/v1/agent-verify"];

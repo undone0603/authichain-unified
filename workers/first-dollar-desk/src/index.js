@@ -29,7 +29,7 @@ function flag(value) {
 __name(flag, "flag");
 var USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 var USDC_SEPOLIA = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
-var PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+var PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 var TREASURY_FUNDER = "0x0780cf08b9a5504a828e666ff38f90e49653560f";
 var INDEX_FAUCET = "0xff88c61203b2dd0720bddfacab4c571c9f17274e";
 var BLOCKSCOUT = "https://base.blockscout.com/api?module=account&action=tokentx";

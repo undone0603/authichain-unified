@@ -9,7 +9,7 @@
  * is 400 before that challenge. An empty body stays 402.
  *
  * payTo / asset / price come from the published AuthiChain rail
- * (X402_PUBLISHED_PAY_TO = 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2, Base USDC, $0.05). Do not rebind
+ * (X402_PUBLISHED_PAY_TO = 0xC0D26735fd9e868eacc60400ef3171Fa4161177f, Base USDC, $0.05). Do not rebind
  * X402_FACILITATOR_URL. Do not invent a second wallet. Settle needs the
  * same secret bind as authichain-com (bind-x402-secrets.yml + Deploy
  * Workers). Without X402_FACILITATOR_URL, health is not_configured and a

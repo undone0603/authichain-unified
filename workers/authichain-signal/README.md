@@ -6,7 +6,7 @@ from `undone0603/agentz-dex-terminal` on the PC, published through the
 `agentz-dex` cloudflared named tunnel (Cloudflare 1033 whenever the PC or the
 tunnel was down).
 
-Same URLs, same payTo (`0x5db511706FB6317cd23A7655F67450c5AC6e6AA2`), same Base
+Same URLs, same payTo (`0xC0D26735fd9e868eacc60400ef3171Fa4161177f`), same Base
 USDC asset, same prices, same response bodies and headers. Free tier only.
 
 ## How it works

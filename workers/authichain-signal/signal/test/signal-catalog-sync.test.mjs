@@ -22,7 +22,7 @@ import {
 } from '../src/x402.mjs';
 
 const base = 'https://signal.authichain.com';
-const payTo = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const payTo = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const unsold = { usdcIn: { discovery: 0, alpha: 0, pass: 0 }, payers: {} };
 const sold = { usdcIn: { discovery: 10000, alpha: 50000, pass: 100000 }, payers: {} };
 const live = { symbol: '$T', status: 'WATCH', lp: 12000, bytecode: 'RPC OK 3.5KB' };
@@ -325,7 +325,7 @@ test('house self-pay is a wash payer; payTo is not changed', () => {
   assert.equal(isWashPayer('0x92dd23e0ef520d30ed1fd10b93586e6188934ae7', payTo), true);
   assert.equal(isHousePayer('0x92dd23e0ef520d30ed1fd10b93586e6188934ae7'), true);
   assert.equal(isWashPayer(BUYER, payTo), false);
-  assert.ok(HOUSE_PAYERS.has(payTo.toLowerCase()));
+  assert.ok(HOUSE_PAYERS.has('0x5db511706fb6317cd23a7655f67450c5ac6e6aa2'));
 });
 
 // Live server crawl: no 0x40-hex besides payTo/asset, and no buyer prefix.

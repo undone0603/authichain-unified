@@ -9,7 +9,7 @@ import { tryHandleX402 } from "./x402-routes";
  * health document here is treated as "free" by GET-first crawlers.
  * Health terms stay on GET /api/x402/health.
  */
-const PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+const PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
 const paidVerifyPath = /^X402_PAID_VERIFY_PATH\s*=\s*"([^"]*)"/m.exec(toml)?.[1];
 const ENV = { X402_PAY_TO: PAY_TO, X402_PRICE_USD: "0.05", X402_PAID_VERIFY_PATH: paidVerifyPath };

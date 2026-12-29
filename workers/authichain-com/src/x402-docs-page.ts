@@ -6,7 +6,7 @@
  * No facilitator URL, no private keys, no settle steps.
  *
  * payTo is the owner-authorized treasury / tokenomics EOA
- * (X402_PUBLISHED_PAY_TO = 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2), never the $QRON
+ * (X402_PUBLISHED_PAY_TO = 0xC0D26735fd9e868eacc60400ef3171Fa4161177f), never the $QRON
  * contract (0xAebf…E437), not the NFT deployer, and not the Coinbase Smart Wallet.
  * Asset is Circle USDC on Base — not $QRON. Map:
  * docs/strategy/WEB3_IDENTITY.md. Do not rebind away from that treasury.

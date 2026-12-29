@@ -770,9 +770,9 @@ describe("settlePayment (facilitator)", () => {
 });
 
 describe("published rail identity", () => {
-  it("documents payTo / tokenomics EOA and Base USDC without rebinding env", () => {
+  it("documents Coinbase Smart Wallet payTo and Base USDC without rebinding env", () => {
     expect(X402_PUBLISHED_PAY_TO.toLowerCase()).toBe(
-      "0x5db511706fb6317cd23a7655f67450c5ac6e6aa2" // pragma: allowlist secret
+      "0xc0d26735fd9e868eacc60400ef3171fa4161177f" // pragma: allowlist secret
     );
     // $QRON ERC-20 contract (Polygon) — never a payTo.
     expect(X402_PUBLISHED_PAY_TO.toLowerCase()).not.toBe(
@@ -782,8 +782,9 @@ describe("published rail identity", () => {
     expect(X402_PUBLISHED_PAY_TO.toLowerCase()).not.toBe(
       "0xbad4e580ce467a4b22237ed4ad9746e718ed2b0d"
     );
+    // Legacy keyed EOA stays on QRON_HOLDER_EOA / ANCHOR_WALLET / ACPT_HOLDER.
     expect(X402_PUBLISHED_PAY_TO.toLowerCase()).not.toBe(
-      "0xc0d26735fd9e868eacc60400ef3171fa4161177f"
+      "0x5db511706fb6317cd23a7655f67450c5ac6e6aa2" // pragma: allowlist secret
     );
   });
 

@@ -869,7 +869,7 @@ export function assertCheckoutInvariants() {
   if (!String(pay).endsWith('/api/x402/signal')) throw new Error('coinbase_hasSetup_signal');
   const catalog = wellKnownCatalog({
     publicUrl: base,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     revenue: sold,
     passActive: false,
@@ -891,7 +891,7 @@ export function assertCheckoutInvariants() {
   if (!String(catalog.pay || '').endsWith('/api/x402/signal')) throw new Error('catalog_pay_signal');
   const challenge = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     revenue: sold,
     lastPayerCover: { covers: false },
@@ -899,7 +899,7 @@ export function assertCheckoutInvariants() {
   if (challenge.lastPayerCover) throw new Error('challenge_hides_payer_cover');
   const alphaDoc = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     revenue: sold,
     publicUrl: base,
@@ -922,7 +922,7 @@ export function assertCheckoutInvariants() {
   };
   const mixedTillDoc = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: true,
     revenue: mixedTillRev,
     publicUrl: base,
@@ -954,7 +954,7 @@ export function assertCheckoutInvariants() {
   if (!idlePrice || idlePrice.mode !== 'dynamic') throw new Error('openapi_idle_signal_pay');
   if (idleSpec.paths?.['/api/x402/discovery']?.get?.['x-payment-info']?.price?.amount !== DISCOVERY_PRICE) throw new Error('openapi_idle_discovery_price');
   const liveHealth = paymentHealth({
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     facilitatorUrl: 'https://facilitator.payai.network',
     hasSetup: true,
     publicUrl: base,
@@ -965,7 +965,7 @@ export function assertCheckoutInvariants() {
   const unsoldCharge = String(liveHealth.charge || '');
   if (!unsoldCharge.includes(`exactly ${PASS_AMOUNT} Base USDC with PAYMENT-SIGNATURE only`) || /same 50000/.test(unsoldCharge) || /\b10000\b/.test(unsoldCharge)) throw new Error('health_charge_unsold_pass');
   const bookedHealth = paymentHealth({
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     facilitatorUrl: 'https://facilitator.payai.network',
     hasSetup: true,
     publicUrl: base,
@@ -1038,7 +1038,7 @@ export function assertCheckoutInvariants() {
   if (!facilitatorNeedsPayaiAuth(PAYAI_FACILITATOR_URL)) throw new Error('payai_auth_required');
   const credited = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     error: 'facilitator credits exhausted',
     hasSetup: true,
     revenue: sold,
@@ -1092,7 +1092,7 @@ export function assertCheckoutInvariants() {
   if (originHealthyDespiteSearch(false, { ok: true, extra: [] })) throw new Error('search_drift_keeps_origin_fail');
   const soldPassDoc = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/pass`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'pass',
     passShop: true,
     publicUrl: base,
@@ -1115,7 +1115,7 @@ export function assertCheckoutInvariants() {
   if (soldPassDoc.action?.action !== 'wait_rpc_ok') throw new Error('sold_pass_pay');
   const idleSignal = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/signal`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: false,
     revenue: sold,
     publicUrl: base,
@@ -1135,7 +1135,7 @@ export function assertCheckoutInvariants() {
   if (openRoute.signature === 'unavailable') throw new Error('open_signature_closed');
   if (idleSignal.accepts?.[0]?.amount !== DISCOVERY_AMOUNT) throw new Error('open_accept');
   const idleHealth = paymentHealth({
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     facilitatorUrl: 'https://facilitator.payai.network',
     hasSetup: false,
     lastRejection: '$TIBBIR · launchpad 0 m5 sells',
@@ -1157,7 +1157,7 @@ export function assertCheckoutInvariants() {
   if (idleHealth.offer?.sku !== 'discovery' || idleHealth.offer?.amount !== DISCOVERY_AMOUNT) throw new Error('idle_offer');
   const idleSoldCatalog = wellKnownCatalog({
     publicUrl: base,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     hasSetup: false,
     revenue: sold,
     passActive: false,
@@ -1193,7 +1193,7 @@ export function assertCheckoutInvariants() {
   if (String(idlePubTill.lastPayer || '').startsWith('0x92dd')) throw new Error('idle_public_house');
   const idleDiscovery = paymentRequiredDocument({
     resourceUrl: `${base}/api/x402/discovery`,
-    payTo: '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2',
+    payTo: '0xC0D26735fd9e868eacc60400ef3171Fa4161177f',
     kind: 'discovery',
     hasSetup: false,
     revenue: sold,
@@ -2435,7 +2435,7 @@ export function advertisedFacilitator(configured) {
 
 export function agentLlmsTxt({ publicUrl = 'https://signal.authichain.com', hasSetup = false, signalQuote = null, allTiers = false, staleTape = null, payTo = null } = {}) {
   // F989-3: show the receiver the live 402 quotes (the server passes CONFIG.X402_RECEIVER); the constant is only a fallback.
-  const payToLine = /^0x[0-9a-fA-F]{40}$/.test(String(payTo || '')) ? String(payTo) : '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+  const payToLine = /^0x[0-9a-fA-F]{40}$/.test(String(payTo || '')) ? String(payTo) : '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
   const base = String(publicUrl || 'https://signal.authichain.com').replace(/\/$/, '');
   const quote = signalQuote || legacySignalQuote(hasSetup);
   if (staleTape?.stale) {

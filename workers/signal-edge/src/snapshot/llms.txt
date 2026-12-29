@@ -9,7 +9,7 @@ Idle tape: GET https://signal.authichain.com/api/x402/discovery — 0.01 USDC (1
 Signal URL: GET https://signal.authichain.com/api/x402/signal — quote right now: 0.01 USDC (10000 atomic), sku discovery: idle tape snapshot. Its 402 is authoritative.
 
 Network eip155:8453. Asset USDC 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913.
-Pay to 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2.
+Pay to 0xC0D26735fd9e868eacc60400ef3171Fa4161177f.
 Settle with PAYMENT-SIGNATURE or a confirmed USDC Transfer plus X-Payment-Tx.
 Use /offer for the currently payable URL and amount.
 Stale tape: when no signal has cleared within the stale-tape window, paid URLs answer HTTP 503 with Retry-After and closedReason stale_tape, and no payment is requested. A transfer already sent is still honoured with X-Payment-Tx and served the stale tape with its age shown.

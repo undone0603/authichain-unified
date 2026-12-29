@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 
 export const DEFAULT_X402_ENDPOINT = "https://authichain.com/api/x402";
-export const EXPECTED_TREASURY_PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+export const EXPECTED_TREASURY_PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 export const BASE_USDC_ASSET = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const ALLOWED_BASE_NETWORKS = new Set(["base", "eip155:8453"]);
 export const DEFAULT_MAX_USDC_ATOMIC = 100000n;

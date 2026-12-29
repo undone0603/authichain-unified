@@ -29,17 +29,20 @@ import {
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 describe("canonical web3 identity lock", () => {
-  it("keeps payTo, Coinbase Smart Wallet, and NFT deployer distinct", () => {
+  it("rotates payTo to Coinbase Smart Wallet while keeping QRON_HOLDER_EOA and NFT deployer distinct", () => {
     const named = [
       TOKENOMICS_PAY_TO,
-      COINBASE_SMART_WALLET,
+      QRON_HOLDER_EOA,
       NFT_DEPLOYER_EOA,
       QRON_ERC20,
     ].map(a => a.toLowerCase());
     expect(new Set(named).size).toBe(4);
     expect(TOKENOMICS_PAY_TO).toBe(X402_PUBLISHED_PAY_TO);
-    // payTo is the owner's keyed EOA, which is also the $QRON holder.
-    expect(TOKENOMICS_PAY_TO.toLowerCase()).toBe(QRON_HOLDER_EOA.toLowerCase());
+    expect(TOKENOMICS_PAY_TO).toBe(COINBASE_SMART_WALLET);
+    // QRON_HOLDER_EOA remains the legacy keyed EOA holding Polygon $QRON.
+    expect(TOKENOMICS_PAY_TO.toLowerCase()).not.toBe(
+      QRON_HOLDER_EOA.toLowerCase()
+    );
     expect(QRON_HOLDER_EOA).toBe("0x5db511706FB6317cd23A7655F67450c5AC6e6AA2");
     expect(ECONOMY_NFT_DEPLOYER).toBe(NFT_DEPLOYER_EOA);
     expect(ECONOMY_NFT).toBe(POLYGON_AUTHICHAIN_NFT);
