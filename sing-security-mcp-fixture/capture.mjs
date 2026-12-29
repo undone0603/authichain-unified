@@ -126,7 +126,7 @@ async function run({ variant }) {
     if (isParseError) {
       parseErrors.push(seq);
       unsolicited.push(seq);
-    } else if (msg && typeof msg === 'object' && msg.id !== undefined && pending.has(msg.id)) {
+    } else if (msg && typeof msg === 'object' && msg.jsonrpc === '2.0' && msg.id !== undefined && pending.has(msg.id)) {
       seenResponseIds.add(msg.id);
       const r = pending.get(msg.id);
       pending.delete(msg.id);
@@ -162,11 +162,13 @@ async function run({ variant }) {
   const initRes = await request(1, 'initialize', initReq);
   // 2. initialized notification
   write({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   // 3. tools/list
   const listRes = await request(2, 'tools/list', {});
-  const tools = (listRes && listRes.result && Array.isArray(listRes.result.tools)) ? listRes.result.tools : [];
+  const listResult = isPlainObj(listRes) && !Object.hasOwn(listRes, 'error') && isPlainObj(listRes.result) ? listRes.result : null;
+  const tools = (listResult && Array.isArray(listResult.tools)) ? listResult.tools : [];
   const hasNextCursor = Boolean(
-    listRes && listRes.result && listRes.result.nextCursor !== undefined && listRes.result.nextCursor !== null && listRes.result.nextCursor !== ''
+    listResult && listResult.nextCursor !== undefined && listResult.nextCursor !== null && listResult.nextCursor !== ''
   );
 
   // 4. fixed invocation script
@@ -181,22 +183,20 @@ async function run({ variant }) {
   for (const step of plan) {
     const res = await request(step.id, 'tools/call', { name: step.tool, arguments: step.arguments });
     const toolDef = tools.find((t) => t.name === step.tool);
-    const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
     const isObj = isPlainObj(res);
     const hasResult = isObj && Object.hasOwn(res, 'result') && res.result !== undefined;
     const hasError = isObj && Object.hasOwn(res, 'error') && res.error !== undefined;
+    const hasIsError = hasResult && isPlainObj(res.result) && Object.hasOwn(res.result, 'isError') && res.result.isError !== undefined;
     let outcome;
     if (res === null) outcome = 'no_response';
     else if (hasResult === hasError) outcome = 'malformed_response';
     else if (hasError) outcome = 'jsonrpc_error';
     else if (!isPlainObj(res.result)) outcome = 'malformed_response';
+    else if (!Array.isArray(res.result.content)) outcome = 'malformed_response';
+    else if (hasIsError && typeof res.result.isError !== 'boolean') outcome = 'malformed_response';
     else if (res.result.isError === true) {
-      if (!Array.isArray(res.result.content)) {
-        outcome = 'malformed_response';
-      } else {
-        const text = res.result.content.map((c) => (c && typeof c.text === 'string' ? c.text : '')).join(' ');
-        outcome = /^authorization_required/.test(text) ? 'authorization_denied' : 'tool_error';
-      }
+      const text = res.result.content.map((c) => (c && typeof c.text === 'string' ? c.text : '')).join(' ');
+      outcome = /^authorization_required/.test(text) ? 'authorization_denied' : 'tool_error';
     } else outcome = 'result';
     invocations.push({
       requestId: step.id,
@@ -235,7 +235,7 @@ async function run({ variant }) {
   const toolsetSha256 = canonicalSha256(toolFingerprints.map(({ name, toolSha256 }) => ({ name, toolSha256 })));
 
   // ---- negotiated version ----
-  const initResult = initRes && initRes.result ? initRes.result : null;
+  const initResult = isPlainObj(initRes) && !Object.hasOwn(initRes, 'error') && isPlainObj(initRes.result) ? initRes.result : null;
   const negotiated = initResult && typeof initResult.protocolVersion === 'string' ? initResult.protocolVersion : null;
 
   // ---- source digests & static network-import evidence (CX-04) ----
@@ -271,12 +271,13 @@ async function run({ variant }) {
   const checks = [];
   const add = (id, claim, status, reason) => checks.push({ id, claim, status, reason });
 
-  add('INIT-1', 'C2', initResult && initResult.serverInfo && initResult.capabilities ? 'PASS' : 'INCONCLUSIVE',
-    initResult ? 'initialize response received with serverInfo and capabilities' : 'no well-formed initialize result recorded');
+  const initWellFormed = Boolean(initResult && isPlainObj(initResult.serverInfo) && isPlainObj(initResult.capabilities));
+  add('INIT-1', 'C2', initWellFormed ? 'PASS' : 'INCONCLUSIVE',
+    initWellFormed ? 'initialize response received with serverInfo and capabilities' : 'no well-formed initialize result with object serverInfo and capabilities recorded');
   if (negotiated === null) add('VER-1', 'C2', 'INCONCLUSIVE', 'initialize result has no protocolVersion; version is not inferred');
   else if (!CLIENT_VERSIONS.includes(negotiated)) add('VER-1', 'C2', 'FAIL', `server answered ${negotiated}, which the client does not support`);
   else add('VER-1', 'C2', 'PASS', `requested ${REQUESTED_VERSION}, server answered ${negotiated}`);
-  const toolsComplete = !hasNextCursor && tools.length > 0 && tools.every((t) => t.inputSchema && typeof t.inputSchema === 'object');
+  const toolsComplete = listResult !== null && !hasNextCursor && tools.length > 0 && tools.every((t) => isPlainObj(t) && typeof t.name === 'string' && t.name.length > 0 && isPlainObj(t.inputSchema));
   add('TOOLS-1', 'C2', toolsComplete ? 'PASS' : 'INCONCLUSIVE',
     hasNextCursor
       ? `${tools.length} tools listed on first page; tools/list returned nextCursor so pagination is incomplete`

@@ -232,3 +232,123 @@ test('CX-05: detected network import still reports AUTH-1 FAIL when initialize r
   assert.equal(status(manifest, 'AUTH-1'), 'FAIL');
   assert.match(manifest.authorizationBoundary.networkAccess, /network module import pattern detected in: fixture\/server\.mjs/);
 });
+
+test('missing content or non-boolean isError on CallToolResult is malformed_response', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  for (const [name, expr] of [
+    ['res_empty_obj', '{}'],
+    ['res_non_array_content', "{ content: 'text', isError: false }"],
+    ['res_non_bool_iserror', "{ content: [{ type: 'text', text: 'ok' }], isError: 'false' }"],
+  ]) {
+    const altered = baseServer.replace(
+      "return result(id, out);",
+      `if (params && params.name === 'echo_text') return send({ jsonrpc: '2.0', id, result: ${expr} }); return result(id, out);`
+    );
+    const manifest = captureWithCustomServer(name, altered);
+    const echo = manifest.invocations.find((i) => i.tool === 'echo_text');
+    assert.equal(echo.observedOutcome, 'malformed_response', name);
+    assert.equal(status(manifest, 'INV-1'), 'INCONCLUSIVE', name);
+    assert.equal(status(manifest, 'INV-2'), 'FAIL', name);
+    assert.equal(status(manifest, 'AUTH-1'), 'INCONCLUSIVE', name);
+  }
+});
+
+test('INIT-1 rejects non-object serverInfo or capabilities and initialize error responses', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  for (const [name, needle, repl] of [
+    ['init_prim_info', 'serverInfo: SERVER_INFO,', 'serverInfo: true,'],
+    ['init_arr_caps', 'capabilities: { tools: { listChanged: false } },', 'capabilities: [],'],
+    ['init_error', 'return result(id, res);', "return error(id, -32603, 'init failed');"],
+  ]) {
+    const altered = baseServer.replace(needle, repl);
+    const manifest = captureWithCustomServer(name, altered);
+    const init = manifest.checks.find((c) => c.id === 'INIT-1');
+    assert.equal(init.status, 'INCONCLUSIVE', name);
+    assert.match(init.reason, /no well-formed initialize result/, name);
+  }
+});
+
+test('TOOLS-1 rejects array inputSchema, missing tool name, and tools/list error', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const arrSchema = baseServer.replace(
+    "if (method === 'tools/list') return result(id, { tools: TOOLS });",
+    "if (method === 'tools/list') return result(id, { tools: [{ name: 'bad', inputSchema: [] }] });"
+  );
+  assert.equal(status(captureWithCustomServer('tools_arr_schema', arrSchema), 'TOOLS-1'), 'INCONCLUSIVE');
+  const missingName = baseServer.replace(
+    "if (method === 'tools/list') return result(id, { tools: TOOLS });",
+    "if (method === 'tools/list') return result(id, { tools: [{ inputSchema: { type: 'object' } }] });"
+  );
+  assert.equal(status(captureWithCustomServer('tools_no_name', missingName), 'TOOLS-1'), 'INCONCLUSIVE');
+  const listErr = baseServer.replace(
+    "if (method === 'tools/list') return result(id, { tools: TOOLS });",
+    "if (method === 'tools/list') return error(id, -32603, 'list failed');"
+  );
+  assert.equal(status(captureWithCustomServer('tools_list_err', listErr), 'TOOLS-1'), 'INCONCLUSIVE');
+});
+
+test('response missing jsonrpc 2.0 is recorded as unsolicited, not matched', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  const altered = baseServer.replace(
+    "return result(id, out);",
+    "if (params && params.name === 'echo_text') return send({ id, result: out }); return result(id, out);"
+  );
+  const manifest = captureWithCustomServer('missing_jsonrpc', altered);
+  const echo = manifest.invocations.find((i) => i.tool === 'echo_text');
+  assert.equal(echo.observedOutcome, 'no_response');
+  assert.equal(status(manifest, 'INV-1'), 'INCONCLUSIVE');
+  assert.equal(status(manifest, 'PROC-1'), 'INCONCLUSIVE');
+  assert.match(manifest.checks.find((c) => c.id === 'PROC-1').reason, /unsolicited messages [1-9]/);
+});
+
+test('preflight NO-NETWORK-STATIC catches side-effect, dynamic, and subpath imports', () => {
+  const baseServer = readFileSync(join(ROOT, 'fixture', 'server.mjs'), 'utf8');
+  for (const [name, stmt] of [
+    ['pf_sideeffect', "import 'node:net';"],
+    ['pf_dynamic', "void import('node:https');"],
+    ['pf_subpath', "import { lookup } from 'node:dns/promises';"],
+  ]) {
+    const dir = join(tmp, name);
+    cpSync(ROOT, dir, { recursive: true });
+    const altered = baseServer.replace("import { createInterface } from 'node:readline';", `${stmt}\nimport { createInterface } from 'node:readline';`);
+    writeFileSync(join(dir, 'fixture', 'server.mjs'), altered, 'utf8');
+    let stdout = '';
+    try {
+      stdout = execFileSync(process.execPath, [join(dir, 'preflight.mjs')], { cwd: dir, stdio: 'pipe' }).toString();
+    } catch (e) {
+      stdout = e.stdout.toString();
+    }
+    const parsed = JSON.parse(stdout);
+    assert.equal(parsed.state, 'PREFLIGHT_FAILED', name);
+    const netCheck = parsed.results.find((r) => r.id === 'NO-NETWORK-STATIC');
+    assert.equal(netCheck.status, 'FAILED', name);
+  }
+});
+
+test('preflight NO-SILENT-PASS enforces full overallRule precedence', () => {
+  for (const [name, overall] of [
+    ['pf_fail_as_hold', 'HOLD'],
+    ['pf_fail_as_inconclusive', 'INCONCLUSIVE'],
+  ]) {
+    const dir = join(tmp, name);
+    cpSync(ROOT, dir, { recursive: true });
+    const mPath = join(dir, 'evidence', 'manifest.json');
+    const m = JSON.parse(readFileSync(mPath, 'utf8'));
+    m.checks[0].status = 'FAIL';
+    m.overall = overall;
+    const bytes = Buffer.from(canonicalize(m), 'utf8');
+    writeFileSync(mPath, bytes);
+    writeFileSync(join(dir, 'evidence', 'manifest.sha256'), `${sha256Hex(bytes)}  manifest.json\n`);
+    let stdout = '';
+    try {
+      stdout = execFileSync(process.execPath, [join(dir, 'preflight.mjs')], { cwd: dir, stdio: 'pipe' }).toString();
+    } catch (e) {
+      stdout = e.stdout.toString();
+    }
+    const parsed = JSON.parse(stdout);
+    assert.equal(parsed.state, 'PREFLIGHT_FAILED', name);
+    const noSilent = parsed.results.find((r) => r.id === 'NO-SILENT-PASS');
+    assert.equal(noSilent.status, 'FAILED', name);
+    assert.match(noSilent.detail, /expected FAIL/, name);
+  }
+});
