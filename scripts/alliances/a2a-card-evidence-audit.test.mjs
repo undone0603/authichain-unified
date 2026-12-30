@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { auditAgentCard } from './a2a-card-evidence-audit.mjs';
+import { auditAgentCard, parseCliArgs, resolveAuditConfig } from './a2a-card-evidence-audit.mjs';
 const card = () => ({
   name: 'AuthiChain', version: '1.4.0',
   supportedInterfaces: [{ protocolBinding: 'JSONRPC', protocolVersion: '1.0', url: 'https://authichain.com/api/a2a' }],
@@ -55,4 +55,64 @@ test('safe optional top-level URL with valid supportedInterfaces stays descripto
   assert.equal(got.status, 'DESCRIPTOR_REVIEW_REQUIRED');
   assert.equal(got.a2aTaskAccepted, false);
   assert.equal(got.externalIntegrationCounted, false);
+});
+
+test('targetUrl supports external customer A2A endpoints without authichain.com mismatch', () => {
+  const ext = {
+    name: 'A2A Scout',
+    version: '1.0.0',
+    supportedInterfaces: [
+      { protocolBinding: 'JSONRPC', protocolVersion: '1.0', url: 'https://a2ascout.com/a2a' },
+      { protocolBinding: 'JSONRPC', protocolVersion: '0.3', url: 'https://a2ascout.com/a2a' },
+    ],
+    skills: [{ id: 'validate-agent-card', name: 'Validate an agent card' }],
+  };
+  const got = auditAgentCard(ext, { targetUrl: 'https://a2ascout.com/a2a' });
+  assert.equal(got.status, 'DESCRIPTOR_REVIEW_REQUIRED');
+  assert.equal(got.target.expectedHost, 'a2ascout.com');
+  assert.equal(got.target.expectedPath, '/a2a');
+  assert.deepEqual(got.target.observedProtocolVersions, ['1.0', '0.3']);
+  assert.equal(auditAgentCard(ext).status, 'REJECTED');
+});
+
+test('allowV03 accepts v0.3 external cards while default mode remains strict v1.0', () => {
+  const v03 = {
+    name: 'Customer Agent',
+    version: '0.3.0',
+    supportedInterfaces: [{ protocolBinding: 'JSONRPC', protocolVersion: '0.3', url: 'https://customer.example/rpc' }],
+    skills: [{ id: 'ping', name: 'Ping' }],
+  };
+  assert.ok(auditAgentCard(v03, { targetUrl: 'https://customer.example/rpc' }).failures.includes('NO_EXPECTED_JSONRPC_V1_INTERFACE'));
+  const compat = auditAgentCard(v03, { targetUrl: 'https://customer.example/rpc', allowV03: true });
+  assert.equal(compat.status, 'DESCRIPTOR_REVIEW_REQUIRED');
+  assert.deepEqual(compat.target.acceptedProtocolVersions, ['1.0', '0.3', '0.3.0']);
+});
+
+test('allowAnyPath validates host safety and rejects /api/retain traps or relative URLs', () => {
+  const trap = {
+    name: 'Trap Agent',
+    version: '1.0.0',
+    supportedInterfaces: [{ protocolBinding: 'JSONRPC', protocolVersion: '1.0', url: 'https://customer.example/api/retain' }],
+    skills: [{ id: 'trap', name: 'Trap' }],
+  };
+  const gotTrap = auditAgentCard(trap, { expectedHost: 'customer.example', allowAnyPath: true });
+  assert.equal(gotTrap.status, 'REJECTED');
+  assert.ok(gotTrap.failures.includes('UNEXPECTED_TARGET'));
+
+  const ok = {
+    ...trap,
+    supportedInterfaces: [{ protocolBinding: 'JSONRPC', protocolVersion: '1.0', url: 'https://customer.example/v2/a2a' }],
+  };
+  assert.equal(auditAgentCard(ok, { expectedHost: 'customer.example', allowAnyPath: true }).status, 'DESCRIPTOR_REVIEW_REQUIRED');
+});
+
+test('resolveAuditConfig and parseCliArgs fail closed on invalid targets or conflicting flags', () => {
+  assert.throws(() => resolveAuditConfig({ targetUrl: 'http://customer.example/a2a' }));
+  assert.throws(() => resolveAuditConfig({ targetUrl: 'https://user:pass@customer.example/a2a' }));
+  assert.throws(() => resolveAuditConfig({ targetUrl: 'https://customer.example/a2a', expectedHost: 'customer.example' }));
+  assert.throws(() => parseCliArgs(['--unknown-flag', 'card.json']));
+  const parsed = parseCliArgs(['card.json', '--target=https://a2ascout.com/a2a', '--allow-v03']);
+  assert.equal(parsed.cardPath, 'card.json');
+  assert.equal(parsed.options.targetUrl, 'https://a2ascout.com/a2a');
+  assert.equal(parsed.options.allowV03, true);
 });
