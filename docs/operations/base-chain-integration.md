@@ -4,7 +4,7 @@ Date: 2026-09-19 (item 5 still open) · Wallet names: [`docs/strategy/WEB3_IDENT
 
 Funding complete since 2026-09-01. **AuthiChainNFT is not on Base yet.** Public apex / Access is a separate blocker (`docs/operations/PUBLIC_LOOP_FREEZE.md`).
 
-The signer for deploy + mint is the **NFT deployer EOA** (`0xbad4…`), not the payTo / tokenomics EOA (`0x5db5…`) and not the Coinbase Smart Wallet (`0xC0D2…`). Do not call two different keys “ops EOA”.
+The signer for deploy + mint is the **NFT deployer EOA** (`0xbad4…`), not the `$QRON` holder / legacy anchor EOA (`0x5db5…`) and not the Coinbase Smart Wallet (`0xC0D2…`). Do not call two different keys “ops EOA”.
 
 ## Live probe (2026-09-19)
 
@@ -20,7 +20,20 @@ Reconfirmed 2026-09-19 against `https://mainnet.base.org`:
 - NFT deployer EOA `eth_getBalance` = `0x71afd498d0000` (0.002 ETH), `eth_getTransactionCount` = `0x0`.
 - Polygon AuthiChainNFT `0x4da4D2675e52374639C9c954f4f653887A9972BE` has **`eth_getCode = 0x` on Base 8453**. That address is live on Polygon 137 only.
 
-`GOVCHAIN_NFT_CONTRACT` is **not set to a Base address**. `gov-mint.yml` (id `304825951`) stays **disabled** until a Base getCode proof exists.
+### Re-probe update (2026-12-30)
+
+Re-checked read-only against `https://mainnet.base.org` and Base Blockscout (see [`SMART_WALLET_ONCHAIN_AUDIT_2026-12-30.md`](./SMART_WALLET_ONCHAIN_AUDIT_2026-12-30.md) and [`WALLET_INVENTORY_2026-12-30.md`](./WALLET_INVENTORY_2026-12-30.md)):
+
+- **Coinbase Smart Wallet (`0xC0D2…177f`):** Base ETH balance is now **`0.0000018989 ETH`** (following `2026-10-04` ETH→USDC→REVO swaps, superseding the `~0.00170 ETH` 2026-09-17 reading); deployed on Base block `50760345` (`2026-09-02`).
+- **NFT deployer EOA (`0xbad4…2b0d`):** Unchanged at **`0.002000 ETH`**, nonce **`0`** on Base 8453.
+- **Existing Base ERC-721 contract discovered (`0x34370EDA96e0C7e47f46F18e2D3a7298C241E16F`):** `AuthiChainProduct` (`ACPT`) was deployed on Base 8453 on `2026-09-19T19:55:35Z` (block `51529194`, tx `0x36a4caef…70d46`) by `0x5db5…6AA2`, with 5 DoD seals minted to `0x5db5…6AA2`. Before dispatching `deploy-govchain-nft-base.yml` from `0xbad4…2b0d`, choose one of the two distinct paths below:
+  - **Path A — Fresh `AuthiChainNFT` deploy (default runbook below):** Keep `GOVCHAIN_NFT_CONTRACT` unset and dispatch `deploy-govchain-nft-base.yml` (`dry_run=false`) from `0xbad4…2b0d` to deploy a new `AuthiChainNFT` owned by `0xbad4…2b0d`, then record the newly printed address in `GOVCHAIN_NFT_CONTRACT`.
+  - **Path B — Adopt existing `0x34370EDA96e0C7e47f46F18e2D3a7298C241E16F` (no new deploy):** Do **not** run a fresh `deploy-govchain-nft-base.yml` deploy with `GOVCHAIN_NFT_CONTRACT` unset. Complete these three gates in order:
+    1. **Mint ABI compatibility check:** Verify that `0x3437…E16F` implements the exact mint signature called by `scripts/mint-govchain-nfts.ts` — primary `mintProduct(address,string,string,string,string,string,string) returns (uint256)` or fallback `mintOpportunityNFT(address,string,string) returns (uint256)` (note its symbol is `ACPT` / `AuthiChainProduct`, not necessarily identical bytecode to `AuthiChainNFT.sol`).
+    2. **Signer & role authorization check (separate from mint ABI):** Inspect the contract's role/authorization functions (such as owner/minter/`verifyManufacturer` gates). Because `0x3437…E16F` was deployed by `0x5db5…6AA2` (whereas `gov-mint.yml` signs with `WALLET_PRIVATE_KEY` = `0xbad4…2b0d`), grant minting authorization on `0x3437…E16F` to `0xbad4…2b0d` (from `0x5db5…6AA2`) and verify on-chain before enabling `gov-mint.yml`.
+    3. **Bind, enable, and dry-run:** Set GitHub Actions secret `GOVCHAIN_NFT_CONTRACT=0x34370EDA96e0C7e47f46F18e2D3a7298C241E16F` (non-empty `eth_getCode` on Base 8453), keep `CHAIN=base`, enable `gov-mint.yml`, and dispatch `gov-mint.yml` with `dry_run=true` first (keeping live `dry_run=false` minting blocked until that dry run passes).
+
+`GOVCHAIN_NFT_CONTRACT` is **not set to a Base address** (pending the Path A vs. Path B owner decision). `gov-mint.yml` (id `304825951`) stays **disabled** until a Base `eth_getCode` proof (and Path B signer authorization, if adopting `0x3437…E16F`) exists; once enabled, dispatch `dry_run=true` first and keep live minting (`dry_run=false`) blocked until the dry run passes.
 
 ## Item 5 status
 
@@ -46,7 +59,7 @@ Hardhat `npx hardhat compile` does **not** emit AuthiChainNFT (sources stay `con
 
 | Secret | Required for live deploy | Role |
 |---|---|---|
-| `WALLET_PRIVATE_KEY` or `POLYGON_PRIVATE_KEY` | yes | NFT deployer EOA `0xbad4…` (not the Coinbase Smart Wallet, not the payTo / tokenomics EOA) |
+| `WALLET_PRIVATE_KEY` or `POLYGON_PRIVATE_KEY` | yes | NFT deployer EOA `0xbad4…` (not the Coinbase Smart Wallet, not the `$QRON` holder / legacy anchor EOA) |
 | `ALCHEMY_API_KEY` | no | Base RPC; falls back to `https://mainnet.base.org` |
 | `GOVCHAIN_NFT_CONTRACT` | no | if set and `getCode != 0x`, **grant-only** (no new create) |
 
