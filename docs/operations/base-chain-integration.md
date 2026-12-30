@@ -4,7 +4,7 @@ Date: 2026-09-19 (item 5 still open) · Wallet names: [`docs/strategy/WEB3_IDENT
 
 Funding complete since 2026-09-01. **AuthiChainNFT is not on Base yet.** Public apex / Access is a separate blocker (`docs/operations/PUBLIC_LOOP_FREEZE.md`).
 
-The signer for deploy + mint is the **NFT deployer EOA** (`0xbad4…`), not the payTo / tokenomics EOA (`0x5db5…`) and not the Coinbase Smart Wallet (`0xC0D2…`). Do not call two different keys “ops EOA”.
+The signer for deploy + mint is the **NFT deployer EOA** (`0xbad4…`), not the `$QRON` holder / legacy anchor EOA (`0x5db5…`) and not the Coinbase Smart Wallet (`0xC0D2…`). Do not call two different keys “ops EOA”.
 
 ## Live probe (2026-09-19)
 
@@ -19,6 +19,14 @@ Reconfirmed 2026-09-19 against `https://mainnet.base.org`:
 
 - NFT deployer EOA `eth_getBalance` = `0x71afd498d0000` (0.002 ETH), `eth_getTransactionCount` = `0x0`.
 - Polygon AuthiChainNFT `0x4da4D2675e52374639C9c954f4f653887A9972BE` has **`eth_getCode = 0x` on Base 8453**. That address is live on Polygon 137 only.
+
+### Re-probe update (2026-12-30)
+
+Re-checked read-only against `https://mainnet.base.org` and Base Blockscout (see [`SMART_WALLET_ONCHAIN_AUDIT_2026-12-30.md`](./SMART_WALLET_ONCHAIN_AUDIT_2026-12-30.md) and [`WALLET_INVENTORY_2026-12-30.md`](./WALLET_INVENTORY_2026-12-30.md)):
+
+- **Coinbase Smart Wallet (`0xC0D2…177f`):** Base ETH balance is now **`0.0000018989 ETH`** (following `2026-10-04` ETH→USDC→REVO swaps, superseding the `~0.00170 ETH` 2026-09-17 reading); deployed on Base block `50760345` (`2026-09-02`).
+- **NFT deployer EOA (`0xbad4…2b0d`):** Unchanged at **`0.002000 ETH`**, nonce **`0`** on Base 8453.
+- **Existing Base ERC-721 contract discovered (`0x34370EDA96e0C7e47f46F18e2D3a7298C241E16F`):** `AuthiChainProduct` (`ACPT`) was deployed on Base 8453 on `2026-09-19T19:55:35Z` (block `51529194`, tx `0x36a4caef…70d46`) by `0x5db5…6AA2`, with 5 DoD seals minted to `0x5db5…6AA2`. Before dispatching `deploy-govchain-nft-base.yml` from `0xbad4…2b0d`, confirm whether GovChain pilots should adopt `0x3437…E16F` (owner `0x5db5…6AA2`) or deploy a fresh `AuthiChainNFT` owned by `0xbad4…2b0d`.
 
 `GOVCHAIN_NFT_CONTRACT` is **not set to a Base address**. `gov-mint.yml` (id `304825951`) stays **disabled** until a Base getCode proof exists.
 
@@ -46,7 +54,7 @@ Hardhat `npx hardhat compile` does **not** emit AuthiChainNFT (sources stay `con
 
 | Secret | Required for live deploy | Role |
 |---|---|---|
-| `WALLET_PRIVATE_KEY` or `POLYGON_PRIVATE_KEY` | yes | NFT deployer EOA `0xbad4…` (not the Coinbase Smart Wallet, not the payTo / tokenomics EOA) |
+| `WALLET_PRIVATE_KEY` or `POLYGON_PRIVATE_KEY` | yes | NFT deployer EOA `0xbad4…` (not the Coinbase Smart Wallet, not the `$QRON` holder / legacy anchor EOA) |
 | `ALCHEMY_API_KEY` | no | Base RPC; falls back to `https://mainnet.base.org` |
 | `GOVCHAIN_NFT_CONTRACT` | no | if set and `getCode != 0x`, **grant-only** (no new create) |
 
