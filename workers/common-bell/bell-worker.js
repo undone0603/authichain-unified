@@ -166,7 +166,7 @@ export async function verifyLogChain(entries, options = {}) {
 
 export function isDisallowedHost(hostname) {
   if (typeof hostname !== "string" || !hostname) return true;
-  const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (!h) return true;
 
   // Local / reserved hostnames
@@ -747,6 +747,7 @@ function htmlResponse(html, status = 200, extraHeaders = {}) {
 // Note: Cloudflare KV is eventually consistent across edge PoPs; strict global
 // serializability across isolates requires a Durable Object.
 const KV_LOCKS = new WeakMap();
+const IP_LOCKS = new WeakMap();
 
 async function withKvLock(kv, fn) {
   const prev = KV_LOCKS.get(kv) || Promise.resolve();
@@ -765,6 +766,64 @@ async function withKvLock(kv, fn) {
       KV_LOCKS.delete(kv);
     }
   }
+}
+
+// In-isolate per-IP mutex to serialize cooldown check + write before JWKS fetch.
+// Cross-isolate atomic rate limiting requires Workers Rate Limiting or a Durable Object.
+async function withIpLock(kv, ipHash, fn) {
+  let map = IP_LOCKS.get(kv);
+  if (!map) {
+    map = new Map();
+    IP_LOCKS.set(kv, map);
+  }
+  const prev = map.get(ipHash) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chain = prev.then(() => next, () => next);
+  map.set(ipHash, chain);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (map.get(ipHash) === chain) {
+      map.delete(ipHash);
+    }
+  }
+}
+
+// Reads the log store from a single KV key so anchor_hash, anchor_seq, and
+// retained entries form one consistent snapshot (backwards-compatible with
+// legacy bare-array log values).
+async function readLogStore(kv) {
+  const raw = await readJson(kv, KV_KEYS.LOG, []);
+  if (Array.isArray(raw)) {
+    return {
+      anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
+      anchor_seq: 0,
+      entries: raw,
+    };
+  }
+  if (raw && typeof raw === "object" && Array.isArray(raw.entries)) {
+    return {
+      anchor_hash:
+        typeof raw.anchor_hash === "string" && raw.anchor_hash
+          ? raw.anchor_hash
+          : BELL_CONSTANTS.GENESIS_HASH,
+      anchor_seq:
+        typeof raw.anchor_seq === "number" && Number.isInteger(raw.anchor_seq) && raw.anchor_seq >= 0
+          ? raw.anchor_seq
+          : 0,
+      entries: raw.entries,
+    };
+  }
+  return {
+    anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
+    anchor_seq: 0,
+    entries: [],
+  };
 }
 
 function preferredBellFormat(acceptHeader) {
@@ -1206,8 +1265,8 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       last_ring: null,
       recent_rings: [],
     });
-    const log = await readJson(kv, KV_KEYS.LOG, []);
-    const head = getChainHead(state, log);
+    const logStore = await readLogStore(kv);
+    const head = getChainHead(state, logStore.entries);
     const fmt = preferredBellFormat(request.headers.get("Accept"));
     if (fmt === "json") {
       return jsonResponse(
@@ -1248,22 +1307,6 @@ export async function handleBellRequest(request, env = {}, options = {}) {
 
   // 3. POST /bell (rate-limited ring + optional opt-in Bellbook registration + optional signed auth)
   if (method === "POST" && path === "/bell") {
-    const ip = getClientIp(request);
-    const ipHash = await sha256Hex(`bell-rl:${ip}`);
-    const rlKey = `${KV_KEYS.RATE_PREFIX}${ipHash}`;
-    const lastHit = await readJson(kv, rlKey, null);
-    if (lastHit && typeof lastHit.ts === "number") {
-      const elapsed = nowMs - lastHit.ts;
-      if (elapsed < BELL_CONSTANTS.RATE_LIMIT_MS) {
-        const retryAfter = Math.max(1, Math.ceil((BELL_CONSTANTS.RATE_LIMIT_MS - elapsed) / 1000));
-        return jsonResponse(
-          { error: "Rate limit exceeded. Try again shortly.", retry_after: retryAfter },
-          429,
-          { "Retry-After": String(retryAfter) }
-        );
-      }
-    }
-
     const parsedBody = await readBoundedJson(request);
     if (!parsedBody.ok) {
       return jsonResponse({ error: parsedBody.error }, parsedBody.status);
@@ -1279,20 +1322,40 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       listingData = validated.value;
     }
 
+    const ip = getClientIp(request);
+    const ipHash = await sha256Hex(`bell-rl:${ip}`);
+    const rlKey = `${KV_KEYS.RATE_PREFIX}${ipHash}`;
+
+    // Atomically check and reserve per-IP cooldown BEFORE reading state or
+    // performing any outbound JWKS fetch (in-isolate serialization).
+    const rlOutcome = await withIpLock(kv, ipHash, async () => {
+      const lastHit = await readJson(kv, rlKey, null);
+      if (lastHit && typeof lastHit.ts === "number") {
+        const elapsed = nowMs - lastHit.ts;
+        if (elapsed < BELL_CONSTANTS.RATE_LIMIT_MS) {
+          const retryAfter = Math.max(1, Math.ceil((BELL_CONSTANTS.RATE_LIMIT_MS - elapsed) / 1000));
+          return { limited: true, retryAfter };
+        }
+      }
+      await writeJson(kv, rlKey, { ts: nowMs }, { expirationTtl: 60 });
+      return { limited: false };
+    });
+    if (rlOutcome.limited) {
+      return jsonResponse(
+        { error: "Rate limit exceeded. Try again shortly.", retry_after: rlOutcome.retryAfter },
+        429,
+        { "Retry-After": String(rlOutcome.retryAfter) }
+      );
+    }
+
     const state = await readJson(kv, KV_KEYS.STATE, {
       seq: 0,
       chimes: 0,
       last_ring: null,
       recent_rings: [],
-      log_anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
-      log_anchor_seq: 0,
     });
-    const log = await readJson(kv, KV_KEYS.LOG, []);
-    const head = getChainHead(state, log);
-
-    // Record rate-limit hit BEFORE outbound JWKS fetch so failed signed-ring
-    // attempts cannot bypass the per-IP cooldown window.
-    await writeJson(kv, rlKey, { ts: nowMs }, { expirationTtl: 60 });
+    const logStore = await readLogStore(kv);
+    const head = getChainHead(state, logStore.entries);
 
     // Optional signed-ring verification (external fetch runs outside KV lock)
     let authResult = { status: "heard" };
@@ -1318,10 +1381,9 @@ export async function handleBellRequest(request, env = {}, options = {}) {
         chimes: 0,
         last_ring: null,
         recent_rings: [],
-        log_anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
-        log_anchor_seq: 0,
       });
-      const curLog = await readJson(kv, KV_KEYS.LOG, []);
+      const curLogStore = await readLogStore(kv);
+      const curLog = curLogStore.entries;
       const curHead = getChainHead(curState, curLog);
 
       if (
@@ -1336,6 +1398,8 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       }
 
       const directory = await readJson(kv, KV_KEYS.DIRECTORY, {});
+      let isRefresh = false;
+      let preservedTokenHash = null;
 
       if (listingData) {
         const existing = directory[listingData.handle];
@@ -1362,6 +1426,8 @@ export async function handleBellRequest(request, env = {}, options = {}) {
               403
             );
           }
+          isRefresh = true;
+          preservedTokenHash = existing.remove_token_hash || null;
         }
       }
 
@@ -1388,8 +1454,8 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       };
 
       curLog.push(logEntry);
-      let logAnchorHash = curState.log_anchor_hash || BELL_CONSTANTS.GENESIS_HASH;
-      let logAnchorSeq = typeof curState.log_anchor_seq === "number" ? curState.log_anchor_seq : 0;
+      let logAnchorHash = curLogStore.anchor_hash;
+      let logAnchorSeq = curLogStore.anchor_seq;
       if (curLog.length > BELL_CONSTANTS.MAX_LOG_ENTRIES) {
         const dropped = curLog.splice(0, curLog.length - BELL_CONSTANTS.MAX_LOG_ENTRIES);
         const lastDropped = dropped[dropped.length - 1];
@@ -1401,8 +1467,11 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       let removeToken = null;
 
       if (listingData) {
-        removeToken = await randomTokenHex(24);
-        const tokenHash = await sha256Hex(removeToken);
+        let tokenHash = preservedTokenHash;
+        if (!isRefresh || !tokenHash) {
+          removeToken = await randomTokenHex(24);
+          tokenHash = await sha256Hex(removeToken);
+        }
         directory[listingData.handle] = {
           ...listingData,
           status: authResult.status,
@@ -1438,12 +1507,14 @@ export async function handleBellRequest(request, env = {}, options = {}) {
         chimes,
         last_ring: nowIso,
         recent_rings: recentRings,
-        log_anchor_hash: logAnchorHash,
-        log_anchor_seq: logAnchorSeq,
       };
 
       await writeJson(kv, KV_KEYS.STATE, nextState);
-      await writeJson(kv, KV_KEYS.LOG, curLog);
+      await writeJson(kv, KV_KEYS.LOG, {
+        anchor_hash: logAnchorHash,
+        anchor_seq: logAnchorSeq,
+        entries: curLog,
+      });
       if (listingData) {
         await writeJson(kv, KV_KEYS.DIRECTORY, directory);
       }
@@ -1462,10 +1533,15 @@ export async function handleBellRequest(request, env = {}, options = {}) {
         responseBody.key_id = authResult.key_id;
         responseBody.alg = authResult.alg;
       }
-      if (removeToken) {
+      if (listingData) {
         responseBody.listed = true;
         responseBody.handle = listingData.handle;
-        responseBody.remove_token = removeToken;
+        if (removeToken) {
+          responseBody.remove_token = removeToken;
+        }
+        if (isRefresh) {
+          responseBody.refreshed = true;
+        }
       }
 
       return jsonResponse(responseBody, 200, { "X-Bell": BELL_CONSTANTS.BEL_HEX });
@@ -1505,10 +1581,9 @@ export async function handleBellRequest(request, env = {}, options = {}) {
         chimes: 0,
         last_ring: null,
         recent_rings: [],
-        log_anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
-        log_anchor_seq: 0,
       });
-      const log = await readJson(kv, KV_KEYS.LOG, []);
+      const logStore = await readLogStore(kv);
+      const log = logStore.entries;
       const head = getChainHead(state, log);
       const seq = state.seq + 1;
       const prevHash = head.latest_hash;
@@ -1524,8 +1599,8 @@ export async function handleBellRequest(request, env = {}, options = {}) {
         prev_hash: prevHash,
         entry_hash: entryHash,
       });
-      let logAnchorHash = state.log_anchor_hash || BELL_CONSTANTS.GENESIS_HASH;
-      let logAnchorSeq = typeof state.log_anchor_seq === "number" ? state.log_anchor_seq : 0;
+      let logAnchorHash = logStore.anchor_hash;
+      let logAnchorSeq = logStore.anchor_seq;
       if (log.length > BELL_CONSTANTS.MAX_LOG_ENTRIES) {
         const dropped = log.splice(0, log.length - BELL_CONSTANTS.MAX_LOG_ENTRIES);
         const lastDropped = dropped[dropped.length - 1];
@@ -1534,13 +1609,12 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       }
 
       await writeJson(kv, KV_KEYS.DIRECTORY, directory);
-      await writeJson(kv, KV_KEYS.STATE, {
-        ...state,
-        seq,
-        log_anchor_hash: logAnchorHash,
-        log_anchor_seq: logAnchorSeq,
+      await writeJson(kv, KV_KEYS.STATE, { ...state, seq });
+      await writeJson(kv, KV_KEYS.LOG, {
+        anchor_hash: logAnchorHash,
+        anchor_seq: logAnchorSeq,
+        entries: log,
       });
-      await writeJson(kv, KV_KEYS.LOG, log);
 
       return jsonResponse({
         removed: true,
@@ -1552,22 +1626,19 @@ export async function handleBellRequest(request, env = {}, options = {}) {
 
   // 5. GET /bell/log (append-only hash-chained log)
   if (method === "GET" && path === "/bell/log") {
-    const state = await readJson(kv, KV_KEYS.STATE, {
-      log_anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
-      log_anchor_seq: 0,
-    });
-    const log = await readJson(kv, KV_KEYS.LOG, []);
-    const anchorHash = state.log_anchor_hash || BELL_CONSTANTS.GENESIS_HASH;
-    const anchorSeq = typeof state.log_anchor_seq === "number" ? state.log_anchor_seq : 0;
-    const integrity = await verifyLogChain(log, { anchorHash, anchorSeq });
-    return jsonResponse({
-      schema: "common-bell-log/1.1",
-      count: log.length,
-      integrity: integrity.valid ? "ok" : "broken",
-      anchor_hash: anchorHash,
-      anchor_seq: anchorSeq,
-      head_hash: log.length > 0 ? log[log.length - 1].entry_hash : anchorHash,
-      entries: log,
+    return withKvLock(kv, async () => {
+      const logStore = await readLogStore(kv);
+      const { anchor_hash: anchorHash, anchor_seq: anchorSeq, entries: log } = logStore;
+      const integrity = await verifyLogChain(log, { anchorHash, anchorSeq });
+      return jsonResponse({
+        schema: "common-bell-log/1.1",
+        count: log.length,
+        integrity: integrity.valid ? "ok" : "broken",
+        anchor_hash: anchorHash,
+        anchor_seq: anchorSeq,
+        head_hash: log.length > 0 ? log[log.length - 1].entry_hash : anchorHash,
+        entries: log,
+      });
     });
   }
 

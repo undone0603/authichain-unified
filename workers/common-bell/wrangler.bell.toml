@@ -1,3 +1,6 @@
+# Intentionally named wrangler.bell.toml (not wrangler.toml) so
+# scripts/ci/build-workers.mjs skips this unprovisioned template until a real
+# BELL_KV namespace ID replaces the placeholder below.
 name = "common-bell-bellbook"
 main = "bell-worker.js"
 compatibility_date = "2026-12-01"

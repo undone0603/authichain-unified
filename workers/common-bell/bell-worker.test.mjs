@@ -976,3 +976,137 @@ test("GET /phonebook/% returns 400 instead of throwing URIError", async () => {
   const res = await handleBellRequest(makeReq("/phonebook/%"), env);
   assert.equal(res.status, 400);
 });
+
+test("isDisallowedHost rejects trailing-dot localhost before any JWKS fetch", async () => {
+  assert.equal(isDisallowedHost("localhost."), true);
+  assert.equal(isDisallowedHost("sub.localhost."), true);
+  assert.equal(isDisallowedHost("metadata.google.internal."), true);
+
+  const env = makeEnv();
+  const kp = await generateEs256KeyPair("k-dot");
+  let fetchCalled = false;
+  const sig = await signEs256Challenge(kp.privateKey, {
+    seq: 0,
+    hash: BELL_CONSTANTS.GENESIS_HASH,
+    handle: "dot-bot",
+    reach: "https://localhost./agent",
+  });
+  const res = await handleBellRequest(
+    makeReq("/bell", {
+      method: "POST",
+      ip: "198.51.102.1",
+      body: {
+        list: true,
+        handle: "dot-bot",
+        kind: "agent",
+        label: "Dot Bot",
+        reach: "https://localhost./agent",
+        auth: {
+          challenge_seq: 0,
+          challenge_hash: BELL_CONSTANTS.GENESIS_HASH,
+          alg: "ES256",
+          kid: "k-dot",
+          sig,
+        },
+      },
+    }),
+    env,
+    {
+      fetchFn: async () => {
+        fetchCalled = true;
+        return new Response("{}", { status: 200 });
+      },
+    }
+  );
+  assert.equal(res.status, 400);
+  assert.equal(fetchCalled, false);
+});
+
+test("concurrent POST /bell requests from same IP allow only one within cooldown", async () => {
+  const env = makeEnv();
+  const t = Date.parse("2026-12-29T20:00:00Z");
+  const opts = { now: () => t };
+  const [r1, r2] = await Promise.all([
+    handleBellRequest(makeReq("/bell", { method: "POST", ip: "198.51.102.2", body: {} }), env, opts),
+    handleBellRequest(makeReq("/bell", { method: "POST", ip: "198.51.102.2", body: {} }), env, opts),
+  ]);
+  const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [200, 429]);
+});
+
+test("authorized unsigned refresh preserves original remove_token for retry and DELETE", async () => {
+  const env = makeEnv();
+  let t = Date.parse("2026-12-29T21:00:00Z");
+  const opts = { now: () => t };
+  const create = await (
+    await handleBellRequest(
+      makeReq("/bell", {
+        method: "POST",
+        ip: "198.51.102.3",
+        body: {
+          list: true,
+          handle: "stable-tok",
+          kind: "agent",
+          label: "Stable v1",
+          reach: "https://example.com/stable",
+        },
+      }),
+      env,
+      opts
+    )
+  ).json();
+  assert.ok(create.remove_token);
+
+  t += 11_000;
+  const refresh1 = await (
+    await handleBellRequest(
+      makeReq("/bell", {
+        method: "POST",
+        ip: "198.51.102.3",
+        body: {
+          list: true,
+          handle: "stable-tok",
+          kind: "agent",
+          label: "Stable v2",
+          reach: "https://example.com/stable",
+          remove_token: create.remove_token,
+        },
+      }),
+      env,
+      opts
+    )
+  ).json();
+  assert.equal(refresh1.refreshed, true);
+  assert.equal(refresh1.remove_token, undefined);
+
+  // Retry refresh with original token still succeeds
+  t += 11_000;
+  const refresh2 = await handleBellRequest(
+    makeReq("/bell", {
+      method: "POST",
+      ip: "198.51.102.3",
+      body: {
+        list: true,
+        handle: "stable-tok",
+        kind: "agent",
+        label: "Stable v3",
+        reach: "https://example.com/stable",
+        remove_token: create.remove_token,
+      },
+    }),
+    env,
+    opts
+  );
+  assert.equal(refresh2.status, 200);
+
+  // Original token can still DELETE the listing
+  const del = await handleBellRequest(
+    makeReq("/bell", {
+      method: "DELETE",
+      body: { handle: "stable-tok", remove_token: create.remove_token },
+    }),
+    env,
+    opts
+  );
+  assert.equal(del.status, 200);
+});
