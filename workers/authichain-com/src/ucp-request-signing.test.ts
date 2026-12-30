@@ -424,4 +424,136 @@ describe("signUcpMcpRequest / verifyUcpMcpRequest (RFC 9421 + RFC 9530 ES256)", 
       })
     ).toMatchObject({ valid: false, reason: "missing_query_component" });
   });
+
+  it("enforces expires when present and preserves acceptance when omitted", async () => {
+    const { kid, publicJwk, env } = await generateEphemeralEs256();
+    const signed = await signUcpMcpRequest({
+      url: targetUrl,
+      body: payload,
+      env,
+      expectedKid: kid,
+      created: 1767050000,
+      expires: 1767050300,
+    });
+
+    expect(
+      await verifyUcpMcpRequest({
+        url: targetUrl,
+        method: "POST",
+        body: signed.body,
+        headers: signed.headers,
+        publicJwk,
+        now: 1767050299,
+      })
+    ).toMatchObject({ valid: true });
+
+    expect(
+      await verifyUcpMcpRequest({
+        url: targetUrl,
+        method: "POST",
+        body: signed.body,
+        headers: signed.headers,
+        publicJwk,
+        now: 1767050300,
+      })
+    ).toMatchObject({ valid: false, reason: "signature_expired" });
+
+    const withoutExpires = await signUcpMcpRequest({
+      url: targetUrl,
+      body: payload,
+      env,
+      expectedKid: kid,
+      created: 1767050000,
+    });
+    expect(
+      await verifyUcpMcpRequest({
+        url: targetUrl,
+        method: "POST",
+        body: withoutExpires.body,
+        headers: withoutExpires.headers,
+        publicJwk,
+        now: 1800000000,
+      })
+    ).toMatchObject({ valid: true });
+  });
+
+  it("rejects partial component coverage and uncovered Idempotency-Key headers", async () => {
+    const { kid, publicJwk, env } = await generateEphemeralEs256();
+    const kp = await webcrypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["sign", "verify"]
+    );
+    const priv = await webcrypto.subtle.exportKey("jwk", kp.privateKey);
+    const pub = await webcrypto.subtle.exportKey("jwk", kp.publicKey);
+    const partialKid = ecThumbprint({
+      crv: pub.crv!,
+      kty: pub.kty!,
+      x: pub.x!,
+      y: pub.y!,
+    });
+    const partialPub: UcpPublicJwk = {
+      kid: partialKid,
+      kty: "EC",
+      crv: "P-256",
+      x: pub.x!,
+      y: pub.y!,
+      use: "sig",
+      alg: "ES256",
+    };
+    const bodyText = JSON.stringify(payload);
+    const digest = `sha-256=:${createHash("sha256").update(bodyText).digest("base64")}:`;
+    const params = `("@path");created=1767050000;keyid="${partialKid}";alg="ecdsa-p256-sha256"`;
+    const sigBase = `"@path": /mcp/ucp/checkout\n"@signature-params": ${params}`;
+    const privKey = await webcrypto.subtle.importKey(
+      "jwk",
+      { kty: "EC", crv: "P-256", x: priv.x!, y: priv.y!, d: priv.d! },
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"]
+    );
+    const rawSig = new Uint8Array(
+      await webcrypto.subtle.sign(
+        { name: "ECDSA", hash: "SHA-256" },
+        privKey,
+        new TextEncoder().encode(sigBase)
+      )
+    );
+    expect(
+      await verifyUcpMcpRequest({
+        url: targetUrl,
+        method: "POST",
+        body: bodyText,
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Digest": digest,
+          "UCP-Agent": UCP_AGENT_HEADER_VALUE,
+          "Signature-Input": `sig1=${params}`,
+          Signature: `sig1=:${Buffer.from(rawSig).toString("base64")}:`,
+        },
+        publicJwk: partialPub,
+      })
+    ).toMatchObject({ valid: false, reason: "missing_required_component" });
+
+    // Valid baseline signature, then Idempotency-Key injected without coverage
+    const signedWithoutIdem = await signUcpMcpRequest({
+      url: targetUrl,
+      body: payload,
+      env,
+      expectedKid: kid,
+      created: 1767050006,
+    });
+    expect(
+      await verifyUcpMcpRequest({
+        url: targetUrl,
+        method: "POST",
+        body: signedWithoutIdem.body,
+        headers: {
+          ...signedWithoutIdem.headers,
+          "Idempotency-Key": "injected-key",
+        },
+        publicJwk,
+      })
+    ).toMatchObject({ valid: false, reason: "missing_idempotency_key_component" });
+  });
 });

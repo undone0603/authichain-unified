@@ -78,6 +78,8 @@ export interface VerifyUcpMcpRequestOptions {
   headers: Headers | Record<string, string>;
   publicJwk: UcpPublicJwk;
   label?: string;
+  /** Optional unix epoch seconds for expires evaluation (defaults to current time). */
+  now?: number;
 }
 
 export interface VerifyUcpMcpRequestResult {
@@ -367,7 +369,13 @@ function parseLabeledMember(headerValue: string, label: string): string | null {
 
 function parseSignatureParams(
   signatureParams: string
-): { coveredComponents: string[]; keyid?: string; alg?: string; created?: number } {
+): {
+  coveredComponents: string[];
+  keyid?: string;
+  alg?: string;
+  created?: number;
+  expires?: number;
+} {
   const trimmed = signatureParams.trim();
   const match = /^\(([^)]*)\)([\s\S]*)$/.exec(trimmed);
   if (!match) {
@@ -389,6 +397,7 @@ function parseSignatureParams(
   let keyid: string | undefined;
   let alg: string | undefined;
   let created: number | undefined;
+  let expires: number | undefined;
   const paramStr = match[2] ?? "";
   if (paramStr) {
     if (!paramStr.startsWith(";")) {
@@ -409,10 +418,16 @@ function parseSignatureParams(
           throw new Error(`Invalid created parameter: ${rawVal}`);
         }
         created = n;
+      } else if (k === "expires") {
+        const n = Number(rawVal);
+        if (!Number.isInteger(n) || n < 0) {
+          throw new Error(`Invalid expires parameter: ${rawVal}`);
+        }
+        expires = n;
       }
     }
   }
-  return { coveredComponents, keyid, alg, created };
+  return { coveredComponents, keyid, alg, created, expires };
 }
 
 /**
@@ -585,7 +600,34 @@ export async function verifyUcpMcpRequest(
   if (parsedParams.keyid !== publicJwk.kid) {
     return { valid: false, reason: "kid_mismatch" };
   }
-  if (parsedUrl.search !== "" && !parsedParams.coveredComponents.includes("@query")) {
+  if (parsedParams.expires !== undefined) {
+    if (
+      parsedParams.created !== undefined &&
+      parsedParams.expires < parsedParams.created
+    ) {
+      return { valid: false, reason: "invalid_signature_window" };
+    }
+    const now = options.now ?? Math.floor(Date.now() / 1000);
+    if (now >= parsedParams.expires) {
+      return { valid: false, reason: "signature_expired" };
+    }
+  }
+  const coveredSet = new Set(parsedParams.coveredComponents);
+  if (coveredSet.size !== parsedParams.coveredComponents.length) {
+    return { valid: false, reason: "duplicate_covered_component" };
+  }
+  for (const required of BASE_COVERED_COMPONENTS) {
+    if (!coveredSet.has(required)) {
+      return { valid: false, reason: "missing_required_component" };
+    }
+  }
+  if (
+    getHeaderLower(options.headers, "idempotency-key") !== null &&
+    !coveredSet.has("idempotency-key")
+  ) {
+    return { valid: false, reason: "missing_idempotency_key_component" };
+  }
+  if (parsedUrl.search !== "" && !coveredSet.has("@query")) {
     return { valid: false, reason: "missing_query_component" };
   }
 
