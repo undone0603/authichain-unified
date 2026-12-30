@@ -1989,6 +1989,32 @@ test("JWKS and issuer.json are served here, not the stale edge-router proxy", as
   assert.equal(await launch.text(), "app");
 });
 
+test("GET and HEAD /.well-known/ucp serve the draft UCP profile with public keys only", async () => {
+  const res = await get("/.well-known/ucp");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+  assert.equal(res.headers.get("access-control-allow-origin"), "*");
+  const raw = await res.text();
+  assert.equal(raw.includes('"d":'), false);
+  const body = JSON.parse(raw) as {
+    ucp: { version: string };
+    keys: Array<{ kid: string; alg: string }>;
+    signing_keys?: unknown;
+  };
+  assert.equal(body.ucp.version, "2026-08-25");
+  assert.equal(body.signing_keys, undefined);
+  assert.equal(body.keys.length, 4);
+  assert.equal(body.keys[3]?.kid, "QiAV9ZqRck5xB0bGPKeAl72P2e8wIVnArzJDVR9-eJ8");
+  assert.equal(body.keys[3]?.alg, "ES256");
+
+  const head = await worker.fetch(
+    new Request("https://authichain.com/.well-known/ucp", { method: "HEAD" }),
+    ENV
+  );
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+});
+
 test("polygon-anchor-1 files are served before the /protocol app proxy", async () => {
   const record = await get("/protocol/examples/polygon-anchor-1");
   assert.equal(record.status, 200);

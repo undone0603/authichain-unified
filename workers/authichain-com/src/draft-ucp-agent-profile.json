@@ -1,0 +1,55 @@
+{
+  "ucp": {
+    "version": "2026-08-25",
+    "services": {
+      "dev.ucp.shopping": [
+        {
+          "version": "2026-08-25",
+          "spec": "https://ucp.dev/2026-08-25/specification/overview",
+          "transport": "mcp",
+          "schema": "https://ucp.dev/2026-08-25/services/shopping/mcp.openrpc.json"
+        }
+      ]
+    },
+    "capabilities": {
+      "dev.ucp.shopping.catalog.search": [{ "version": "2026-08-25" }],
+      "dev.ucp.shopping.checkout": [{ "version": "2026-08-25" }]
+    },
+    "payment_handlers": {}
+  },
+  "keys": [
+    {
+      "kid": "jWTo5QsZfTVi2oQqsfq9E-aSB2XZ0vrXmfE3h0amEDM",
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "MCKE_tTFsmcYVr2PTJgo8X2F3gJTXXrwZev_1UtE5Nk",
+      "use": "sig",
+      "alg": "EdDSA"
+    },
+    {
+      "kid": "T3AL7c4wZVoXk1IXvpaaHGUmoZHZ3k1mTommJu9wToQ",
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "T36jnq2kRJRxGBhtyGG3PSboG_Vb6f-l8TixLr95vG0",
+      "use": "sig",
+      "alg": "EdDSA"
+    },
+    {
+      "kid": "1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI",
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "sPAYuvnPZ94k7XZfvXG4IOG8NvH8DC9Gxz37CG8X7vg",
+      "use": "sig",
+      "alg": "EdDSA"
+    },
+    {
+      "kid": "QiAV9ZqRck5xB0bGPKeAl72P2e8wIVnArzJDVR9-eJ8",
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "v4xJehtPk9ChwMj17ytajYcjmkwa25lnTexIAx_evAA",
+      "y": "iNH0BsCjoZg3I8mEJIW55uRcC2DslYeB9VIi1IE93z4",
+      "use": "sig",
+      "alg": "ES256"
+    }
+  ]
+}

@@ -41,6 +41,7 @@ import { tryHandleMcpFree } from "./mcp-free-routes";
 import { tryHandleApiV1 } from "./api-v1-routes";
 import { tryHandleProtocolExample } from "./protocol-example-route";
 import { tryHandleProtocolJwks } from "./protocol-jwks-route";
+import { tryHandleUcpProfile } from "./ucp-profile-route";
 import { isX402DocsPath, renderX402DocsPage } from "./x402-docs-page";
 import { isMcpInstallPath, renderMcpInstallPage } from "./mcp-install-page";
 import { docsRedirect, isDocsHub, isDocsPage } from "./docs-pages";
@@ -3312,6 +3313,8 @@ interface Env {
   RECEIPT_LOGS_RPC_URL?: string;
   /** CD-23 optional funding lookback in blocks (default 1,000,000, max 2,000,000). */
   RECEIPT_LOOKBACK_BLOCKS?: string;
+  /** Secret ES256 private JWK JSON for outbound UCP signing. Never commit. */
+  UCP_SIGNING_KEY_JWK?: string;
 }
 
 const APP_WORKER_TIMEOUT_MS_DEFAULT = 4000;
@@ -3860,6 +3863,8 @@ async function handleAuthichainCom(
     // the 8.8 MiB edge-router versions POST cannot complete from authichain-wsl.
     const protocolJwks = tryHandleProtocolJwks(request, env, revokedKeyIds);
     if (protocolJwks) return protocolJwks;
+    const ucpProfile = tryHandleUcpProfile(request, revokedKeyIds);
+    if (ucpProfile) return ucpProfile;
     // EXPERIMENTAL: PQ public keys for receipt pq_signatures (additive).
     const pqKeys = await tryHandlePqKeys(request, env, undefined, revokedKeyIds);
     if (pqKeys) return pqKeys;
