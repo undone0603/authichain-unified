@@ -22,7 +22,8 @@
   "a2a": {
     "version": "1.0",
     "compatible_versions": ["0.3", "1.0"],
-    "endpoint": "https://authichain.com/api/v1/agent-verify"
+    "endpoint": "https://authichain.com/api/a2a",
+    "agent_card_url": "https://authichain.com/.well-known/agent-card.json"
   },
   "mcp": {
     "compatible": true,
