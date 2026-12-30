@@ -420,7 +420,7 @@ export const X402_HEADER_BUDGET_BYTES = 8 * 1024;
  * then input-only (example + input schema), then input example only, then
  * none. Terms (amount, payTo, asset, network, facilitator) never change.
  */
-export const X402_HEADER_BAZAAR_BUDGET_BYTES = 2400;
+export const X402_HEADER_BAZAAR_BUDGET_BYTES = 4096;
 
 function plainObject(v: unknown): Record<string, unknown> | undefined {
   return v && typeof v === "object" && !Array.isArray(v)

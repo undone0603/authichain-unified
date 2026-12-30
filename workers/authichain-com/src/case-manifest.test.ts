@@ -590,12 +590,13 @@ describe("Case Manifest over x402", () => {
     expect(header.accepts[0].extra?.facilitator).toBe(
       "https://facilitator.payai.network"
     );
-    // The JSON body still carries the full schema + example.
+    // The JSON body carries the full bazaar schema + info without duplicating outputSchema.
     const body = (await res.json()) as {
       accepts: Array<{ outputSchema?: unknown }>;
-      extensions: { bazaar: { schema?: unknown } };
+      extensions: { bazaar: { info?: unknown; schema?: unknown } };
     };
-    expect(body.accepts[0].outputSchema).toBeTruthy();
+    expect(body.accepts[0].outputSchema).toBeUndefined();
+    expect(body.extensions.bazaar.info).toBeTruthy();
     expect(body.extensions.bazaar.schema).toBeTruthy();
   });
 

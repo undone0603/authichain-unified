@@ -1292,16 +1292,7 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
       bazaar: {
         info: {
           input,
-          output: {
-            type: "json" as const,
-            example: {
-              verdict: "settled",
-              receipt: "<compact-jws>",
-              kid: "mldsa87-prod-1",
-              settled: true,
-              trustless: true,
-            },
-          },
+          output: { type: "json" as const, example: receiptOutputExample() },
         },
         schema: {
           $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -1317,16 +1308,7 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
                 type: { const: "http" },
                 method: { const: "POST" },
                 bodyType: { const: "json" },
-                body: {
-                  type: "object",
-                  required: ["txHash", "payTo", "signedAt", "signature"],
-                  properties: {
-                    txHash: { type: "string" },
-                    payTo: { type: "string" },
-                    signedAt: { type: "string", format: "date-time" },
-                    signature: { type: "string" },
-                  },
-                },
+                body: receiptInputSchema(),
               },
             },
             output: {
@@ -1335,17 +1317,7 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
               additionalProperties: false,
               properties: {
                 type: { const: "json" },
-                example: {
-                  type: "object",
-                  required: ["verdict", "receipt", "settled"],
-                  properties: {
-                    verdict: { type: "string" },
-                    receipt: { type: "string" },
-                    kid: { type: "string" },
-                    settled: { type: "boolean" },
-                    trustless: { type: "boolean" },
-                  },
-                },
+                example: receiptOutputSchema(),
               },
             },
           },

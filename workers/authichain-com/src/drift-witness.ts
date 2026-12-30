@@ -1368,9 +1368,9 @@ export function driftWitnessDiscovery(): X402BazaarExtension {
         output: { type: "json", example: driftWitnessOutputExample() },
       },
       schema: {
-        type: "object",
         $schema: "https://json-schema.org/draft/2020-12/schema",
-        required: ["input"],
+        type: "object",
+        required: ["input", "output"],
         additionalProperties: false,
         properties: {
           input: {
@@ -1378,12 +1378,9 @@ export function driftWitnessDiscovery(): X402BazaarExtension {
             required: ["type", "method", "bodyType", "body"],
             additionalProperties: false,
             properties: {
-              type: { type: "string", const: "http" },
-              method: { type: "string", enum: ["POST", "PUT", "PATCH"] },
-              bodyType: {
-                type: "string",
-                enum: ["json", "form-data", "text"],
-              },
+              type: { const: "http" },
+              method: { const: "POST" },
+              bodyType: { const: "json" },
               body: {
                 type: "object",
                 description:
@@ -1419,9 +1416,10 @@ export function driftWitnessDiscovery(): X402BazaarExtension {
           },
           output: {
             type: "object",
-            required: ["type"],
+            required: ["type", "example"],
+            additionalProperties: false,
             properties: {
-              type: { type: "string", const: "json" },
+              type: { const: "json" },
               example: { type: "object", additionalProperties: true },
             },
           },
