@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createHash, webcrypto } from "node:crypto";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   UCP_AGENT_PROFILE,
   UCP_PROFILE_PATH,
@@ -135,6 +135,55 @@ describe("UCP agent profile route (/.well-known/ucp)", () => {
     expect(parsed.signing_keys).toBeUndefined();
     for (const key of parsed.keys) {
       expect(key.d).toBeUndefined();
+    }
+  });
+
+  it("strips synthetic private JWK fields (d, p, q) from the served profile response", async () => {
+    vi.resetModules();
+    const baseProfile = JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, "draft-ucp-agent-profile.json"),
+        "utf8"
+      )
+    ) as { keys: Array<Record<string, unknown>> };
+    // Synthetic test-only placeholder values (never real key material)
+    const mockedProfile = {
+      ...baseProfile,
+      keys: baseProfile.keys.map((key, idx) =>
+        idx === 0
+          ? {
+              ...key,
+              d: "synthetic-test-d-value",
+              p: "synthetic-test-p-value",
+              q: "synthetic-test-q-value",
+            }
+          : key
+      ),
+    };
+    vi.doMock("./draft-ucp-agent-profile.json", () => ({
+      default: mockedProfile,
+    }));
+    try {
+      const { tryHandleUcpProfile: mockedHandle, UCP_PROFILE_PATH: mockedPath } =
+        await import("./ucp-profile-route");
+      const res = mockedHandle(new Request(`https://authichain.com${mockedPath}`));
+      expect(res).not.toBeNull();
+      const body = (await res!.json()) as {
+        keys: Array<Record<string, unknown>>;
+      };
+      for (const key of body.keys) {
+        expect(key.d).toBeUndefined();
+        expect(key.p).toBeUndefined();
+        expect(key.q).toBeUndefined();
+        expect(key.kid).toBeDefined();
+      }
+      const raw = JSON.stringify(body);
+      expect(raw).not.toContain("synthetic-test-d-value");
+      expect(raw).not.toContain("synthetic-test-p-value");
+      expect(raw).not.toContain("synthetic-test-q-value");
+    } finally {
+      vi.doUnmock("./draft-ucp-agent-profile.json");
+      vi.resetModules();
     }
   });
 
