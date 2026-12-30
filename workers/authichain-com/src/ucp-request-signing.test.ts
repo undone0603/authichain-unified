@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createHash, webcrypto } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
@@ -360,5 +361,67 @@ describe("signUcpMcpRequest / verifyUcpMcpRequest (RFC 9421 + RFC 9530 ES256)", 
         idempotencyKey: "bad\r\nkey",
       })
     ).rejects.toThrow(/CR or LF/);
+  });
+
+  it("round-trips quoted nonce containing commas and spaces", async () => {
+    const { kid, publicJwk, env } = await generateEphemeralEs256();
+    const signed = await signUcpMcpRequest({
+      url: targetUrl,
+      body: payload,
+      env,
+      expectedKid: kid,
+      nonce: "abc, def",
+      created: 1767050003,
+    });
+
+    expect(signed.headers["Signature-Input"]).toContain(';nonce="abc, def"');
+    const verified = await verifyUcpMcpRequest({
+      url: targetUrl,
+      method: "POST",
+      body: signed.body,
+      headers: signed.headers,
+      publicJwk,
+    });
+    expect(verified.valid).toBe(true);
+  });
+
+  it("covers @query when URL includes query string and rejects missing @query", async () => {
+    const { kid, publicJwk, env } = await generateEphemeralEs256();
+    const urlWithQuery = `${targetUrl}?foo=bar`;
+    const signed = await signUcpMcpRequest({
+      url: urlWithQuery,
+      body: payload,
+      env,
+      expectedKid: kid,
+      created: 1767050004,
+    });
+
+    expect(signed.coveredComponents).toContain("@query");
+    const verified = await verifyUcpMcpRequest({
+      url: urlWithQuery,
+      method: "POST",
+      body: signed.body,
+      headers: signed.headers,
+      publicJwk,
+    });
+    expect(verified.valid).toBe(true);
+    expect(verified.coveredComponents).toContain("@query");
+
+    const signedWithoutQuery = await signUcpMcpRequest({
+      url: targetUrl,
+      body: payload,
+      env,
+      expectedKid: kid,
+      created: 1767050005,
+    });
+    expect(
+      await verifyUcpMcpRequest({
+        url: urlWithQuery,
+        method: "POST",
+        body: signedWithoutQuery.body,
+        headers: signedWithoutQuery.headers,
+        publicJwk,
+      })
+    ).toMatchObject({ valid: false, reason: "missing_query_component" });
   });
 });
