@@ -796,13 +796,22 @@ async function withIpLock(kv, ipHash, fn) {
 
 // Reads the log store from a single KV key so anchor_hash, anchor_seq, and
 // retained entries form one consistent snapshot (backwards-compatible with
-// legacy bare-array log values).
-async function readLogStore(kv) {
+// legacy bare-array log values and their bell:state anchor).
+async function readLogStore(kv, stateHint = null) {
   const raw = await readJson(kv, KV_KEYS.LOG, []);
   if (Array.isArray(raw)) {
+    const state = stateHint ?? (raw.length > 0 ? await readJson(kv, KV_KEYS.STATE, null) : null);
+    const anchorHash =
+      state && typeof state.log_anchor_hash === "string" && state.log_anchor_hash
+        ? state.log_anchor_hash
+        : BELL_CONSTANTS.GENESIS_HASH;
+    const anchorSeq =
+      state && typeof state.log_anchor_seq === "number" && Number.isInteger(state.log_anchor_seq) && state.log_anchor_seq >= 0
+        ? state.log_anchor_seq
+        : 0;
     return {
-      anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
-      anchor_seq: 0,
+      anchor_hash: anchorHash,
+      anchor_seq: anchorSeq,
       entries: raw,
     };
   }
@@ -1176,8 +1185,8 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       last_ring: null,
       recent_rings: [],
     });
-    const log = await readJson(kv, KV_KEYS.LOG, []);
-    const head = getChainHead(state, log);
+    const logStore = await readLogStore(kv, state);
+    const head = getChainHead(state, logStore.entries);
     return jsonResponse({
       schema: "common-bell/1.1",
       name: "Common Bell",
@@ -1399,6 +1408,7 @@ export async function handleBellRequest(request, env = {}, options = {}) {
 
       const directory = await readJson(kv, KV_KEYS.DIRECTORY, {});
       let isRefresh = false;
+      let authorizedByToken = false;
       let preservedTokenHash = null;
 
       if (listingData) {
@@ -1409,6 +1419,7 @@ export async function handleBellRequest(request, env = {}, options = {}) {
             const providedHash = await sha256Hex(body.remove_token.trim());
             if (constantTimeEqualHex(providedHash, existing.remove_token_hash)) {
               authorized = true;
+              authorizedByToken = true;
             }
           }
           if (
@@ -1468,7 +1479,9 @@ export async function handleBellRequest(request, env = {}, options = {}) {
 
       if (listingData) {
         let tokenHash = preservedTokenHash;
-        if (!isRefresh || !tokenHash) {
+        // Keep existing token when authorized via remove_token (idempotent retry).
+        // Mint a replacement when creating a new listing or recovering via verified origin.
+        if (!isRefresh || !authorizedByToken || !tokenHash) {
           removeToken = await randomTokenHex(24);
           tokenHash = await sha256Hex(removeToken);
         }

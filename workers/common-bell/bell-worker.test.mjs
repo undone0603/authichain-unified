@@ -1023,15 +1023,188 @@ test("isDisallowedHost rejects trailing-dot localhost before any JWKS fetch", as
 });
 
 test("concurrent POST /bell requests from same IP allow only one within cooldown", async () => {
-  const env = makeEnv();
+  const baseKv = createMemoryKV();
+  let firstRlGetStartedResolve;
+  const firstRlGetStarted = new Promise((r) => {
+    firstRlGetStartedResolve = r;
+  });
+  let releaseFirstRlGet;
+  const gate = new Promise((r) => {
+    releaseFirstRlGet = r;
+  });
+  let rlReads = 0;
+  const gatedKv = {
+    async get(key) {
+      if (key.startsWith("bell:rl:")) {
+        rlReads++;
+        if (rlReads === 1) {
+          firstRlGetStartedResolve();
+          await gate;
+        }
+      }
+      return baseKv.get(key);
+    },
+    put: (...args) => baseKv.put(...args),
+    delete: (...args) => baseKv.delete(...args),
+  };
+
+  const env = { BELL_KV: gatedKv };
   const t = Date.parse("2026-12-29T20:00:00Z");
   const opts = { now: () => t };
-  const [r1, r2] = await Promise.all([
-    handleBellRequest(makeReq("/bell", { method: "POST", ip: "198.51.102.2", body: {} }), env, opts),
-    handleBellRequest(makeReq("/bell", { method: "POST", ip: "198.51.102.2", body: {} }), env, opts),
-  ]);
+  const p1 = handleBellRequest(makeReq("/bell", { method: "POST", ip: "198.51.102.2", body: {} }), env, opts);
+  await firstRlGetStarted;
+  const p2 = handleBellRequest(makeReq("/bell", { method: "POST", ip: "198.51.102.2", body: {} }), env, opts);
+  await new Promise((r) => setTimeout(r, 20));
+  releaseFirstRlGet();
+
+  const [r1, r2] = await Promise.all([p1, p2]);
   const statuses = [r1.status, r2.status].sort((a, b) => a - b);
   assert.deepEqual(statuses, [200, 429]);
+
+  const logRes = await (await handleBellRequest(makeReq("/bell/log"), env, opts)).json();
+  assert.equal(logRes.count, 1);
+});
+
+test("discovery /.well-known/bell.json matches GET /bell head after a ring", async () => {
+  const env = makeEnv();
+  const t = Date.parse("2026-12-29T20:30:00Z");
+  const opts = { now: () => t };
+  const ring = await (
+    await handleBellRequest(makeReq("/bell", { method: "POST", ip: "198.51.102.4", body: {} }), env, opts)
+  ).json();
+  const discovery = await (await handleBellRequest(makeReq("/.well-known/bell.json"), env, opts)).json();
+  const bellJson = await (
+    await handleBellRequest(makeReq("/bell", { headers: { Accept: "application/json" } }), env, opts)
+  ).json();
+  assert.equal(discovery.latest_seq, 1);
+  assert.equal(discovery.latest_hash, ring.proof.entry_hash);
+  assert.equal(discovery.latest_hash, bellJson.latest_hash);
+});
+
+test("legacy bare-array bell:log preserves bell:state anchor on GET /bell/log", async () => {
+  const env = makeEnv();
+  const anchorHash = await computeEntryHash(BELL_CONSTANTS.GENESIS_HASH, {
+    seq: 1,
+    op: "ring",
+    ts: "2026-12-29T20:00:00.000Z",
+    status: "heard",
+  });
+  const entry2Core = {
+    seq: 2,
+    op: "ring",
+    ts: "2026-12-29T20:01:00.000Z",
+    status: "heard",
+  };
+  const entry2Hash = await computeEntryHash(anchorHash, entry2Core);
+  await env.BELL_KV.put(
+    "bell:state",
+    JSON.stringify({
+      seq: 2,
+      chimes: 2,
+      last_ring: entry2Core.ts,
+      recent_rings: [],
+      log_anchor_hash: anchorHash,
+      log_anchor_seq: 1,
+    })
+  );
+  await env.BELL_KV.put(
+    "bell:log",
+    JSON.stringify([{ ...entry2Core, prev_hash: anchorHash, entry_hash: entry2Hash }])
+  );
+
+  const logRes = await (await handleBellRequest(makeReq("/bell/log"), env)).json();
+  assert.equal(logRes.integrity, "ok");
+  assert.equal(logRes.anchor_seq, 1);
+  assert.equal(logRes.anchor_hash, anchorHash);
+  assert.equal(logRes.head_hash, entry2Hash);
+});
+
+test("verified-origin refresh without remove_token returns a replacement token for DELETE", async () => {
+  const env = makeEnv();
+  let t = Date.parse("2026-12-29T21:30:00Z");
+  const kp = await generateEs256KeyPair("k-recover");
+  const fetchFn = async () =>
+    new Response(JSON.stringify({ keys: [kp.publicJwk] }), { status: 200 });
+  const opts = { now: () => t, fetchFn };
+
+  const sig1 = await signEs256Challenge(kp.privateKey, {
+    seq: 0,
+    hash: BELL_CONSTANTS.GENESIS_HASH,
+    handle: "recover-bot",
+    reach: "https://recover.example.org/bot",
+  });
+  const create = await (
+    await handleBellRequest(
+      makeReq("/bell", {
+        method: "POST",
+        ip: "198.51.102.5",
+        body: {
+          list: true,
+          handle: "recover-bot",
+          kind: "agent",
+          label: "Recover v1",
+          reach: "https://recover.example.org/bot",
+          auth: {
+            challenge_seq: 0,
+            challenge_hash: BELL_CONSTANTS.GENESIS_HASH,
+            alg: "ES256",
+            kid: "k-recover",
+            sig: sig1,
+          },
+        },
+      }),
+      env,
+      opts
+    )
+  ).json();
+  assert.equal(create.status, "verified");
+  assert.ok(create.remove_token);
+
+  t += 11_000;
+  const sig2 = await signEs256Challenge(kp.privateKey, {
+    seq: create.proof.seq,
+    hash: create.proof.entry_hash,
+    handle: "recover-bot",
+    reach: "https://recover.example.org/bot",
+  });
+  const refresh = await (
+    await handleBellRequest(
+      makeReq("/bell", {
+        method: "POST",
+        ip: "198.51.102.5",
+        body: {
+          list: true,
+          handle: "recover-bot",
+          kind: "agent",
+          label: "Recover v2",
+          reach: "https://recover.example.org/bot",
+          auth: {
+            challenge_seq: create.proof.seq,
+            challenge_hash: create.proof.entry_hash,
+            alg: "ES256",
+            kid: "k-recover",
+            sig: sig2,
+          },
+        },
+      }),
+      env,
+      opts
+    )
+  ).json();
+  assert.equal(refresh.status, "verified");
+  assert.equal(refresh.refreshed, true);
+  assert.ok(refresh.remove_token);
+  assert.notEqual(refresh.remove_token, create.remove_token);
+
+  const del = await handleBellRequest(
+    makeReq("/bell", {
+      method: "DELETE",
+      body: { handle: "recover-bot", remove_token: refresh.remove_token },
+    }),
+    env,
+    opts
+  );
+  assert.equal(del.status, 200);
 });
 
 test("authorized unsigned refresh preserves original remove_token for retry and DELETE", async () => {
