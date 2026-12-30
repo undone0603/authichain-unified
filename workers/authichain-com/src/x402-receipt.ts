@@ -1292,7 +1292,16 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
       bazaar: {
         info: {
           input,
-          output: { type: "json" as const, example: receiptOutputExample() },
+          output: {
+            type: "json" as const,
+            example: {
+              verdict: "settled",
+              receipt: "<compact-jws>",
+              kid: "mldsa87-prod-1",
+              settled: true,
+              trustless: true,
+            },
+          },
         },
         schema: {
           $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -1305,18 +1314,38 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
               required: ["type", "method", "bodyType", "body"],
               additionalProperties: false,
               properties: {
-                type: { type: "string", const: "http" },
-                method: { type: "string", enum: ["POST"] },
-                bodyType: { type: "string", enum: ["json"] },
-                body: receiptInputSchema(),
+                type: { const: "http" },
+                method: { const: "POST" },
+                bodyType: { const: "json" },
+                body: {
+                  type: "object",
+                  required: ["txHash", "payTo", "signedAt", "signature"],
+                  properties: {
+                    txHash: { type: "string" },
+                    payTo: { type: "string" },
+                    signedAt: { type: "string", format: "date-time" },
+                    signature: { type: "string" },
+                  },
+                },
               },
             },
             output: {
               type: "object",
               required: ["type", "example"],
+              additionalProperties: false,
               properties: {
-                type: { type: "string", const: "json" },
-                example: receiptOutputSchema(),
+                type: { const: "json" },
+                example: {
+                  type: "object",
+                  required: ["verdict", "receipt", "settled"],
+                  properties: {
+                    verdict: { type: "string" },
+                    receipt: { type: "string" },
+                    kid: { type: "string" },
+                    settled: { type: "boolean" },
+                    trustless: { type: "boolean" },
+                  },
+                },
               },
             },
           },
@@ -1330,6 +1359,7 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
       // Compact: no outputSchema / extensions (they stay in the JSON body),
       // so Node fetch's 16 KiB header cap is never hit.
       "PAYMENT-REQUIRED": encodePaymentRequiredHeader(v2),
+      "Access-Control-Allow-Origin": "*",
       "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
     },
   };
