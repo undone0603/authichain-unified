@@ -2,14 +2,6 @@ name = "common-bell-bellbook"
 main = "bell-worker.js"
 compatibility_date = "2026-12-01"
 
-# Create a free-tier KV namespace first:
-#   npx wrangler kv namespace create BELL_KV
-# Then replace the placeholder id below before running:
-#   npx wrangler deploy --config wrangler.bell.toml
-[[kv_namespaces]]
-binding = "BELL_KV"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
-
 # Optional route attachment (adjust zone/pattern to match authichain-unified):
 # routes = [
 #   { pattern = "authichain.com/.well-known/bell.json", zone_name = "authichain.com" },
@@ -17,3 +9,11 @@ id = "REPLACE_WITH_KV_NAMESPACE_ID"
 #   { pattern = "authichain.com/bell*", zone_name = "authichain.com" },
 #   { pattern = "authichain.com/phonebook*", zone_name = "authichain.com" },
 # ]
+
+# Create a free-tier KV namespace first:
+#   npx wrangler kv namespace create BELL_KV
+# Then replace the placeholder id below before running:
+#   npx wrangler deploy --config wrangler.bell.toml
+[[kv_namespaces]]
+binding = "BELL_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

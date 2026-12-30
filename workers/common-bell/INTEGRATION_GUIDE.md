@@ -135,3 +135,4 @@ info:
    }
    ```
 4. Bind a free-tier Cloudflare KV namespace named `BELL_KV` (`npx wrangler kv namespace create BELL_KV`), update `wrangler.bell.toml`, run `node --test bell-worker.test.mjs`, and deploy via PR review.
+   - **Consistency note:** `bell-worker.js` serializes mutations within an isolate using an in-memory mutex and anchors trimmed log entries in `bell:state` (`log_anchor_hash`, `log_anchor_seq`). Because Cloudflare KV is eventually consistent across edge PoPs, strict globally atomic commits across concurrent PoPs require backing state/log/directory writes with a Durable Object.

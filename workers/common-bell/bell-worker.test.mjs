@@ -201,6 +201,24 @@ test("POST /bell, opt-in registration, refresh, search/filter, and single card l
   assert.equal(humanReceipt.seq, 3);
 
   t += 11_000;
+  const unauthRefresh = await handleBellRequest(
+    makeReq("/bell", {
+      method: "POST",
+      ip: "198.51.100.13",
+      body: {
+        list: true,
+        handle: "alpha-agent",
+        kind: "agent",
+        label: "Hijack Attempt",
+        reach: "https://evil.example.org/agent",
+      },
+    }),
+    env,
+    opts
+  );
+  assert.equal(unauthRefresh.status, 403);
+
+  t += 11_000;
   const refresh = await handleBellRequest(
     makeReq("/bell", {
       method: "POST",
@@ -213,6 +231,7 @@ test("POST /bell, opt-in registration, refresh, search/filter, and single card l
         reach: "https://example.com/agent",
         tags: ["a2a", "v2"],
         message: "Refreshed bell!",
+        remove_token: agentReceipt.remove_token,
       },
     }),
     env,
@@ -768,12 +787,14 @@ test("SSRF guard rejects localhost, private IPs, IPv6 loopback, and non-HTTPS or
     return new Response(JSON.stringify({ keys: [kp.publicJwk] }), { status: 200 });
   };
 
+  let ssrfIdx = 0;
   for (const reach of [
     "https://localhost/agent",
     "https://127.0.0.1/agent",
     "https://169.254.169.254/latest/meta-data",
     "http://agent.example.org/agent",
   ]) {
+    ssrfIdx++;
     const sig = await signEs256Challenge(kp.privateKey, {
       seq: 0,
       hash: BELL_CONSTANTS.GENESIS_HASH,
@@ -783,7 +804,7 @@ test("SSRF guard rejects localhost, private IPs, IPv6 loopback, and non-HTTPS or
     const res = await handleBellRequest(
       makeReq("/bell", {
         method: "POST",
-        ip: "198.51.100.75",
+        ip: `198.51.100.${80 + ssrfIdx}`,
         body: {
           list: true,
           handle: "ssrf-bot",
@@ -805,4 +826,153 @@ test("SSRF guard rejects localhost, private IPs, IPv6 loopback, and non-HTTPS or
     assert.equal(res.status, 400);
   }
   assert.equal(fetchCalled, false, "SSRF guard must block fetchFn before any request is made");
+});
+
+test("JWKS fetch rejects redirects (manual) and oversized bodies (>32 KiB)", async () => {
+  const env = makeEnv();
+  const kp = await generateEs256KeyPair("k-redir");
+  const sig = await signEs256Challenge(kp.privateKey, {
+    seq: 0,
+    hash: BELL_CONSTANTS.GENESIS_HASH,
+    handle: "redir-bot",
+    reach: "https://redir.example.org/bot",
+  });
+  const body = {
+    list: true,
+    handle: "redir-bot",
+    kind: "agent",
+    label: "Redir Bot",
+    reach: "https://redir.example.org/bot",
+    auth: {
+      challenge_seq: 0,
+      challenge_hash: BELL_CONSTANTS.GENESIS_HASH,
+      alg: "ES256",
+      kid: "k-redir",
+      sig,
+    },
+  };
+
+  let seenRedirectOption = null;
+  const redirRes = await handleBellRequest(
+    makeReq("/bell", { method: "POST", ip: "198.51.100.90", body }),
+    env,
+    {
+      fetchFn: async (_url, init) => {
+        seenRedirectOption = init?.redirect;
+        return new Response("", {
+          status: 302,
+          headers: { Location: "http://evil.example.org/.well-known/jwks.json" },
+        });
+      },
+    }
+  );
+  assert.equal(seenRedirectOption, "manual");
+  assert.equal(redirRes.status, 400);
+  assert.match((await redirRes.json()).error, /redirect/i);
+
+  const bigBody = JSON.stringify({ keys: [], pad: "x".repeat(BELL_CONSTANTS.MAX_JWKS_BYTES + 1024) });
+  const bigRes = await handleBellRequest(
+    makeReq("/bell", { method: "POST", ip: "198.51.100.91", body }),
+    env,
+    {
+      fetchFn: async () => new Response(bigBody, { status: 200 }),
+    }
+  );
+  assert.equal(bigRes.status, 400);
+  assert.match((await bigRes.json()).error, /maximum size/i);
+});
+
+test("GET /bell honors Accept q=0 and quality values", async () => {
+  const env = makeEnv();
+  const r1 = await handleBellRequest(
+    makeReq("/bell", { headers: { Accept: "text/html;q=0,application/json;q=1" } }),
+    env
+  );
+  assert.match(r1.headers.get("content-type") || "", /application\/json/);
+
+  const r2 = await handleBellRequest(
+    makeReq("/bell", { headers: { Accept: "text/html;q=0, */*" } }),
+    env
+  );
+  assert.match(r2.headers.get("content-type") || "", /application\/json|text\/plain/);
+  assert.doesNotMatch(r2.headers.get("content-type") || "", /text\/html/);
+});
+
+test("failed signed rings consume per-IP rate limit and stop repeated JWKS fetches", async () => {
+  const env = makeEnv();
+  const kp = await generateEs256KeyPair("k-rl");
+  let fetchCount = 0;
+  const sig = await signEs256Challenge(kp.privateKey, {
+    seq: 0,
+    hash: BELL_CONSTANTS.GENESIS_HASH,
+    handle: "rl-bot",
+    reach: "https://rl.example.org/bot",
+  });
+  const body = {
+    list: true,
+    handle: "rl-bot",
+    kind: "agent",
+    label: "RL Bot",
+    reach: "https://rl.example.org/bot",
+    auth: {
+      challenge_seq: 0,
+      challenge_hash: BELL_CONSTANTS.GENESIS_HASH,
+      alg: "ES256",
+      kid: "k-rl",
+      sig,
+    },
+  };
+  const opts = {
+    now: () => Date.parse("2026-12-29T18:00:00Z"),
+    fetchFn: async () => {
+      fetchCount++;
+      return new Response("bad", { status: 500 });
+    },
+  };
+  const first = await handleBellRequest(makeReq("/bell", { method: "POST", ip: "198.51.100.92", body }), env, opts);
+  assert.equal(first.status, 400);
+  const second = await handleBellRequest(makeReq("/bell", { method: "POST", ip: "198.51.100.92", body }), env, opts);
+  assert.equal(second.status, 429);
+  assert.equal(fetchCount, 1);
+});
+
+test("trimmed log (>500 entries) preserves anchor and keeps integrity ok", async () => {
+  const env = makeEnv();
+  let t = Date.parse("2026-12-29T19:00:00Z");
+  const opts = { now: () => t };
+  const total = BELL_CONSTANTS.MAX_LOG_ENTRIES + 2;
+  for (let i = 0; i < total; i++) {
+    t += 11_000;
+    const res = await handleBellRequest(
+      makeReq("/bell", { method: "POST", ip: `198.51.101.${i % 200}`, body: {} }),
+      env,
+      opts
+    );
+    assert.equal(res.status, 200);
+  }
+  const logRes = await (await handleBellRequest(makeReq("/bell/log"), env, opts)).json();
+  assert.equal(logRes.count, BELL_CONSTANTS.MAX_LOG_ENTRIES);
+  assert.equal(logRes.integrity, "ok");
+  assert.equal(logRes.anchor_seq, 2);
+  assert.notEqual(logRes.anchor_hash, BELL_CONSTANTS.GENESIS_HASH);
+
+  const okCheck = await verifyLogChain(logRes.entries, {
+    anchorHash: logRes.anchor_hash,
+    anchorSeq: logRes.anchor_seq,
+  });
+  assert.equal(okCheck.valid, true);
+
+  const tampered = logRes.entries.map((e) => ({ ...e }));
+  tampered[0].op = "unlist";
+  const badCheck = await verifyLogChain(tampered, {
+    anchorHash: logRes.anchor_hash,
+    anchorSeq: logRes.anchor_seq,
+  });
+  assert.equal(badCheck.valid, false);
+});
+
+test("GET /phonebook/% returns 400 instead of throwing URIError", async () => {
+  const env = makeEnv();
+  const res = await handleBellRequest(makeReq("/phonebook/%"), env);
+  assert.equal(res.status, 400);
 });

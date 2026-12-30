@@ -25,6 +25,7 @@ export const BELL_CONSTANTS = Object.freeze({
   MAX_BODY_BYTES: 4096,
   MAX_RECENT_RINGS: 5,
   MAX_LOG_ENTRIES: 500,
+  MAX_JWKS_BYTES: 32_768,
   JWKS_TIMEOUT_MS: 4000,
   SUPPORTED_ALGS: Object.freeze(["ES256", "Ed25519"]),
   GENESIS_HASH: "0".repeat(64),
@@ -123,12 +124,20 @@ export async function computeEntryHash(prevHash, entryCore) {
   return sha256Hex(prevHash + canonicalJson(entryCore));
 }
 
-export async function verifyLogChain(entries) {
+export async function verifyLogChain(entries, options = {}) {
   if (!Array.isArray(entries)) {
     return { valid: false, reason: "log must be an array" };
   }
-  let expectedPrev = BELL_CONSTANTS.GENESIS_HASH;
-  let expectedSeq = 0;
+  const anchorHash =
+    typeof options.anchorHash === "string" && options.anchorHash
+      ? options.anchorHash
+      : BELL_CONSTANTS.GENESIS_HASH;
+  const anchorSeq =
+    typeof options.anchorSeq === "number" && Number.isInteger(options.anchorSeq) && options.anchorSeq >= 0
+      ? options.anchorSeq
+      : 0;
+  let expectedPrev = anchorHash;
+  let expectedSeq = anchorSeq;
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (!entry || typeof entry !== "object") {
@@ -220,6 +229,51 @@ function jwkMatchesAlg(jwk, alg) {
   return false;
 }
 
+async function readResponseTextBounded(res, maxBytes) {
+  const cl = res.headers?.get?.("Content-Length");
+  if (cl && Number(cl) > maxBytes) {
+    return { ok: false, error: "JWKS response exceeds maximum size" };
+  }
+
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          try {
+            await reader.cancel();
+          } catch {
+            // ignore cancel errors
+          }
+          return { ok: false, error: "JWKS response exceeds maximum size" };
+        }
+        chunks.push(value);
+      }
+    } catch {
+      return { ok: false, error: "Unable to read JWKS response body" };
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { ok: true, text: new TextDecoder().decode(merged) };
+  }
+
+  const text = await res.text();
+  if (new TextEncoder().encode(text).byteLength > maxBytes) {
+    return { ok: false, error: "JWKS response exceeds maximum size" };
+  }
+  return { ok: true, text };
+}
+
 async function fetchJwksSafe(origin, fetchFn) {
   let parsed;
   try {
@@ -244,6 +298,7 @@ async function fetchJwksSafe(origin, fetchFn) {
   try {
     res = await fetchFn(jwksUrl, {
       method: "GET",
+      redirect: "manual",
       headers: { Accept: "application/json" },
       ...(controller ? { signal: controller.signal } : {}),
     });
@@ -257,6 +312,13 @@ async function fetchJwksSafe(origin, fetchFn) {
     if (timer) clearTimeout(timer);
   }
 
+  if (res && res.status >= 300 && res.status < 400) {
+    return {
+      ok: false,
+      status: 400,
+      error: `JWKS redirects are not allowed (HTTP ${res.status})`,
+    };
+  }
   if (!res || !res.ok) {
     return {
       ok: false,
@@ -265,9 +327,14 @@ async function fetchJwksSafe(origin, fetchFn) {
     };
   }
 
+  const bounded = await readResponseTextBounded(res, BELL_CONSTANTS.MAX_JWKS_BYTES);
+  if (!bounded.ok) {
+    return { ok: false, status: 400, error: bounded.error };
+  }
+
   let data;
   try {
-    data = await res.json();
+    data = JSON.parse(bounded.text);
   } catch {
     return { ok: false, status: 400, error: "Malformed JWKS JSON" };
   }
@@ -676,22 +743,97 @@ function htmlResponse(html, status = 200, extraHeaders = {}) {
   });
 }
 
-function preferredBellFormat(acceptHeader) {
-  const accept = (acceptHeader || "").toLowerCase();
-  if (!accept || (accept.includes("*/*") && !accept.includes("application/json") && !accept.includes("text/plain"))) {
-    return "html";
+// In-isolate async mutex per KV binding to serialize read-modify-write mutations.
+// Note: Cloudflare KV is eventually consistent across edge PoPs; strict global
+// serializability across isolates requires a Durable Object.
+const KV_LOCKS = new WeakMap();
+
+async function withKvLock(kv, fn) {
+  const prev = KV_LOCKS.get(kv) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chain = prev.then(() => next, () => next);
+  KV_LOCKS.set(kv, chain);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (KV_LOCKS.get(kv) === chain) {
+      KV_LOCKS.delete(kv);
+    }
   }
-  const idxHtml = accept.indexOf("text/html");
-  const idxJson = accept.indexOf("application/json");
-  const idxText = accept.indexOf("text/plain");
-  const candidates = [
-    { fmt: "html", idx: idxHtml },
-    { fmt: "json", idx: idxJson },
-    { fmt: "text", idx: idxText },
-  ].filter((c) => c.idx !== -1);
-  if (candidates.length === 0) return "html";
-  candidates.sort((a, b) => a.idx - b.idx);
-  return candidates[0].fmt;
+}
+
+function preferredBellFormat(acceptHeader) {
+  const accept = (acceptHeader || "").trim().toLowerCase();
+  if (!accept) return "html";
+
+  const supported = [
+    { fmt: "html", type: "text/html", maj: "text" },
+    { fmt: "json", type: "application/json", maj: "application" },
+    { fmt: "text", type: "text/plain", maj: "text" },
+  ];
+
+  const ranges = accept
+    .split(",")
+    .map((raw, order) => {
+      const parts = raw.split(";").map((s) => s.trim());
+      const media = parts[0] || "";
+      let q = 1;
+      for (const param of parts.slice(1)) {
+        const eq = param.indexOf("=");
+        if (eq > 0 && param.slice(0, eq).trim() === "q") {
+          const parsed = Number(param.slice(eq + 1).trim());
+          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+            return null;
+          }
+          q = parsed;
+          break;
+        }
+      }
+      return { media, q, order };
+    })
+    .filter(Boolean);
+
+  if (ranges.length === 0) return "html";
+
+  let bestFmt = null;
+  let bestQ = 0;
+  let bestSpec = -1;
+  let bestOrder = Infinity;
+
+  for (const s of supported) {
+    let matchedSpec = -1;
+    let matchedQ = null;
+    let matchedOrder = Infinity;
+    for (const r of ranges) {
+      let spec = -1;
+      if (r.media === s.type) spec = 3;
+      else if (r.media === `${s.maj}/*`) spec = 2;
+      else if (r.media === "*/*") spec = 1;
+      if (spec > matchedSpec || (spec === matchedSpec && spec !== -1 && r.order < matchedOrder)) {
+        matchedSpec = spec;
+        matchedQ = r.q;
+        matchedOrder = r.order;
+      }
+    }
+    if (matchedSpec === -1 || matchedQ === 0) continue;
+    if (
+      matchedQ > bestQ ||
+      (matchedQ === bestQ && matchedSpec > bestSpec) ||
+      (matchedQ === bestQ && matchedSpec === bestSpec && matchedOrder < bestOrder)
+    ) {
+      bestFmt = s.fmt;
+      bestQ = matchedQ;
+      bestSpec = matchedSpec;
+      bestOrder = matchedOrder;
+    }
+  }
+
+  return bestFmt || "html";
 }
 
 async function readBoundedJson(request) {
@@ -1142,11 +1284,17 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       chimes: 0,
       last_ring: null,
       recent_rings: [],
+      log_anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
+      log_anchor_seq: 0,
     });
     const log = await readJson(kv, KV_KEYS.LOG, []);
     const head = getChainHead(state, log);
 
-    // Optional signed-ring verification
+    // Record rate-limit hit BEFORE outbound JWKS fetch so failed signed-ring
+    // attempts cannot bypass the per-IP cooldown window.
+    await writeJson(kv, rlKey, { ts: nowMs }, { expirationTtl: 60 });
+
+    // Optional signed-ring verification (external fetch runs outside KV lock)
     let authResult = { status: "heard" };
     if (body.auth !== undefined && body.auth !== null) {
       const verifyRes = await verifySignedRing({
@@ -1164,107 +1312,164 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       authResult = verifyRes.value;
     }
 
-    await writeJson(kv, rlKey, { ts: nowMs }, { expirationTtl: 60 });
+    return withKvLock(kv, async () => {
+      const curState = await readJson(kv, KV_KEYS.STATE, {
+        seq: 0,
+        chimes: 0,
+        last_ring: null,
+        recent_rings: [],
+        log_anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
+        log_anchor_seq: 0,
+      });
+      const curLog = await readJson(kv, KV_KEYS.LOG, []);
+      const curHead = getChainHead(curState, curLog);
 
-    const directory = await readJson(kv, KV_KEYS.DIRECTORY, {});
+      if (
+        authResult.status === "verified" &&
+        (curHead.latest_seq !== head.latest_seq ||
+          !constantTimeEqualHex(curHead.latest_hash, head.latest_hash))
+      ) {
+        return jsonResponse(
+          { error: "Challenge head advanced during verification; please retry.", status: "unverified" },
+          401
+        );
+      }
 
-    const seq = state.seq + 1;
-    const chimes = state.chimes + 1;
-    const prevHash = head.latest_hash;
-    const op = listingData ? "list" : "ring";
+      const directory = await readJson(kv, KV_KEYS.DIRECTORY, {});
 
-    const entryCore = {
-      seq,
-      op,
-      ts: nowIso,
-      status: authResult.status,
-      ...(listingData ? { handle: listingData.handle, kind: listingData.kind } : {}),
-      ...(authResult.status === "verified"
-        ? { verified_origin: authResult.verified_origin, alg: authResult.alg }
-        : {}),
-    };
-    const entryHash = await computeEntryHash(prevHash, entryCore);
-    const logEntry = {
-      ...entryCore,
-      prev_hash: prevHash,
-      entry_hash: entryHash,
-    };
-
-    log.push(logEntry);
-    if (log.length > BELL_CONSTANTS.MAX_LOG_ENTRIES) {
-      log.splice(0, log.length - BELL_CONSTANTS.MAX_LOG_ENTRIES);
-    }
-
-    const proof = { seq, prev_hash: prevHash, entry_hash: entryHash, ts: nowIso };
-    let removeToken = null;
-
-    if (listingData) {
-      removeToken = await randomTokenHex(24);
-      const tokenHash = await sha256Hex(removeToken);
-      directory[listingData.handle] = {
-        ...listingData,
-        status: authResult.status,
-        ...(authResult.status === "verified"
-          ? {
-              verified_at: authResult.verified_at,
-              verified_origin: authResult.verified_origin,
-              key_id: authResult.key_id,
-              alg: authResult.alg,
+      if (listingData) {
+        const existing = directory[listingData.handle];
+        if (existing && !isExpired(existing, nowMs)) {
+          let authorized = false;
+          if (typeof body.remove_token === "string" && body.remove_token.trim() && existing.remove_token_hash) {
+            const providedHash = await sha256Hex(body.remove_token.trim());
+            if (constantTimeEqualHex(providedHash, existing.remove_token_hash)) {
+              authorized = true;
             }
+          }
+          if (
+            !authorized &&
+            authResult.status === "verified" &&
+            existing.status === "verified" &&
+            existing.verified_origin &&
+            authResult.verified_origin === existing.verified_origin
+          ) {
+            authorized = true;
+          }
+          if (!authorized) {
+            return jsonResponse(
+              { error: "Handle already listed; provide valid remove_token or matching verified origin to update." },
+              403
+            );
+          }
+        }
+      }
+
+      const seq = curState.seq + 1;
+      const chimes = curState.chimes + 1;
+      const prevHash = curHead.latest_hash;
+      const op = listingData ? "list" : "ring";
+
+      const entryCore = {
+        seq,
+        op,
+        ts: nowIso,
+        status: authResult.status,
+        ...(listingData ? { handle: listingData.handle, kind: listingData.kind } : {}),
+        ...(authResult.status === "verified"
+          ? { verified_origin: authResult.verified_origin, alg: authResult.alg }
           : {}),
-        last_ring: nowIso,
-        proof,
-        remove_token_hash: tokenHash,
       };
-    }
+      const entryHash = await computeEntryHash(prevHash, entryCore);
+      const logEntry = {
+        ...entryCore,
+        prev_hash: prevHash,
+        entry_hash: entryHash,
+      };
 
-    const recentItem = {
-      seq,
-      ts: nowIso,
-      status: authResult.status,
-      ...(listingData
-        ? { handle: listingData.handle, message: listingData.message || undefined }
-        : {}),
-    };
-    const recentRings = [recentItem, ...(state.recent_rings || [])].slice(
-      0,
-      BELL_CONSTANTS.MAX_RECENT_RINGS
-    );
+      curLog.push(logEntry);
+      let logAnchorHash = curState.log_anchor_hash || BELL_CONSTANTS.GENESIS_HASH;
+      let logAnchorSeq = typeof curState.log_anchor_seq === "number" ? curState.log_anchor_seq : 0;
+      if (curLog.length > BELL_CONSTANTS.MAX_LOG_ENTRIES) {
+        const dropped = curLog.splice(0, curLog.length - BELL_CONSTANTS.MAX_LOG_ENTRIES);
+        const lastDropped = dropped[dropped.length - 1];
+        logAnchorHash = lastDropped.entry_hash;
+        logAnchorSeq = lastDropped.seq;
+      }
 
-    const nextState = {
-      seq,
-      chimes,
-      last_ring: nowIso,
-      recent_rings: recentRings,
-    };
+      const proof = { seq, prev_hash: prevHash, entry_hash: entryHash, ts: nowIso };
+      let removeToken = null;
 
-    await writeJson(kv, KV_KEYS.STATE, nextState);
-    await writeJson(kv, KV_KEYS.LOG, log);
-    if (listingData) {
-      await writeJson(kv, KV_KEYS.DIRECTORY, directory);
-    }
+      if (listingData) {
+        removeToken = await randomTokenHex(24);
+        const tokenHash = await sha256Hex(removeToken);
+        directory[listingData.handle] = {
+          ...listingData,
+          status: authResult.status,
+          ...(authResult.status === "verified"
+            ? {
+                verified_at: authResult.verified_at,
+                verified_origin: authResult.verified_origin,
+                key_id: authResult.key_id,
+                alg: authResult.alg,
+              }
+            : {}),
+          last_ring: nowIso,
+          proof,
+          remove_token_hash: tokenHash,
+        };
+      }
 
-    const responseBody = {
-      seq,
-      chimes,
-      last_ring: nowIso,
-      status: authResult.status,
-      proof,
-      sound: BELL_CONSTANTS.BEL_CHAR,
-    };
-    if (authResult.status === "verified") {
-      responseBody.verified_at = authResult.verified_at;
-      responseBody.verified_origin = authResult.verified_origin;
-      responseBody.key_id = authResult.key_id;
-      responseBody.alg = authResult.alg;
-    }
-    if (removeToken) {
-      responseBody.listed = true;
-      responseBody.handle = listingData.handle;
-      responseBody.remove_token = removeToken;
-    }
+      const recentItem = {
+        seq,
+        ts: nowIso,
+        status: authResult.status,
+        ...(listingData
+          ? { handle: listingData.handle, message: listingData.message || undefined }
+          : {}),
+      };
+      const recentRings = [recentItem, ...(curState.recent_rings || [])].slice(
+        0,
+        BELL_CONSTANTS.MAX_RECENT_RINGS
+      );
 
-    return jsonResponse(responseBody, 200, { "X-Bell": BELL_CONSTANTS.BEL_HEX });
+      const nextState = {
+        seq,
+        chimes,
+        last_ring: nowIso,
+        recent_rings: recentRings,
+        log_anchor_hash: logAnchorHash,
+        log_anchor_seq: logAnchorSeq,
+      };
+
+      await writeJson(kv, KV_KEYS.STATE, nextState);
+      await writeJson(kv, KV_KEYS.LOG, curLog);
+      if (listingData) {
+        await writeJson(kv, KV_KEYS.DIRECTORY, directory);
+      }
+
+      const responseBody = {
+        seq,
+        chimes,
+        last_ring: nowIso,
+        status: authResult.status,
+        proof,
+        sound: BELL_CONSTANTS.BEL_CHAR,
+      };
+      if (authResult.status === "verified") {
+        responseBody.verified_at = authResult.verified_at;
+        responseBody.verified_origin = authResult.verified_origin;
+        responseBody.key_id = authResult.key_id;
+        responseBody.alg = authResult.alg;
+      }
+      if (removeToken) {
+        responseBody.listed = true;
+        responseBody.handle = listingData.handle;
+        responseBody.remove_token = removeToken;
+      }
+
+      return jsonResponse(responseBody, 200, { "X-Bell": BELL_CONSTANTS.BEL_HEX });
+    });
   }
 
   // 4. DELETE /bell (unlist with one-time remove_token)
@@ -1281,62 +1486,87 @@ export async function handleBellRequest(request, env = {}, options = {}) {
       return jsonResponse({ error: "handle and remove_token are required" }, 400);
     }
 
-    const directory = await readJson(kv, KV_KEYS.DIRECTORY, {});
-    const existing = directory[handle];
-    if (!existing) {
-      return jsonResponse({ error: "Entry not found" }, 404);
-    }
+    return withKvLock(kv, async () => {
+      const directory = await readJson(kv, KV_KEYS.DIRECTORY, {});
+      const existing = directory[handle];
+      if (!existing) {
+        return jsonResponse({ error: "Entry not found" }, 404);
+      }
 
-    const providedHash = await sha256Hex(token);
-    if (!constantTimeEqualHex(providedHash, existing.remove_token_hash)) {
-      return jsonResponse({ error: "Invalid remove_token" }, 403);
-    }
+      const providedHash = await sha256Hex(token);
+      if (!constantTimeEqualHex(providedHash, existing.remove_token_hash)) {
+        return jsonResponse({ error: "Invalid remove_token" }, 403);
+      }
 
-    delete directory[handle];
+      delete directory[handle];
 
-    const state = await readJson(kv, KV_KEYS.STATE, {
-      seq: 0,
-      chimes: 0,
-      last_ring: null,
-      recent_rings: [],
-    });
-    const log = await readJson(kv, KV_KEYS.LOG, []);
-    const head = getChainHead(state, log);
-    const seq = state.seq + 1;
-    const prevHash = head.latest_hash;
-    const entryCore = {
-      seq,
-      op: "unlist",
-      ts: nowIso,
-      handle,
-    };
-    const entryHash = await computeEntryHash(prevHash, entryCore);
-    log.push({
-      ...entryCore,
-      prev_hash: prevHash,
-      entry_hash: entryHash,
-    });
+      const state = await readJson(kv, KV_KEYS.STATE, {
+        seq: 0,
+        chimes: 0,
+        last_ring: null,
+        recent_rings: [],
+        log_anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
+        log_anchor_seq: 0,
+      });
+      const log = await readJson(kv, KV_KEYS.LOG, []);
+      const head = getChainHead(state, log);
+      const seq = state.seq + 1;
+      const prevHash = head.latest_hash;
+      const entryCore = {
+        seq,
+        op: "unlist",
+        ts: nowIso,
+        handle,
+      };
+      const entryHash = await computeEntryHash(prevHash, entryCore);
+      log.push({
+        ...entryCore,
+        prev_hash: prevHash,
+        entry_hash: entryHash,
+      });
+      let logAnchorHash = state.log_anchor_hash || BELL_CONSTANTS.GENESIS_HASH;
+      let logAnchorSeq = typeof state.log_anchor_seq === "number" ? state.log_anchor_seq : 0;
+      if (log.length > BELL_CONSTANTS.MAX_LOG_ENTRIES) {
+        const dropped = log.splice(0, log.length - BELL_CONSTANTS.MAX_LOG_ENTRIES);
+        const lastDropped = dropped[dropped.length - 1];
+        logAnchorHash = lastDropped.entry_hash;
+        logAnchorSeq = lastDropped.seq;
+      }
 
-    await writeJson(kv, KV_KEYS.DIRECTORY, directory);
-    await writeJson(kv, KV_KEYS.STATE, { ...state, seq });
-    await writeJson(kv, KV_KEYS.LOG, log);
+      await writeJson(kv, KV_KEYS.DIRECTORY, directory);
+      await writeJson(kv, KV_KEYS.STATE, {
+        ...state,
+        seq,
+        log_anchor_hash: logAnchorHash,
+        log_anchor_seq: logAnchorSeq,
+      });
+      await writeJson(kv, KV_KEYS.LOG, log);
 
-    return jsonResponse({
-      removed: true,
-      handle,
-      proof: { seq, prev_hash: prevHash, entry_hash: entryHash, ts: nowIso },
+      return jsonResponse({
+        removed: true,
+        handle,
+        proof: { seq, prev_hash: prevHash, entry_hash: entryHash, ts: nowIso },
+      });
     });
   }
 
   // 5. GET /bell/log (append-only hash-chained log)
   if (method === "GET" && path === "/bell/log") {
+    const state = await readJson(kv, KV_KEYS.STATE, {
+      log_anchor_hash: BELL_CONSTANTS.GENESIS_HASH,
+      log_anchor_seq: 0,
+    });
     const log = await readJson(kv, KV_KEYS.LOG, []);
-    const integrity = await verifyLogChain(log);
+    const anchorHash = state.log_anchor_hash || BELL_CONSTANTS.GENESIS_HASH;
+    const anchorSeq = typeof state.log_anchor_seq === "number" ? state.log_anchor_seq : 0;
+    const integrity = await verifyLogChain(log, { anchorHash, anchorSeq });
     return jsonResponse({
       schema: "common-bell-log/1.1",
       count: log.length,
       integrity: integrity.valid ? "ok" : "broken",
-      head_hash: log.length > 0 ? log[log.length - 1].entry_hash : BELL_CONSTANTS.GENESIS_HASH,
+      anchor_hash: anchorHash,
+      anchor_seq: anchorSeq,
+      head_hash: log.length > 0 ? log[log.length - 1].entry_hash : anchorHash,
       entries: log,
     });
   }
@@ -1391,7 +1621,12 @@ export async function handleBellRequest(request, env = {}, options = {}) {
 
   // 8. GET /phonebook/:handle
   if (method === "GET" && path.startsWith("/phonebook/")) {
-    const handle = decodeURIComponent(path.slice("/phonebook/".length)).trim().toLowerCase();
+    let handle;
+    try {
+      handle = decodeURIComponent(path.slice("/phonebook/".length)).trim().toLowerCase();
+    } catch {
+      return jsonResponse({ error: "Invalid handle encoding" }, 400);
+    }
     const directory = await readJson(kv, KV_KEYS.DIRECTORY, {});
     const entry = directory[handle];
     if (!entry || isExpired(entry, nowMs)) {
