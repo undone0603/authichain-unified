@@ -54,6 +54,17 @@ export const UCP_AGENT_PROFILE = {
   ),
 };
 
+const es256PublicKey = UCP_AGENT_PROFILE.keys.find(
+  key => key.kty === "EC" && key.crv === "P-256" && key.alg === "ES256"
+);
+if (!es256PublicKey?.kid) {
+  throw new Error(
+    "draft-ucp-agent-profile.json must include an ES256 P-256 public key in keys[]"
+  );
+}
+
+export const UCP_ES256_PUBLIC_KID = es256PublicKey.kid;
+
 function normalizePath(pathname: string): string {
   if (pathname.length > 1 && pathname.endsWith("/")) {
     return pathname.replace(/\/+$/, "");
@@ -163,3 +174,18 @@ export async function importUcpSigningKey(
 
   return { key, kid };
 }
+
+export {
+  UCP_AGENT_HEADER_VALUE,
+  UCP_AGENT_PROFILE_URL,
+  UCP_DEFAULT_SIGNATURE_LABEL,
+  UCP_SIGNATURE_ALG,
+  normalizeEs256SignatureToRaw64,
+  signUcpMcpRequest,
+  verifyUcpMcpRequest,
+  type SignUcpMcpRequestOptions,
+  type SignedUcpMcpRequest,
+  type UcpPublicJwk,
+  type VerifyUcpMcpRequestOptions,
+  type VerifyUcpMcpRequestResult,
+} from "./ucp-request-signing";
