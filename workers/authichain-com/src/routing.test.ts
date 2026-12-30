@@ -1096,6 +1096,21 @@ test("GET /.well-known/402index-verify.txt is the 402 Index hash and nothing els
   );
 });
 
+test("GET /.well-known/agent-tools-verify.txt serves the Agent Tools host verification token", async () => {
+  const res = await get("/.well-known/agent-tools-verify.txt");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /text\/plain/);
+  assert.equal(await res.text(), "atc_7XZ5wVu5gj6DbkhgJuBLYihc4XF0H2Jh");
+  const head = await worker.fetch(
+    new Request("https://authichain.com/.well-known/agent-tools-verify.txt", {
+      method: "HEAD",
+    }),
+    ENV
+  );
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+});
+
 test("/llms.txt points agents at Payment Links and unpaid POST x402", async () => {
   for (const path of ["/llms.txt", "/.well-known/llms.txt"]) {
     const res = await get(path);

@@ -144,6 +144,8 @@ export function index402Verify(request, env) {
 
 export const AGENTPEERING_VERIFY_PATH = '/.well-known/agentpeering-verify';
 export const AGENTPEERING_VERIFY_TOKEN = 'ap-verify-5add84407d856522097de9af7f3d28dd';
+export const AGENT_TOOLS_VERIFY_PATH = '/.well-known/agent-tools-verify.txt';
+export const AGENT_TOOLS_VERIFY_TOKEN = 'atc_SRP_RCSMdUNGlh0Bll2F-hhAGtfDqBdS';
 export const AGENT_HELLO_PATH = '/.well-known/agent-hello';
 
 export function agentPeeringVerify(request) {
@@ -158,6 +160,21 @@ export function agentPeeringVerify(request) {
   if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
   if (request.method !== 'GET') return null;
   return new Response(AGENTPEERING_VERIFY_TOKEN, { status: 200, headers });
+}
+
+export function agentToolsVerify(request) {
+  if (new URL(request.url).pathname !== AGENT_TOOLS_VERIFY_PATH) return null;
+  const headers = {
+    'content-type': 'text/plain; charset=utf-8',
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+    'cache-control': 'public, max-age=300',
+    'x-content-type-options': 'nosniff',
+  };
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
+  if (request.method !== 'GET') return null;
+  return new Response(AGENT_TOOLS_VERIFY_TOKEN, { status: 200, headers });
 }
 
 export function agentHelloEdge(request) {
@@ -214,6 +231,8 @@ export default {
   async fetch(request, env) {
     const peering = agentPeeringVerify(request);
     if (peering) return peering;
+    const agentTools = agentToolsVerify(request);
+    if (agentTools) return agentTools;
     const hello = agentHelloEdge(request);
     if (hello) return hello;
     const preflight = optionsPreflightCors(request);
