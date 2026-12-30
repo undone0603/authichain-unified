@@ -5,8 +5,10 @@ import { register } from 'node:module';
 register('./fixtures/workers-hooks.mjs', import.meta.url);
 const {
   AGENTPEERING_VERIFY_TOKEN,
+  AGENT_TOOLS_VERIFY_TOKEN,
   agentHelloEdge,
   agentPeeringVerify,
+  agentToolsVerify,
   optionsPreflightCors,
 } = await import('../src/index.mjs');
 
@@ -26,6 +28,24 @@ test('agentPeeringVerify serves token on GET/HEAD/OPTIONS without DO', async () 
   assert.equal(optRes.headers.get('access-control-allow-origin'), '*');
 
   assert.equal(agentPeeringVerify(new Request('https://signal.authichain.com/offer')), null);
+});
+
+test('agentToolsVerify serves token on GET/HEAD/OPTIONS without DO', async () => {
+  const getRes = agentToolsVerify(new Request('https://signal.authichain.com/.well-known/agent-tools-verify.txt'));
+  assert.equal(getRes.status, 200);
+  assert.equal(getRes.headers.get('access-control-allow-origin'), '*');
+  assert.equal(getRes.headers.get('cache-control'), 'public, max-age=300');
+  assert.equal(await getRes.text(), AGENT_TOOLS_VERIFY_TOKEN);
+
+  const headRes = agentToolsVerify(new Request('https://signal.authichain.com/.well-known/agent-tools-verify.txt', { method: 'HEAD' }));
+  assert.equal(headRes.status, 200);
+  assert.equal(await headRes.text(), '');
+
+  const optRes = agentToolsVerify(new Request('https://signal.authichain.com/.well-known/agent-tools-verify.txt', { method: 'OPTIONS' }));
+  assert.equal(optRes.status, 204);
+  assert.equal(optRes.headers.get('access-control-allow-origin'), '*');
+
+  assert.equal(agentToolsVerify(new Request('https://signal.authichain.com/offer')), null);
 });
 
 test('agentHelloEdge serves l0/1.0 with sanitized echo and CORS', async () => {

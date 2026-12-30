@@ -3650,6 +3650,20 @@ async function handleAuthichainCom(
         }
       );
     }
+    if (p === '/.well-known/agent-tools-verify.txt' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(
+        request.method === 'HEAD' ? null : 'atc_7XZ5wVu5gj6DbkhgJuBLYihc4XF0H2Jh',
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'public, max-age=300',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        }
+      );
+    }
     const index402Verify = tryHandle402IndexVerify(request);
     if (index402Verify) return index402Verify;
     const indexNow = tryHandleEstateIndexNow(request);
