@@ -15,7 +15,7 @@ This digest covers **(1) byte-level integrity of the submitted/retained manifest
 - **Serialization profile**: [RFC 8785](https://datatracker.ietf.org/doc/html/rfc8785) (JSON Canonicalization Scheme, UTF-8 encoded, no insignificant whitespace).
 - **Digest format**: Algorithm-prefixed lowercase hex (`<alg>:<hex>`), defaulting to `sha256:<64-lowercase-hex>`. Parsers reject unknown algorithms as `unsupported_algorithm` rather than ignoring prefixes, enabling future algorithm agility.
 - **No implicit normalization**: Producers and verifiers hash the exact JSON object received—no implicit Unicode NFC folding, no stripping of explicit `null`/default values, and no synthesizing of omitted fields.
-- **Input constraints**: Reject duplicate object keys, non-finite numbers (`NaN` / `±Infinity`), and lone UTF-16 surrogates; represent integers outside the IEEE-754 safe range `±(2^53 - 1)` as strings.
+- **Input constraints**: Reject duplicate object keys, non-finite numbers (`NaN` / `±Infinity`), and lone UTF-16 surrogates. As a producer serialization rule, represent integers outside the IEEE-754 safe range `±(2^53 - 1)` as strings (distinct from IEEE-754 float values such as `1e20` / `1e21` in `V2`).
 - **External-asset content addressing**: `fetch_digest` and `snapshot.content_digest` hash the raw fetched entity octets (after HTTP transfer decoding, before any client re-encoding); the manifest digest hashes the canonical RFC 8785 JSON preimage containing those fields.
 
 ## Cross-Language Verification
@@ -24,7 +24,7 @@ Verified byte-for-byte identical canonical output, UTF-8 byte length, and SHA-25
 
 - Python `3.11.2` / `rfc8785 0.1.4`
 - Node.js `v18.20.4` / `canonicalize 2.0.0`
-- Zero-dependency repo reference verifiers: Node.js `v24.22.3` (`protocol/verifier.mjs`) and Python `3.14.3` (`protocol/python/src/authichain_verify/verifier.py`).
+- Repo reference verifiers: zero-dependency Node.js `v24.22.3` (`protocol/verifier.mjs`) and Python `3.14.3` (`protocol/python/src/authichain_verify/verifier.py`; requires `cryptography`).
 
 > **Note:** Running `V2` against the Python reference verifier caught a real RFC 8785 §3.2.2.3 bug where Python's `repr()` emitted `1e-06` / `1e-07` instead of ES6 `0.000001` / `1e-7`. That is fixed in `protocol/python/src/authichain_verify/verifier.py` as part of this packet.
 

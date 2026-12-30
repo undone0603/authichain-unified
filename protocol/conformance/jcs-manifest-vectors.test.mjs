@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,16 +38,27 @@ function validateManifestDigestField(manifest) {
 describe('RFC 8785 (JCS) + SHA-256 manifest test vectors', () => {
   const byId = new Map();
 
+  function evaluateVector(vector) {
+    const parsed = JSON.parse(vector.rawJson);
+    const canon = canonicalize(parsed);
+    const bytes = Buffer.from(canon, 'utf8');
+    const digest = `sha256:${sha256Hex(bytes)}`;
+    return { canon, bytes, digest };
+  }
+
+  beforeAll(() => {
+    for (const vector of PACKET.vectors) {
+      const { bytes, digest } = evaluateVector(vector);
+      byId.set(vector.id, { bytes, digest });
+    }
+  });
+
   for (const vector of PACKET.vectors) {
     it(`${vector.id}: ${vector.case}`, () => {
-      const parsed = JSON.parse(vector.rawJson);
-      const canon = canonicalize(parsed);
+      const { canon, bytes, digest } = evaluateVector(vector);
       expect(canon).toBe(vector.canonicalUtf8);
-      const bytes = Buffer.from(canon, 'utf8');
       expect(bytes.length).toBe(vector.bytes);
-      const digest = `sha256:${sha256Hex(bytes)}`;
       expect(digest).toBe(vector.digest);
-      byId.set(vector.id, { bytes, digest });
     });
   }
 
@@ -62,7 +73,7 @@ describe('RFC 8785 (JCS) + SHA-256 manifest test vectors', () => {
     }
   });
 
-  it('distinguishes valid digests, malformed_digest, and unsupported_algorithm', () => {
+  it('fixture-consistency: distinguishes valid digests, malformed_digest, and unsupported_algorithm', () => {
     for (const d of PACKET.digestValidation.valid) {
       expect(validateDigest(d)).toBe('ok');
     }
@@ -74,7 +85,7 @@ describe('RFC 8785 (JCS) + SHA-256 manifest test vectors', () => {
     }
   });
 
-  it('enforces the explicit no_digest_reason carve-out rule', () => {
+  it('fixture-consistency: enforces the explicit no_digest_reason carve-out rule', () => {
     for (const m of PACKET.digestValidation.carveOut.valid) {
       expect(validateManifestDigestField(m)).toBe('ok');
     }
