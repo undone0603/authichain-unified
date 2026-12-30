@@ -69,7 +69,10 @@ Per `origin/main` PR #3070 (`7f96a7ba6`, `2026-12-29`) and owner confirmation (`
 2. **Base `REVO` — `12,323.170483 REVO` (`0xaE39…0AdD`):**
    - **On-chain origin:**
      - `2.0 REVO` unsolicited `airdrop` at block `50780791` (`2026-09-02T12:08:49Z`, tx `0x5b093f87…`).
-     - `12,321.170483 REVO` purchased via ERC-4337 `handleOps` swap at block `52169624` (`2026-10-04T15:43:15Z`, tx [`0x5fa6c9b43ea8f4987b11e3c4338a41fa5ea899693e230ff5ac2902b5efc9f05f`](https://base.blockscout.com/tx/0x5fa6c9b43ea8f4987b11e3c4338a41fa5ea899693e230ff5ac2902b5efc9f05f)), spending `1.685131 USDC` through 0x `BaseSettler` (`0x4f6f91599858bf0d19fabCF2c5d591fE13f7C059`), funded 2 minutes earlier by swapping `0.00055597 ETH` → `1.485131 USDC` at block `52169559` (tx `0x24867312…`).
+     - `12,321.170483 REVO` purchased via ERC-4337 `handleOps` swap at block `52169624` (`2026-10-04T15:43:15Z`, tx [`0x5fa6c9b43ea8f4987b11e3c4338a41fa5ea899693e230ff5ac2902b5efc9f05f`](https://base.blockscout.com/tx/0x5fa6c9b43ea8f4987b11e3c4338a41fa5ea899693e230ff5ac2902b5efc9f05f)), spending `1.685131 USDC` through 0x `BaseSettler` (`0x4f6f91599858bf0d19fabCF2c5d591fE13f7C059`). Full Base `USDC` funding reconciliation (`0.200000 + 1.485131 = 1.685131 USDC`, leaving `0.000000 USDC`):
+       - `+10.000000 USDC` on `2026-04-09` (block `44488586`, tx `0x924b9175…`) from exchange hot wallet `0x7391…2360`
+       - `-9.000000 USDC` on `2026-09-02` (block `50760366`, tx `0xfe14d28f…`) to LI.FI Diamond (`0x1231…4EaE`), `-0.300000 USDC` on `2026-09-20` (block `51538819`, tx `0xb48b3e20…`) to `0x5298…2235`, and `-0.500000 USDC` on `2026-09-20` (block `51539626`, tx `0x62b21cd1…`) to `0x5db5…6AA2`, leaving `0.200000 USDC` pre-existing balance
+       - `+1.485131 USDC` on `2026-10-04` (block `52169559`, tx `0x24867312…`) from swapping `0.00055597 ETH` via `BaseSettler` 2 minutes prior to the `REVO` swap
    - **Accounting status:** Zero references anywhere in `authichain-unified`. Treat as an off-ledger wallet swap; do not fold into x402 (`USDC`-only), Stripe, or `$QRON` treasury reporting.
 3. **Base `ETH` — `0.0000018989 ETH` (`1,898,898,350,216` wei, block `69884685`):**
    - Superseded the stale `~0.00170 ETH (2026-09-17)` note in [`docs/operations/base-chain-integration.md`](./base-chain-integration.md) following the `2026-10-04` ETH→USDC→REVO swaps.
