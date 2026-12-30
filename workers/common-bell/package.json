@@ -1,0 +1,11 @@
+{
+  "name": "common-bell-bellbook",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-contained Cloudflare Worker module for Common Bell & Bellbook ($0 spend, zero dependencies, no PII).",
+  "main": "bell-worker.js",
+  "scripts": {
+    "test": "node --test bell-worker.test.mjs"
+  }
+}
