@@ -96,7 +96,7 @@ describe("buildPaymentRequired", () => {
     });
     expect(r.body.extensions.bazaar.info.input.method).toBe("POST");
     expect(r.body.extensions.bazaar.info.input.bodyType).toBe("json");
-    expect(r.body.extensions.bazaar.schema["required"]).toEqual(["input"]);
+    expect(r.body.extensions.bazaar.schema["required"]).toEqual(["input", "output"]);
     expect(r.body.extensions.bazaar.info.input.body.sealId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
     );
@@ -134,8 +134,7 @@ describe("buildPaymentRequired", () => {
     expect(r.v2.resource.serviceName).toBe("AuthiChain");
     expect(r.v2.accepts[0].network).toBe("eip155:8453");
     expect(r.v2.accepts[0].amount).toBe("50000");
-    expect(r.v2.accepts[0].outputSchema.input.type).toBe("http");
-    expect(r.v2.accepts[0].outputSchema.input.method).toBe("POST");
+    expect(r.v2.accepts[0].outputSchema).toBeUndefined();
     expect(r.v2.accepts[0]).not.toHaveProperty("resource");
     expect(r.v2.accepts[0]).not.toHaveProperty("description");
     expect(r.v2.accepts[0]).not.toHaveProperty("mimeType");
@@ -267,26 +266,27 @@ describe("buildPaymentRequired", () => {
     expect(accept.amount).toMatch(/^[1-9][0-9]*$/);
     expect(accept.payTo).toMatch(/^0x[a-fA-F0-9]{40}$/);
     expect(accept.maxTimeoutSeconds).toBeGreaterThan(0);
-    expect(accept.outputSchema.input.type).toBe("http");
-    expect(accept.outputSchema.input.method).toBe("POST");
+    expect(accept.outputSchema).toBeUndefined();
     expect(unpaid.extensions.bazaar.info.input.type).toBe("http");
     expect(unpaid.extensions.bazaar.info.input.method).toBe("POST");
     expect(unpaid.extensions.bazaar.info.output.example).toBeTruthy();
     expect(unpaid.extensions.bazaar.schema).toMatchObject({
+      $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
-      required: ["input"],
+      required: ["input", "output"],
     });
     expect(unpaid.extensions.bazaar.schema.properties).toHaveProperty("input");
   });
 
-  it("advertises the paid HTTP body on v2 outputSchema.output, not the bazaar wrapper", () => {
+  it("omits duplicate v2 outputSchema and keeps paid HTTP body on bazaar.info.output", () => {
     const r = buildPaymentRequired({
       resource: "https://authichain.govchain.us/api/x402",
       priceUsd: 0.05,
       payTo: "0xabc0000000000000000000000000000000000001",
     });
-    const advertised = r.v2.accepts[0].outputSchema.output;
+    const advertised = r.v2.extensions.bazaar.info.output.example;
     const bazaarOut = r.v2.extensions.bazaar.info.output;
+    expect(r.v2.accepts[0].outputSchema).toBeUndefined();
     expect(r.body.accepts[0].outputSchema).toEqual(
       r.body.extensions.bazaar.info
     );
@@ -298,9 +298,6 @@ describe("buildPaymentRequired", () => {
     expect(advertised).not.toHaveProperty("example");
     expect(advertised).not.toHaveProperty("type");
     expect("authenticityScore" in advertised).toBe(false);
-    expect(JSON.stringify(r.v2.accepts[0].outputSchema)).not.toMatch(
-      /authenticityScore/i
-    );
     expect(JSON.stringify(bazaarOut.example)).not.toMatch(/authenticityScore/i);
 
     const paid = {

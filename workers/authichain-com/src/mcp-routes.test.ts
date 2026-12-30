@@ -608,6 +608,9 @@ describe("mcp discovery", () => {
         payTo?: string;
         outputSchema?: { input?: { type?: string; method?: string } };
       }>;
+      extensions?: {
+        bazaar?: { info?: { input?: { type?: string; method?: string } } };
+      };
     };
     expect(body.x402Version).toBe(2);
     expect(body.resource?.url).toContain("/mcp");
@@ -615,8 +618,9 @@ describe("mcp discovery", () => {
     expect(body.accepts[0].payTo).toBe(
       "0xabc0000000000000000000000000000000000001"
     );
-    expect(body.accepts[0].outputSchema?.input?.type).toBe("http");
-    expect(body.accepts[0].outputSchema?.input?.method).toBe("POST");
+    expect(body.accepts[0].outputSchema).toBeUndefined();
+    expect(body.extensions?.bazaar?.info?.input?.type).toBe("http");
+    expect(body.extensions?.bazaar?.info?.input?.method).toBe("POST");
     expect(JSON.stringify(body)).not.toContain("SECURED");
     expect(unpaid!.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
   });

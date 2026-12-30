@@ -99,7 +99,7 @@ export function retentionExtension(): Record<string, unknown> {
   return {
     [RETAIN_EXTENSION_KEY]: {
       info: {
-        endpoint: RETAIN_PATH,
+        endpoint: `${ORIGIN}${RETAIN_PATH}`,
         plans: RETAIN_PLAN_IDS.map(id => ({
           plan: id,
           amount: RETAIN_PLANS[id].amount,

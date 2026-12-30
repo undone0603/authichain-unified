@@ -225,9 +225,9 @@ export function x402BazaarDiscovery(): X402BazaarExtension {
     bazaar: {
       info,
       schema: {
-        type: "object",
         $schema: "https://json-schema.org/draft/2020-12/schema",
-        required: ["input"],
+        type: "object",
+        required: ["input", "output"],
         additionalProperties: false,
         properties: {
           input: {
@@ -235,23 +235,18 @@ export function x402BazaarDiscovery(): X402BazaarExtension {
             required: ["type", "method", "bodyType", "body"],
             additionalProperties: false,
             properties: {
-              type: { type: "string", const: "http" },
-              method: {
-                type: "string",
-                enum: ["POST", "PUT", "PATCH"],
-              },
-              bodyType: {
-                type: "string",
-                enum: ["json", "form-data", "text"],
-              },
+              type: { const: "http" },
+              method: { const: "POST" },
+              bodyType: { const: "json" },
               body: {
                 type: "object",
+                required: ["sealId"],
+                additionalProperties: false,
                 properties: {
                   sealId: {
                     type: "string",
                     format: "uuid",
-                    description:
-                      "Required seal UUID. productId and serial are not registry keys.",
+                    description: "AuthiChain seal UUID to verify.",
                   },
                 },
               },
@@ -259,10 +254,32 @@ export function x402BazaarDiscovery(): X402BazaarExtension {
           },
           output: {
             type: "object",
-            required: ["type"],
+            required: ["type", "example"],
+            additionalProperties: false,
             properties: {
-              type: { type: "string", const: "json" },
-              example: { type: "object", additionalProperties: true },
+              type: { const: "json" },
+              example: {
+                type: "object",
+                required: [
+                  "registered",
+                  "status",
+                  "verified",
+                  "subject",
+                  "settlement",
+                  "timestamp",
+                ],
+                properties: {
+                  registered: { type: "boolean" },
+                  status: { type: "string" },
+                  checks: { type: "object" },
+                  details: { type: "object" },
+                  verified: { type: "boolean" },
+                  baseline: { type: "object" },
+                  subject: { type: "string" },
+                  settlement: { type: "object" },
+                  timestamp: { type: "string", format: "date-time" },
+                },
+              },
             },
           },
         },
@@ -363,7 +380,7 @@ export type PaymentRequiredV2 = {
     maxTimeoutSeconds: number;
     extra?: { name?: string; version?: string; facilitator?: string };
     /** PayAI catalogs `input`; Settled walks `output` as the HTTP body sample. */
-    outputSchema: X402V2OutputSchema;
+    outputSchema?: X402V2OutputSchema;
   }>;
   /** bazaar plus optional worker extensions (e.g. authichain-retention). */
   extensions: X402BazaarExtension & Record<string, unknown>;
@@ -403,7 +420,7 @@ export const X402_HEADER_BUDGET_BYTES = 8 * 1024;
  * then input-only (example + input schema), then input example only, then
  * none. Terms (amount, payTo, asset, network, facilitator) never change.
  */
-export const X402_HEADER_BAZAAR_BUDGET_BYTES = 6 * 1024;
+export const X402_HEADER_BAZAAR_BUDGET_BYTES = 4096;
 
 function plainObject(v: unknown): Record<string, unknown> | undefined {
   return v && typeof v === "object" && !Array.isArray(v)
@@ -483,6 +500,7 @@ export function paymentRequiredHeaders(
 ): Record<string, string> {
   return {
     "PAYMENT-REQUIRED": encodePaymentRequiredHeader(v2),
+    "Access-Control-Allow-Origin": "*",
     "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
   };
 }
@@ -514,7 +532,7 @@ export function readPaymentProofHeader(
 
 /** PayAI Bazaar indexes description + tags. Keep "evidence" so search matches. */
 export const X402_RESOURCE_DESCRIPTION =
-  "Paid evidence check for agents: signed record, machine-readable verification result, explicit unknowns, and a settlement receipt. A valid signature is not real-world truth.";
+  "Paid evidence check for agents (TRL 7, $0.05 Base USDC): signed record, machine-readable verification result, explicit unknowns, and settlement receipt. A valid signature is not real-world truth. Optional $250 fixed-scope Proof-or-Block Audit available.";
 
 export const X402_RESOURCE_TAGS = [
   "verification",
@@ -560,10 +578,6 @@ function buildPaymentRequiredV2(opts: {
         asset: opts.asset,
         payTo: opts.payTo,
         maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS,
-        outputSchema: {
-          input: opts.extensions.bazaar.info.input,
-          output: opts.extensions.bazaar.info.output.example,
-        },
         ...(extra ? { extra } : {}),
       },
     ]),

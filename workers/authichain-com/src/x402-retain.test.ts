@@ -26,7 +26,7 @@ const NOW = new Date("2026-12-25T21:00:00.000Z");
 const EXPECTED_EXTENSION = {
   "authichain-retention": {
     info: {
-      endpoint: "/api/retain",
+      endpoint: "https://authichain.com/api/retain",
       plans: [
         { plan: "1y", amount: "10000", max_bytes: 65536 },
         { plan: "8y", amount: "47000", max_bytes: 65536 },

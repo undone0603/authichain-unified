@@ -787,7 +787,14 @@ describe("tryHandleX402", () => {
         network?: string;
         outputSchema?: { input?: { type?: string; method?: string } };
       }>;
-      extensions?: { bazaar?: { info?: { input?: { method?: string } } } };
+      extensions?: {
+        bazaar?: {
+          info?: {
+            input?: { type?: string; method?: string };
+            output?: { example?: { verified?: boolean } };
+          };
+        };
+      };
     };
     expect(body.x402Version).toBe(2);
     expect(body.resource?.url).toContain("/api/v1/agent-verify");
@@ -797,26 +804,15 @@ describe("tryHandleX402", () => {
     expect(body.accepts[0].payTo).toBe(
       "0xabc0000000000000000000000000000000000001"
     );
-    expect(body.accepts[0].outputSchema?.input?.type).toBe("http");
-    expect(body.accepts[0].outputSchema?.input?.method).toBe("POST");
-    expect(
-      (
-        body.accepts[0].outputSchema as {
-          output?: { example?: unknown; verified?: boolean };
-        }
-      )?.output?.example
-    ).toBeUndefined();
-    expect(
-      (
-        body.accepts[0].outputSchema as {
-          output?: { verified?: boolean };
-        }
-      )?.output?.verified
-    ).toBe(false);
-    expect(JSON.stringify(body.accepts[0].outputSchema)).not.toMatch(
+    expect(body.accepts[0].outputSchema).toBeUndefined();
+    expect(body.extensions?.bazaar?.info?.input?.type).toBe("http");
+    expect(body.extensions?.bazaar?.info?.input?.method).toBe("POST");
+    expect(body.extensions?.bazaar?.info?.output?.example?.verified).toBe(
+      false
+    );
+    expect(JSON.stringify(body.extensions?.bazaar)).not.toMatch(
       /authenticityScore/i
     );
-    expect(body.extensions?.bazaar?.info?.input?.method).toBe("POST");
     expect(
       (body.accepts[0] as { extra?: { facilitator?: string } }).extra
         ?.facilitator

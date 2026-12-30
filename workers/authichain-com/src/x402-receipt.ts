@@ -1305,17 +1305,18 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
               required: ["type", "method", "bodyType", "body"],
               additionalProperties: false,
               properties: {
-                type: { type: "string", const: "http" },
-                method: { type: "string", enum: ["POST"] },
-                bodyType: { type: "string", enum: ["json"] },
+                type: { const: "http" },
+                method: { const: "POST" },
+                bodyType: { const: "json" },
                 body: receiptInputSchema(),
               },
             },
             output: {
               type: "object",
               required: ["type", "example"],
+              additionalProperties: false,
               properties: {
-                type: { type: "string", const: "json" },
+                type: { const: "json" },
                 example: receiptOutputSchema(),
               },
             },
@@ -1330,6 +1331,7 @@ export function receiptPaymentRequired(resource: string, payTo: string) {
       // Compact: no outputSchema / extensions (they stay in the JSON body),
       // so Node fetch's 16 KiB header cap is never hit.
       "PAYMENT-REQUIRED": encodePaymentRequiredHeader(v2),
+      "Access-Control-Allow-Origin": "*",
       "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
     },
   };
