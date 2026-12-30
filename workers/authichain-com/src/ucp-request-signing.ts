@@ -273,6 +273,8 @@ function resolveComponentValue(
       return parsedUrl.host;
     case "@path":
       return parsedUrl.pathname || "/";
+    case "@query":
+      return parsedUrl.search || "?";
     default: {
       const value = getHeaderLower(headers, component);
       if (value === null) {
@@ -313,8 +315,46 @@ function buildSignatureBase(
   return lines.join("\n");
 }
 
+function splitStructuredMembers(headerValue: string, delimiter: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let inQuotes = false;
+  let escaped = false;
+  for (let i = 0; i < headerValue.length; i++) {
+    const ch = headerValue[i]!;
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (inQuotes) {
+      if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inQuotes = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      parts.push(headerValue.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (inQuotes || escaped) {
+    throw new Error("Unterminated quoted string in structured header");
+  }
+  parts.push(headerValue.slice(start));
+  return parts;
+}
+
 function parseLabeledMember(headerValue: string, label: string): string | null {
-  const parts = headerValue.split(",");
+  let parts: string[];
+  try {
+    parts = splitStructuredMembers(headerValue, ",");
+  } catch {
+    return null;
+  }
   const prefix = `${label}=`;
   for (const part of parts) {
     const trimmed = part.trim();
@@ -328,7 +368,8 @@ function parseLabeledMember(headerValue: string, label: string): string | null {
 function parseSignatureParams(
   signatureParams: string
 ): { coveredComponents: string[]; keyid?: string; alg?: string; created?: number } {
-  const match = /^\(([^)]*)\)((?:;[^;\s]+)*)$/.exec(signatureParams.trim());
+  const trimmed = signatureParams.trim();
+  const match = /^\(([^)]*)\)([\s\S]*)$/.exec(trimmed);
   if (!match) {
     throw new Error("Malformed Signature-Input parameters");
   }
@@ -350,11 +391,14 @@ function parseSignatureParams(
   let created: number | undefined;
   const paramStr = match[2] ?? "";
   if (paramStr) {
-    for (const seg of paramStr.slice(1).split(";")) {
+    if (!paramStr.startsWith(";")) {
+      throw new Error("Malformed Signature-Input parameters");
+    }
+    for (const seg of splitStructuredMembers(paramStr.slice(1), ";")) {
       const eq = seg.indexOf("=");
       if (eq <= 0) continue;
-      const k = seg.slice(0, eq);
-      const rawVal = seg.slice(eq + 1);
+      const k = seg.slice(0, eq).trim();
+      const rawVal = seg.slice(eq + 1).trim();
       if (k === "keyid") {
         keyid = rawVal.replace(/^"|"$/g, "");
       } else if (k === "alg") {
@@ -421,6 +465,9 @@ export async function signUcpMcpRequest(
   };
 
   const coveredComponents: string[] = [...BASE_COVERED_COMPONENTS];
+  if (parsedUrl.search !== "") {
+    coveredComponents.splice(3, 0, "@query");
+  }
   if (idempotencyKey !== undefined) {
     headers["Idempotency-Key"] = idempotencyKey;
     coveredComponents.push("idempotency-key");
@@ -537,6 +584,9 @@ export async function verifyUcpMcpRequest(
   }
   if (parsedParams.keyid !== publicJwk.kid) {
     return { valid: false, reason: "kid_mismatch" };
+  }
+  if (parsedUrl.search !== "" && !parsedParams.coveredComponents.includes("@query")) {
+    return { valid: false, reason: "missing_query_component" };
   }
 
   let signatureBase: string;
