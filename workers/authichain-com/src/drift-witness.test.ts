@@ -694,6 +694,7 @@ describe("Drift Witness paid observations", () => {
       "00000000-0000-4000-8000-000000000000"
     );
     expect(body.resource.description).toMatch(/Drift Witness/);
+    expect(Buffer.byteLength(JSON.stringify(body), "utf8")).toBeLessThan(4096);
     expect(h.store.receipts.size).toBe(0);
   });
 

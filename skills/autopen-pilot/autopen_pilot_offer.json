@@ -1,0 +1,127 @@
+{
+  "schema": "autopen-pilot-offer/1.0",
+  "id": "authichain-autopen-pilot-v1",
+  "name": "Autopen Pilot — Proof-or-Block Agent Readiness Audit",
+  "vendor": "AuthiChain",
+  "version": "1.0.1",
+  "trl": 7,
+  "named_autopen_in_repo": false,
+  "reuses_existing_repo_assets": {
+    "repository": "undone0603/authichain-unified",
+    "branch": "main",
+    "evidence_manifest": "skills/authichain-dpp-evidence-audit/scripts/evidence_manifest.py",
+    "a2a_probe": "scripts/a2a_post_probe.py",
+    "a2a_card_audit": "scripts/alliances/a2a-card-evidence-audit.mjs",
+    "autonomy_probes": "scripts/autonomy/probes.mjs",
+    "pilot_route": "workers/authichain-com/src/pilot-page.ts",
+    "pilot_route_pr": "PR #3068 (merged)",
+    "estate_discovery": "workers/_shared/estate-agent-discovery.ts",
+    "x402_core": "src/lib/x402.ts",
+    "signal_worker": "workers/authichain-signal"
+  },
+  "a2a": {
+    "version": "1.0",
+    "compatible_versions": ["0.3", "1.0"],
+    "endpoint": "https://authichain.com/api/v1/agent-verify"
+  },
+  "mcp": {
+    "compatible": true,
+    "transport": "streamable-http",
+    "mode": "read-only-audit"
+  },
+  "x402": {
+    "version": 2,
+    "extensions": {
+      "bazaar": {
+        "package": "@x402/extensions/bazaar",
+        "json_schema": "https://json-schema.org/draft/2020-12/schema",
+        "strict": true
+      }
+    },
+    "max_402_payload_bytes": 4096
+  },
+  "capabilities": [
+    "read-only discovery audit extending scripts/a2a_post_probe.py and scripts/alliances/a2a-card-evidence-audit.mjs (A2A v0.3 vs v1.0, relative/trap URL detection including /api/retain)",
+    "CORS ACAO and ACEH header verification",
+    "RFC 9728 OAuth Protected Resource Metadata check",
+    "JWKS, Ed25519, and ML-DSA key declaration inspection",
+    "strict @x402/extensions/bazaar Draft 2020-12 schema check",
+    "<4 KB HTTP 402 response budget validation",
+    "minimal unified remediation diff generation (zero fake claims)",
+    "independent agent402.tools validation evidence capture",
+    "SHA-256 hash-chained Proof-or-Block receipt extending skills/authichain-dpp-evidence-audit/scripts/evidence_manifest.py (PASS / FAIL / BLOCKED / INCONCLUSIVE)"
+  ],
+  "tiers": [
+    {
+      "tier": 1,
+      "id": "autonomous-canary",
+      "name": "Autonomous Canary",
+      "price_usd": "0.05",
+      "currency": "USDC",
+      "network": "eip155:8453",
+      "network_name": "Base",
+      "endpoint": "https://authichain.com/api/v1/agent-verify",
+      "payTo": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
+      "amount": "50000",
+      "schema_standard": "@x402/extensions/bazaar Draft 2020-12",
+      "max_402_bytes": 4096,
+      "description": "Autonomous $0.05 Base USDC canary verification against the live AuthiChain agent-verify endpoint."
+    },
+    {
+      "tier": 2,
+      "id": "fixed-scope-pilot",
+      "name": "Fixed-Scope Pilot (Proof-or-Block Audit)",
+      "price_usd": "250.00",
+      "currency": "USD",
+      "sla": "3 business days",
+      "reprobe_window_days": 14,
+      "trl": 7,
+      "deliverables": [
+        "Read-only discovery audit report (a2a_post_probe.py + a2a-card-evidence-audit.mjs + probe v2 checks)",
+        "Minimal unified remediation diff (PR/patch style)",
+        "Independent agent402.tools validation evidence capture",
+        "SHA-256 hash-chained Proof-or-Block receipt manifest (PASS / FAIL / BLOCKED / INCONCLUSIVE)",
+        "14-day reprobe verification"
+      ],
+      "payment_terms": "Fixed $250 fee issued only after qualified buyer intent and written scope approval. No cold Stripe links."
+    }
+  ],
+  "submission_targets": [
+    "agent-tools.cloud/submit",
+    "a2ascout.com/a2a",
+    "agentic.market",
+    "Virtuals ACP v2"
+  ],
+  "guardrails": {
+    "zero_spend_preflight": true,
+    "no_cold_stripe_links": true,
+    "disallowed_legacy_wallet": "0x5db5…6AA2",
+    "no_pii_ein_metrc_or_private_keys": true,
+    "trl_claim": "TRL 7 only",
+    "no_self_buys_wash_trades_or_fake_revenue": true,
+    "protected_prs": ["#2990", "#3005", "#3065", "#3025", "#3076"],
+    "protected_infra": ["CircleCI App 173266840", "GitHub billing", "direct commits to main"]
+  },
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["target_url", "authorized_read_only"],
+    "properties": {
+      "target_url": {
+        "type": "string",
+        "format": "uri",
+        "description": "Authorized HTTPS endpoint or agent discovery URL to audit read-only."
+      },
+      "authorized_read_only": {
+        "type": "boolean",
+        "const": true,
+        "description": "Explicit confirmation that read-only probing of target_url is authorized."
+      },
+      "include_remediation_diff": {
+        "type": "boolean",
+        "default": true
+      }
+    }
+  }
+}
