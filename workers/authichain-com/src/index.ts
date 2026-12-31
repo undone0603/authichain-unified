@@ -85,6 +85,7 @@ import {
 } from "./llms-txt.ts";
 import { tryHandleOffersFeed } from "./offers-feed.ts";
 import { tryHandle402IndexVerify } from "./index402-verify.ts";
+import { tryHandleAgentValConOrigin } from "./agentvalcon-origin";
 import {
   isDppManufacturerArticlePath,
   renderDppManufacturerArticle,
@@ -3666,6 +3667,8 @@ async function handleAuthichainCom(
     }
     const index402Verify = tryHandle402IndexVerify(request);
     if (index402Verify) return index402Verify;
+    const agentValConOrigin = tryHandleAgentValConOrigin(request);
+    if (agentValConOrigin) return agentValConOrigin;
     const indexNow = tryHandleEstateIndexNow(request);
     if (indexNow) return indexNow;
     const pricing = tryHandleEstatePricing(request, "authichain");
