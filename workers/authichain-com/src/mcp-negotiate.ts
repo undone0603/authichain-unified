@@ -111,7 +111,7 @@ export const NEGOTIATE_TOOL = {
   description:
     "Negotiates a non-binding capability and price-class quote or logs a non-binding barter_proposal (free, read-only). " +
     "Accepts both underscore MCP tool names (verify, dpp_readiness_check) and dot-delimited Agent Store IDs (seal.verify, dpp.readiness, mcp.a2a.review.250, dpp.workspace, dpp.workspace.first_engagement, qron.starter). " +
-    "Returns available service, unified x402 tier pricing from x402-tiers.ts (ping $0.01, verify $0.05, evidence $0.10 USDC on /api/v1/agent-verify), and next step; never accepts terms, creates a commitment, transfers money, or calls an external service.",
+    "Returns available service and any payment terms supported by the current server configuration; paid verification terms are included only when that rail is bound. Never accepts terms, creates a commitment, transfers money, or calls an external service.",
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -126,7 +126,7 @@ export const NEGOTIATE_TOOL = {
         type: "string",
         enum: [...SIGNAL_TIER_NAMES],
         description:
-          "Optional signal tier for verify / seal.verify quotes (ping $0.01, verify $0.05 default, evidence $0.10 USDC).",
+          "Optional signal tier for verify / seal.verify quotes. Exact payment terms are returned only when the paid verification rail is bound.",
       },
       mode: {
         type: "string",
