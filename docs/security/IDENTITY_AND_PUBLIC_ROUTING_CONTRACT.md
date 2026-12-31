@@ -33,7 +33,7 @@ The legacy Next.js src/app/.well-known/jwks.json/route.ts publisher has been rem
 
 ## Verification gates before claiming the deployment is repaired
 
-1. Fetch all four public paths directly and preserve status, headers, body, timestamp, and SHA-256.
+1. Fetch all five public paths directly (`/.well-known/did.json`, `/.well-known/http-message-signatures-directory`, `/.well-known/jwks.json`, `/protocol/jwks.json`, `/protocol/issuer.json`) and preserve status, headers, body, timestamp, and SHA-256.
 2. Confirm /.well-known/did.json publishes the expected root did:web verification method and that its public key verifies the generated agent-issuer signatures.
 3. Confirm the attestation kid in /protocol/issuer.json exists in both public JWKS paths and its RFC 7638 thumbprint matches the public JWK.
 4. Confirm receipt kid is present only as a receipt-verification key and is not used as the attestation issuer.
