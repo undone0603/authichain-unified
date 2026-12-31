@@ -33,6 +33,7 @@ describe("llms.txt", () => {
     expect(text).toContain("https://authichain.com/.well-known/x402");
     expect(text).toContain("https://authichain.com/openapi.json");
     expect(text).toContain("https://authichain.com/mcp");
+    expect(text).toContain("https://authichain.com/agents.md");
     expect(text).toContain("https://authichain.com/battery-passport");
     expect(text).toContain("https://authichain.com/coffee");
     expect(text).toContain("POST https://authichain.com/api/coffee/checkout");
@@ -218,16 +219,24 @@ describe("llms-full.txt", () => {
     expect(text).toContain(renderLlmsTxt());
     expect(text).toContain("https://authichain.com/.well-known/agent-hello");
     expect(text).toContain("https://authichain.com/.well-known/hi-hello.json");
-    expect(text).toContain("https://authichain.com/.well-known/alion-agent.json");
-    expect(text).toContain("https://authichain.com/.well-known/revocation-list.json");
+    expect(text).toContain(
+      "https://authichain.com/.well-known/alion-agent.json"
+    );
+    expect(text).toContain(
+      "https://authichain.com/.well-known/revocation-list.json"
+    );
     expect(text).toContain("https://authichain.com/trust");
-    expect(text).toContain("https://board.authichain.com/.well-known/agent-hello");
+    expect(text).toContain(
+      "https://board.authichain.com/.well-known/agent-hello"
+    );
     expect(text).toContain("$250");
     expect(text).toContain("$1,500");
   });
 
   it("serves GET 200 with CORS/cache headers and OPTIONS 204", async () => {
-    const getRes = tryHandleLlmsTxt(new Request("https://authichain.com/llms-full.txt"));
+    const getRes = tryHandleLlmsTxt(
+      new Request("https://authichain.com/llms-full.txt")
+    );
     expect(getRes).not.toBeNull();
     expect(getRes?.status).toBe(200);
     expect(getRes?.headers.get("content-type")).toMatch(/text\/plain/);

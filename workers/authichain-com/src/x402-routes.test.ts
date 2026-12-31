@@ -265,9 +265,55 @@ describe("tryHandleX402", () => {
       expect(raw).not.toContain("erc8004");
       const card = body as unknown as {
         url: string;
+        agentsMdUrl: string;
+        founderStewardship: {
+          name: string;
+          title: string;
+          role: string;
+          contactUrl: string;
+          policy: string;
+        };
+        endpointDisambiguation: {
+          rule: string;
+          authichain: {
+            mcpUrl: string;
+            apiUcpMcpUrl: string;
+            apiUcpMcpGet: number;
+            apiUcpMcpPost: number;
+          };
+          shopifyUcpPattern: { apiUcpMcpGet: string; apiUcpMcpPost: string };
+        };
+        capabilities: {
+          extensions?: Array<{ uri: string; params?: Record<string, unknown> }>;
+        };
         supportedInterfaces: Array<{ protocolBinding: string; url: string }>;
       };
+      expect(raw).not.toContain("@");
       expect(card.url).toBe("https://authichain.com/api/a2a");
+      expect(card.agentsMdUrl).toBe("https://authichain.com/agents.md");
+      expect(card.founderStewardship).toMatchObject({
+        name: "Zachary Kietzman",
+        title: "Founder & Principal, AuthiChain",
+        contactUrl: "https://authichain.com/contact",
+      });
+      expect(card.endpointDisambiguation.authichain).toMatchObject({
+        mcpUrl: "https://authichain.com/mcp",
+        apiUcpMcpUrl: "https://authichain.com/api/ucp/mcp",
+        apiUcpMcpGet: 404,
+        apiUcpMcpPost: 404,
+      });
+      expect(
+        card.endpointDisambiguation.shopifyUcpPattern.apiUcpMcpGet
+      ).toContain("404");
+      expect(
+        card.endpointDisambiguation.shopifyUcpPattern.apiUcpMcpPost
+      ).toContain("200");
+      expect(
+        card.capabilities.extensions?.some(
+          e =>
+            e.uri === "https://authichain.com/extensions/agent-stewardship/v1"
+        )
+      ).toBe(true);
       expect(card.supportedInterfaces[0]).toMatchObject({
         protocolBinding: "JSONRPC",
         protocolVersion: "1.0",
@@ -301,19 +347,36 @@ describe("tryHandleX402", () => {
     const ext = card.capabilities.extensions.find(e =>
       e.uri.includes("a2a-x402")
     );
-    expect(ext?.params?.payTo).toBe("0xabc0000000000000000000000000000000000001");
+    expect(ext?.params?.payTo).toBe(
+      "0xabc0000000000000000000000000000000000001"
+    );
     const byUrl = Object.fromEntries(
-      (ext!.params!.resources as Array<{ url: string; amount: string; dryRun: string }>).map(
-        r => [r.url, r]
-      )
+      (
+        ext!.params!.resources as Array<{
+          url: string;
+          amount: string;
+          dryRun: string;
+        }>
+      ).map(r => [r.url, r])
     );
     expect(byUrl["https://authichain.com/api/x402"].amount).toBe("50000");
-    expect(byUrl["https://authichain.com/api/v1/agent-verify"].amount).toBe("50000");
-    expect(byUrl["https://authichain.com/api/v1/case-manifest"].amount).toBe("500000");
-    expect(byUrl["https://authichain.com/api/x402/receipt"].amount).toBe("10000");
-    expect(byUrl["https://authichain.com/api/retain?plan=1y"].amount).toBe("10000");
-    expect(byUrl["https://authichain.com/api/retain?plan=8y"].amount).toBe("47000");
-    for (const r of Object.values(byUrl)) expect(r.dryRun).toContain("dry_run=true");
+    expect(byUrl["https://authichain.com/api/v1/agent-verify"].amount).toBe(
+      "50000"
+    );
+    expect(byUrl["https://authichain.com/api/v1/case-manifest"].amount).toBe(
+      "500000"
+    );
+    expect(byUrl["https://authichain.com/api/x402/receipt"].amount).toBe(
+      "10000"
+    );
+    expect(byUrl["https://authichain.com/api/retain?plan=1y"].amount).toBe(
+      "10000"
+    );
+    expect(byUrl["https://authichain.com/api/retain?plan=8y"].amount).toBe(
+      "47000"
+    );
+    for (const r of Object.values(byUrl))
+      expect(r.dryRun).toContain("dry_run=true");
     expect(card.x402.amount).toBe("50000");
     expect(card.x402.resources).toEqual(
       expect.arrayContaining(Object.keys(byUrl))

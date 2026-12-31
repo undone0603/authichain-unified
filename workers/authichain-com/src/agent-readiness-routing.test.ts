@@ -42,4 +42,23 @@ test("llms.txt points agents at the api-catalog and apis.yml", async () => {
   const body = await (await get("/llms.txt")).text();
   assert.match(body, /\/\.well-known\/api-catalog/);
   assert.match(body, /\/apis\.yml/);
+  assert.match(body, /\/agents\.md/);
+});
+
+test("agent-card.json exposes Founder Stewardship, /agents.md, and GET-vs-POST disambiguation", async () => {
+  const res = await get("/.well-known/agent-card.json");
+  assert.equal(res.status, 200);
+  const card = (await res.json()) as {
+    agentsMdUrl: string;
+    founderStewardship: { name: string };
+    endpointDisambiguation: { authichain: { mcpUrl: string } };
+  };
+  assert.equal(card.agentsMdUrl, "https://authichain.com/agents.md");
+  assert.equal(card.founderStewardship.name, "Zachary Kietzman");
+  assert.equal(
+    card.endpointDisambiguation.authichain.mcpUrl,
+    "https://authichain.com/mcp"
+  );
+  const agentsRes = await get("/agents.md");
+  assert.equal(agentsRes.status, 200);
 });
