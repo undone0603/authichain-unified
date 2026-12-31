@@ -12,8 +12,14 @@ if (result.status !== 0) {
 }
 
 const nodeTestImport = /(?:from\s+|require\(\s*)[`"']node:test[`"']/;
+const separatelyRun = new Set([
+  "src/lib/catalog-session-grant.concurrency.pg.test.ts",
+]);
 for (const file of result.stdout.split(/\r?\n/).filter(Boolean)) {
-  if (!nodeTestImport.test(readFileSync(file, "utf8"))) {
+  if (
+    !separatelyRun.has(file) &&
+    !nodeTestImport.test(readFileSync(file, "utf8"))
+  ) {
     process.stdout.write(`${file}\n`);
   }
 }

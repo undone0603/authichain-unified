@@ -147,7 +147,7 @@ case "$task" in
     node scripts/ci/dpp-isolated-postgres-replay.mjs
     pnpm --filter agent-browser exec playwright install --with-deps chromium
     pnpm test --filter='!./workers/*' --continue=dependencies-successful
-    # The root Vitest suite runs in the following CircleCI step through Smarter Testing.
+    # The root Vitest suite runs in its dedicated CircleCI job through Smarter Testing.
     ;;
   build)
     pnpm build
