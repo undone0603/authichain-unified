@@ -264,6 +264,8 @@ const PUBLISHER_MANIFEST = {
 };
 
 const MCP_SERVER_CARD = {
+  $schema:
+    "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
   name: "com.authichain/authichain",
   title: "AuthiChain MCP Server",
   description:
