@@ -88,6 +88,26 @@ jobs:
       - bounded-check:
           task: test-other
           seconds: 1800
+      - run:
+          name: Root Vitest suite with Smarter Testing
+          command: |
+            scope="$(node scripts/ci/ci-scope.mjs test-other)" || scope="full"
+            if [ "$scope" = "skip" ]; then
+              echo "Scoped CI fast path: root Vitest suite not affected by the diff"
+              exit 0
+            fi
+            PG_BINDIR=""
+            for dir in /usr/lib/postgresql/*/bin; do
+              if [ -x "$dir/initdb" ] && [ -x "$dir/postgres" ]; then
+                PG_BINDIR="$dir"
+              fi
+            done
+            if [ -z "$PG_BINDIR" ]; then
+              echo "FAIL: PostgreSQL initdb/postgres server binaries missing" >&2
+              exit 1
+            fi
+            PG_BINDIR="$PG_BINDIR" CATALOG_PG_REQUIRED=1 timeout --signal=TERM --kill-after=10s 1800s circleci testsuite run "root-vitest"
+          no_output_timeout: 35m
 
   build:
     executor: node

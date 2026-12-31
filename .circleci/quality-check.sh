@@ -147,9 +147,7 @@ case "$task" in
     node scripts/ci/dpp-isolated-postgres-replay.mjs
     pnpm --filter agent-browser exec playwright install --with-deps chromium
     pnpm test --filter='!./workers/*' --continue=dependencies-successful
-    # The root Vitest suites are excluded from turbo test --filter='!.'.
-    # GitHub's hosted lint job also runs them; do not silently skip here.
-    pnpm exec vitest run
+    # The root Vitest suite runs in the following CircleCI step through Smarter Testing.
     ;;
   build)
     pnpm build
