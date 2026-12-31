@@ -13,7 +13,7 @@ Autopen Pilot is a fixed-scope, read-only technical audit and remediation workfl
 
 - `skills/authichain-dpp-evidence-audit/scripts/evidence_manifest.py` — existing SHA-256 evidence-manifest generator.
 - `scripts/a2a_post_probe.py` — existing discovery-only-by-default A2A JSON-RPC probe client.
-- `scripts/alliances/a2a-card-evidence-audit.mjs` — existing offline A2A Agent Card evidence auditor (pinned to `https://authichain.com/api/a2a` for AuthiChain self-audits; must be parameterized or replaced with a target-configurable card auditor before auditing external customer hosts).
+- `scripts/alliances/a2a-card-evidence-audit.mjs` — offline A2A Agent Card evidence auditor (defaults to `https://authichain.com/api/a2a` for AuthiChain self-audits; pass `--target <https://host/path>` or `--expected-host <host> [--expected-path <path> | --allow-any-path] [--allow-v03]` for authorized external customer hosts).
 - `scripts/autonomy/probes.mjs` — existing autonomy readiness probes.
 - `workers/authichain-com/src/pilot-page.ts` — live `/pilot` offer route (merged via PR `#3068`).
 - `workers/_shared/estate-agent-discovery.ts` — shared estate agent discovery helper.
@@ -33,7 +33,7 @@ Autopen Pilot is a fixed-scope, read-only technical audit and remediation workfl
 
 Run strictly read-only, explicitly authorized checks with **$0 spend**:
 
-- **A2A Card Compatibility:** Compare A2A v0.3 vs v1.0 Agent Card structure, required fields, skill declarations, and canonical URL resolution. Note: `scripts/alliances/a2a-card-evidence-audit.mjs` pins `https://authichain.com/api/a2a` for AuthiChain self-audits; when auditing an authorized external customer endpoint, use a target-configurable card validator (or explicitly adapt the expected host/path) and never report a hostname mismatch against `authichain.com` as a customer defect.
+- **A2A Card Compatibility:** Compare A2A v0.3 vs v1.0 Agent Card structure, required fields, skill declarations, and canonical URL resolution. Run `scripts/alliances/a2a-card-evidence-audit.mjs` with `--target <https://customer.example/a2a>` (or `--expected-host` / `--allow-any-path` / `--allow-v03`) when auditing an authorized external customer endpoint so it never reports a hostname mismatch against `authichain.com` as a customer defect.
 - **Relative & Trap URL Detection:** Flag relative endpoints and non-terminating/trap routes (such as `/api/retain`) that break autonomous parsers.
 - **CORS Headers:** Verify `Access-Control-Allow-Origin` (`ACAO`) and `Access-Control-Expose-Headers` (`ACEH`) expose required x402 and A2A headers.
 - **RFC 9728 Metadata:** Validate OAuth Protected Resource Metadata (`/.well-known/oauth-protected-resource`) consistency where advertised.
