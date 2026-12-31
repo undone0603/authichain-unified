@@ -46,10 +46,31 @@ export function resolveAuditConfig(options = {}) {
     port = parsed.port;
   } else {
     if (expectedHost !== undefined) {
-      if (typeof expectedHost !== 'string' || !expectedHost.trim() || /[:/?#@\s]/.test(expectedHost.trim())) {
+      if (typeof expectedHost !== 'string') {
         throw new Error(`Invalid expectedHost: ${expectedHost}`);
       }
-      host = expectedHost.trim().toLowerCase();
+      const trimmedHost = expectedHost.trim();
+      if (!trimmedHost || /[:/?#@\s\\]/.test(trimmedHost)) {
+        throw new Error(`Invalid expectedHost: ${expectedHost}`);
+      }
+      let parsedHost;
+      try {
+        parsedHost = new URL(`https://${trimmedHost}`);
+      } catch {
+        throw new Error(`Invalid expectedHost: ${expectedHost}`);
+      }
+      if (
+        !parsedHost.hostname ||
+        parsedHost.username ||
+        parsedHost.password ||
+        parsedHost.port ||
+        parsedHost.pathname !== '/' ||
+        parsedHost.search ||
+        parsedHost.hash
+      ) {
+        throw new Error(`Invalid expectedHost: ${expectedHost}`);
+      }
+      host = parsedHost.hostname;
     }
     if (expectedPath !== undefined) {
       if (typeof expectedPath !== 'string' || !expectedPath.startsWith('/') || /[?#\s]/.test(expectedPath)) {
@@ -80,7 +101,8 @@ function isCleanHttpsTarget(value, config) {
       return false;
     }
     if (url.username || url.password || url.search || url.hash) return false;
-    if (url.pathname === '/api/retain') return false;
+    const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
+    if (normalizedPath === '/api/retain') return false;
     return config.allowAnyPath || url.pathname === config.expectedPath;
   } catch {
     return false;
@@ -174,8 +196,13 @@ export function parseCliArgs(argv) {
     if (flag === '--target') options.targetUrl = nextVal();
     else if (flag === '--expected-host') options.expectedHost = nextVal();
     else if (flag === '--expected-path') options.expectedPath = nextVal();
-    else if (flag === '--allow-any-path') options.allowAnyPath = true;
-    else if (flag === '--allow-v03') options.allowV03 = true;
+    else if (flag === '--allow-any-path') {
+      if (inlineVal !== null) throw new Error(`${flag} does not accept a value`);
+      options.allowAnyPath = true;
+    } else if (flag === '--allow-v03') {
+      if (inlineVal !== null) throw new Error(`${flag} does not accept a value`);
+      options.allowV03 = true;
+    }
     else throw new Error(`Unknown flag: ${flag}`);
   }
   if (!cardPath) throw new Error('Missing agent-card.json path');

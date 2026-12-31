@@ -99,6 +99,14 @@ test('allowAnyPath validates host safety and rejects /api/retain traps or relati
   assert.equal(gotTrap.status, 'REJECTED');
   assert.ok(gotTrap.failures.includes('UNEXPECTED_TARGET'));
 
+  const slashTrap = {
+    ...trap,
+    supportedInterfaces: [{ protocolBinding: 'JSONRPC', protocolVersion: '1.0', url: 'https://customer.example/api/retain/' }],
+  };
+  const gotSlashTrap = auditAgentCard(slashTrap, { expectedHost: 'customer.example', allowAnyPath: true });
+  assert.equal(gotSlashTrap.status, 'REJECTED');
+  assert.ok(gotSlashTrap.failures.includes('UNEXPECTED_TARGET'));
+
   const ok = {
     ...trap,
     supportedInterfaces: [{ protocolBinding: 'JSONRPC', protocolVersion: '1.0', url: 'https://customer.example/v2/a2a' }],
@@ -110,7 +118,11 @@ test('resolveAuditConfig and parseCliArgs fail closed on invalid targets or conf
   assert.throws(() => resolveAuditConfig({ targetUrl: 'http://customer.example/a2a' }));
   assert.throws(() => resolveAuditConfig({ targetUrl: 'https://user:pass@customer.example/a2a' }));
   assert.throws(() => resolveAuditConfig({ targetUrl: 'https://customer.example/a2a', expectedHost: 'customer.example' }));
+  assert.equal(resolveAuditConfig({ expectedHost: 'MÜLLER.example' }).expectedHost, 'xn--mller-kva.example');
   assert.throws(() => parseCliArgs(['--unknown-flag', 'card.json']));
+  assert.throws(() => parseCliArgs(['card.json', '--allow-any-path=false']));
+  assert.throws(() => parseCliArgs(['card.json', '--allow-v03=false']));
+  assert.throws(() => parseCliArgs(['card.json', '--allow-v03=']));
   const parsed = parseCliArgs(['card.json', '--target=https://a2ascout.com/a2a', '--allow-v03']);
   assert.equal(parsed.cardPath, 'card.json');
   assert.equal(parsed.options.targetUrl, 'https://a2ascout.com/a2a');
