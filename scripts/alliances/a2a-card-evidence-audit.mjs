@@ -73,10 +73,26 @@ export function resolveAuditConfig(options = {}) {
       host = parsedHost.hostname;
     }
     if (expectedPath !== undefined) {
-      if (typeof expectedPath !== 'string' || !expectedPath.startsWith('/') || /[?#\s]/.test(expectedPath)) {
+      if (typeof expectedPath !== 'string' || !expectedPath.startsWith('/') || /[?#\s\\]/.test(expectedPath)) {
         throw new Error(`Invalid expectedPath: ${expectedPath}`);
       }
-      path = expectedPath;
+      let parsedPath;
+      try {
+        parsedPath = new URL(`https://${host}${expectedPath}`);
+      } catch {
+        throw new Error(`Invalid expectedPath: ${expectedPath}`);
+      }
+      if (
+        parsedPath.hostname !== host ||
+        parsedPath.username ||
+        parsedPath.password ||
+        parsedPath.port ||
+        parsedPath.search ||
+        parsedPath.hash
+      ) {
+        throw new Error(`Invalid expectedPath: ${expectedPath}`);
+      }
+      path = parsedPath.pathname;
     }
   }
 
@@ -174,6 +190,8 @@ export function auditAgentCard(card, options = {}) {
   };
 }
 
+const KNOWN_CLI_FLAGS = new Set(['--target', '--expected-host', '--expected-path', '--allow-any-path', '--allow-v03']);
+
 export function parseCliArgs(argv) {
   const options = {};
   let cardPath = null;
@@ -190,8 +208,13 @@ export function parseCliArgs(argv) {
     const nextVal = () => {
       if (inlineVal !== null) return inlineVal;
       if (i + 1 >= argv.length) throw new Error(`Missing value for ${flag}`);
+      const candidate = argv[i + 1];
+      const candidateFlag = candidate.split('=', 1)[0];
+      if (KNOWN_CLI_FLAGS.has(candidateFlag)) {
+        throw new Error(`Missing value for ${flag}`);
+      }
       i += 1;
-      return argv[i];
+      return candidate;
     };
     if (flag === '--target') options.targetUrl = nextVal();
     else if (flag === '--expected-host') options.expectedHost = nextVal();

@@ -119,10 +119,16 @@ test('resolveAuditConfig and parseCliArgs fail closed on invalid targets or conf
   assert.throws(() => resolveAuditConfig({ targetUrl: 'https://user:pass@customer.example/a2a' }));
   assert.throws(() => resolveAuditConfig({ targetUrl: 'https://customer.example/a2a', expectedHost: 'customer.example' }));
   assert.equal(resolveAuditConfig({ expectedHost: 'MÜLLER.example' }).expectedHost, 'xn--mller-kva.example');
+  assert.equal(resolveAuditConfig({ expectedHost: 'customer.example', expectedPath: '/café' }).expectedPath, '/caf%C3%A9');
+  assert.equal(resolveAuditConfig({ expectedHost: 'customer.example', expectedPath: '/v1/../a2a' }).expectedPath, '/a2a');
   assert.throws(() => parseCliArgs(['--unknown-flag', 'card.json']));
+  assert.throws(() => parseCliArgs(['card.json', '--expected-host', '--allow-v03']));
   assert.throws(() => parseCliArgs(['card.json', '--allow-any-path=false']));
   assert.throws(() => parseCliArgs(['card.json', '--allow-v03=false']));
   assert.throws(() => parseCliArgs(['card.json', '--allow-v03=']));
+  const inlineDash = parseCliArgs(['card.json', '--expected-host=--allow-v03', '--allow-v03']);
+  assert.equal(inlineDash.options.expectedHost, '--allow-v03');
+  assert.equal(inlineDash.options.allowV03, true);
   const parsed = parseCliArgs(['card.json', '--target=https://a2ascout.com/a2a', '--allow-v03']);
   assert.equal(parsed.cardPath, 'card.json');
   assert.equal(parsed.options.targetUrl, 'https://a2ascout.com/a2a');
