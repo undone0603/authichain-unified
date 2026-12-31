@@ -208,11 +208,14 @@ const MCP_ENTRY = {
   capabilities: [
     "get_pricing",
     "get_dpp_workspace_checkout",
+    "verify",
     "query_provenance",
     "verify_attestation",
     "verify_record",
     "dpp_readiness_check",
     "scan_living_qr",
+    "discover_services",
+    "quote_service",
     "negotiate",
   ],
   representativeQueries: [
@@ -226,18 +229,41 @@ const MCP_ENTRY = {
  * Same entries at both well-known locations. ARD is an extension of the
  * AI Catalog entry model; representativeQueries improve search ranking.
  */
+const SHARED_TRUST_METADATA = {
+  founderStewardship: {
+    steward: "Zachary Kietzman",
+    role: "Founder & Principal",
+    organization: "AuthiChain",
+    url: ORIGIN,
+  },
+  agentsMdUrl: `${ORIGIN}/agents.md`,
+  cryptography: {
+    jwksUrl: `${ORIGIN}/.well-known/jwks.json`,
+    algorithms: ["Ed25519", "ML-DSA-87"],
+    postQuantumKid: "mldsa87-prod-1",
+  },
+  x402: {
+    dryRunUrl: `${ORIGIN}/api/x402?dry_run=true`,
+    healthUrl: `${ORIGIN}/api/x402/health`,
+    catalogUrl: `${ORIGIN}/api/x402/catalog`,
+  },
+  offlineVerifier: {
+    repository: "https://github.com/undone0603/authichain-verify",
+    states: ["VERIFIED", "TAMPERED", "UNVERIFIED"],
+  },
+};
+
 const PUBLISHER_MANIFEST = {
   specVersion: "1.0",
   host: {
     displayName: "AuthiChain",
     identifier: "did:web:authichain.com",
   },
+  ...SHARED_TRUST_METADATA,
   entries: [A2A_ENTRY, MCP_ENTRY],
 };
 
 const MCP_SERVER_CARD = {
-  $schema:
-    "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
   name: "com.authichain/authichain",
   title: "AuthiChain MCP Server",
   description:
@@ -260,10 +286,11 @@ const MCP_SERVER_CARD = {
       ],
     },
   ],
+  ...SHARED_TRUST_METADATA,
 };
 
-const MANIFEST_ETAG = '"authichain-agent-discovery-v2-20261221"';
-const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v1-1.5.0"';
+const MANIFEST_ETAG = '"authichain-agent-discovery-v3-20261231"';
+const SERVER_CARD_ETAG = '"authichain-mcp-server-card-v2-1.5.0-20261231"';
 
 function jsonResponse(
   request: Request,
