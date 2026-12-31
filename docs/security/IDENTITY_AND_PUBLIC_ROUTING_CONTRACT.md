@@ -43,3 +43,17 @@ The duplicate Next.js src/app/.well-known/jwks.json/route.ts publisher has been 
 7. Read the apex DNS TXT record and verify Registry namespace ownership independently; do not infer it from DID/JWKS, and do not expect a kid in the DNS value.
 
 No DNS, Worker secret, production route, or deployment change is authorized by this source change.
+
+
+## MCP Registry publication authority
+
+The canonical Registry name is com.authichain/authichain. The current
+.github/workflows/mcp-registry-publish.yml uses DNS authentication:
+mcp-publisher login dns --domain authichain.com --private-key
+$MCP_REGISTRY_PRIVATE_KEY. The public half is the apex TXT proof; the private
+half remains in the GitHub Actions secret. GitHub OIDC is not the publisher
+mechanism for com.authichain/* (it applies to io.github.* names). The workflow
+runs when server.json changes on main or by workflow_dispatch, and uses the
+self-hosted Linux ARM64 runner authichain-wsl. A 1.5.0 value in server.json
+does not by itself prove that the immutable 1.5.0 Registry version has been
+published. Verify the Registry API after a successful publisher run.
