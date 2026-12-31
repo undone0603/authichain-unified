@@ -22,6 +22,43 @@ export function resolveRevokedKeyIds(env?: { REVOKED_KEY_IDS?: string }): readon
   return [...merged];
 }
 const ORIGIN = "https://authichain.com";
+const AGENTS_MD_PATH = "/agents.md";
+const AGENTS_MD_ETAG = '"authichain-agents-md-20261231"';
+const AGENTS_MD_BODY = `# AuthiChain Agent Discovery Guide (/agents.md)
+
+Machine-readable entry points for AI agents, registries, and automated verifiers interacting with \`authichain.com\`.
+
+## Founder Stewardship
+- **Steward:** Zachary Kietzman, Founder & Principal, AuthiChain
+- **Organization:** AuthiChain (https://authichain.com)
+- **Contact:** https://authichain.com/contact
+
+## Core Endpoints
+- **MCP Server (v1.5.0, Streamable HTTP / JSON-RPC):** https://authichain.com/mcp
+- **Free MCP Surface:** https://authichain.com/mcp/free
+- **A2A Agent Card (v1.0):** https://authichain.com/.well-known/agent-card.json
+- **JWKS (Ed25519 + ML-DSA-87 \`mldsa87-prod-1\`):** https://authichain.com/.well-known/jwks.json
+- **x402 Free Dry-Run Probe:** https://authichain.com/api/x402?dry_run=true
+- **x402 Health & Catalog:** https://authichain.com/api/x402/health | https://authichain.com/api/x402/catalog
+- **Agent Verify (canonical x402 resource):** https://authichain.com/api/v1/agent-verify?dry_run=true
+- **Agent Store Catalog:** https://authichain.com/.well-known/ai-store.json
+
+## Offline Verifier (3-State Output)
+Verify AuthiChain signed records and attestations offline with zero network calls using \`authichain-verify\` (https://github.com/undone0603/authichain-verify) pinned against \`/.well-known/jwks.json\` (\`Ed25519\` and post-quantum \`ML-DSA-87\` key \`mldsa87-prod-1\`):
+- \`VERIFIED\` — Signature valid under allowlisted issuer key and canonical digest matches.
+- \`TAMPERED\` — Payload, hash, or signature check failed; reject the record.
+- \`UNVERIFIED\` — Missing anchor, unknown/revoked \`kid\`, or insufficient evidence to verify.
+
+## UCP / MCP Probe Rule (Dec 31, 2026)
+Streamable HTTP / JSON-RPC MCP endpoints (including \`/mcp\` and \`/api/ucp/mcp\` where exposed) may return **\`GET 404\` or \`GET 405\`** on bare HTTP \`GET\` health probes while returning **\`POST 200\`** for valid JSON-RPC \`initialize\` or \`tools/list\` requests. Automated monitors and registries should issue a \`POST\` JSON-RPC probe (\`{"jsonrpc":"2.0","id":1,"method":"tools/list"}\`) before marking an MCP endpoint unavailable.
+
+## Pricing & Authority Boundaries
+- \`ping\` tier: \`$0.01 USDC\` (registry existence only)
+- \`verify\` tier (default): \`$0.05 USDC\` (signature/validity baseline)
+- \`evidence\` tier: \`$0.10 USDC\` (baseline + SHA-256 digest of returned answer)
+- Live HTTP \`402\` challenge terms are authoritative at payment time. Quotes, budgets, and \`barter_proposal\` requests are non-binding.
+`;
+
 const AGENT_HELLO_PATH = "/.well-known/agent-hello";
 const HI_HELLO_MANIFEST_PATH = "/.well-known/hi-hello.json";
 const HEY_HELLO_MANIFEST_PATH = "/.well-known/hey-hello.json";
@@ -326,6 +363,10 @@ export function tryHandleAgentDiscovery(request: Request, env?: { COGDEPOT_DOMAI
     body = AGENT_SKILLS_INDEX;
     contentType = "application/json; charset=utf-8";
     etag = AGENT_SKILLS_INDEX_ETAG;
+  } else if (path === AGENTS_MD_PATH) {
+    body = AGENTS_MD_BODY;
+    contentType = "text/markdown; charset=utf-8";
+    etag = AGENTS_MD_ETAG;
   } else if (path === "/.well-known/security.txt") { body = ["Contact: mailto:support@authichain.com", "Contact: https://authichain.com/contact", "Expires: 2027-12-26T00:00:00.000Z", "Preferred-Languages: en", `Canonical: ${ORIGIN}/.well-known/security.txt`, ""].join("\n"); contentType = "text/plain; charset=utf-8"; etag = '"authichain-security-txt-20261226"'; 
   } else if (path === AGENT_HELLO_PATH) {
     if (request.method === "OPTIONS") {

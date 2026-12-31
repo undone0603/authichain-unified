@@ -204,7 +204,7 @@ export const TOOLS = [
     annotations: {
       title: "Verify Seal (x402)",
       readOnlyHint: false,
-      destructiveHint: true,
+      destructiveHint: false,
       idempotentHint: false,
       openWorldHint: true,
     },
@@ -774,7 +774,7 @@ function negotiateRailTerms(env?: X402Env): X402RailTerms | null {
       env?.X402_FACILITATOR_URL?.trim() ||
       process.env.X402_FACILITATOR_URL?.trim() ||
       null,
-    resource: "https://authichain.com/api/x402",
+    resource: "https://authichain.com/api/v1/agent-verify",
   };
 }
 

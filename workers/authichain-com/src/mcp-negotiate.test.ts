@@ -38,7 +38,7 @@ function request(method: string, path: string, args?: unknown): Request {
 
 describe("MCP callable negotiate (quote only)", () => {
   it("advertises exactly eleven unique tools and a strict read-only schema", async () => {
-    expect(NEGOTIABLE_SERVICES).toHaveLength(7);
+    expect(NEGOTIABLE_SERVICES).toHaveLength(15);
     expect(TOOLS.map(t => t.name)).toEqual(ALL_ELEVEN);
     expect(new Set(TOOLS.map(t => t.name)).size).toBe(11);
     expect(NEGOTIATE_TOOL.inputSchema).toMatchObject({
@@ -104,9 +104,18 @@ describe("MCP callable negotiate (quote only)", () => {
   });
 
   it("returns deterministic, non-binding, zero-price quotes for every free tool", () => {
-    for (const service of NEGOTIABLE_SERVICES.filter(
-      name => name !== "verify"
-    )) {
+    const freeOnly = [
+      "get_pricing",
+      "query_provenance",
+      "verify_attestation",
+      "verify_record",
+      "dpp_readiness_check",
+      "scan_living_qr",
+      "record.verify",
+      "dpp.readiness",
+      "qron.scan",
+    ];
+    for (const service of freeOnly) {
       const args = Object.freeze({
         service,
         mode: "quote_only",
@@ -187,7 +196,8 @@ describe("MCP callable negotiate (quote only)", () => {
           asset_symbol: "USDC",
           maxAmountRequired: "50000",
           payTo: "0xabc0000000000000000000000000000000000001",
-          resource: "https://authichain.com/api/x402",
+          resource: "https://authichain.com/api/v1/agent-verify",
+          legacy_resource: "https://authichain.com/api/x402",
         },
         next_action: "seek_explicit_payment_authorization_then_call_verify",
         binding: false,
@@ -328,5 +338,92 @@ describe("MCP callable negotiate (quote only)", () => {
     };
     expect(body.result.protocolVersion).toBe("2025-06-18");
     expect(body.result.capabilities.tools).toBeDefined();
+  });
+
+  it("supports dot-delimited Agent Store IDs, unified evidence tier pricing, commercial SKUs, and barter_proposal mode", () => {
+    const rail = Object.freeze({
+      priceUsd: 0.05,
+      amountAtomic: "50000",
+      payTo: "0xabc0000000000000000000000000000000000001",
+      asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      facilitator: null,
+      resource: "https://authichain.com/api/v1/agent-verify",
+    });
+
+    const sealEvidence = negotiateQuote(
+      { service: "seal.verify", tier: "evidence", max_budget_usd: 0.25 },
+      rail
+    );
+    expect(sealEvidence.isError).toBe(false);
+    expect(sealEvidence.body).toMatchObject({
+      service: "seal.verify",
+      canonical_service: "verify",
+      tier: "evidence",
+      price_usd: 0.1,
+      within_budget: true,
+      x402: {
+        maxAmountRequired: "100000",
+        resource: "https://authichain.com/api/v1/agent-verify",
+        legacy_resource: "https://authichain.com/api/x402",
+      },
+    });
+
+    const dppReadiness = negotiateQuote({ service: "dpp.readiness" }, rail);
+    expect(dppReadiness.isError).toBe(false);
+    expect(dppReadiness.body).toMatchObject({
+      service: "dpp.readiness",
+      canonical_service: "dpp_readiness_check",
+      price_usd: 0,
+      status: "non_binding_quote",
+    });
+
+    const reviewSku = negotiateQuote({
+      service: "mcp.a2a.review.250",
+      max_budget_usd: 250,
+    });
+    expect(reviewSku.isError).toBe(false);
+    expect(reviewSku.body).toMatchObject({
+      service: "mcp.a2a.review.250",
+      price_usd: 250,
+      status: "manual_acceptance_required",
+      within_budget: true,
+      human_action_required: true,
+      binding: false,
+    });
+
+    for (const [sku, expectedPrice] of [
+      ["dpp.workspace", 299],
+      ["dpp.workspace.first_engagement", 2.99],
+      ["qron.starter", 29],
+    ] as const) {
+      const q = negotiateQuote({ service: sku });
+      expect(q.isError).toBe(false);
+      expect(q.body).toMatchObject({
+        service: sku,
+        price_usd: expectedPrice,
+        status: "human_checkout_available",
+        binding: false,
+      });
+    }
+
+    const barter = negotiateQuote({
+      service: "seal.verify",
+      mode: "barter_proposal",
+      offer_summary: "Reciprocal MCP schema audit for 10 verify credits",
+    });
+    expect(barter.isError).toBe(false);
+    expect(barter.body).toMatchObject({
+      status: "barter_proposal_received",
+      service: "seal.verify",
+      canonical_service: "verify",
+      mode: "barter_proposal",
+      price_usd: 0,
+      binding: false,
+      accepted: false,
+      payment_authorized: false,
+      settled: false,
+      side_effects: false,
+      requires_human_review: true,
+    });
   });
 });
