@@ -901,7 +901,7 @@ export const RECEIPT_TRUST_SCREEN_BASIS =
 export async function receiptTrustScreen(
   runner: TrustScreenRunner,
   payer: string,
-  counterparty: { address?: unknown; agentId?: unknown } | null
+  counterparty: { address?: unknown; agentId?: unknown } | null, env?: TrustScreenEnv
 ): Promise<ReceiptTrustScreen> {
   const safe = async (input: TrustScreenInput): Promise<TrustScreenResult> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -909,7 +909,7 @@ export async function receiptTrustScreen(
       const guard = new Promise<null>(resolve => {
         timer = setTimeout(() => resolve(null), TRUST_SCREEN_TIMEOUT_MS + 1000);
       });
-      const out = await Promise.race([runner(input), guard]);
+      const out = await Promise.race([runner(input, env), guard]);
       return (
         out ?? inconclusiveResult(input, "rpc_timeout", "screen timed out")
       );
