@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENDPOINT, FREE_TOOLS, run } from './free-record-smoke.mjs';
+import { ENDPOINT, FREE_TOOLS, EXPECTED_SERVER_VERSION, run } from './free-record-smoke.mjs';
 
 const tools = FREE_TOOLS.map(name => ({
   name, annotations: { readOnlyHint: true, destructiveHint: false },
@@ -16,12 +16,12 @@ function mock(overrides = {}) {
     assert.equal(url, ENDPOINT);
     if (opts.method === 'GET') return reply({
       endpoint: ENDPOINT,
-      serverInfo: { name: 'authichain-free', version: '1.4.0' },
+      serverInfo: { name: 'authichain-free', version: overrides.serverVersion ?? EXPECTED_SERVER_VERSION },
       tools: overrides.discoveryTools ?? FREE_TOOLS,
     });
     const req = JSON.parse(opts.body);
     if (req.method === 'initialize') return reply({ jsonrpc: '2.0', id: overrides.wrongRpcId ? req.id + 100 : req.id, result: {
-      protocolVersion: overrides.protocolVersion ?? '2025-06-18', serverInfo: { name: 'authichain-free', version: '1.4.0' },
+      protocolVersion: overrides.protocolVersion ?? '2025-06-18', serverInfo: { name: 'authichain-free', version: overrides.postServerVersion ?? EXPECTED_SERVER_VERSION },
     } });
     if (req.method === 'tools/list') {
       if (overrides.sseResponse) return new Response('event: message\ndata: {}\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } });
@@ -44,6 +44,25 @@ function mock(overrides = {}) {
   };
   return { fetchImpl, calls };
 }
+
+
+test('pins the six advertised discovery tools to the reviewed 1.5.0 catalog', async () => {
+  const m = mock();
+  await run({ fetchImpl: m.fetchImpl, log: () => {} });
+  assert.equal(m.calls.length, 4);
+});
+
+test('fails closed on an unreviewed server version before POST', async () => {
+  const m = mock({ serverVersion: '1.6.0' });
+  await assert.rejects(run({ fetchImpl: m.fetchImpl, log: () => {} }), /Unreviewed free MCP server version/);
+  assert.equal(m.calls.length, 1);
+});
+
+test('fails before tools/call if POST tools/list differs from the pinned catalog', async () => {
+  const m = mock({ listTools: tools.slice(1) });
+  await assert.rejects(run({ fetchImpl: m.fetchImpl, log: () => {} }), /version-pinned free catalog/);
+  assert.equal(m.calls.length, 3);
+});
 
 test('free example completes three JSON-RPC requests and never attempts a paid operation', async () => {
   const m = mock();
