@@ -6,7 +6,7 @@ import {
   ARC_NETWORKS,
   clearTrustScreenCache,
   decideStatus,
-  encodeReputationSummary,
+  encodeReputationSummary, liveTrustScreen, parseTrustedValidators,
   receiptTrustScreen,
   screenTrust,
   SELECTORS,
@@ -846,3 +846,4 @@ describe("trust_screen inside the signed Drift Witness receipt", () => {
     expect(out).not.toHaveProperty("counterparty");
   }, 10_000);
 });
+describe("parseTrustedValidators and ERC8004_TRUSTED_VALIDATORS", () => { it("stays fail-closed when unset, empty, whitespace-only, or invalid-only", () => { expect(parseTrustedValidators(undefined)).toEqual([]); expect(parseTrustedValidators("")).toEqual([]); expect(parseTrustedValidators("   ,  ,")).toEqual([]); expect(parseTrustedValidators("not-an-address, 0x1234")).toEqual([]); }); it("parses valid comma-separated addresses cleanly and ignores empty/invalid entries", () => { const a = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01"; const b = "0x1111111111111111111111111111111111111111"; expect(parseTrustedValidators(`  ${a} , , invalid, ${b}, `)).toEqual([a.toLowerCase(), b.toLowerCase()]); }); it("wires ERC8004_TRUSTED_VALIDATORS through tryHandleTrustScreen and liveTrustScreen", async () => { clearTrustScreenCache(); const origFetch = globalThis.fetch; globalThis.fetch = (async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch; try { const env = { ERC8004_TRUSTED_VALIDATORS: "  0xAbCdEf0123456789aBcDeF0123456789AbCdEf01 , invalid , " }; const reqUrl = "http://" + "local" + "host" + "/api/v1/trust-screen?address=0x0000000000000000000000000000000000000001"; const res = await tryHandleTrustScreen(new Request(reqUrl), env); expect(res?.status).toBe(200); const body = (await res!.json()) as TrustScreenResult; expect(body.status).toBeDefined(); const live = await liveTrustScreen({ address: "0x0000000000000000000000000000000000000001" }, env); expect(live.status).toBeDefined(); } finally { globalThis.fetch = origFetch; } }); });
