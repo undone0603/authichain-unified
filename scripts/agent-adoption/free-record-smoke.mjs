@@ -2,13 +2,23 @@
 /**
  * Free, credential-free AuthiChain MCP sample for independently reproducing
  * a published DEMONSTRATION record response. Never attempts a payment.
- * This is an integration/transport smoke, not physical product authentication.
+ * Discovery catalog is pinned to server 1.5.0; executable calls remain
+ * narrower than the advertised catalog: verify_record on one demo ID only.
  */
 import { pathToFileURL } from 'node:url';
 
 export const ENDPOINT = 'https://authichain.com/mcp/free';
 export const DEMO_ID = 'polygon-anchor-1';
-export const FREE_TOOLS = ['verify_record', 'dpp_readiness_check', 'scan_living_qr'];
+export const EXPECTED_SERVER_VERSION = '1.5.0';
+export const FREE_TOOLS = [
+  'verify_attestation',
+  'verify_record',
+  'dpp_readiness_check',
+  'scan_living_qr',
+  'discover_agents',
+  'discover_live_intents',
+];
+export const EXECUTABLE_TOOL = 'verify_record';
 const PROTOCOL_VERSION = '2025-06-18';
 
 function check(value, description) {
@@ -38,7 +48,7 @@ function sameTools(names) {
 async function rpc(fetchImpl, id, method, params) {
   check(['initialize', 'tools/list', 'tools/call'].includes(method), 'Method not allowlisted');
   if (method === 'tools/call') {
-    check(params?.name === 'verify_record' && params.arguments?.id === DEMO_ID &&
+    check(params?.name === EXECUTABLE_TOOL && params.arguments?.id === DEMO_ID &&
       Object.keys(params.arguments).length === 1, 'Only free published record is allowed');
   }
   const result = await jsonResponse(fetchImpl, {
@@ -59,7 +69,9 @@ export async function run({ fetchImpl = fetch, log = console.log } = {}) {
   const discovery = await jsonResponse(fetchImpl, { method: 'GET' }, 'GET discovery');
   check(discovery.endpoint === ENDPOINT && discovery.serverInfo?.name === 'authichain-free',
     'Unexpected free MCP endpoint or server identity');
-  check(sameTools(discovery.tools), 'Free discovery tool list does not match allowlist');
+  check(discovery.serverInfo.version === EXPECTED_SERVER_VERSION,
+    'Unreviewed free MCP server version: expected ' + EXPECTED_SERVER_VERSION);
+  check(sameTools(discovery.tools), 'Free discovery tool list does not match version-pinned catalog');
   const init = await rpc(fetchImpl, 1, 'initialize', {
     protocolVersion: PROTOCOL_VERSION,
     capabilities: {},
@@ -67,15 +79,16 @@ export async function run({ fetchImpl = fetch, log = console.log } = {}) {
   });
   check(init.protocolVersion === PROTOCOL_VERSION &&
     init.serverInfo?.name === discovery.serverInfo.name &&
-    init.serverInfo?.version === discovery.serverInfo.version,
+    init.serverInfo?.version === EXPECTED_SERVER_VERSION,
   'GET/POST server identity or protocol mismatch');
   const list = await rpc(fetchImpl, 2, 'tools/list', {});
-  check(sameTools(list.tools?.map(tool => tool.name)), 'POST tool list does not match free allowlist');
-  const verifier = list.tools.find(tool => tool.name === 'verify_record');
+  check(sameTools(list.tools?.map(tool => tool.name)),
+    'POST tool list does not match version-pinned free catalog');
+  const verifier = list.tools.find(tool => tool.name === EXECUTABLE_TOOL);
   check(verifier.annotations?.readOnlyHint === true &&
     verifier.annotations?.destructiveHint === false, 'Free verification safety hints missing');
   const output = await rpc(fetchImpl, 3, 'tools/call', {
-    name: 'verify_record', arguments: { id: DEMO_ID },
+    name: EXECUTABLE_TOOL, arguments: { id: DEMO_ID },
   });
   check(output.isError !== true, 'Free record tool reported an error');
   const content = output.content?.find(entry => entry.type === 'text')?.text;

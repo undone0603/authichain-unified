@@ -7,9 +7,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { run, ENDPOINT, FREE_TOOLS } from './free-record-smoke.mjs';
+import { run, ENDPOINT, EXPECTED_SERVER_VERSION, FREE_TOOLS } from './free-record-smoke.mjs';
 
-const serverInfo = { name: 'authichain-free', version: '1.4.0' };
+const serverInfo = { name: 'authichain-free', version: EXPECTED_SERVER_VERSION };
 const toolList = FREE_TOOLS.map(name => ({
   name, annotations: { readOnlyHint: true, destructiveHint: false },
 }));
