@@ -247,7 +247,7 @@ describe("ERC-8004 trust screen: mocked Arc RPC", () => {
     const c = chain({ "1": GOOD }, { [OWNER]: 2 });
     const r = await screenTrust(
       { address: OWNER, agentId: "1" },
-      { fetchImpl: c.fetchImpl }
+      { fetchImpl: c.fetchImpl, trustedValidators: ["0x2222222222222222222222222222222222222222"] }
     );
     expect(r.status).toBe("PASS");
     expect(r.reasons).toEqual([
@@ -287,7 +287,7 @@ describe("ERC-8004 trust screen: mocked Arc RPC", () => {
     const c = chain({ "1": GOOD });
     const r = await screenTrust(
       { address: WALLET, agentId: 1 },
-      { fetchImpl: c.fetchImpl }
+      { fetchImpl: c.fetchImpl, trustedValidators: ["0x2222222222222222222222222222222222222222"] }
     );
     expect(r.reasons).toContain("address_is_agent_wallet");
     expect(r.status).toBe("PASS");
@@ -426,7 +426,7 @@ describe("ERC-8004 trust screen: mocked Arc RPC", () => {
     });
     const f = await screenTrust(
       { agentId: "4" },
-      { fetchImpl: failed.fetchImpl }
+      { fetchImpl: failed.fetchImpl, trustedValidators: ["0x2222222222222222222222222222222222222222"] }
     );
     expect(f.status).toBe("HOLD");
     expect(f.reasons).toContain("validation_failed");
@@ -442,7 +442,7 @@ describe("ERC-8004 trust screen: mocked Arc RPC", () => {
     });
     const v = await screenTrust(
       { agentId: "5" },
-      { fetchImpl: passed.fetchImpl }
+      { fetchImpl: passed.fetchImpl, trustedValidators: ["0x2222222222222222222222222222222222222222"] }
     );
     expect(v.status).toBe("PASS");
     expect(v.reasons).toEqual([
@@ -545,7 +545,7 @@ describe("GET /api/v1/trust-screen", () => {
     const res = await tryHandleTrustScreen(
       get(`?address=${OWNER}&agentId=1`),
       {},
-      { fetchImpl: c.fetchImpl }
+      { fetchImpl: c.fetchImpl, trustedValidators: ["0x2222222222222222222222222222222222222222"] }
     );
     expect(res!.status).toBe(200);
     expect(res!.headers.get("cache-control")).toBe(
@@ -728,7 +728,7 @@ describe("trust_screen inside the signed Drift Witness receipt", () => {
   it("adds payer and counterparty screens, signed with the receipt", async () => {
     const c = chain({ "1": GOOD }, {});
     const runner: TrustScreenRunner = input =>
-      screenTrust(input, { fetchImpl: c.fetchImpl });
+      screenTrust(input, { fetchImpl: c.fetchImpl, trustedValidators: ["0x2222222222222222222222222222222222222222"] });
     const h = harness(runner);
     const res = await tryHandleX402(
       post(
