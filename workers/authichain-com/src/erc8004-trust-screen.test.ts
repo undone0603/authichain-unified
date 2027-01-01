@@ -379,6 +379,17 @@ describe("ERC-8004 trust screen: mocked Arc RPC", () => {
     ]);
   });
 
+  it("untrusted or unconfigured validators scoring 100 return INCONCLUSIVE, never PASS", async () => {
+    const c = chain({ "8": { ...GOOD, validationRequests: 1, validationCount: 1, validationAvg: 100 } });
+    const r = await screenTrust(
+      { address: OWNER, agentId: "8" },
+      { fetchImpl: c.fetchImpl }
+    );
+    expect(r.status).toBe("INCONCLUSIVE");
+    expect(r.reasons).toContain("no_passed_validation");
+    expect(r.reasons).not.toContain("validation_passed");
+  });
+
   it("negative feedback is HOLD; a pending validation is INCONCLUSIVE; a failed one is HOLD", async () => {
     const neg = chain({ "2": { ...GOOD, feedbackValue: -40 } });
     expect(
