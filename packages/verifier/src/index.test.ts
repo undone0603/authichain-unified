@@ -17,7 +17,7 @@ import fixture from "../../../fixtures/attestation-v0.1-valid.json";
 import jwks from "../../../fixtures/attestation-v0.1-jwks.json";
 import fs from "node:fs";
 import path from "node:path";
-
+const FIXTURE_NOW = Date.parse(fixture.issued_at);
 const validJws = fs
   .readFileSync(
     path.join(process.cwd(), "fixtures/attestation-v0.1-valid.jws"),
@@ -50,7 +50,7 @@ async function signVariant(
 
 describe("AuthiChain Attestation Contract v0.1", () => {
   it("verifies the canonical signed fixture", async () => {
-    const attestation = await verifyAttestationJws(validJws, jwks.keys[0]);
+    const attestation = await verifyAttestationJws(validJws, jwks.keys[0], { now: FIXTURE_NOW });
     expect(canonicalize(attestation as never)).toBe(
       canonicalize(fixture as never)
     );
@@ -108,7 +108,7 @@ describe("AuthiChain Attestation Contract v0.1", () => {
         typ: AUTHICHAIN_ATTESTATION_TYP,
       })
       .sign(privateKey);
-    const parsed = await verifyAttestationJws(jws, publicJwk);
+    const parsed = await verifyAttestationJws(jws, publicJwk, { now: FIXTURE_NOW });
     expect(parsed.evidence[0]?.uri).toBeUndefined();
     expect(parseAttestationPayload(new TextEncoder().encode(bad))).toMatchObject({
       evidence: [{ id: "living-qr-image", digest }],
@@ -256,7 +256,7 @@ describe("AuthiChain Attestation Contract v0.1", () => {
   });
 
   it("documents the boundary between cryptographic validity and physical identity continuity", async () => {
-    const attestation = await verifyAttestationJws(validJws, jwks.keys[0]);
+    const attestation = await verifyAttestationJws(validJws, jwks.keys[0], { now: FIXTURE_NOW });
     expect(attestation.subject.object_id).toBe("ac_fixture_001");
     expect(attestation.subject.serial).toBe("SN-001");
     expect(attestation.subject.gtin).toBe("00012345678905");
