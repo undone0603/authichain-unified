@@ -205,6 +205,8 @@ export type TrustScreenOptions = {
   cache?: boolean;
   /** Override the RPC URL (tests). The registry addresses never change. */
   rpcUrl?: string;
+  /** Allowlist of trusted ERC-8004 validator addresses. Empty/omitted fails closed. */
+  trustedValidators?: string[];
 };
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -317,13 +319,20 @@ export function encodeReputationSummary(
 }
 
 /** getSummary(uint256 agentId, address[] validators = [], string tag = "") */
-export function encodeValidationSummary(agentId: bigint): string {
+export function encodeValidationSummary(
+  agentId: bigint,
+  validators: string[] = []
+): string {
+  const n = BigInt(validators.length);
+  const offArr = 0x60n;
+  const offTag = offArr + 32n * (1n + n);
   return (
     SELECTORS["getSummary(uint256,address[],string)"] +
     word(agentId) +
-    word(0x60n) +
-    word(0x80n) +
-    word(0n) +
+    word(offArr) +
+    word(offTag) +
+    word(n) +
+    validators.map(addrWord).join("") +
     word(0n)
   );
 }
@@ -509,8 +518,22 @@ export function clearTrustScreenCache(): void {
   cache.clear();
 }
 
-function cacheKey(p: Extract<ParsedTrustInput, { ok: true }>): string {
-  return `${p.network}|${p.address ?? ""}|${p.agentId?.toString() ?? ""}`;
+function normalizeValidators(list?: string[]): string[] {
+  if (!list || list.length === 0) return [];
+  const seen = new Set<string>();
+  for (const v of list) {
+    if (typeof v === "string" && ADDRESS_RE.test(v.trim())) {
+      seen.add(v.trim().toLowerCase());
+    }
+  }
+  return Array.from(seen).sort();
+}
+
+function cacheKey(
+  p: Extract<ParsedTrustInput, { ok: true }>,
+  trustedValidators: string[]
+): string {
+  return `${p.network}|${p.address ?? ""}|${p.agentId?.toString() ?? ""}|${trustedValidators.join(",")}`;
 }
 
 function cachePut(
@@ -604,7 +627,8 @@ export async function screenTrust(
     return inconclusiveResult(input, "invalid_input", parsed.detail, now());
   }
   const useCache = opts.cache !== false;
-  const key = cacheKey(parsed);
+  const trustedValidators = normalizeValidators(opts.trustedValidators);
+  const key = cacheKey(parsed, trustedValidators);
   const t = now().getTime();
   if (useCache) {
     const hit = cache.get(key);
@@ -636,6 +660,7 @@ async function screenUncached(
   const fetchImpl = opts.fetchImpl ?? fetch;
   const signal = AbortSignal.timeout(opts.timeoutMs ?? TRUST_SCREEN_TIMEOUT_MS);
   const agentIdStr = p.agentId?.toString() ?? null;
+  const trustedValidators = normalizeValidators(opts.trustedValidators);
   const r = base(
     net,
     { address: p.address, agentId: agentIdStr },
@@ -683,6 +708,12 @@ async function screenUncached(
         to: net.validationRegistry,
         data: encodeValidationSummary(p.agentId),
       });
+      if (trustedValidators.length > 0) {
+        add("trustedValSummary", {
+          to: net.validationRegistry,
+          data: encodeValidationSummary(p.agentId, trustedValidators),
+        });
+      }
     }
     const a = await rpcBatch(rpcUrl, calls, fetchImpl, signal);
     r.blockNumber = BigInt(must(a[0])).toString();
@@ -735,9 +766,19 @@ async function screenUncached(
           count: vCount.toString(),
           averageResponse: vAvg,
         };
+        const trustedVs =
+          trustedValidators.length > 0
+            ? must(a[idx.trustedValSummary])
+            : null;
+        const tvCount = trustedVs ? decodeUint(trustedVs, 0) : 0n;
+        const tvAvg = trustedVs ? Number(decodeUint(trustedVs, 1)) : 0;
         if (reqs.length === 0) reasons.push("no_validations");
         else if (vCount === 0n) reasons.push("validation_pending");
-        else if (vAvg >= VALIDATION_PASS_THRESHOLD && vCount < BigInt(reqs.length)) reasons.push("validation_pending"); else if (vAvg >= VALIDATION_PASS_THRESHOLD)
+        else if (vAvg >= VALIDATION_PASS_THRESHOLD && vCount < BigInt(reqs.length))
+          reasons.push("validation_pending");
+        else if (trustedValidators.length === 0 || tvCount === 0n) {
+          // Fail closed: require a configured trusted validator before emitting validation_passed.
+        } else if (tvAvg >= VALIDATION_PASS_THRESHOLD)
           reasons.push("validation_passed");
         else reasons.push("validation_failed");
 
