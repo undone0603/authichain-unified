@@ -49,7 +49,7 @@ function mock(overrides = {}) {
 test('pins the six advertised discovery tools to the reviewed 1.5.0 catalog', async () => {
   const m = mock();
   await run({ fetchImpl: m.fetchImpl, log: () => {} });
-  assert.equal(m.calls.length, 4);
+  assert.equal(m.calls.length, 4); assert.equal(EXPECTED_SERVER_VERSION, '1.5.0'); assert.deepEqual(FREE_TOOLS, ['verify_attestation', 'verify_record', 'dpp_readiness_check', 'scan_living_qr', 'discover_agents', 'discover_live_intents']);
 });
 
 test('fails closed on an unreviewed server version before POST', async () => {
