@@ -145,6 +145,13 @@ test('rejects incompatible initialized protocol version before tools/list', asyn
   assert.equal(m.calls.length, 2);
 });
 
+test('rejects initialization server version mismatch before tools/list', async () => {
+  const m = mock({ postServerVersion: '1.6.0' });
+  await assert.rejects(run({ fetchImpl: m.fetchImpl, log: () => {} }), /GET\/POST server identity or protocol mismatch/);
+  assert.equal(m.calls.length, 2);
+  assert.equal(JSON.parse(m.calls[1].body).method, 'initialize');
+});
+
 test('rejects SSE tools/list response without parsing or making tools/call', async () => {
   const m = mock({ sseResponse: true });
   await assert.rejects(run({ fetchImpl: m.fetchImpl, log: () => {} }), /expected application\/json/);
