@@ -50,7 +50,7 @@ type Agent = {
   feedbackValue: number;
   validationRequests: number;
   validationCount: number;
-  validationAvg: number;
+  validationAvg: number; trustedValidationCount?: number; trustedValidationAvg?: number;
 };
 
 function chain(
@@ -141,7 +141,7 @@ function chain(
           );
         }
         if (sel === SELECTORS["getSummary(uint256,address[],string)"]) {
-          return ok(`0x${w(a.validationCount)}${w(a.validationAvg)}`);
+          const off = 10 + Number(BigInt("0x" + (data.slice(74, 138) || "0"))) * 2; const vLen = Number(BigInt("0x" + (data.slice(off, off + 64) || "0"))); const vCount = vLen > 0 && agent?.trustedValidationCount !== undefined ? agent.trustedValidationCount : a.validationCount; const vAvg = vLen > 0 && agent?.trustedValidationAvg !== undefined ? agent.trustedValidationAvg : a.validationAvg; return ok(`0x${w(vCount)}${w(vAvg)}`);
         }
       }
       return {
@@ -387,7 +387,7 @@ describe("ERC-8004 trust screen: mocked Arc RPC", () => {
     );
     expect(r.status).toBe("INCONCLUSIVE");
     expect(r.reasons).toContain("no_passed_validation");
-    expect(r.reasons).not.toContain("validation_passed");
+    expect(r.reasons).not.toContain("validation_passed"); }); it("configured trustedValidators excluding untrusted validator scoring 100 returns INCONCLUSIVE", async () => { const c = chain({ "9": { ...GOOD, validationRequests: 1, validationCount: 1, validationAvg: 100, trustedValidationCount: 0, trustedValidationAvg: 0 } }); const r = await screenTrust({ address: OWNER, agentId: "9" }, { fetchImpl: c.fetchImpl, trustedValidators: ["0x2222222222222222222222222222222222222222"] }); expect(r.status).toBe("INCONCLUSIVE"); expect(r.reasons).toContain("no_passed_validation"); expect(r.reasons).not.toContain("validation_passed"); }); it("low unfiltered avg with passing trusted validator and pending request returns validation_pending", async () => { const c = chain({ "10": { ...GOOD, validationRequests: 4, validationCount: 3, validationAvg: 33, trustedValidationCount: 1, trustedValidationAvg: 100 } }); const r = await screenTrust({ address: OWNER, agentId: "10" }, { fetchImpl: c.fetchImpl, trustedValidators: ["0x2222222222222222222222222222222222222222"] }); expect(r.status).toBe("INCONCLUSIVE"); expect(r.reasons).toContain("validation_pending"); expect(r.reasons).not.toContain("validation_passed");
   });
 
   it("negative feedback is HOLD; a pending validation is INCONCLUSIVE; a failed one is HOLD", async () => {
