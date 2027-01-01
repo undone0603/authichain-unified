@@ -976,7 +976,7 @@ async function agentVerify(
             env,
             opts?.witness,
             WITNESS_ISSUER,
-            counterpartyFromBody(parseJsonObject(bodyText))
+            counterpartyFromBody(coerceSealBody(parseJsonObject(bodyText)))
           ),
         }),
     replayStore:
