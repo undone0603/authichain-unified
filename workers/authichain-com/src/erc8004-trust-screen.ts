@@ -876,12 +876,13 @@ export function inconclusiveResult(
 }
 
 // -------------------------------------------------------- receipt helper
+export function parseTrustedValidators(raw?: string): string[] { if (!raw) return []; return raw.split(",").map(s => s.trim()).filter(s => /^0x[0-9a-fA-F]{40}$/.test(s)).map(s => s.toLowerCase()); }
 
 export type TrustScreenRunner = (
-  input: TrustScreenInput
+  input: TrustScreenInput, env?: TrustScreenEnv, opts?: TrustScreenOptions
 ) => Promise<TrustScreenResult>;
 
-export const liveTrustScreen: TrustScreenRunner = input => screenTrust(input);
+export const liveTrustScreen: TrustScreenRunner =(input, env, opts) => screenTrust(input, { ...opts, trustedValidators: opts?.trustedValidators ?? parseTrustedValidators(env?.ERC8004_TRUSTED_VALIDATORS) });
 
 export type ReceiptTrustScreen = {
   version: typeof TRUST_SCREEN_VERSION;
@@ -957,7 +958,7 @@ export function counterpartyFromBody(
 
 // ------------------------------------------------------- free GET endpoint
 
-export type TrustScreenEnv = { ERC8004_TRUST_SCREEN?: string };
+export type TrustScreenEnv = { ERC8004_TRUST_SCREEN?: string; ERC8004_TRUSTED_VALIDATORS?: string };
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -1037,7 +1038,7 @@ export async function tryHandleTrustScreen(
       agentId: parsed.agentId,
       network: parsed.network,
     },
-    opts
+    { ...opts, trustedValidators: opts?.trustedValidators ?? parseTrustedValidators(env?.ERC8004_TRUSTED_VALIDATORS) }
   );
   const failed =
     result.reasons.includes("rpc_unavailable") ||
