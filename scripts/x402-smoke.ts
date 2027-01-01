@@ -9,7 +9,7 @@
  *   X402_SEAL_ID        required: real, registered seal UUID (never fake smoke ID)
  *   X402_RPC             optional Base RPC (public mainnet.base.org fallback)
  *
- * Live payTo is the owner's keyed EOA (0x5db5…6AA2), not the $QRON
+ * Live payTo is the owner's Coinbase Smart Wallet (0xC0D2…177f), not the $QRON
  * ERC-20 contract (0xAebf…E437) and not the NFT deployer EOA (0xbad4…).
  * See docs/strategy/WEB3_IDENTITY.md.
  *
@@ -68,7 +68,8 @@ export async function runX402Smoke(): Promise<void> {
   const registryResponse = await fetch(registryUrl, {
     headers: { accept: "application/json" },
   });
-  if (!registryResponse.ok) fail(`published_attestation_unavailable http=${registryResponse.status}`);
+  if (!registryResponse.ok)
+    fail(`published_attestation_unavailable http=${registryResponse.status}`);
   const registry = (await jsonOrText(registryResponse)) as {
     source?: string;
     record?: { seal_id?: string; jws?: string };
@@ -97,12 +98,16 @@ export async function runX402Smoke(): Promise<void> {
 
   // Fail closed on an incomplete or inconsistent quote; never infer token,
   // recipient, or amount before signing a spendable authorization.
-  if (!health.payTo || !ethers.isAddress(health.payTo)) fail("health_missing_payTo");
+  if (!health.payTo || !ethers.isAddress(health.payTo))
+    fail("health_missing_payTo");
   const challengePayTo = health.payTo;
   const amountAtomic = health.pricePerCall?.atomic;
-  if (amountAtomic !== MIN_ATOMIC.toString()) fail("unexpected_x402_price_not_0_05_USDC");
-  if (health.payTo.toLowerCase() !== payTo.toLowerCase()) fail("payTo_unexpected");
-  if (!health.asset || !ethers.isAddress(health.asset)) fail("health_missing_asset");
+  if (amountAtomic !== MIN_ATOMIC.toString())
+    fail("unexpected_x402_price_not_0_05_USDC");
+  if (health.payTo.toLowerCase() !== payTo.toLowerCase())
+    fail("payTo_unexpected");
+  if (!health.asset || !ethers.isAddress(health.asset))
+    fail("health_missing_asset");
   const asset = health.asset;
 
   if (asset.toLowerCase() !== BASE_USDC_ASSET.toLowerCase()) {
@@ -156,7 +161,13 @@ export async function runX402Smoke(): Promise<void> {
   });
   const challenge = (await jsonOrText(challengeRes)) as {
     x402Version?: number;
-    accepts?: Array<{ payTo?: string; maxAmountRequired?: string; amount?: string; asset?: string; network?: string }>;
+    accepts?: Array<{
+      payTo?: string;
+      maxAmountRequired?: string;
+      amount?: string;
+      asset?: string;
+      network?: string;
+    }>;
     extensions?: unknown;
   };
   if (challengeRes.status !== 402) {
@@ -165,9 +176,12 @@ export async function runX402Smoke(): Promise<void> {
   const offer = challenge.accepts?.[0];
   const quoted = offer?.amount ?? offer?.maxAmountRequired;
   if (quoted !== MIN_ATOMIC.toString()) fail("challenge_price_not_0_05_USDC");
-  if (offer?.payTo?.toLowerCase() !== payTo.toLowerCase()) fail("challenge_payTo_unexpected");
-  if (offer?.asset?.toLowerCase() !== BASE_USDC_ASSET.toLowerCase()) fail("challenge_asset_unexpected");
-  if (offer?.network && !["base", "eip155:8453"].includes(offer.network)) fail("challenge_network_unexpected");
+  if (offer?.payTo?.toLowerCase() !== payTo.toLowerCase())
+    fail("challenge_payTo_unexpected");
+  if (offer?.asset?.toLowerCase() !== BASE_USDC_ASSET.toLowerCase())
+    fail("challenge_asset_unexpected");
+  if (offer?.network && !["base", "eip155:8453"].includes(offer.network))
+    fail("challenge_network_unexpected");
 
   const signed = await signExactPayment({
     wallet: new ethers.Wallet(key),

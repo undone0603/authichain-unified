@@ -5,9 +5,12 @@ import { ledgerPaymentSummary } from './x402.mjs';
 // the summary of the one appended row gives the same result as recomputing
 // over the whole chain (test/throughput-chain-cache.test.mjs checks this).
 
-export function stepLedgerPaymentSummary(prev, row) {
+export function stepLedgerPaymentSummary(prev, row, { payTo } = {}) {
   if (!prev?.verified) return prev;
-  const one = ledgerPaymentSummary([row], { verified: true });
+  const one = ledgerPaymentSummary(
+    [row],
+    payTo ? { verified: true, payTo } : { verified: true }
+  );
   return {
     ...prev,
     receipts: prev.receipts + one.receipts,

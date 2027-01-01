@@ -18,7 +18,7 @@ import { signalAgentCard } from '../src/signal-agent-card.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const base = 'https://signal.authichain.com';
-const payTo = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const payTo = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const sold = { usdcIn: { discovery: 10000, alpha: 50000, pass: 100000 }, payments: 3, payers: {} };
 const unsold = { usdcIn: { discovery: 0, alpha: 0, pass: 0 }, payers: {} };
 const live = { symbol: '$T', status: 'WATCH', lp: 40000, bytecode: 'RPC OK 1KB', amount: '50000', sku: 'alpha', pay: `${base}/api/x402/signal` };

@@ -8,9 +8,12 @@ workers_dev = false
 # stays script-less and goes straight to the tunnel.
 # Rollback: set this route back to no script in the Cloudflare dashboard, or
 # PUT the route with "script": null.
-routes = [
-  { pattern = "signal.authichain.com/*", zone_name = "authichain.com" },
-]
+# Disabled to eliminate route collision with workers/authichain-signal/wrangler.toml,
+# which is the canonical Durable Object owner of signal.authichain.com/*.
+# Re-enable manually only if rolling back to the laptop tunnel + snapshot shield.
+# routes = [
+#   { pattern = "signal.authichain.com/*", zone_name = "authichain.com" },
+# ]
 
 [[rules]]
 type = "Text"

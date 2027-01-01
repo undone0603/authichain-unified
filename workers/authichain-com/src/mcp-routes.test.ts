@@ -113,6 +113,21 @@ describe("mcp discovery", () => {
     expect(tools.get("get_pricing")?.description).toMatch(
       /never starts a checkout|without charging/
     );
+    for (const [name, tool] of tools.entries()) {
+      const head = tool.description.slice(0, 400);
+      expect(head, `${name} starts with verb`).toMatch(
+        /^(Quotes|Returns|Verifies|Looks up|Scores|Scans|Lists|Negotiates)\b/
+      );
+      expect(head, `${name} describes return value`).toMatch(/\bReturns\b/);
+    }
+    const quoteProps = (
+      tools.get("quote_service") as unknown as {
+        inputSchema: { properties: Record<string, { description?: string }> };
+      }
+    ).inputSchema.properties;
+    for (const [k, v] of Object.entries(quoteProps)) {
+      expect(v.description, `quote_service.${k} description`).toBeTruthy();
+    }
   });
 
   it("GET discovery and initialize distinguish ten free tools from paid x402 verification", async () => {
@@ -342,7 +357,7 @@ describe("mcp discovery", () => {
       expect(t.description ?? "", t.name).not.toContain("$0.05");
     }
     expect(tools.find(t => t.name === "get_pricing")?.description).toMatch(
-      /^Free\./
+      /\bfree\b/i
     );
   });
 
@@ -593,6 +608,9 @@ describe("mcp discovery", () => {
         payTo?: string;
         outputSchema?: { input?: { type?: string; method?: string } };
       }>;
+      extensions?: {
+        bazaar?: { info?: { input?: { type?: string; method?: string } } };
+      };
     };
     expect(body.x402Version).toBe(2);
     expect(body.resource?.url).toContain("/mcp");
@@ -600,10 +618,56 @@ describe("mcp discovery", () => {
     expect(body.accepts[0].payTo).toBe(
       "0xabc0000000000000000000000000000000000001"
     );
-    expect(body.accepts[0].outputSchema?.input?.type).toBe("http");
-    expect(body.accepts[0].outputSchema?.input?.method).toBe("POST");
+    expect(body.accepts[0].outputSchema).toBeUndefined();
+    expect(body.extensions?.bazaar?.info?.input?.type).toBe("http");
+    expect(body.extensions?.bazaar?.info?.input?.method).toBe("POST");
     expect(JSON.stringify(body)).not.toContain("SECURED");
     expect(unpaid!.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
+  });
+
+  it("tools/call verify with dry_run is a free JSON-RPC rehearsal at the same price", async () => {
+    const orig = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response("{}");
+    }) as typeof fetch;
+    try {
+      for (const [path, args] of [
+        ["/mcp?dry_run=true", {}],
+        ["/mcp", { dry_run: true, sealId: "demo" }],
+      ] as const) {
+        const res = await tryHandleMcp(
+          req(path, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-payment": "e30=" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 32,
+              method: "tools/call",
+              params: { name: "verify", arguments: args },
+            }),
+          }),
+          {
+            X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
+            X402_FACILITATOR_URL: "https://facilitator.example",
+          }
+        );
+        expect(res?.status).toBe(200);
+        expect(res!.headers.get("PAYMENT-REQUIRED")).toBeNull();
+        const body = (await res!.json()) as {
+          result: { structuredContent: Record<string, any> };
+        };
+        const dry = body.result.structuredContent;
+        expect(dry).toMatchObject({ dryRun: true, charged: false, settled: false });
+        expect(dry.accepts[0].amount).toBe("50000");
+        expect(dry.paymentProofIgnored).toBe(true);
+        expect(dry.valid).toBe(Object.keys(args).length === 0);
+      }
+      expect(calls).toEqual([]);
+    } finally {
+      globalThis.fetch = orig;
+    }
   });
 
   it("tools/call verify with a non-key argument is 400 and does not ask for payment", async () => {
@@ -1522,7 +1586,7 @@ describe("mcp verify_record (free, open verifier + Polygon read)", () => {
     };
     const tool = body.result.tools.find(t => t.name === "verify_record");
     expect(tool).toBeDefined();
-    expect(tool!.description).toMatch(/^Free\./);
+    expect(tool!.description).toMatch(/\bfree\b/i);
     expect(tool!.description).toMatch(/polygon-anchor-1/);
   });
 

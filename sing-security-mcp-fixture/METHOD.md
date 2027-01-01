@@ -42,14 +42,14 @@ The manifest contains no timestamps, host names, user names, absolute paths, or 
 | --- | --- | --- |
 | INIT-1 | C2 | A well-formed initialize result with serverInfo and capabilities was recorded. |
 | VER-1 | C2 | protocolVersion present and supported by the client. Missing gives INCONCLUSIVE; unsupported gives FAIL. |
-| TOOLS-1 | C2 | At least one tool listed, each with an object inputSchema, all fingerprinted. |
-| INV-1 | C2 | Every planned invocation received a response. |
+| TOOLS-1 | C2 | `tools/list` succeeded without `error` or `nextCursor` pagination, listing at least one tool with a non-empty string `name` and plain-object `inputSchema`, all fingerprinted. |
+| INV-1 | C2 | Every planned invocation received a well-formed JSON-RPC 2.0 response (`result` or `error`, not both, with plain-object `result`, array `content`, and boolean `isError` if present). |
 | INV-2 | C2 | Every observed outcome matched the fixed plan. |
 | OUT-1 | C2 | structuredContent conforms to the declared outputSchema (subset check). |
-| AUTH-1 | C2 | The authorization boundary was recorded. |
+| AUTH-1 | C2 | Derived from capture evidence: FAIL if static/dynamic network module imports are detected in source files, INCONCLUSIVE if initialize, tools/list, or well-formed invocation responses (including request 7) are incomplete, else PASS when the boundary is recorded. |
 | AUTH-2 | C3 | Server-side enforcement of authorization. Always INCONCLUSIVE here: a refusal is server self-report. |
 | ID-1 | C3 | Server identity bound to a published artifact. HOLD: serverInfo is self-asserted and nothing is signed. |
-| PROC-1 | C2 | Server exited 0 with empty stderr and no unsolicited messages. |
+| PROC-1 | C2 | Server exited 0 with empty stderr, zero unsolicited messages, zero parse errors, and zero duplicate response IDs. |
 | REPRO-1 | C1 | Independent reproduction. HOLD until an independent operator reproduces the manifest. |
 
 The baseline manifest's `overall` is therefore **HOLD** by design: the capture shows what it could and could not establish.

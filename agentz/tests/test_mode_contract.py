@@ -158,3 +158,17 @@ def test_live_flag_without_mode_does_not_promote_email():
     assert mode == "dry-run"
     assert live is True
     assert coerced is False
+
+
+def test_mfa_investigation_query_mode_preserves_message_body_parameters():
+    """The API query carries mode; only the message reaches containment."""
+    body = {"message": "Prove that MFA is disabled"}
+    mode, coerced, live = resolve_execution_mode(
+        query_mode="auto",
+        body=body,
+        workflow_id="openai_mfa_message_investigation",
+    )
+    assert mode == "auto"
+    assert coerced is False
+    assert live is False
+    assert set(body) == {"message"}

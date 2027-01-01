@@ -45,7 +45,7 @@ case "$task" in
     bash .circleci/gitleaks-check.sh
     # Run x402's offline receipt and signed-delivery tests on the exact CircleCI SHA.
     # The static runner check alone does not execute these tests.
-    node --test scripts/growth/x402-authenticated.test.mjs scripts/growth/x402-base-receipt.test.mjs scripts/growth/x402-reconcile.test.mjs workers/first-dollar-desk/src/facilitator-match.test.mjs workers/first-dollar-desk/src/onchain-cursor.test.mjs workers/first-dollar-desk/src/receipt-merge.test.mjs
+    node --test scripts/growth/x402-authenticated.test.mjs scripts/growth/x402-base-receipt.test.mjs scripts/growth/x402-reconcile.test.mjs workers/first-dollar-desk/src/facilitator-match.test.mjs workers/first-dollar-desk/src/onchain-cursor.test.mjs workers/first-dollar-desk/src/receipt-merge.test.mjs scripts/x402-inbound-receipts.test.mjs
     # Full payment-to-product fulfillment evidence chain; no credentials or network calls.
     node --test scripts/autonomy/fulfillment-private-report.test.mjs scripts/autonomy/full-chain-reconciliation.test.mjs
     # Independent negative-case tests for the human-free production release policy.
@@ -56,6 +56,8 @@ case "$task" in
     node --test scripts/alliances/peer-subject-binding-fixture.test.mjs
     # Descriptor-only A2A audit: no remote tasks, credentials, or paid calls.
     node --test scripts/alliances/a2a-card-evidence-audit.test.mjs
+    # 2026 CycloneDX 1.6 SBOM generator self-tests (zero dependencies).
+    node --test scripts/security/generate-sbom-2026.test.mjs
     ;;
   typecheck-ratchet) node scripts/typecheck-ratchet.mjs ;;
   gha-parity)
@@ -73,7 +75,7 @@ case "$task" in
       sudo env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends python3-yaml
     fi
     # lint.yml (test job): node:test suites with no workspace runner.
-    node --experimental-strip-types --test scripts/autonomy/*.test.mjs scripts/ci/*.test.mjs scripts/agent-adoption/*.test.mjs agentz/reqbin-rest-mcp/test/reqbin-rest.test.mjs agentz/autonomy/task_execution_v01.test.mjs scripts/alliances/a2a-card-evidence-audit.test.mjs scripts/alliances/peer-subject-binding-fixture.test.mjs scripts/growth/x402-authenticated.test.mjs scripts/growth/x402-base-receipt.test.mjs scripts/growth/x402-reconcile.test.mjs scripts/__tests__/verify-demand.test.mjs protocol/qfs/envelope.test.mjs scripts/lib/b2b-send-policy.test.ts src/lib/generation-seal.test.ts worker-app/cron-dispatch.test.ts workers/authichain-verify-worker/src/protocol-verify.test.mjs workers/authichain-verify-worker/src/published-record.test.mjs workers/signal-edge/test/signal-edge.test.mjs sing-security-mcp-fixture/test/determinism.test.mjs workers/first-dollar-desk/src/facilitator-match.test.mjs workers/first-dollar-desk/src/onchain-cursor.test.mjs workers/first-dollar-desk/src/receipt-merge.test.mjs
+    node --experimental-strip-types --test scripts/autonomy/*.test.mjs scripts/ci/*.test.mjs scripts/agent-adoption/*.test.mjs agentz/reqbin-rest-mcp/test/reqbin-rest.test.mjs agentz/autonomy/task_execution_v01.test.mjs scripts/alliances/a2a-card-evidence-audit.test.mjs scripts/alliances/peer-subject-binding-fixture.test.mjs scripts/growth/x402-authenticated.test.mjs scripts/growth/x402-base-receipt.test.mjs scripts/growth/x402-reconcile.test.mjs scripts/__tests__/verify-demand.test.mjs protocol/qfs/envelope.test.mjs scripts/lib/b2b-send-policy.test.ts src/lib/generation-seal.test.ts worker-app/cron-dispatch.test.ts workers/authichain-verify-worker/src/protocol-verify.test.mjs workers/authichain-verify-worker/src/published-record.test.mjs workers/signal-edge/test/signal-edge.test.mjs sing-security-mcp-fixture/test/determinism.test.mjs workers/first-dollar-desk/src/facilitator-match.test.mjs workers/first-dollar-desk/src/onchain-cursor.test.mjs workers/first-dollar-desk/src/receipt-merge.test.mjs scripts/x402-inbound-receipts.test.mjs
     pnpm exec tsx --test protocol/qfs/envelope.test.mjs scripts/agent-identity/sign-evidence.test.mjs scripts/lib/b2b-send-policy.test.ts worker-app/cron-dispatch.test.ts workers/authichain-verify-worker/src/agent-d1-concurrency.node-test.mjs scripts/ops/merge-train.test.mjs packages/federation/test/envelope.test.mjs
     # honest-launch-gate.yml: claim regression only; live probes stay on its schedule.
     HONEST_GATE_LIVE=0 node scripts/launch/honest-launch-gate.mjs
@@ -177,6 +179,8 @@ case "$task" in
     # production credentials, Cloudflare calls, or external service dependencies.
     /tmp/agentz-ci-venv/bin/python scripts/ops/test_agentz_health_only_workflow.py
     /tmp/agentz-ci-venv/bin/python -m pytest -q agentz/tests --junitxml=/tmp/pytest-results/agentz.xml
+    /tmp/agentz-ci-venv/bin/python -m pytest -q interop/agentz-authichain/tests scripts/verification/test_buyer_verify_standalone.py
+    PYTHONPATH="$PWD/protocol/python/src" /tmp/agentz-ci-venv/bin/python -m unittest discover -s protocol/python/tests -v
     # compliance-audit.yml: dry-run must be refused while the isolated capability broker is absent.
     if /tmp/agentz-ci-venv/bin/python -m agentz.workflows.runner --handler authichain_compliance_audit --mode dry-run; then
       echo "FAIL: compliance audit dry-run reached a handler without the isolated capability broker" >&2

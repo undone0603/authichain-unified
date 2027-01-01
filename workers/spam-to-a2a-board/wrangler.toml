@@ -1,0 +1,23 @@
+name = "spam-to-a2a-board"
+main = "src/worker.mjs"
+compatibility_date = "2026-08-01"
+workers_dev = false
+preview_urls = false
+
+[[routes]]
+pattern = "board.authichain.com/*"
+zone_name = "authichain.com"
+
+# Commercial Worker package for Spam-to-A2A Board Intake & Triage.
+# Draft source reference: d9c1e18f-83f1-451a-a571-2fbf8b4a5ca0
+# Optional KV binding (in-memory fallback activates automatically when unset):
+# [[kv_namespaces]]
+# binding = "BOARD_KV"
+# id = "<KV_NAMESPACE_ID>"
+
+[vars]
+PUBLIC_BASE_URL = "https://board.authichain.com"
+AGENT_CONTACT = "undone.k@gmail.com"
+X402_PRICE_USD = "0.05"
+X402_NETWORK = "eip155:8453"
+X402_ASSET = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"

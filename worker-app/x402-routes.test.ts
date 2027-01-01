@@ -254,7 +254,9 @@ describe("POST /api/x402", () => {
         network?: string;
         outputSchema?: { input?: { type?: string; method?: string } };
       }>;
-      extensions?: { bazaar?: { info?: { input?: { method?: string } } } };
+      extensions?: {
+        bazaar?: { info?: { input?: { type?: string; method?: string } } };
+      };
     };
     expect(body.x402Version).toBe(2);
     expect(body.accepts[0].amount).toBe("50000");
@@ -264,8 +266,8 @@ describe("POST /api/x402", () => {
     expect(body.accepts[0].asset).toBe(
       "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
     );
-    expect(body.accepts[0].outputSchema?.input?.type).toBe("http");
-    expect(body.accepts[0].outputSchema?.input?.method).toBe("POST");
+    expect(body.accepts[0].outputSchema).toBeUndefined();
+    expect(body.extensions?.bazaar?.info?.input?.type).toBe("http");
     expect(body.extensions?.bazaar?.info?.input?.method).toBe("POST");
     const required = res.headers.get("PAYMENT-REQUIRED");
     expect(required).toBeTruthy();

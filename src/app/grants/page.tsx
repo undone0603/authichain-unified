@@ -14,14 +14,14 @@ export default function GrantsPage() {
       themeClass="theme-patriotic"
       eyebrow="Federal Opportunities"
       headline="Win More Government Contracts."
-      subhead="Automated SAM.gov ingestion, AI win-probability scoring, draft proposals, and verifiable on-chain proof-of-win — your full capture pipeline."
+      subhead="Federal opportunity discovery and procurement-workflow tooling operated by Zachary Kietzman (DBA AuthiChain · UEI R34XKWRJY9A5 · CAGE 1PUJ6)."
       primaryCta={{ label: 'Request access', href: '/onboard' }}
       secondaryCta={{ label: 'Browse opportunities', href: '/opportunities' }}
       stats={[
         { value: 'SAM.gov', label: 'Auto-ingest' },
         { value: 'AI', label: 'Scored bids' },
         { value: 'Draft', label: 'Proposals' },
-        { value: 'On-chain', label: 'Proof-of-win' },
+        { value: '1PUJ6', label: 'CAGE code' },
       ]}
       features={[
         {

@@ -11,6 +11,7 @@ import {
 } from "./case-manifest";
 import { rfc7638Thumbprint } from "./x402-receipt";
 import { renderLlmsTxt } from "./llms-txt";
+import { retentionExtension } from "./x402-retain";
 import {
   PRODUCT_LEDGER_PRICES_USD,
   SIGNAL_LEDGER_NAMES,
@@ -545,10 +546,59 @@ describe("Case Manifest over x402", () => {
         files: expect.any(Array),
       });
       expect(res.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
+      expect(
+        (j.accepts[0] as { extra?: { facilitator?: string } }).extra
+          ?.facilitator
+      ).toBe("https://facilitator.payai.network");
       // Nothing was read or written in the spend ledger.
       expect(h.sb.calls).toEqual([]);
     }
   );
+
+  it("keeps the 402 header block small enough for Node fetch (16 KiB undici cap)", async () => {
+    const res = await quote(req({}));
+    expect(res.status).toBe(402);
+    let total = 0;
+    res.headers.forEach((v, k) => {
+      total += k.length + v.length + 4;
+    });
+    expect(total).toBeLessThan(8 * 1024);
+    const header = JSON.parse(
+      Buffer.from(res.headers.get("PAYMENT-REQUIRED")!, "base64").toString(
+        "utf8"
+      )
+    ) as {
+      x402Version: number;
+      accepts: Array<
+        Record<string, unknown> & { extra?: Record<string, unknown> }
+      >;
+      extensions?: unknown;
+    };
+    expect(header.x402Version).toBe(2);
+    expect(header.accepts[0]).toMatchObject({
+      amount: "500000",
+      network: "eip155:8453",
+      payTo: PAY_TO,
+      asset: USDC,
+    });
+    expect(header.accepts[0].outputSchema).toBeUndefined();
+    // Only the small retention add-on extension rides in the header.
+    // Header: retention entry unchanged plus a bounded bazaar (input at least).
+    const { bazaar: headerBazaar, ...headerOthers } = header.extensions;
+    expect(headerOthers).toEqual(retentionExtension());
+    expect(headerBazaar.info.input.method).toBe("POST");
+    expect(header.accepts[0].extra?.facilitator).toBe(
+      "https://facilitator.payai.network"
+    );
+    // The JSON body carries the full bazaar schema + info without duplicating outputSchema.
+    const body = (await res.json()) as {
+      accepts: Array<{ outputSchema?: unknown }>;
+      extensions: { bazaar: { info?: unknown; schema?: unknown } };
+    };
+    expect(body.accepts[0].outputSchema).toBeUndefined();
+    expect(body.extensions.bazaar.info).toBeTruthy();
+    expect(body.extensions.bazaar.schema).toBeTruthy();
+  });
 
   it("GET and HEAD are the 402 quote too", async () => {
     const g = await quote(req(undefined, { method: "GET" }));
@@ -795,7 +845,7 @@ describe("Case Manifest discovery", () => {
     };
     const op = openapi.paths[CASE_MANIFEST_PATH].post;
     expect(op["x-payment-info"]).toEqual({
-      protocols: ["x402"],
+      protocols: [{ x402: {} }],
       price: { mode: "fixed", currency: "USD", amount: "0.5" },
     });
     expect(openapi.components.schemas.CaseManifest).toBeTruthy();

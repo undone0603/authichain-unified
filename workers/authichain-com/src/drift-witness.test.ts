@@ -668,7 +668,12 @@ describe("Drift Witness paid observations", () => {
         };
       }>;
       extensions: {
-        bazaar: { info: { input: { body: Record<string, unknown> } } };
+        bazaar: {
+          info: {
+            input: { body: Record<string, unknown> };
+            output: { example: { changedSinceLastObservation?: unknown } };
+          };
+        };
       };
     };
     expect(body.x402Version).toBe(2);
@@ -678,19 +683,18 @@ describe("Drift Witness paid observations", () => {
       asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
       payTo: PAY_TO,
     });
-    expect(body.accepts[0].outputSchema.input.body).toEqual({
-      url: "https://example.com/",
-    });
+    expect(body.accepts[0].outputSchema).toBeUndefined();
     expect(body.extensions.bazaar.info.input.body).toEqual({
       url: "https://example.com/",
     });
     expect(
-      body.accepts[0].outputSchema.output.changedSinceLastObservation
+      body.extensions.bazaar.info.output.example.changedSinceLastObservation
     ).toBeNull();
     expect(JSON.stringify(body)).not.toContain(
       "00000000-0000-4000-8000-000000000000"
     );
     expect(body.resource.description).toMatch(/Drift Witness/);
+    expect(Buffer.byteLength(JSON.stringify(body), "utf8")).toBeLessThan(4096);
     expect(h.store.receipts.size).toBe(0);
   });
 
@@ -982,11 +986,15 @@ describe("sealId behavior is unchanged", () => {
     const body = (await res!.json()) as {
       accepts: Array<{
         amount: string;
-        outputSchema: { input: { body: unknown } };
+        outputSchema?: { input: { body: unknown } };
       }>;
+      extensions: {
+        bazaar: { info: { input: { body: unknown } } };
+      };
     };
     expect(body.accepts[0].amount).toBe("10000");
-    expect(body.accepts[0].outputSchema.input.body).toEqual({
+    expect(body.accepts[0].outputSchema).toBeUndefined();
+    expect(body.extensions.bazaar.info.input.body).toEqual({
       sealId: "00000000-0000-4000-8000-000000000000",
     });
   });

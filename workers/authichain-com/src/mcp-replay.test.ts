@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { tryHandleMcp } from "./mcp-routes";
 import type { ReplayStore } from "../../../src/lib/paid-seal-verify";
 
-const PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+const PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 const PAYER = "0x1234567890abcdef1234567890abcdef12345678";
 const SEAL = "11111111-1111-4111-8111-111111111111";
 

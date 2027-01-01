@@ -3,7 +3,7 @@
   "protocol": "x402-base-v2",
   "network": "eip155:8453",
   "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-  "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+  "payTo": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
   "resources": [
     {
       "url": "https://signal.authichain.com/api/x402/discovery",
@@ -23,7 +23,7 @@
           "network": "eip155:8453",
           "amount": "10000",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-          "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+          "payTo": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
           "maxTimeoutSeconds": 180,
           "extra": {
             "name": "USD Coin",
@@ -147,7 +147,7 @@
           "network": "eip155:8453",
           "amount": "10000",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-          "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+          "payTo": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
           "maxTimeoutSeconds": 180,
           "extra": {
             "name": "USD Coin",
@@ -276,7 +276,7 @@
           "network": "eip155:8453",
           "amount": "100000",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-          "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+          "payTo": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
           "maxTimeoutSeconds": 180,
           "extra": {
             "name": "USD Coin",
@@ -429,7 +429,7 @@
           "network": "eip155:8453",
           "amount": "50000",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-          "payTo": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+          "payTo": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
           "maxTimeoutSeconds": 180,
           "extra": {
             "name": "USD Coin",
@@ -619,7 +619,7 @@
       "amount": "10000",
       "max_amount": "10000",
       "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-      "pay_to": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+      "pay_to": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
       "max_timeout_seconds": 180,
       "extra": {
         "name": "USD Coin",
@@ -647,7 +647,7 @@
       "amount": "100000",
       "max_amount": "100000",
       "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-      "pay_to": "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2",
+      "pay_to": "0xC0D26735fd9e868eacc60400ef3171Fa4161177f",
       "max_timeout_seconds": 180,
       "extra": {
         "name": "USD Coin",

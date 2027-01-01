@@ -28,8 +28,10 @@ describe("authentic-economy identity join", () => {
     expect(MONEY_RAILS.x402.asset).toBe(BASE_USDC_ASSET);
     expect(MONEY_RAILS.x402.asset).toBe(BASE_USDC);
     expect(MONEY_RAILS.qron.holder).toBe(QRON_HOLDER_EOA);
-    // Owner's keyed EOA both holds $QRON and receives x402 USDC.
-    expect(MONEY_RAILS.qron.holder).toBe(TOKENOMICS_PAY_TO);
+    // $QRON holder remains the legacy keyed EOA; x402 payTo uses the Smart Wallet.
+    expect(MONEY_RAILS.qron.holder.toLowerCase()).not.toBe(
+      TOKENOMICS_PAY_TO.toLowerCase()
+    );
     expect(TOKENOMICS_PAY_TO.toLowerCase()).not.toBe(QRON_ERC20.toLowerCase());
   });
 
@@ -50,11 +52,11 @@ describe("authentic-economy identity join", () => {
     expect(MONEY_RAILS.x402.unit).toBe("USDC");
   });
 
-  it("does not treat the NFT deployer or Smart Wallet as payTo", () => {
+  it("routes payTo to the Coinbase Smart Wallet and never the NFT deployer", () => {
     expect(TOKENOMICS_PAY_TO.toLowerCase()).not.toBe(
       "0xbad4e580ce467a4b22237ed4ad9746e718ed2b0d"
     );
-    expect(TOKENOMICS_PAY_TO.toLowerCase()).not.toBe(
+    expect(TOKENOMICS_PAY_TO.toLowerCase()).toBe(
       "0xc0d26735fd9e868eacc60400ef3171fa4161177f"
     );
   });

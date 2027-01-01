@@ -61,11 +61,8 @@ async def deny_mutating_http_requests(request: Request, call_next):
 
 # --- Dependency ---
 def get_supabase():
-    url = get("supabase_url")
-    key = get("supabase_service_key")
-    # Initialize without deprecated timeout/verify params to silence warnings.
-    # The client will use the default httpx client internally.
-    return create_client(url, key)
+    from agentz.core.supabase_client import get_scoped_supabase_client
+    return get_scoped_supabase_client("agentz_api", required=True)
 
 # Fail closed: with no agent_secret / scoped secret configured there is no
 # token anyone should hold. AGENT_SECRET still satisfies every scope when it

@@ -11,7 +11,7 @@ One rail. Health is the source of truth. Everything else copies it.
 
 ## Rules
 
-- Do not rebind `X402_PAY_TO` away from `0x5db511706FB6317cd23A7655F67450c5AC6e6AA2`.
+- Do not rebind `X402_PAY_TO` away from `0xC0D26735fd9e868eacc60400ef3171Fa4161177f`.
 - Never type the `$QRON` contract `0xAebf…E437` into a directory form as a wallet.
 - Do not put `$QRON` in x402 `accepts[]`.
 - Do not invent a facilitator. Stay on `https://facilitator.payai.network`.

@@ -53,24 +53,24 @@ export default function Home() {
 
   const handleMagicTry = async (brandName: string) => {
     const examples: Record<string, { url: string; prompt: string; mode: string }> = {
-      Tesla: {
-        url: 'https://tesla.com',
-        prompt: 'Futuristic glass aesthetic, red glowing circuits, minimalist cybertech',
+      Cybertech: {
+        url: 'https://qron.space',
+        prompt: 'Futuristic glass aesthetic, warm glowing circuits, minimalist cybertech',
         mode: 'living'
       },
-      Nike: {
-        url: 'https://nike.com',
-        prompt: 'Abstract liquid motion, athletic textures, vibrant energetic pulses',
+      Motion: {
+        url: 'https://qron.space',
+        prompt: 'Abstract liquid motion, dynamic geometric textures, vibrant energetic pulses',
         mode: 'kinetic'
       },
-      Rolex: {
-        url: 'https://rolex.com',
-        prompt: 'Luxury gold watch mechanisms, intricate gear details, emerald green and gold hues',
+      Horology: {
+        url: 'https://qron.space',
+        prompt: 'Precision mechanical watch gears, brushed brass and emerald glass aesthetic',
         mode: 'holographic'
       }
     };
 
-    const ex = examples[brandName] || examples.Tesla;
+    const ex = examples[brandName] || examples.Cybertech;
     setTargetUrl(ex.url);
     setPrompt(ex.prompt);
     const mode = MODES.find(m => m.id === ex.mode);
@@ -261,7 +261,7 @@ export default function Home() {
       return;
     }
     if (!plan.stripe_price_id) {
-      window.location.assign('mailto:Z@authichain.com');
+      window.location.assign('mailto:zachary@authichain.com');
       return;
     }
     try {
@@ -341,7 +341,7 @@ export default function Home() {
           {/* Magic Try Buttons */}
           <div className="flex flex-wrap justify-center gap-4 mt-8">
              <span className="w-full text-[10px] font-black uppercase tracking-[0.2em] text-zinc-700 mb-2">Instant Demo:</span>
-             {['Tesla', 'Nike', 'Rolex'].map(brand => (
+             {['Cybertech', 'Motion', 'Horology'].map(brand => (
                <button
                  key={brand}
                  onClick={() => handleMagicTry(brand)}
@@ -1309,9 +1309,8 @@ export default function Home() {
           >
             QRON is the creative studio.{' '}
             <strong style={{ color: '#c8c8c8' }}>authichain.com</strong> is the
-            enterprise authentication command center — NFT marketplace, supply
-            chain tracking, government-grade verification, and DHS SVIP
-            compliance.
+            verification and provenance command center — API/MCP verification,
+            agent trust pilots, and supply-chain documentation.
           </p>
           <a
             href="https://authichain.com"

@@ -299,14 +299,13 @@ function caseManifestPath(): Json {
       description: CASE_MANIFEST_DESCRIPTION,
       tags: ["Evidence"],
       "x-payment-info": {
-        protocols: ["x402"],
+        protocols: [{ x402: {} }],
         price: {
           mode: "fixed",
           currency: "USD",
           amount: String(CASE_MANIFEST_PRICE_USD),
         },
       },
-      security: [{ x402Payment: [] }, { x402PaymentSignature: [] }, {}],
       parameters: [
         {
           name: "dry_run",

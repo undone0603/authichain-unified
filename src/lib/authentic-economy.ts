@@ -8,7 +8,7 @@
  *
  * The 0.05 QRON figure coinciding with x402's $0.05 USDC is not the same rail.
  * Do not add $QRON to x402 accepts[]. Do not rebind X402_PAY_TO away from the
- * owner-authorized treasury 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2.
+ * owner-authorized treasury 0xC0D26735fd9e868eacc60400ef3171Fa4161177f.
  * Runtime x402 still reads env X402_PAY_TO — published payTo here is identity,
  * not a 503/402 fallback.
  */
@@ -50,7 +50,7 @@ export const AGENT_TOKENOMICS_DOC =
 
 /**
  * Three money rails as code — same story as WEB3_IDENTITY.md.
- * payTo is the named published identity (tokenomics EOA). Runtime x402 still
+ * payTo is the named published identity (Coinbase Smart Wallet). Runtime x402 still
  * reads `X402_PAY_TO` from the Worker/env binding.
  */
 export const MONEY_RAILS = {
@@ -178,7 +178,7 @@ export function agentPricingDiscovery() {
       chainId: "137",
       contract: POLYGON_AUTHICHAIN_NFT,
       deployer: NFT_DEPLOYER_EOA,
-      note: "ERC-721 on Polygon only. Distinct from payTo / tokenomics EOA. Not an x402 asset.",
+      note: "ERC-721 on Polygon only. Distinct from x402 payTo (Coinbase Smart Wallet) and QRON holder EOA. Not an x402 asset.",
     },
   } as const;
 }

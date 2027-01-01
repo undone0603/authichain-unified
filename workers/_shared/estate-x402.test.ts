@@ -70,7 +70,9 @@ test("unpaid POST /api/x402 is 402 v2 with published payTo and sister resource",
         asset?: string;
         outputSchema?: { input?: { type?: string; method?: string } };
       }>;
-      extensions?: { bazaar?: { info?: { input?: { method?: string } } } };
+      extensions?: {
+        bazaar?: { info?: { input?: { type?: string; method?: string } } };
+      };
     };
     assert.equal(body.x402Version, 2, host);
     assert.equal(body.resource?.url, `https://${host}/api/x402`, host);
@@ -79,8 +81,8 @@ test("unpaid POST /api/x402 is 402 v2 with published payTo and sister resource",
     assert.equal(body.accepts[0].network, "eip155:8453", host);
     assert.equal(body.accepts[0].payTo, X402_PUBLISHED_PAY_TO, host);
     assert.equal(body.accepts[0].asset, BASE_USDC, host);
-    assert.equal(body.accepts[0].outputSchema?.input?.type, "http", host);
-    assert.equal(body.accepts[0].outputSchema?.input?.method, "POST", host);
+    assert.equal(body.accepts[0].outputSchema, undefined, host);
+    assert.equal(body.extensions?.bazaar?.info?.input?.type, "http", host);
     assert.equal(body.extensions?.bazaar?.info?.input?.method, "POST", host);
     const blob = JSON.stringify(body).toLowerCase();
     assert.equal(blob.includes("facilitator.payai"), false, host);
@@ -99,7 +101,16 @@ test("unpaid POST /api/x402 is 402 v2 with published payTo and sister resource",
     assert.equal(v2.accepts[0].amount, "50000", host);
     assert.equal(v2.accepts[0].payTo, X402_PUBLISHED_PAY_TO, host);
     assert.equal(v2.accepts[0].network, "eip155:8453", host);
-    assert.ok(v2.extensions?.bazaar, host);
+    // Compact header (Node fetch 16 KiB cap): outputSchema stays in the JSON
+    // body; a bounded bazaar (input at least) rides in the header for x402 v2
+    // SDK buyers that read only the header.
+    assert.ok(
+      (v2.extensions?.bazaar as { info?: { input?: unknown } } | undefined)
+        ?.info?.input,
+      host
+    );
+    assert.ok(body.extensions?.bazaar, host);
+    assert.ok(required.length < 8 * 1024, host);
   }
 });
 

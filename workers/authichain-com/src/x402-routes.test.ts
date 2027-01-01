@@ -133,7 +133,7 @@ describe("tryHandleX402", () => {
     expect(body.endpoints).toBe(2);
     expect(body.tools).toBe(3);
     expect(JSON.stringify(body)).not.toContain(
-      "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2"
+      "0xC0D26735fd9e868eacc60400ef3171Fa4161177f"
     );
   });
 
@@ -232,6 +232,12 @@ describe("tryHandleX402", () => {
       const res = await tryHandleX402(req(path), env);
       expect(res, path).not.toBeNull();
       expect(res!.status, path).toBe(200);
+      expect(res!.headers.get("cache-control"), path).toBe(
+        "public, max-age=300"
+      );
+      expect(res!.headers.get("cdn-cache-control"), path).toBe(
+        "public, max-age=300"
+      );
       const body = (await res!.json()) as {
         name: string;
         description: string;
@@ -268,6 +274,54 @@ describe("tryHandleX402", () => {
         url: "https://authichain.com/api/a2a",
       });
     }
+  });
+
+  it("agent card lists every paid skill with its live price and free dry_run", async () => {
+    const res = await tryHandleX402(req("/.well-known/agent-card.json"), {
+      X402_PAY_TO: "0xabc0000000000000000000000000000000000001",
+      X402_PRICE_USD: "0.05",
+    });
+    const card = (await res!.json()) as {
+      skills: Array<{ id: string }>;
+      capabilities: {
+        extensions: Array<{ uri: string; params?: Record<string, any> }>;
+      };
+      x402: { amount: string; resources: string[] };
+    };
+    const ids = card.skills.map(s => s.id);
+    for (const id of [
+      "drift-witness",
+      "paid-evidence-check",
+      "case-manifest",
+      "record-retention",
+      "payment-receipt",
+    ]) {
+      expect(ids).toContain(id);
+    }
+    const ext = card.capabilities.extensions.find(e =>
+      e.uri.includes("a2a-x402")
+    );
+    expect(ext?.params?.payTo).toBe("0xabc0000000000000000000000000000000000001");
+    const byUrl = Object.fromEntries(
+      (ext!.params!.resources as Array<{ url: string; amount: string; dryRun: string }>).map(
+        r => [r.url, r]
+      )
+    );
+    expect(byUrl["https://authichain.com/api/x402"].amount).toBe("50000");
+    expect(byUrl["https://authichain.com/api/v1/agent-verify"].amount).toBe("50000");
+    expect(byUrl["https://authichain.com/api/v1/case-manifest"].amount).toBe("500000");
+    expect(byUrl["https://authichain.com/api/x402/receipt"].amount).toBe("10000");
+    expect(byUrl["https://authichain.com/api/retain?plan=1y"].amount).toBe("10000");
+    expect(byUrl["https://authichain.com/api/retain?plan=8y"].amount).toBe("47000");
+    for (const r of Object.values(byUrl)) expect(r.dryRun).toContain("dry_run=true");
+    expect(card.x402.amount).toBe("50000");
+    expect(card.x402.resources).toEqual(
+      expect.arrayContaining(Object.keys(byUrl))
+    );
+    // The original registry extension stays as it was.
+    expect(
+      card.capabilities.extensions.some(e => e.uri.includes("a2a-registry.org"))
+    ).toBe(true);
   });
 
   it("POST /api/a2a SendMessage returns a completed task and does not settle", async () => {
@@ -488,18 +542,16 @@ describe("tryHandleX402", () => {
       X402_PRICE_USD: "0.05",
     });
     expect(res!.status).toBe(200);
+    expect(res!.headers.get("cache-control")).toBe("public, max-age=300");
+    expect(res!.headers.get("cdn-cache-control")).toBe("public, max-age=300");
     const spec = (await res!.json()) as {
       openapi: string;
       paths: {
         "/api/x402": {
-          get?: {
-            "x-payment-info": {
-              protocols: string[];
-            };
-          };
+          get?: unknown;
           post: {
             "x-payment-info": {
-              protocols: string[];
+              protocols: Array<Record<string, unknown>>;
               price: { amount: string };
             };
           };
@@ -508,31 +560,15 @@ describe("tryHandleX402", () => {
     };
     expect(spec.openapi).toBe("3.1.0");
     expect(spec.paths["/api/x402"].post["x-payment-info"].protocols).toEqual([
-      "x402",
+      { x402: {} },
     ]);
     expect(spec.paths["/api/x402"].post["x-payment-info"].price.amount).toBe(
       "0.05"
     );
-    expect(spec.paths["/api/x402"].get?.["x-payment-info"]?.protocols).toEqual([
-      "x402",
-    ]);
-    const signalSpec = spec as unknown as {
-      paths: Record<
-        string,
-        {
-          servers?: Array<{ url: string }>;
-          get?: { "x-payment-info"?: { protocols: string[] } };
-        }
-      >;
-    };
-    for (const path of ["/api/x402/signal", "/api/x402/pass"]) {
-      expect(signalSpec.paths[path].servers?.[0].url).toBe(
-        "https://signal.authichain.com"
-      );
-      expect(signalSpec.paths[path].get?.["x-payment-info"]?.protocols).toEqual(
-        ["x402"]
-      );
-    }
+    expect(spec.paths["/api/x402"].get).toBeUndefined();
+    const allPaths = spec.paths as Record<string, unknown>;
+    expect(allPaths["/api/x402/signal"]).toBeUndefined();
+    expect(allPaths["/api/x402/pass"]).toBeUndefined();
     const raw = JSON.stringify(spec);
     expect(raw).toContain("/qron/r/{object_id}");
     expect(raw).toContain("This host verifies the signature");
@@ -751,7 +787,14 @@ describe("tryHandleX402", () => {
         network?: string;
         outputSchema?: { input?: { type?: string; method?: string } };
       }>;
-      extensions?: { bazaar?: { info?: { input?: { method?: string } } } };
+      extensions?: {
+        bazaar?: {
+          info?: {
+            input?: { type?: string; method?: string };
+            output?: { example?: { verified?: boolean } };
+          };
+        };
+      };
     };
     expect(body.x402Version).toBe(2);
     expect(body.resource?.url).toContain("/api/v1/agent-verify");
@@ -761,29 +804,19 @@ describe("tryHandleX402", () => {
     expect(body.accepts[0].payTo).toBe(
       "0xabc0000000000000000000000000000000000001"
     );
-    expect(body.accepts[0].outputSchema?.input?.type).toBe("http");
-    expect(body.accepts[0].outputSchema?.input?.method).toBe("POST");
-    expect(
-      (
-        body.accepts[0].outputSchema as {
-          output?: { example?: unknown; verified?: boolean };
-        }
-      )?.output?.example
-    ).toBeUndefined();
-    expect(
-      (
-        body.accepts[0].outputSchema as {
-          output?: { verified?: boolean };
-        }
-      )?.output?.verified
-    ).toBe(false);
-    expect(JSON.stringify(body.accepts[0].outputSchema)).not.toMatch(
+    expect(body.accepts[0].outputSchema).toBeUndefined();
+    expect(body.extensions?.bazaar?.info?.input?.type).toBe("http");
+    expect(body.extensions?.bazaar?.info?.input?.method).toBe("POST");
+    expect(body.extensions?.bazaar?.info?.output?.example?.verified).toBe(
+      false
+    );
+    expect(JSON.stringify(body.extensions?.bazaar)).not.toMatch(
       /authenticityScore/i
     );
-    expect(body.extensions?.bazaar?.info?.input?.method).toBe("POST");
-    expect(JSON.stringify(body).toLowerCase()).not.toContain(
-      "facilitator.payai"
-    );
+    expect(
+      (body.accepts[0] as { extra?: { facilitator?: string } }).extra
+        ?.facilitator
+    ).toBe("https://facilitator.payai.network");
     const required = res!.headers.get("PAYMENT-REQUIRED");
     expect(required).toBeTruthy();
     const v2 = JSON.parse(
@@ -794,17 +827,29 @@ describe("tryHandleX402", () => {
         amount?: string;
         network?: string;
         resource?: string;
-        outputSchema?: { input?: { type?: string; method?: string } };
+        outputSchema?: unknown;
+        extra?: { facilitator?: string; name?: string; version?: string };
       }>;
       extensions?: { bazaar?: unknown };
     };
     expect(v2.x402Version).toBe(2);
     expect(v2.accepts[0].amount).toBe("50000");
     expect(v2.accepts[0].network).toBe("eip155:8453");
-    expect(v2.accepts[0].outputSchema?.input?.type).toBe("http");
-    expect(v2.accepts[0].outputSchema?.input?.method).toBe("POST");
+    // Compact header: outputSchema stays in the JSON body only; a bounded
+    // bazaar (largest variant under the header budget) rides in the header
+    // so x402 v2 SDK buyers that read only the header see the input shape.
+    expect(v2.accepts[0].outputSchema).toBeUndefined();
+    expect(
+      (v2.extensions?.bazaar as { info?: { input?: unknown } } | undefined)
+        ?.info?.input
+    ).toBeTruthy();
+    expect(v2.accepts[0].extra).toEqual({
+      name: "USD Coin",
+      version: "2",
+      facilitator: "https://facilitator.payai.network",
+    });
     expect(v2.accepts[0].resource).toBeUndefined();
-    expect(v2.extensions?.bazaar).toBeTruthy();
+    expect(required!.length).toBeLessThan(8 * 1024);
     expect(body.x402Version).toBe(v2.x402Version);
     expect(body.accepts[0].amount).toBe(v2.accepts[0].amount);
   });

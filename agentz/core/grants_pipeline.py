@@ -26,13 +26,11 @@ DEFAULT_LEDGER = LOGS_DIR / "pipeline_ledger.json"
 LEDGER_STATUSES: tuple[str, ...] = ("drafted", "reviewed", "submitted", "won", "lost")
 
 def _get_supabase() -> Client | None:
-    """Helper to initialize Supabase client if keys exist."""
+    """Helper to initialize least-privilege Supabase client if keys exist."""
     try:
-        url = get("supabase_url", required=False)
-        key = get("supabase_service_key", required=False)
-        if url and key:
-            return create_client(url, key)
-    except:
+        from agentz.core.supabase_client import get_scoped_supabase_client
+        return get_scoped_supabase_client("grants_pipeline", required=False)
+    except Exception:
         pass
     return None
 

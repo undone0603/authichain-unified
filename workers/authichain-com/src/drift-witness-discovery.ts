@@ -287,7 +287,7 @@ function receiptLookupPath(): Json {
       description:
         "Free and public. Returns the stored JWS and its observation so any third party can verify it later against https://authichain.com/.well-known/jwks.json (EdDSA, kid in the protected header).",
       tags: ["Verify"],
-      security: [{}],
+      security: [],
       parameters: [
         {
           name: "id",

@@ -29,7 +29,8 @@ zone_name = "authichain.com"
 # Never trades and never places an order. One cron trigger (Workers Free
 # allows 5 per account).
 [triggers]
-crons = ["*/15 * * * *"]
+# Disabled: account hit Workers Free limit of 5 cron triggers (code 10072).
+crons = []
 
 [[rules]]
 type = "Text"
@@ -59,6 +60,8 @@ HOST = "127.0.0.1"
 # cadence (the PC ran the scanner every 9 s). 60 s keeps the free-plan
 # request, duration and row-write budgets with a wide margin.
 SIGNAL_TICK_SECONDS = "60"
+# Keep x402 offers open across quiet 48-72h Base launchpad windows (default 24h paused sales at 26.1h).
+STALE_TAPE_HOURS = "72"
 # 402 Index ownership hash for signal.authichain.com, as the PC served it at
 # /.well-known/402index-verify.txt (read back 2026-12-25). Public by design:
 # it is the SHA-256 of the claim token, not the token.

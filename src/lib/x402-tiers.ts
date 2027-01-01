@@ -49,6 +49,10 @@ export function tierPriceUsd(tier: SignalTier, verifyUsd: number): number {
 export const PRODUCT_LEDGER_PRICES_USD: Readonly<Record<string, number>> = {
   /** POST /api/v1/case-manifest (authichain-com), $0.50. */
   x402_spend_case_manifest: 0.5,
+  /** POST /api/retain?plan=1y (authichain-com), $0.01. */
+  x402_spend_retain_1y: 0.01,
+  /** POST /api/retain?plan=8y (authichain-com), $0.047. */
+  x402_spend_retain_8y: 0.047,
 };
 
 /** Ledger names to read when summing a payer's spend across every tier. */

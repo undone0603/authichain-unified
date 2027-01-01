@@ -14,7 +14,7 @@ import { sizePosition } from '../src/kelly.mjs';
 import { collectGeckoAgedPools, mergeAgedFeed, passedTapeCards, rugScreen, RUG_DEFAULTS, WATCH_MIN_LP_USD, WATCH_MAX_LP_USD } from '../src/scanner.mjs';
 
 const base = 'https://signal.authichain.com';
-const payTo = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const payTo = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const NOW = Date.parse('2026-11-29T17:38:00Z');
 const H = 3_600_000;
 

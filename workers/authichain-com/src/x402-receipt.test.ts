@@ -44,13 +44,17 @@ import {
 } from "./x402-receipt";
 import { RECEIPT_PUBLIC_KID, RECEIPT_PUBLIC_X } from "./protocol-jwks-route";
 import { tryHandleX402 } from "./x402-routes";
-import { BASE_USDC_ASSET } from "../../../src/lib/x402";
+import {
+  BASE_USDC_ASSET,
+  compactPaymentRequiredForHeader,
+} from "../../../src/lib/x402";
+import { retentionExtension } from "./x402-retain";
 import { stableStringify } from "../../../src/lib/x402-tiers";
 
 // The banned label is built at runtime so this file itself has 0 occurrences.
 const BANNED = new RegExp(["w", "a", "s", "h"].join(""), "i");
 
-const TREASURY = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+const TREASURY = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 const BUYER = "0x1234567890abcdef1234567890abcdef12345678";
 const PAYER = "0x00000000000000000000000000000000000000aa";
 const OTHER = "0x00000000000000000000000000000000000000bb";
@@ -583,7 +587,11 @@ describe("402 quote", () => {
         amount: "10000",
         asset: BASE_USDC_ASSET,
         payTo: TREASURY,
-        extra: { name: "USD Coin", version: "2" },
+        extra: {
+          name: "USD Coin",
+          version: "2",
+          facilitator: "https://api.cdp.coinbase.com/platform/v2/x402",
+        },
       });
       expect(body.resource.url).toBe(`https://authichain.com${RECEIPT_PATH}`);
       const header = JSON.parse(
@@ -591,7 +599,16 @@ describe("402 quote", () => {
           "utf8"
         )
       );
-      expect(header).toEqual(body);
+      // Compact header: same terms, no outputSchema / bazaar extension.
+      expect(header).toEqual(compactPaymentRequiredForHeader(body));
+      expect(header.accepts).toEqual(body.accepts);
+      expect(header.accepts[0].outputSchema).toBeUndefined();
+      const { bazaar: headerBazaar, ...headerOthers } = header.extensions;
+      expect(headerOthers).toEqual(retentionExtension());
+      expect(headerBazaar.info.input).toBeTruthy();
+      expect(header.accepts[0].extra.facilitator).toBe(
+        "https://api.cdp.coinbase.com/platform/v2/x402"
+      );
       expect(RECEIPT_AMOUNT_ATOMIC).toBe("10000");
     }
     const head = (await tryHandleX402Receipt(
@@ -607,7 +624,9 @@ describe("402 quote", () => {
     const res = (await tryHandleX402Receipt(post({}), env))!;
     const body = (await res.json()) as any;
     const accept = body.accepts[0];
-    expect(accept.outputSchema.input).toMatchObject({
+    expect(accept.outputSchema).toBeUndefined();
+    const info = body.extensions.bazaar.info;
+    expect(info.input).toMatchObject({
       type: "http",
       method: "POST",
       bodyType: "json",
@@ -619,13 +638,9 @@ describe("402 quote", () => {
     expect(schema.properties.output.properties.example).toEqual(
       receiptOutputSchema()
     );
-    expect(validate(schema, body.extensions.bazaar.info)).toEqual([]);
-    expect(
-      validate(receiptInputSchema(), accept.outputSchema.input.body)
-    ).toEqual([]);
-    expect(validate(receiptOutputSchema(), accept.outputSchema.output)).toEqual(
-      []
-    );
+    expect(validate(schema, info)).toEqual([]);
+    expect(validate(receiptInputSchema(), info.input.body)).toEqual([]);
+    expect(validate(receiptOutputSchema(), info.output.example)).toEqual([]);
     expect(validate(receiptInputSchema(), receiptInputExample())).toEqual([]);
     expect(validate(receiptOutputSchema(), receiptOutputExample())).toEqual([]);
     expect(receiptInputSchema().required).toEqual([
@@ -1667,7 +1682,7 @@ describe("OpenAPI", () => {
     expect(spec.paths["/api/v1/agent-verify"]).toBeTruthy();
     const item = spec.paths[RECEIPT_PATH];
     expect(item.post["x-payment-info"]).toMatchObject({
-      protocols: ["x402"],
+      protocols: [{ x402: {} }],
       price: { mode: "fixed", currency: "USD", amount: "0.01" },
       amountAtomic: "10000",
       network: "eip155:8453",
@@ -1918,9 +1933,9 @@ describe("Lane C: Receipt 402 discovery metadata (Research-passed 7688ffab)", ()
     );
     expect(validate(bazaar.schema, bazaar.info)).toEqual([]);
     const header = res.headers.get("PAYMENT-REQUIRED")!;
-    expect(header.length).toBeLessThan(16 * 1024);
+    expect(header.length).toBeLessThan(8 * 1024);
     expect(JSON.parse(Buffer.from(header, "base64").toString("utf8"))).toEqual(
-      body
+      compactPaymentRequiredForHeader(body)
     );
   });
 });
@@ -2204,6 +2219,36 @@ describe("Lane C: Receipt settles through the Coinbase CDP facilitator", () => {
     );
     expect(receiptCdpSettleBody("bm90LWpzb24=", RESOURCE, TREASURY)).toBeNull();
   });
+
+  it("a v2 client that echoes accepts[0] (with extra.facilitator) settles with accepted equal to the CDP requirement terms", () => {
+    const v2 = Buffer.from(
+      JSON.stringify({
+        x402Version: 2,
+        accepted: {
+          scheme: "exact",
+          network: "eip155:8453",
+          amount: "10000",
+          asset: BASE_USDC_ASSET,
+          payTo: TREASURY,
+          maxTimeoutSeconds: 60,
+          extra: {
+            name: "USD Coin",
+            version: "2",
+            facilitator: "https://api.cdp.coinbase.com/platform/v2/x402",
+          },
+        },
+        payload: { signature: "0xsig", authorization: { from: BUYER } },
+      })
+    ).toString("base64");
+    const body = receiptCdpSettleBody(v2, RESOURCE, TREASURY) as any;
+    expect(body.paymentPayload.accepted.extra).toEqual({
+      name: "USD Coin",
+      version: "2",
+    });
+    expect(body.paymentRequirements.extra).toEqual(
+      body.paymentPayload.accepted.extra
+    );
+  });
 });
 
 describe("Lane C follow-up: CFA-1054 P3s", () => {
@@ -2433,5 +2478,151 @@ describe("experimental pq_signatures co-signature", () => {
       expect(body.receipt).not.toHaveProperty("pq_signatures");
       expect((await verifyJws(body.receipt.jws, signing.publicKey)).ok).toBe(true);
     }
+  });
+});
+
+describe("RECEIPT_REQUIRE_PQ and revocation enforcement", () => {
+  const MLDSA_ENV = {
+    RECEIPT_MLDSA87_SIGNING_KEY: "11".repeat(32),
+    RECEIPT_MLDSA87_KID: "mldsa87-receipt-test-1",
+  };
+
+  it("fails closed with 503 when RECEIPT_REQUIRE_PQ=true and ML-DSA-87 is missing or revoked", async () => {
+    const { env } = await configuredEnv();
+    const missingRes = (await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}`),
+      { ...env, RECEIPT_REQUIRE_PQ: "true" }
+    ))!;
+    expect(missingRes.status).toBe(503);
+    expect((await missingRes.json()) as any).toMatchObject({
+      error: "receipt_pq_not_configured",
+      settled: false,
+    });
+
+    const revokedRes = (await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}`),
+      { ...env, ...MLDSA_ENV, RECEIPT_REQUIRE_PQ: "true" },
+      { revokedKeyIds: [MLDSA_ENV.RECEIPT_MLDSA87_KID] }
+    ))!;
+    expect(revokedRes.status).toBe(503);
+    expect((await revokedRes.json()) as any).toMatchObject({
+      error: "receipt_pq_not_configured",
+      settled: false,
+    });
+  });
+
+  it("fails closed with 503 when the Ed25519 signing kid is revoked", async () => {
+    const { env, signing } = await configuredEnv();
+    const res = (await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}`),
+      env,
+      { revokedKeyIds: [signing.kid] }
+    ))!;
+    expect(res.status).toBe(503);
+    expect((await res.json()) as any).toMatchObject({
+      error: "receipt_signing_key_revoked",
+      kid: signing.kid,
+      settled: false,
+    });
+  });
+
+  it("attaches and verifies mldsa87_signature when RECEIPT_REQUIRE_PQ=true, and fails closed if pqCoSign fails", async () => {
+    const { env, signing } = await configuredEnv();
+    const { enforceMlDsa87Envelope } = await import("./pq/mldsa87");
+    const me = owner();
+    const chain = chainFetch(me.address);
+    const okRes = (await tryHandleX402Receipt(
+      post(signedBody(me.sk, me.address), { "X-PAYMENT": paymentHeader() }),
+      { ...env, ...MLDSA_ENV, RECEIPT_REQUIRE_PQ: "true" },
+      {
+        fetchImpl: chain.impl,
+        now: NOW,
+        settle: okSettle(),
+        replayStore: kvStub(),
+      }
+    ))!;
+    expect(okRes.status).toBe(200);
+    const body = (await okRes.json()) as any;
+    expect((await verifyJws(body.receipt.jws, signing.publicKey)).ok).toBe(true);
+    expect(body.receipt.mldsa87_signature).toBeTruthy();
+    expect(
+      enforceMlDsa87Envelope(body.receipt.jws, body.receipt.mldsa87_signature, {
+        knownKeyIds: [MLDSA_ENV.RECEIPT_MLDSA87_KID],
+      })
+    ).toEqual({ ok: true });
+
+    const me2 = owner();
+    const chain2 = chainFetch(me2.address);
+    const failCoRes = (await tryHandleX402Receipt(
+      post(signedBody(me2.sk, me2.address), { "X-PAYMENT": paymentHeader() }),
+      { ...env, ...MLDSA_ENV, RECEIPT_REQUIRE_PQ: "true" },
+      {
+        fetchImpl: chain2.impl,
+        now: NOW,
+        settle: okSettle(),
+        replayStore: kvStub(),
+        pqCoSign: async () => {
+          throw new Error("pq failed");
+        },
+      }
+    ))!;
+    expect(failCoRes.status).toBe(503);
+    expect((await failCoRes.json()) as any).toMatchObject({
+      error: "receipt_pq_cosign_failed",
+      settled: true,
+    });
+  });
+});
+
+describe("receipt ?dry_run=true (free rehearsal)", () => {
+  it("GET and POST dry_run answer 200 with the same price and never settle", async () => {
+    const { env } = await configuredEnv();
+    const get = await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}?dry_run=true`),
+      env
+    );
+    expect(get!.status).toBe(200);
+    const g = (await get!.json()) as Record<string, any>;
+    expect(g).toMatchObject({
+      dryRun: true,
+      charged: false,
+      settled: false,
+      chainRead: false,
+      priceAtomic: "10000",
+    });
+    expect(g.accepts[0].amount).toBe("10000");
+    expect(get!.headers.get("PAYMENT-REQUIRED")).toBeNull();
+
+    const bad = await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}?dry_run=1`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-payment": "e30=",
+        },
+        body: JSON.stringify({ payTo: "nope" }),
+      }),
+      env,
+      {
+        settle: async () => {
+          throw new Error("dry_run must not settle");
+        },
+        fetchImpl: async () => {
+          throw new Error("dry_run must not read the chain");
+        },
+      }
+    );
+    expect(bad!.status).toBe(200);
+    const b = (await bad!.json()) as Record<string, any>;
+    expect(b.valid).toBe(false);
+    expect(b.errors.length).toBeGreaterThan(0);
+    expect(b.paymentProofIgnored).toBe(true);
+    expect(b.charged).toBe(false);
+
+    const unpaid = await tryHandleX402Receipt(
+      new Request(`https://authichain.com${RECEIPT_PATH}`, { method: "POST" }),
+      env
+    );
+    expect(unpaid!.status).toBe(402);
   });
 });

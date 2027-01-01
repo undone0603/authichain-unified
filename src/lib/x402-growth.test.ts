@@ -7,7 +7,7 @@ import {
   x402ListingPack,
 } from "./x402-growth";
 
-const LIVE_PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+const LIVE_PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 // $QRON ERC-20 contract on Polygon — must never appear as a wallet.
 const STALE_PAY_TO = "0xaebfa6b08fb25b59748c93273ab8880e20ffe437"; // pragma: allowlist secret
 

@@ -66,7 +66,7 @@ export const WITNESS_UNKNOWNS = [
 ] as const;
 
 export const DRIFT_WITNESS_DESCRIPTION =
-  'Drift Witness evidence for agents: POST {"url":"https://..."} (fetched server-side and sha256-hashed) or {"sha256":"<64 hex>"} and get an Ed25519-signed observation receipt with firstSeenAt, lastSeenAt, observationCount, changedSinceLastObservation and previousSha256, verifiable against https://authichain.com/.well-known/jwks.json. Repeat calls answer whether a doc, API, terms page, price list, model card or package file changed since your agent (or anyone) last checked. {"sealId":"<uuid>"} still returns the seal registry baseline. Explicit unknowns; not a truth verdict.';
+  'Drift Witness evidence for agents ($0.05 Base USDC): POST {"url":"https://..."} or {"sha256":"<64 hex>"} for an Ed25519-signed change-detection observation receipt (verifiable via https://authichain.com/.well-known/jwks.json). {"sealId":"<uuid>"} returns the seal baseline. Explicit unknowns; not a truth verdict.';
 
 export const DRIFT_WITNESS_TAGS = [
   "verification",
@@ -1412,9 +1412,9 @@ export function driftWitnessDiscovery(): X402BazaarExtension {
         output: { type: "json", example: driftWitnessOutputExample() },
       },
       schema: {
-        type: "object",
         $schema: "https://json-schema.org/draft/2020-12/schema",
-        required: ["input"],
+        type: "object",
+        required: ["input", "output"],
         additionalProperties: false,
         properties: {
           input: {
@@ -1422,12 +1422,9 @@ export function driftWitnessDiscovery(): X402BazaarExtension {
             required: ["type", "method", "bodyType", "body"],
             additionalProperties: false,
             properties: {
-              type: { type: "string", const: "http" },
-              method: { type: "string", enum: ["POST", "PUT", "PATCH"] },
-              bodyType: {
-                type: "string",
-                enum: ["json", "form-data", "text"],
-              },
+              type: { const: "http" },
+              method: { const: "POST" },
+              bodyType: { const: "json" },
               body: {
                 type: "object",
                 description:
@@ -1463,9 +1460,10 @@ export function driftWitnessDiscovery(): X402BazaarExtension {
           },
           output: {
             type: "object",
-            required: ["type"],
+            required: ["type", "example"],
+            additionalProperties: false,
             properties: {
-              type: { type: "string", const: "json" },
+              type: { const: "json" },
               example: { type: "object", additionalProperties: true },
             },
           },

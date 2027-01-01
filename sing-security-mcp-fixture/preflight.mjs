@@ -26,9 +26,10 @@ const REQUIRED = [
   'test/determinism.test.mjs', 'evidence/manifest.json', 'evidence/manifest.sha256',
 ];
 const CODE = ['fixture/server.mjs', 'capture.mjs', 'lib/canonical.mjs'];
+const NET_MODULES = ['http', 'https', 'http2', 'net', 'tls', 'dgram', 'dns'];
+const NET_IMPORT_RE = new RegExp(`(?:\\bfrom\\s+|\\bimport\\s+|\\bimport\\s*\\(\\s*|\\brequire\\s*\\(\\s*)['"](?:node:)?(?:${NET_MODULES.join('|')})(?:/[^'"]*)?['"]`);
 const NETWORK_PATTERNS = [
-  /from\s+['"](node:)?(http|https|http2|net|tls|dgram|dns)['"]/,
-  /require\(\s*['"](node:)?(http|https|http2|net|tls|dgram|dns)['"]\s*\)/,
+  NET_IMPORT_RE,
   /\bfetch\s*\(/, /\bWebSocket\b/, /\bXMLHttpRequest\b/, /\beval\s*\(/, /new\s+Function\s*\(/,
 ];
 const SERVER_ONLY_FORBIDDEN = [/['"](node:)?child_process['"]/, /['"](node:)?fs['"]/, /\bMath\.random\b/, /\bDate\.now\b/, /new\s+Date\s*\(/];
@@ -101,8 +102,10 @@ if (existsSync(mPath)) {
     check('MANIFEST-KEYS', absent.length === 0, absent.length ? `missing: ${absent.join(', ')}` : 'all top-level keys present');
     const bad = (m.checks || []).filter((c) => !STATUSES.has(c.status));
     check('STATUS-VOCAB', bad.length === 0 && Array.isArray(m.checks) && m.checks.length > 0, bad.length ? `bad statuses: ${bad.map((c) => c.id).join(',')}` : 'all check statuses in PASS/FAIL/HOLD/INCONCLUSIVE/NOT_APPLICABLE');
+    const statusSet = new Set((m.checks || []).map((c) => c.status));
+    const expectedOverall = statusSet.has('FAIL') ? 'FAIL' : statusSet.has('HOLD') ? 'HOLD' : statusSet.has('INCONCLUSIVE') ? 'INCONCLUSIVE' : 'PASS';
     const unresolved = (m.checks || []).filter((c) => ['HOLD', 'INCONCLUSIVE', 'FAIL'].includes(c.status));
-    check('NO-SILENT-PASS', !(m.overall === 'PASS' && unresolved.length > 0), `overall ${m.overall}; unresolved checks: ${unresolved.map((c) => `${c.id}=${c.status}`).join(', ') || 'none'}`);
+    check('NO-SILENT-PASS', m.overall === expectedOverall, `overall ${m.overall} (expected ${expectedOverall}); unresolved checks: ${unresolved.map((c) => `${c.id}=${c.status}`).join(', ') || 'none'}`);
     check('LIMITATIONS-PRESENT', Array.isArray(m.limitations) && m.limitations.length > 0, `${(m.limitations || []).length} limitations listed`);
     const drift = (m.sourceDigests || []).filter((d) => !existsSync(join(ROOT, d.path)) || sha256Hex(readFileSync(join(ROOT, d.path))) !== d.sha256);
     check('SOURCE-DIGESTS', drift.length === 0 && (m.sourceDigests || []).length > 0, drift.length ? `differs: ${drift.map((d) => d.path).join(', ')}` : 'manifest source digests match the files on disk');

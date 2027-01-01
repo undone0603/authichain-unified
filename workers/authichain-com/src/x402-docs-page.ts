@@ -5,9 +5,9 @@
  * only — published payTo / asset / price, health URL, and unpaid 402 curls.
  * No facilitator URL, no private keys, no settle steps.
  *
- * payTo is the owner-authorized treasury / tokenomics EOA
- * (X402_PUBLISHED_PAY_TO = 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2), never the $QRON
- * contract (0xAebf…E437), not the NFT deployer, and not the Coinbase Smart Wallet.
+ * payTo is the owner-authorized Coinbase Smart Wallet treasury
+ * (X402_PUBLISHED_PAY_TO = 0xC0D26735fd9e868eacc60400ef3171Fa4161177f), never the $QRON
+ * contract (0xAebf…E437), not the NFT deployer, and distinct from QRON_HOLDER_EOA (0x5db5…6AA2).
  * Asset is Circle USDC on Base — not $QRON. Map:
  * docs/strategy/WEB3_IDENTITY.md. Do not rebind away from that treasury.
  *
@@ -56,7 +56,7 @@ export const X402_PUBLIC = {
   priceUsdNumber: "0.05",
   network: "Base",
   chainId: "8453",
-  /** payTo / tokenomics EOA — not the NFT deployer. Do not rebind. */
+  /** Coinbase Smart Wallet payTo — not the NFT deployer. Do not rebind. */
   payTo: X402_PUBLISHED_PAY_TO,
   /** Circle USDC on Base. Not $QRON. */
   asset: BASE_USDC_ASSET,

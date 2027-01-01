@@ -22,7 +22,10 @@ concurrency:
 
 jobs:
   workflow-change-check:
-    if: github.event_name == 'push'
+    # Skipped unless vars.AUTHICHAIN_GHA_CI is 'true': GitHub-hosted runners never
+    # start under the billing lock, so this push-only echo failed on every push.
+    # CircleCI (ci/circleci: main-quality-gate) is the required gate.
+    if: github.event_name == 'push' && vars.AUTHICHAIN_GHA_CI == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -19,8 +19,8 @@
 //   WALLET_PRIVATE_KEY | MINTER_PRIVATE_KEY | POLYGON_PRIVATE_KEY  (NFT deployer EOA)
 //   ALCHEMY_API_KEY       optional; falls back to the chain public RPC
 //
-// Do not use the payTo / tokenomics EOA (0x5db511706FB6317cd23A7655F67450c5AC6e6AA2, also the $QRON
-// holder) as this signer.
+// Do not use the $QRON holder / legacy anchor EOA
+// (0x5db511706FB6317cd23A7655F67450c5AC6e6AA2) as this signer.
 // Identity: docs/strategy/WEB3_IDENTITY.md.
 //
 // Usage:
@@ -159,7 +159,7 @@ async function main() {
 
   if (!key) {
     const hint =
-      `[deploy-nft] No NFT deployer key. Set WALLET_PRIVATE_KEY or POLYGON_PRIVATE_KEY (NOT the Coinbase Smart Wallet, NOT the payTo / tokenomics EOA). ` +
+      `[deploy-nft] No NFT deployer key. Set WALLET_PRIVATE_KEY or POLYGON_PRIVATE_KEY (NOT the Coinbase Smart Wallet, NOT the $QRON holder EOA). ` +
       `Known NFT deployer EOA: ${POLYGON_DEPLOYER}. Smart Wallet recipient only: ${GOVCHAIN_SIGNER}.`;
     if (!DRY_RUN) fail(hint);
     console.warn(hint);

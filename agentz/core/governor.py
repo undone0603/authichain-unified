@@ -475,13 +475,10 @@ class LaunchGovernor:
             # In dry-run, don't hit the database — report what we can't verify
             return metrics
         try:
-            from agentz.core.credentials import get
-            from supabase import create_client
-            url = get("supabase_url", required=False)
-            key = get("supabase_service_key", required=False)
-            if not url or not key:
+            from agentz.core.supabase_client import get_scoped_supabase_client
+            sb = get_scoped_supabase_client("business_metrics_read", required=False)
+            if sb is None:
                 return metrics
-            sb = create_client(url, key)
 
             # Active pilots: count of organizations with status='pilot_active'
             try:

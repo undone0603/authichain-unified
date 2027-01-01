@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 interface StatDef {
   value: number;
+  displayValue?: string;
   prefix?: string;
   suffix?: string;
   decimals?: number;
@@ -11,16 +12,10 @@ interface StatDef {
 }
 
 const DEFAULT_STATS: StatDef[] = [
-  { value: 10000, suffix: "+", label: "QRONs Generated" },
-  {
-    value: 2.4,
-    prefix: "$",
-    suffix: "B",
-    decimals: 1,
-    label: "EU DPP Market Opportunity",
-  },
-  { value: 19, label: "Deployed Edge Workers" },
-  { value: 2.1, suffix: "s", decimals: 1, label: "Avg Verification Time" },
+  { value: 250, prefix: "$", label: "Fixed-Price MCP/A2A Pilot" },
+  { value: 48, suffix: "h", label: "Manual Delivery Window" },
+  { value: 4, label: "Core Public Domains" },
+  { value: 2, label: "Source-Available Licenses" },
 ];
 
 function formatNumber(n: number, decimals: number) {

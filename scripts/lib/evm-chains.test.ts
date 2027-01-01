@@ -89,12 +89,13 @@ describe("canonical web3 identity", () => {
     );
     expect(POLYGON_DEPLOYER).toBe(NFT_DEPLOYER_EOA);
     expect(TOKENOMICS_PAY_TO.toLowerCase()).toBe(
-      "0x5db511706fb6317cd23a7655f67450c5ac6e6aa2" // pragma: allowlist secret
+      "0xc0d26735fd9e868eacc60400ef3171fa4161177f" // pragma: allowlist secret
     );
+    expect(TOKENOMICS_PAY_TO).toBe(COINBASE_SMART_WALLET);
     expect(QRON_HOLDER_EOA).toBe(
       "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2"
     );
-    expect(QRON_HOLDER_EOA.toLowerCase()).toBe(
+    expect(QRON_HOLDER_EOA.toLowerCase()).not.toBe(
       TOKENOMICS_PAY_TO.toLowerCase()
     );
     expect(TOKENOMICS_PAY_TO.toLowerCase()).not.toBe(
@@ -114,10 +115,10 @@ describe("canonical web3 identity", () => {
     expect(BASE_USDC).toBe(BASE_USDC_ASSET);
   });
 
-  it("keeps Smart Wallet, payTo, and NFT deployer as three distinct addresses", () => {
+  it("keeps payTo (Smart Wallet), QRON_HOLDER_EOA, and NFT deployer distinct", () => {
     const named = [
-      COINBASE_SMART_WALLET,
-      TOKENOMICS_PAY_TO, // same EOA as QRON_HOLDER_EOA
+      TOKENOMICS_PAY_TO, // passkey-backed Coinbase Smart Wallet
+      QRON_HOLDER_EOA,
       NFT_DEPLOYER_EOA,
       QRON_FACTORY_CALLER,
       QRON_ERC20,

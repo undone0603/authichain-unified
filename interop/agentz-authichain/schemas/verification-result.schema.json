@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authichain.com/schemas/interop/v1/verification-result.schema.json",
+  "title": "VerificationResult",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "verified",
+    "status",
+    "errors",
+    "checked_at",
+    "verifier_id",
+    "independent_verification",
+    "receipt_sha256"
+  ],
+  "properties": {
+    "schema_version": { "const": "interop/v1" },
+    "verified": { "type": "boolean" },
+    "status": { "enum": ["PASS", "FAIL", "UNRESOLVED"] },
+    "errors": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "schema_invalid",
+          "unknown_algorithm",
+          "unknown_key",
+          "revoked_key",
+          "invalid_signature",
+          "digest_mismatch",
+          "stale_timestamp",
+          "future_timestamp",
+          "decision_not_allowed",
+          "replay_detected",
+          "missing_field"
+        ]
+      }
+    },
+    "checked_at": { "type": "string", "format": "date-time" },
+    "verifier_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+    "independent_verification": { "type": "boolean" },
+    "receipt_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

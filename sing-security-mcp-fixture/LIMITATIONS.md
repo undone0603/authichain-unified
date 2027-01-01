@@ -18,6 +18,7 @@ These are the limits AuthiChain states for this package. Claim C4 asks whether t
 | L-12 | Fixed, small request plan. | Five invocations, one negative case and one authorization case. No fuzzing, concurrency, cancellation, progress, resources, prompts, sampling, or elicitation. |
 | L-13 | The capture client and the fixture are written by the same party. | Both could share a misreading of the MCP specification; agreement between them is not conformance evidence. |
 | L-14 | SHA-256 detects change; it does not authenticate origin. | Anyone can recompute the same digest. Nothing in the package is signed. |
+| L-15 | Tool answers are not checked for semantic correctness. | INV-2 compares outcome type and OUT-1 checks subset output schema only (for example, an arithmetic tool returning an incorrect integer sum still passes). |
 
 ## Out of scope
 

@@ -27,7 +27,7 @@
  *      Real UUIDs still get 3/IP/UTC-day. Empty unpaid POST stays 402.
  *
  * Do not rebind X402_PAY_TO away from the owner-authorized treasury
- * 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2. Do not rebind
+ * 0xC0D26735fd9e868eacc60400ef3171Fa4161177f. Do not rebind
  * X402_FACILITATOR_URL / X402_USDC_ASSET.
  */
 import {
@@ -45,12 +45,31 @@ import {
   x402OpenApiDocument,
   signalOpenApiOverlay,
   x402PriceUsd,
+  x402AdvertisedFacilitator,
   type X402EnvVars,
   type X402HealthEnv,
   type X402VerifyBinding,
 } from "../../../src/lib/x402";
 import { signalFanoutInstructions } from "./signal-link";
-import { receiptOpenApiPaths } from "./x402-receipt";
+import {
+  RECEIPT_AMOUNT_ATOMIC,
+  RECEIPT_DESCRIPTION,
+  RECEIPT_PATH,
+  RECEIPT_PRICE_USD,
+  RECEIPT_TAGS,
+  receiptOpenApiPaths,
+} from "./x402-receipt";
+import { applyX402PricingAgentCard } from "./agent-card-pricing";
+import {
+  isRetainPath,
+  retentionExtension,
+  tryHandleRetain,
+  type RetainOptions,
+} from "./x402-retain";
+import {
+  applyRetentionCatalog,
+  applyRetentionOpenApi,
+} from "./x402-retain-discovery";
 import {
   A2A_RPC_PATH,
   a2aMethodList,
@@ -160,6 +179,8 @@ export type X402Options = {
   witness?: WitnessOptions;
   /** Case Manifest seams: signer, clock, ids. */
   caseManifest?: CaseManifestOptions;
+  /** Record retention seams: store, clock, ids. */
+  retain?: RetainOptions;
 };
 
 /**
@@ -171,14 +192,23 @@ function discoveryFor(tier: string): {
   description: string;
   discovery?: ReturnType<typeof driftWitnessDiscovery>;
   tags?: readonly string[];
+  facilitator: string;
+  extraExtensions: Record<string, unknown>;
 } {
+  // Every 402 on this worker advertises accepts[].extra.facilitator, the same
+  // value as root x-facilitator in /openapi.json, and the retention add-on as
+  // a top-level extensions entry (never a second accepts[] entry).
+  const facilitator = x402AdvertisedFacilitator();
+  const extraExtensions = retentionExtension();
   return tier === "verify"
     ? {
         description: DRIFT_WITNESS_DESCRIPTION,
         discovery: driftWitnessDiscovery(),
         tags: DRIFT_WITNESS_TAGS,
+        facilitator,
+        extraExtensions,
       }
-    : { description: X402_RESOURCE_DESCRIPTION };
+    : { description: X402_RESOURCE_DESCRIPTION, facilitator, extraExtensions };
 }
 
 const JSON_HEADERS = {
@@ -251,6 +281,7 @@ export function isX402Path(pathname: string): boolean {
     p === "/api/x402/growth" ||
     p === "/api/v1/agent-verify" ||
     p === CASE_MANIFEST_PATH ||
+    isRetainPath(p) ||
     isWitnessReceiptPath(p) ||
     p === "/.well-known/x402" ||
     p === "/.well-known/x402.json" ||
@@ -261,7 +292,8 @@ export function isX402Path(pathname: string): boolean {
     p === "/.well-known/openapi-overlay.json" ||
     p === A2A_RPC_PATH ||
     p === "/.well-known/lumi-monitor.txt" ||
-    p === "/openapi.json"
+    p === "/openapi.json" ||
+    p === "/.well-known/openapi.json"
   );
 }
 
@@ -313,7 +345,7 @@ function lumiMonitorResponse(method: string): Response {
 }
 
 function isOpenApiPath(pathname: string): boolean {
-  return normalizePath(pathname) === "/openapi.json";
+  return normalizePath(pathname) === "/openapi.json" || normalizePath(pathname) === "/.well-known/openapi.json";
 }
 
 function isPlansPath(pathname: string): boolean {
@@ -398,19 +430,94 @@ async function healthResponse(env?: X402Env): Promise<Response> {
   return json(200, { ...report, freeCalls: x402FreeCallsHealth(env) });
 }
 
+const X402_OPENAPI_GUIDANCE = "AuthiChain serves pay-per-call x402 v2 endpoints settled in USDC on Base (eip155:8453): GET/POST /api/x402 and /api/v1/agent-verify ($0.05), GET/POST /api/x402/receipt ($0.01), POST /api/v1/case-manifest ($0.50), and POST /api/retain?plan=1y|8y ($0.01 for 1y, $0.047 for 8y; append ?plan= for the live HTTP 402 quote). Unpaid calls to paid endpoints return HTTP 402 with the authoritative PAYMENT-REQUIRED challenge; retry with PAYMENT-SIGNATURE or X-PAYMENT. Free discovery routes include GET /api/x402/health, GET /api/x402/catalog, GET /.well-known/x402, GET /api/retain, GET /api/retain/{id}, and GET /mcp (POST /mcp and POST /api/mcp provide MCP tools/call with free discovery tools and paid verify). Signal endpoints (/api/x402/signal and /api/x402/pass) live on https://signal.authichain.com.";
+
+const X402SCAN_DEAD_ORIGIN_PATHS = new Set(["/api/x402/signal", "/api/x402/pass"]);
+const NON_402_MCP_PATHS = new Set(["/mcp", "/api/mcp"]);
+
+function normalizePaymentProtocols(obj: Record<string, unknown>): Record<string, unknown> {
+  const protocols = obj.protocols;
+  if (!Array.isArray(protocols)) return obj;
+  return {
+    ...obj,
+    protocols: protocols.map(p => (typeof p === "string" ? { [p]: {} } : p)),
+  };
+}
+
+function applyX402ScanOriginComplianceOpenApi(doc: Record<string, unknown>): Record<string, unknown> {
+  const rawInfo = (doc.info && typeof doc.info === "object" ? doc.info : {}) as Record<string, unknown>;
+  const info = { ...rawInfo, "x-guidance": X402_OPENAPI_GUIDANCE };
+  const rawPaths = (doc.paths && typeof doc.paths === "object" ? doc.paths : {}) as Record<string, Record<string, unknown>>;
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const [pathKey, pathItem] of Object.entries(rawPaths)) {
+    if (X402SCAN_DEAD_ORIGIN_PATHS.has(pathKey)) continue;
+    if (!pathItem || typeof pathItem !== "object") continue;
+    const nextItem: Record<string, unknown> = {};
+    for (const [method, op] of Object.entries(pathItem)) {
+      if (op && typeof op === "object" && !Array.isArray(op)) {
+        const opObj = op as Record<string, unknown>;
+        const pi = opObj["x-payment-info"];
+        if (pi && typeof pi === "object" && !Array.isArray(pi)) {
+          nextItem[method] = { ...opObj, "x-payment-info": normalizePaymentProtocols(pi as Record<string, unknown>) };
+          continue;
+        }
+      }
+      nextItem[method] = op;
+    }
+    paths[pathKey] = nextItem;
+  }
+  return { ...doc, info, paths };
+}
+
 async function catalogResponse(
   env?: X402Env,
   includeInstructions = false
 ): Promise<Response> {
   hydrateX402(env);
-  const catalog = applyCaseManifestCatalog(
-    applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)))
+  const baseCatalog = applyRetentionCatalog(
+    applyCaseManifestCatalog(
+      applyDriftWitnessCatalog(await x402Catalog(healthEnv(env)))
+    )
   );
+  const receiptUrl = `https://authichain.com${RECEIPT_PATH}`;
+  const catalog = {
+    ...baseCatalog,
+    endpoints: [
+      ...baseCatalog.endpoints.filter(e => e.path !== RECEIPT_PATH && !NON_402_MCP_PATHS.has(e.path)),
+      {
+        method: "GET",
+        path: RECEIPT_PATH,
+        paid: true,
+        description: `${RECEIPT_DESCRIPTION} Unpaid GET returns HTTP 402 quote.`,
+        priceUsd: RECEIPT_PRICE_USD,
+        priceAtomic: RECEIPT_AMOUNT_ATOMIC,
+        unpaidStatus: 402,
+        answersPaidCalls: true,
+        url: receiptUrl,
+        resource: receiptUrl,
+        tags: [...RECEIPT_TAGS],
+      },
+      {
+        method: "POST",
+        path: RECEIPT_PATH,
+        paid: true,
+        description: RECEIPT_DESCRIPTION,
+        priceUsd: RECEIPT_PRICE_USD,
+        priceAtomic: RECEIPT_AMOUNT_ATOMIC,
+        unpaidStatus: 402,
+        answersPaidCalls: true,
+        url: receiptUrl,
+        resource: receiptUrl,
+        tags: [...RECEIPT_TAGS],
+      },
+    ],
+  };
   return json(
     200,
     includeInstructions
       ? { ...catalog, instructions: signalFanoutInstructions() }
-      : catalog
+      : catalog,
+    DISCOVERY_CORS_HEADERS
   );
 }
 
@@ -426,14 +533,21 @@ async function growthResponse(env?: X402Env): Promise<Response> {
   return json(200, growthDiscovery(health));
 }
 const DISCOVERY_CORS_HEADERS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version" };
+const PUBLIC_DISCOVERY_CACHE_HEADERS = {
+  "Cache-Control": "public, max-age=300",
+  "CDN-Cache-Control": "public, max-age=300",
+};
 
 async function agentCardResponse(env?: X402Env): Promise<Response> {
   hydrateX402(env);
   return json(
     200,
-    applyCaseManifestAgentCard(
-      applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
-    ), DISCOVERY_CORS_HEADERS
+    applyX402PricingAgentCard(
+      applyCaseManifestAgentCard(
+        applyDriftWitnessAgentCard(await x402AgentCard(healthEnv(env)))
+      )
+    ),
+    { ...DISCOVERY_CORS_HEADERS, ...PUBLIC_DISCOVERY_CACHE_HEADERS }
   );
 }
 
@@ -445,7 +559,7 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
   // RateLimit headers, x402 security schemes and examples.
   return json(
     200,
-    (() => { const facilitatorUrl = env?.X402_FACILITATOR_URL?.trim(); const enriched = applyCaseManifestOpenApi(
+    (() => { const facilitatorUrl = env?.X402_FACILITATOR_URL?.trim(); const enriched = applyX402ScanOriginComplianceOpenApi(applyRetentionOpenApi(applyCaseManifestOpenApi(
       applyDriftWitnessOpenApi(
         enrichOpenApiForAgents(
           {
@@ -455,7 +569,8 @@ async function openApiResponse(env?: X402Env): Promise<Response> {
           { freeDailyCalls: x402FreeCallsHealth(env).limit }
         )
       )
-    ); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })()
+    ))); return facilitatorUrl ? { ...enriched, "x-facilitator": facilitatorUrl } : enriched; })(),
+    { ...DISCOVERY_CORS_HEADERS, ...PUBLIC_DISCOVERY_CACHE_HEADERS }
   );
 }
 
@@ -910,6 +1025,8 @@ function caseManifestRequired(request: Request, env?: X402Env) {
       description: CASE_MANIFEST_DESCRIPTION,
       discovery: caseManifestDiscovery(),
       tags: CASE_MANIFEST_TAGS,
+      facilitator: x402AdvertisedFacilitator(),
+      extraExtensions: retentionExtension(),
     }),
   };
 }
@@ -975,6 +1092,8 @@ async function caseManifestPaid(
     description: CASE_MANIFEST_DESCRIPTION,
     discovery: caseManifestDiscovery(),
     tags: CASE_MANIFEST_TAGS,
+    facilitator: x402AdvertisedFacilitator(),
+    extraExtensions: retentionExtension(),
     env,
     fetchImpl: opts?.fetchImpl,
     witness: paidCaseManifestHook(bodyText, env, opts?.caseManifest),
@@ -1033,7 +1152,7 @@ export async function tryHandleX402(
   opts?: X402Options
 ): Promise<Response | null> {
   const url = new URL(request.url);
-  if (!isX402Path(url.pathname)) return null; if (request.method === "OPTIONS" && (isAgentCardPath(url.pathname) || isCatalogPath(url.pathname) || normalizePath(url.pathname) === A2A_RPC_PATH)) { return new Response(null, { status: 204, headers: { ...DISCOVERY_CORS_HEADERS, ...(normalizePath(url.pathname) === A2A_RPC_PATH ? { "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS" } : {}), "Access-Control-Max-Age": "86400" } }); }
+  if (!isX402Path(url.pathname)) return null; if (request.method === "OPTIONS" && (isAgentCardPath(url.pathname) || isCatalogPath(url.pathname) || isHealthPath(url.pathname) || isPaidPath(url.pathname) || normalizePath(url.pathname) === A2A_RPC_PATH)) { return new Response(null, { status: 204, headers: { ...DISCOVERY_CORS_HEADERS, ...(isPaidPath(url.pathname) || normalizePath(url.pathname) === A2A_RPC_PATH ? { "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS" } : {}), "Access-Control-Max-Age": "86400" } }); }
   let res: Response | null;
   try {
     res = await routeX402(request, env, verifyApp, opts);
@@ -1067,6 +1186,21 @@ async function routeX402(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (!isX402Path(url.pathname)) return null;
+
+  // Record retention add-on (1y $0.01, 8y $0.047): own 402 per plan.
+  if (isRetainPath(url.pathname)) {
+    hydrateX402(env);
+    return tryHandleRetain(request, env, {
+      fetchImpl: opts?.fetchImpl,
+      ...(opts && "replayStore" in opts
+        ? { replayStore: opts.replayStore }
+        : {}),
+      ...(opts && "idempotencyStore" in opts
+        ? { idempotencyStore: opts.idempotencyStore }
+        : {}),
+      ...(opts?.retain ?? {}),
+    });
+  }
 
   // Case Manifest ($0.50): its own price, discovery and ledger row.
   if (isCaseManifestPath(url.pathname)) {

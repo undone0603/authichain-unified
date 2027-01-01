@@ -67,6 +67,9 @@ concurrency:
 jobs:
   compile-nft:
     name: Compile AuthiChainNFT artifact
+    # Skipped on pull_request unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
+    # workflow_dispatch (the deploy path) is unchanged.
+    if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || github.event_name != 'pull_request' }}
     # Only the trusted, manually dispatched deploy path uses publisher hardware.
     # Fork PRs stay on ubuntu-24.04; same-repo PRs keep WSL.
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }} # pragma: allowlist secret

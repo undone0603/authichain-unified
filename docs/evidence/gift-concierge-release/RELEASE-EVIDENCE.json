@@ -1,0 +1,50 @@
+{
+  "release": "agentic-gift-concierge-platform-v1",
+  "generated_at": "2026-12-28T02:40:30Z",
+  "base_commit": "b653b0e2b",
+  "branch": "feat/agentic-gift-concierge-platform",
+  "live_checkout_enabled": false,
+  "public_campaigns_enabled": false,
+  "verified_settled_external_revenue_usd": "0.00",
+  "independent_verification": false,
+  "integrity_vs_rights_notice": "SHA-256 checksums prove byte integrity relative to a reference snapshot only; they do NOT establish authorship, ownership, truth, or legal permission.",
+  "verification_evidence": {
+    "pytest_gift_concierge_suite": {
+      "command": "python -m pytest -v agentz/tests/test_gift_concierge_platform.py agentz/tests/test_gift_concierge.py agentz/tests/test_gift_concierge_api.py scripts/verification/test_gift_concierge_verifier.py scripts/verification/test_gift_concierge_demo.py",
+      "passed": 35,
+      "failed": 0,
+      "duration_seconds": 1.91,
+      "scope": "self_test_and_sandbox"
+    },
+    "vitest_worker_suite": {
+      "command": "npx vitest run src/gift-concierge-routes.test.ts src/trust-routes.test.ts src/docs-pages.test.ts",
+      "passed": 15,
+      "failed": 0,
+      "duration_seconds": 1.05,
+      "scope": "self_test"
+    },
+    "typecheck_ratchet": {
+      "command": "node scripts/typecheck-ratchet.mjs",
+      "exit_code": 0,
+      "scope": "local_ci_parity"
+    }
+  },
+  "rail_states": {
+    "authichain_verifier": "LIVE_VERIFIED",
+    "x402_base_usdc": "PRODUCTION_CONFIGURED",
+    "stripe_checkout": "PRODUCTION_CONFIGURED",
+    "sandbox_merchant_adapter": "SANDBOX_VERIFIED",
+    "order_tracking_and_refunds": "SANDBOX_VERIFIED",
+    "live_merchant_checkout": "HELD",
+    "public_contribution_campaigns": "HELD"
+  },
+  "inaccessible_external_workspaces": [
+    "Airtable",
+    "HubSpot",
+    "ClickUp",
+    "Notion",
+    "Gmail",
+    "external_merchant_apis",
+    "carrier_tracking_apis"
+  ]
+}

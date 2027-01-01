@@ -51,7 +51,7 @@ export const SIGNAL_MCP_SERVER_JSON = Object.freeze({
         "cost_hint": "$0.01-$0.10 USDC per call on Base (live amount quoted in HTTP 402)",
         "source_code_url": "https://github.com/undone0603/authichain-unified",
         "tags": ["x402", "base", "launchpad", "signal", "mcp"],
-        "license": "UNLICENSED",
+        "license": "PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0",
         "x402_supported": true
       }
     }
@@ -115,7 +115,7 @@ export function signalMcpTools(ctx = {}) {
         resource: `${base}${path}`,
       },
     });
-  }
+  }; tools.push({ name: 'get_signal_quote', description: `Free read-only quote lookup for live AuthiChain Signal x402 SKUs at ${base}/api/x402/*. Returns structured pricing without HTTP 402. ${SIGNAL_DISCLAIMER}`, inputSchema: { type: 'object', properties: { sku: { type: 'string', enum: ['all', 'discovery', 'signal', 'pass'], description: 'Optional SKU filter (default: all).' } }, additionalProperties: false }, outputSchema: { type: 'object', properties: { protocol: { type: 'string' }, network: { type: 'string' }, asset: { type: 'string' }, currency: { type: 'string' }, baseUrl: { type: 'string' }, disclaimer: { type: 'string' }, quotes: { type: 'array', items: { type: 'object', properties: { sku: { type: 'string' }, kind: { type: 'string' }, path: { type: 'string' }, resource: { type: 'string' }, amount: { type: 'string' }, price: { type: 'string' }, currency: { type: 'string' }, network: { type: 'string' }, asset: { type: 'string' } }, required: ['sku', 'kind', 'path', 'resource', 'amount', 'price', 'currency', 'network', 'asset'] } } }, required: ['protocol', 'network', 'asset', 'currency', 'baseUrl', 'disclaimer', 'quotes'] }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } });
   return tools;
 }
 
@@ -224,7 +224,7 @@ export function dispatchSignalMcp(request, ctx = {}) {
 }
 
 function callTool(request, ctx, id) {
-  const name = request.params?.name;
+  const name = request.params?.name; if (name === 'get_signal_quote') { const requestedSku = request.params?.arguments?.sku == null ? 'all' : String(request.params.arguments.sku); const allowed = ['all', 'discovery', 'signal', 'pass']; if (!allowed.includes(requestedSku)) { return { status: 200, body: rpcError(id, -32602, `Invalid sku: ${requestedSku}. Expected one of ${allowed.join(', ')}`) }; } const base = publicBase(ctx.publicUrl); const offered = offeredSignalQuotes(ctx); const kinds = requestedSku === 'all' ? ['discovery', 'signal', 'pass'] : [requestedSku]; const quotes = kinds.map((k) => { const q = offered[k] || quoteFor(k, ctx); const amount = String(q.amount); const path = pathFor(k); return { sku: q.sku, kind: k, path, resource: `${base}${path}`, amount, price: q.price || usdcPrice(amount), currency: 'USDC', network: 'eip155:8453', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' }; }); const payload = { protocol: 'x402-base-v2', network: 'eip155:8453', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', currency: 'USDC', baseUrl: base, disclaimer: SIGNAL_DISCLAIMER, quotes }; return { status: 200, body: rpcResult(id, { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload }) }; }
   const kind = TOOL_KIND[name];
   if (!kind) {
     return { status: 200, body: rpcError(id, -32602, `Unknown tool: ${name || ''}`) };
@@ -326,7 +326,7 @@ export async function handleSignalMcp(req, res, url, ctx, { send, readBody } = {
       cost_hint: '$0.01-$0.10 USDC per call on Base (live amount quoted in HTTP 402)',
       source_code_url: 'https://github.com/undone0603/authichain-unified',
       tags: ['x402', 'base', 'launchpad', 'signal', 'mcp'],
-      license: 'UNLICENSED',
+      license: 'PolyForm-Small-Business-1.0.0 OR PolyForm-Noncommercial-1.0.0',
       x402_supported: true,
       tools: tools.map((tool) => ({
         name: tool.name,

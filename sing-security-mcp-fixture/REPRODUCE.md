@@ -30,15 +30,15 @@ cat evidence/manifest.sha256
 cmp /tmp/manifest.json evidence/manifest.json && echo IDENTICAL
 
 # 4. Determinism and variant tests
-node --test test/determinism.test.mjs     # expect 8 pass, 0 fail
+node --test test/determinism.test.mjs     # expect 34 pass, 0 fail
 ```
 
 ## Expected output
 
-Expected SHA-256 of `evidence/manifest.json` (canonical JSON, 15345 bytes, no trailing newline):
+Expected SHA-256 of `evidence/manifest.json` (canonical JSON, 16125 bytes, no trailing newline):
 
 ```
-061ddccc0efcfab7169258aaf82c311fb72759efe344162fa0c18d66ce3ee703
+e32470b70a2e51bdda161a47ad9d8169c5b139b092a597586c56a878246d4229
 ```
 
 `node capture.mjs --out /tmp/manifest.json` prints (the last block is for the operator's notes and is not hashed; it will show your platform):
@@ -46,8 +46,8 @@ Expected SHA-256 of `evidence/manifest.json` (canonical JSON, 15345 bytes, no tr
 ```json
 {
   "manifest": "<relative path to /tmp/manifest.json>",
-  "manifestSha256": "061ddccc0efcfab7169258aaf82c311fb72759efe344162fa0c18d66ce3ee703",
-  "bytes": 15345,
+  "manifestSha256": "e32470b70a2e51bdda161a47ad9d8169c5b139b092a597586c56a878246d4229",
+  "bytes": 16125,
   "overall": "HOLD",
   "variant": "baseline",
   "operatorNotes_notHashed": { "node": "v22.24.0", "platform": "linux", "arch": "arm64" }
@@ -62,16 +62,16 @@ Other values in the baseline manifest a reviewer can check directly:
 | `tools.count` | `4` |
 | `tools.toolsetSha256` | `43ec2561a9dc53a45e6c651a6e1605055c7a6baea28c152164b45bf829957ded` |
 | `sourceDigests` `fixture/server.mjs` | `2e07be0e425299175b9979007a486830dea9a9c90db03b6f0a38bcc5e384048b` |
-| `sourceDigests` `capture.mjs` | `49196dea738e5d18d0d4919fee0a1924759672eae93d4ec819569354f4c9ac9e` |
+| `sourceDigests` `capture.mjs` | `72ac6794702bc282941078709c69934ef1efca7ff71498f7b1038c16c570c27f` |
 | `sourceDigests` `lib/canonical.mjs` | `87719773a06e8107c906640ca2b16166ffccb48bc5238a564b5c1c9db19d453e` |
 | `overall` | `HOLD` (REPRO-1 HOLD, ID-1 HOLD, AUTH-2 INCONCLUSIVE; all other checks PASS) |
 
 `node --test test/determinism.test.mjs` ends with:
 
 ```
-# tests 8
+# tests 34
 # suites 0
-# pass 8
+# pass 34
 # fail 0
 ```
 

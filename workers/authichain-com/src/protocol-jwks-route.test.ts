@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { resolveRevokedKeyIds } from "./discovery-routes";
 import {
   PRODUCTION_ISSUER_KID,
   RETIRED_ISSUER_KID,
@@ -133,5 +134,95 @@ describe("protocol JWKS on the landing worker", () => {
     expect(call("/protocol/launch-proof")).toBeNull();
     expect(call("/protocol")).toBeNull();
     expect(call("/protocol/examples/polygon-anchor-1")).toBeNull();
+  });
+});
+describe("REVOKED_KEY_IDS wiring and Ed25519 JWKS omission", () => {
+  it("merges comma-separated env.REVOKED_KEY_IDS and omits revoked Ed25519 keys", async () => {
+    const revoked = resolveRevokedKeyIds({
+      REVOKED_KEY_IDS: ` ${PRODUCTION_ISSUER_KID}, extra-kid , `,
+    });
+    expect(revoked).toContain(PRODUCTION_ISSUER_KID);
+    expect(revoked).toContain("extra-kid");
+    const res = tryHandleProtocolJwks(
+      new Request("https://authichain.com/.well-known/jwks.json"),
+      undefined,
+      revoked
+    );
+    const body = (await res!.json()) as { keys: Array<{ kid: string }> };
+    expect(body.keys.map(k => k.kid)).not.toContain(PRODUCTION_ISSUER_KID);
+    expect(body.keys).toHaveLength(PROTOCOL_JWKS_KEYS.length - 1);
+  });
+
+  it("wires resolveRevokedKeyIds into all five authichain-com handlers in src/index.ts", () => {
+    const entry = readFileSync(join(import.meta.dirname, "index.ts"), "utf8");
+    expect(entry).toContain("const revokedKeyIds = resolveRevokedKeyIds(env);");
+    expect(entry).toContain(
+      "tryHandleTrainingRoutes(request, env, revokedKeyIds)"
+    );
+    expect(entry).toContain(
+      "tryHandleAgentDiscovery(request, env, revokedKeyIds)"
+    );
+    expect(entry).toContain("pqCoSignerFor(env, undefined, revokedKeyIds)");
+    expect(entry).toContain("revokedKeyIds,");
+    expect(entry).toContain(
+      "tryHandleProtocolJwks(request, env, revokedKeyIds)"
+    );
+    expect(entry).toContain(
+      "tryHandlePqKeys(request, env, undefined, revokedKeyIds)"
+    );
+  });
+});
+describe("ML-DSA-87 fail-closed JWKS", () => {
+  const VALID_ENV = {
+    RECEIPT_MLDSA87_SIGNING_KEY: "00".repeat(32),
+    RECEIPT_MLDSA87_KID: "mldsa87-test-kid",
+  };
+  it("appends active ML-DSA-87 JWK with no d field for valid key", async () => {
+    const res = tryHandleProtocolJwks(
+      new Request("https://authichain.com/.well-known/jwks.json"),
+      VALID_ENV
+    );
+    const body = (await res!.json()) as {
+      keys: Array<{
+        kty: string;
+        alg: string;
+        kid: string;
+        use: string;
+        status?: string;
+        pub?: string;
+        d?: string;
+      }>;
+    };
+    expect(body.keys).toHaveLength(4);
+    expect(body.keys[3]).toMatchObject({
+      kty: "AKP",
+      alg: "ML-DSA-87",
+      kid: "mldsa87-test-kid",
+      use: "sig",
+      status: "active",
+    });
+    expect(body.keys[3]?.pub).toBeTruthy();
+    expect(body.keys[3]?.d).toBeUndefined();
+    expect(JSON.stringify(body)).not.toMatch(/"d":/);
+  });
+  it("fails closed to 3 keys when revoked or invalid", async () => {
+    const revoked = tryHandleProtocolJwks(
+      new Request("https://authichain.com/.well-known/jwks.json"),
+      VALID_ENV,
+      ["mldsa87-test-kid"]
+    );
+    expect(((await revoked!.json()) as { keys: unknown[] }).keys).toHaveLength(
+      3
+    );
+    const invalid = tryHandleProtocolJwks(
+      new Request("https://authichain.com/.well-known/jwks.json"),
+      {
+        RECEIPT_MLDSA87_SIGNING_KEY: "bad",
+        RECEIPT_MLDSA87_KID: "mldsa87-test-kid",
+      }
+    );
+    expect(((await invalid!.json()) as { keys: unknown[] }).keys).toHaveLength(
+      3
+    );
   });
 });

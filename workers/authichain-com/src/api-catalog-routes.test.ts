@@ -105,7 +105,7 @@ describe("api catalog routes", () => {
 
   it("POST is 405", () => {
     expect(get("/apis.json", { method: "POST" })!.status).toBe(405);
-  });
+  }); it("aliases /.well-known/apis.yml to /apis.yml", async () => { const a = get("/apis.yml")!; const b = get("/.well-known/apis.yml")!; expect(b.status).toBe(200); expect(b.headers.get("content-type")).toBe(a.headers.get("content-type")); expect(await b.text()).toBe(await a.text()); });
 
   it("serves the MCP server card at the well-known path too", async () => {
     const res = tryHandleAgentDiscovery(

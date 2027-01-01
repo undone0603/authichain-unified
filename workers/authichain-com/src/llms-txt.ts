@@ -5,6 +5,9 @@
 import { openCatalogOffers } from "../../../src/lib/retired-plans.ts";
 import { X402_PUBLISHED_PAY_TO, x402PriceUsd } from "../../../src/lib/x402.ts";
 import { signalLinkLines } from "./signal-link.ts";
+import { pricedResources } from "./agent-card-pricing.ts";
+import { RETAIN_PLANS } from "./x402-retain.ts";
+import { RECEIPT_PRICE_USD } from "./x402-receipt.ts";
 
 const X402_USD = x402PriceUsd();
 
@@ -15,8 +18,41 @@ const LLMS_PATHS = new Set([
   "/.well-known/llms.txt/",
 ]);
 
+const LLMS_FULL_PATHS = new Set([
+  "/llms-full.txt",
+  "/llms-full.txt/",
+  "/.well-known/llms-full.txt",
+  "/.well-known/llms-full.txt/",
+]);
+
 export function isLlmsTxtPath(pathname: string): boolean {
   return LLMS_PATHS.has(pathname);
+}
+
+export function isLlmsFullTxtPath(pathname: string): boolean {
+  return LLMS_FULL_PATHS.has(pathname);
+}
+
+export function renderLlmsFullTxt(): string {
+  return [
+    renderLlmsTxt(),
+    "",
+    "## Live Discovery & Trust Surfaces (Full Index)",
+    "- Agent Hello (l0/1.0): https://authichain.com/.well-known/agent-hello",
+    "- HI Hello Scorecard & Offer Ladder: https://authichain.com/.well-known/hi-hello.json",
+    "- A2A v1.0 Agent Card: https://authichain.com/.well-known/agent-card.json",
+    "- Public JWKS: https://authichain.com/.well-known/jwks.json",
+    "- Alion Agent Linkage: https://authichain.com/.well-known/alion-agent.json",
+    "- Revocation List: https://authichain.com/.well-known/revocation-list.json",
+    "- Trust & Verification Posture: https://authichain.com/trust",
+    "- Spam-to-A2A Board (l0/1.0): https://board.authichain.com/.well-known/agent-hello",
+    "",
+    "## Commercial Offer Ladder (non-binding)",
+    "- $0 — Read-only probe: /.well-known/agent-hello and /api/x402?dry_run=true",
+    "- $0.05 Base USDC — Single x402 v2 machine-payable check (eip155:8453)",
+    "- $250 — One-Case MCP/A2A Interoperability Verification Pilot (credited in full toward pilot)",
+    "- $1,500 — Implementation Pilot ($1,250 net after $250 credit)",
+  ].join("\n");
 }
 
 export function renderLlmsTxt(): string {
@@ -33,6 +69,17 @@ export function renderLlmsTxt(): string {
   return [
     "# AuthiChain",
     "> The authentic agentic economy. Signed seals, MCP verify, x402 pay-per-call.",
+    "",
+    "## Paid endpoints at a glance (x402 v2 exact, Base USDC, no API key)",
+    "- Every paid route answers an unpaid call with HTTP 402 (price in the PAYMENT-REQUIRED header and JSON body) and has a free ?dry_run=true that validates and quotes without charging",
+    ...pricedResources({
+      amount: String(Math.round(X402_USD * 1_000_000)),
+      priceUsd: X402_USD,
+    }).map(
+      r =>
+        `- ${r.method} ${r.url}${r.url.endsWith("/mcp") ? " (JSON-RPC tools/call verify)" : ""} $${r.priceUsd} (${r.amount} atomic) [${r.skill}] free check: ${r.dryRun}`
+    ),
+    `- Pay to ${X402_PUBLISHED_PAY_TO} on eip155:8453; A2A card with per-skill prices: https://authichain.com/.well-known/agent-card.json`,
     "",
     "## Agent pay (x402)",
     `- Unpaid POST https://authichain.com/api/x402 returns HTTP 402 ($${X402_USD} USDC on Base)`,
@@ -56,6 +103,14 @@ export function renderLlmsTxt(): string {
     "- Limits of the answer: documentary consistency check of caller-supplied hashes and metadata only; AuthiChain never sees file contents; not a certification, legal advice, or security audit",
     "- Free check: POST https://authichain.com/api/v1/case-manifest?dry_run=true validates the body and returns the output shape. Nothing analysed, signed, stored or charged",
     "- Verify the JWS against https://authichain.com/.well-known/jwks.json",
+    "",
+    "## Record retention (keep a receipt or record)",
+    `- POST https://authichain.com/api/retain?plan=1y ($${RETAIN_PLANS["1y"].priceUsd}, ${RETAIN_PLANS["1y"].amount} atomic) or ?plan=8y ($${RETAIN_PLANS["8y"].priceUsd}, ${RETAIN_PLANS["8y"].amount} atomic) with any JSON record up to 64 KB; returns a record id and sha256`,
+    "- Free export: GET https://authichain.com/api/retain/{id} until it expires. Free check: add &dry_run=true (validates size, returns the sha256; nothing stored or charged)",
+    "",
+    "## Payment receipt (prove one payment to your own payTo)",
+    `- POST https://authichain.com/api/x402/receipt ($${RECEIPT_PRICE_USD}) with {"payTo","tx","issuedAt","signature"}; signature is personal_sign from payTo. Returns an Ed25519 JWS with chain facts and does_not_prove limits`,
+    "- Free check: POST https://authichain.com/api/x402/receipt?dry_run=true validates the body and the payTo signature; no chain read, nothing signed or charged",
     "",
     "- Read https://authichain.com/api/x402/health first. paidVerify.bound false means HTTP 503 before settlement and no payment is taken.",
     "- Catalog: https://authichain.com/api/x402/catalog",
@@ -198,7 +253,9 @@ export function tryHandleHomepageMarkdown(request: Request): Response | null {
 }
 
 export function tryHandleLlmsTxt(request: Request): Response | null {
-  if (!isLlmsTxtPath(new URL(request.url).pathname)) return null;
+  const pathname = new URL(request.url).pathname;
+  const isFull = isLlmsFullTxtPath(pathname);
+  if (!isLlmsTxtPath(pathname) && !isFull) return null;
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -211,7 +268,8 @@ export function tryHandleLlmsTxt(request: Request): Response | null {
       });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return null;
-  return new Response(request.method === "HEAD" ? null : renderLlmsTxt(), {
+  const body = isFull ? renderLlmsFullTxt() : renderLlmsTxt();
+  return new Response(request.method === "HEAD" ? null : body, {
     status: 200,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",

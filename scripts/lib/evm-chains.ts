@@ -2,8 +2,8 @@
  * Shared EVM chain targets and AuthiChain web3 identity constants.
  *
  * Canonical names and “do not mix” rules: docs/strategy/WEB3_IDENTITY.md
- * Do not invent addresses. X402_PAY_TO is the owner's keyed EOA
- * 0x5db5…6AA2 (TOKENOMICS_PAY_TO). 0xAebf…E437 is the $QRON ERC-20
+ * Do not invent addresses. X402_PAY_TO is the owner's Coinbase Smart Wallet
+ * 0xC0D2…177f (TOKENOMICS_PAY_TO). 0xAebf…E437 is the $QRON ERC-20
  * contract (QRON_ERC20), never a payTo.
  * $QRON is not x402.
  */
@@ -64,7 +64,8 @@ export const POLYGON_AUTHICHAIN_NFT =
   "0x4da4D2675e52374639C9c954f4f653887A9972BE";
 
 /**
- * Coinbase Smart Wallet (ERC-4337). $QRON owner/tax. Human Coinbase actions
+ * Coinbase Smart Wallet (ERC-4337). $QRON owner/tax and live x402 payTo
+ * (TOKENOMICS_PAY_TO / X402_PAY_TO). Human Coinbase Wallet / passkey-backed
  * only. Cannot sign with ethers.Wallet.
  */
 export const COINBASE_SMART_WALLET =
@@ -74,7 +75,7 @@ export const GOVCHAIN_SIGNER = COINBASE_SMART_WALLET;
 
 /**
  * NFT deployer EOA. WALLET_PRIVATE_KEY / POLYGON_PRIVATE_KEY.
- * Distinct from the payTo / tokenomics EOA.
+ * Distinct from TOKENOMICS_PAY_TO (Coinbase Smart Wallet) and QRON_HOLDER_EOA.
  */
 export const NFT_DEPLOYER_EOA = "0xbad4e580ce467a4b22237ed4ad9746e718ed2b0d";
 /** Alias kept for existing mint/deploy scripts. */
@@ -82,17 +83,20 @@ export const POLYGON_DEPLOYER = NFT_DEPLOYER_EOA;
 
 /**
  * Owner's keyed EOA (EIP-7702-delegated on Base). Holds nearly all Polygon
- * $QRON and is also the live x402 payTo (TOKENOMICS_PAY_TO / X402_PAY_TO).
+ * $QRON and serves as the legacy anchor EOA. Live x402 payTo rotated to
+ * COINBASE_SMART_WALLET (TOKENOMICS_PAY_TO).
  */
 export const QRON_HOLDER_EOA = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
 
 /**
- * Owner-authorized x402 payTo (X402_PAY_TO / tokenomics EOA).
- * Receives Base USDC for live agent pay. Same keyed EOA as QRON_HOLDER_EOA;
- * distinct from the NFT deployer. Never QRON_ERC20 (a Polygon token contract
- * with no code or key on Base — USDC sent there on Base is unrecoverable).
+ * Owner-authorized x402 payTo (X402_PAY_TO).
+ * Receives Base USDC for live agent pay via the passkey-backed Coinbase Smart
+ * Wallet (ERC-1271/ERC-4337). Distinct from QRON_HOLDER_EOA (Polygon $QRON
+ * holder / legacy anchor EOA) and NFT_DEPLOYER_EOA. Never QRON_ERC20 (a Polygon
+ * token contract with no code or key on Base — USDC sent there on Base is
+ * unrecoverable).
  */
-export const TOKENOMICS_PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2"; // pragma: allowlist secret
+export const TOKENOMICS_PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f"; // pragma: allowlist secret
 
 /** Historical $QRON Smithii factory caller. Not an ops wallet. */
 export const QRON_FACTORY_CALLER = "0x8df0057ffb210444b927511b2d416ad7854fb81e";

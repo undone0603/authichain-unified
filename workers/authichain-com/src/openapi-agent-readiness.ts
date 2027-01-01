@@ -20,7 +20,7 @@ type Json = Record<string, unknown>;
 const PROBLEM_REF = { $ref: "#/components/schemas/Problem" };
 const PAYMENT_REQUIRED_REF = { $ref: "#/components/schemas/PaymentRequired" };
 const EXAMPLE_SEAL = "11111111-2222-4333-8444-555555555555";
-const EXAMPLE_PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2";
+const EXAMPLE_PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 const PAID_PATHS = ["/api/x402", "/api/v1/agent-verify"];
@@ -449,7 +449,6 @@ function paidOperation(
         : "Unpaid GET answers 402 with the price so GET-first crawlers see the paywall; a GET carrying a payment proof is treated like the POST. ") +
       "Auth is the x402 payment header only: no API key, no account, no OAuth.",
     tags: ["Verify"],
-    security: [{ x402Payment: [] }, { x402PaymentSignature: [] }, {}],
     parameters,
     responses,
   };
@@ -547,11 +546,17 @@ export function enrichOpenApiForAgents(
           },
         };
       }
-      next[m] = {
-        ...withErrors,
-        tags: ["Receipt"],
-        security: [{ x402Payment: [] }, { x402PaymentSignature: [] }, {}],
-      };
+      next[m] =
+        m === "get"
+          ? {
+              ...withErrors,
+              tags: ["Receipt"],
+              security: [],
+            }
+          : {
+              ...withErrors,
+              tags: ["Receipt"],
+            };
     }
     paths["/api/x402/receipt"] = next;
   }
@@ -560,9 +565,9 @@ export function enrichOpenApiForAgents(
   if (battery) {
     paths["/battery-passport"] = {
       get: {
-        ...battery,
+        ...battery, operationId: "getBatteryPassport",
         tags: ["Free"],
-        security: [{}],
+        security: [],
         responses: {
           "200": {
             description: "HTML gap map. Not an x402 payment endpoint.",
@@ -572,7 +577,7 @@ export function enrichOpenApiForAgents(
                 example: '<!DOCTYPE html><html lang="en">...</html>',
               },
             },
-          },
+          }, "400": { description: "Invalid request parameters." }, "404": { description: "Battery passport page not found." },
         },
       },
     };
@@ -584,7 +589,7 @@ export function enrichOpenApiForAgents(
       p.name === "object_id" ? { ...p, example: "qron:url:1a2b3c4d" } : p
     );
     paths["/qron/r/{object_id}"] = {
-      get: { ...qron, tags: ["Free"], security: [{}], parameters: params },
+      get: { ...qron, description: "Resolves a QRON object identifier and redirects to its target verification or destination URL. Free endpoint; not an x402 payment route.", tags: ["Free"], security: [], parameters: params },
     };
   }
   return {

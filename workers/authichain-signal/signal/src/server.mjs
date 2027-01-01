@@ -202,13 +202,14 @@ import { FAVICON_ICO, isTerminalPath, notFoundBody, robotsTxt, sitemapXml } from
 import { exitSignal, firstMarkHolds, markToMarket, quoteVoidHours, settle } from './trade.mjs';
 import { applyShortPathRedirect } from './signal-short-paths.mjs';
 import { isAgentCardPath, signalAgentCard } from './signal-agent-card.mjs';
+import { AGENT_HELLO_CORS_HEADERS, AGENT_HELLO_PATH, buildAgentHello } from './agent-hello.mjs';
 import { handleA2aMessageSend, isA2aMessageSendPath } from './signal-a2a.mjs';
 import { SIGNAL_MCP_SERVER_JSON, handleSignalMcp, isSignalMcpDocPath, isSignalMcpPath } from './signal-mcp.mjs';
 import { TOKEN_VERDICT_PATH, TOKEN_VERDICT_SKU, handleTokenVerdict, withTokenVerdictCatalog, withTokenVerdictOpenApi } from './token-verdict.mjs';
 import { publishedCdpRow, sanitizeCdpRow } from './listing-health.mjs';
 
 const HERE = runtimeSourceDir(import.meta.url);
-const TREASURY = '0x5db511706FB6317cd23A7655F67450c5AC6e6AA2';
+const TREASURY = '0xC0D26735fd9e868eacc60400ef3171Fa4161177f';
 const BURN = new Set([
   '0x0000000000000000000000000000000000000000',
   '0x000000000000000000000000000000000000dead',
@@ -1449,10 +1450,14 @@ function publicState() {
     rejections: pruneRejections(state.recentRejections),
     hasSetup: alphaShopReady(),
     revenue: {
-      ...publicRevenueSummary(state.revenue, { hasSetup: alphaShopReady() }),
+      ...publicRevenueSummary(state.revenue, { hasSetup: alphaShopReady(), payTo: CONFIG.X402_RECEIVER }),
       ledger: (() => {
         try {
-          return chainCache.memo(`ledgerPaymentSummary:${state.chainVerified}`, (c) => ledgerPaymentSummary(c.rows, { verified: state.chainVerified }), stepLedgerPaymentSummary);
+          return chainCache.memo(
+            `ledgerPaymentSummary:${state.chainVerified}:${CONFIG.X402_RECEIVER || ''}`,
+            (c) => ledgerPaymentSummary(c.rows, { verified: state.chainVerified, payTo: CONFIG.X402_RECEIVER }),
+            (prev, row) => stepLedgerPaymentSummary(prev, row, { payTo: CONFIG.X402_RECEIVER })
+          );
         } catch {
           return ledgerPaymentSummary([], { verified: false });
         }
@@ -2250,8 +2255,106 @@ async function handlePaid(req, res, url, kind, extra = {}) {
   }
 }
 
-const server = http.createServer((req, res) => {
+// Free ?dry_run=true on every paid route (buyer agents and routers rehearse
+// before paying). The request runs through the normal handler with every
+// payment input stripped (PAYMENT-SIGNATURE, X-PAYMENT, X-Payment-Tx,
+// PAYMENT-PASS-PROOF, ?tx, ?preview), so it can only ever reach the unpaid
+// branch: no settle, no booking, no pass. The captured answer (normally the
+// 402 quote) is returned as HTTP 200 with charged:false. Prices unchanged.
+const DRY_RUN_PAID_PATHS = new Set(['/api/x402/signal', '/api/x402/discovery', '/api/x402/pass', TOKEN_VERDICT_PATH]);
+const DRY_RUN_STRIPPED_HEADERS = ['payment-signature', 'x-payment', 'x-payment-tx', PASS_PROOF_HEADER.toLowerCase()];
+
+export function isSignalDryRun(url) {
+  const v = url.searchParams.get('dry_run');
+  return (v === 'true' || v === '1') && DRY_RUN_PAID_PATHS.has(url.pathname);
+}
+
+export function dryRunRequest(req, url) {
+  const clean = new URL(url.toString());
+  for (const k of ['dry_run', 'tx', 'preview']) clean.searchParams.delete(k);
+  const headers = { ...(req.headers || {}) };
+  for (const h of DRY_RUN_STRIPPED_HEADERS) delete headers[h];
+  return {
+    method: 'GET',
+    url: `${clean.pathname}${clean.search}`,
+    headers,
+    socket: req.socket,
+    connection: req.connection,
+    signalDryRun: true,
+    on() { return this; },
+    once() { return this; },
+  };
+}
+
+export function dryRunCapture(onDone) {
+  let done = false;
+  return {
+    statusCode: 200,
+    headers: {},
+    body: '',
+    headersSent: false,
+    req: { method: 'GET' },
+    writeHead(status, headers) {
+      this.statusCode = status;
+      Object.assign(this.headers, headers || {});
+      this.headersSent = true;
+      return this;
+    },
+    setHeader(k, v) { this.headers[String(k).toLowerCase()] = v; },
+    getHeader(k) { return this.headers[String(k).toLowerCase()]; },
+    write(chunk) { this.body += String(chunk ?? ''); return true; },
+    end(chunk) {
+      if (chunk) this.body += String(chunk);
+      if (done) return;
+      done = true;
+      onDone(this);
+    },
+  };
+}
+
+export function dryRunBody(path, captured) {
+  let parsed = null;
+  try { parsed = captured.body ? JSON.parse(captured.body) : null; } catch { parsed = captured.body || null; }
+  const status = captured.statusCode;
+  const location = captured.headers?.location || captured.headers?.Location || null;
+  return {
+    dryRun: true,
+    charged: false,
+    settled: false,
+    path,
+    unpaidStatus: status,
+    payable: status === 402,
+    ...(status === 402 && parsed && typeof parsed === 'object'
+      ? { x402Version: parsed.x402Version, accepts: parsed.accepts, resource: parsed.resource, extensions: parsed.extensions }
+      : { response: parsed }),
+    ...(location ? { location } : {}),
+    next: status === 402
+      ? 'Send the same GET without dry_run. Unpaid it answers HTTP 402 with this price; retry with PAYMENT-SIGNATURE (or a confirmed USDC transfer plus X-Payment-Tx).'
+      : 'The paid call would not take a payment right now; see unpaidStatus and response.',
+  };
+}
+
+function handleSignalDryRun(req, res, url) {
+  const dryReq = dryRunRequest(req, url);
+  const capture = dryRunCapture(captured => {
+    send(res, 200, dryRunBody(url.pathname, captured), { 'access-control-allow-origin': '*' });
+  });
+  try {
+    handleRequest(dryReq, capture);
+  } catch {
+    if (!res.headersSent) send(res, 500, { error: 'dry_run error', dryRun: true, charged: false });
+  }
+  setTimeout(() => {
+    if (!res.headersSent) send(res, 504, { error: 'dry_run timeout', dryRun: true, charged: false });
+  }, 10000).unref?.();
+}
+
+function handleRequest(req, res) {
   const url = new URL(req.url || '/', `http://${CONFIG.HOST}:${CONFIG.PORT}`);
+  if (!req.signalDryRun && isSignalDryRun(url)) {
+    handleSignalDryRun(req, res, url);
+    return;
+  }
   if (applyShortPathRedirect(req, res, url)) return;
   if (url.pathname === '/api/health') {
     send(res, 200, { ok: true, mode: 'paper', chainVerified: state.chainVerified, paused: state.paused, version: CONFIG.VERSION });
@@ -2331,11 +2434,46 @@ const server = http.createServer((req, res) => {
     res.end(hash + '\n');
     return;
   }
+  if (url.pathname === '/.well-known/botsrated-verify.txt') {
+    res.writeHead(200, {
+      'content-type': 'text/plain; charset=utf-8',
+      'access-control-allow-origin': '*',
+      'cache-control': 'public, max-age=300',
+    });
+    res.end('d0b6c8f9c31ebf9323090f605c471822');
+    return;
+  }
   const DISCOVERY_CORS_HEADERS = {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, HEAD, OPTIONS',
     'access-control-allow-headers': 'Content-Type, Accept, MCP-Protocol-Version',
+    'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE',
   };
+  if (url.pathname === AGENT_HELLO_PATH) {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { ...AGENT_HELLO_CORS_HEADERS, 'access-control-max-age': '86400' });
+      res.end();
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      send(res, 405, { error: 'method_not_allowed' }, { ...AGENT_HELLO_CORS_HEADERS, allow: 'GET, HEAD, OPTIONS', 'cache-control': 'no-store' });
+      return;
+    }
+    const q = signalUrlQuote({ hasSetup: alphaShopReady(), revenue: state.revenue });
+    const body = buildAgentHello({
+      priceUsd: typeof q?.usd === 'number' ? q.usd : 0.01,
+      freeProbe: `${publicBaseUrl() || 'https://signal.authichain.com'}/.well-known/agent-card.json`,
+      echo: url.searchParams.get('echo'),
+    });
+    res.writeHead(200, {
+      ...AGENT_HELLO_CORS_HEADERS,
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    res.end(req.method === 'HEAD' ? '' : JSON.stringify(body, null, 2));
+    return;
+  }
   if (url.pathname === '/llms.txt' || url.pathname === '/.well-known/llms.txt') {
     const text = agentLlmsTxt({ publicUrl: publicBaseUrl() || 'https://signal.authichain.com', hasSetup: alphaShopReady(), signalQuote: signalUrlQuote({ hasSetup: alphaShopReady(), revenue: state.revenue }), allTiers: ALL_TIERS, staleTape: tapeStatus(), payTo: CONFIG.X402_RECEIVER });
     res.writeHead(200, {...DISCOVERY_CORS_HEADERS,  'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
@@ -2373,6 +2511,7 @@ const server = http.createServer((req, res) => {
       reinvestmentUsdc: Number(flywheel?.capitalDeployedUsdc || 0),
       operatingCostUsdc: 0,
       nextAction: checkoutNextAction({ hasSetup: alphaShopReady() }),
+      payTo: CONFIG.X402_RECEIVER,
     });
     send(res, 200, publicOperatingRecord(ops, { revealTreasury: payerCoverVisible(req.headers), payTo: CONFIG.X402_RECEIVER }));
     return;
@@ -2535,7 +2674,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/.well-known/x402' || url.pathname === '/.well-known/x402.json' || url.pathname === '/api/x402.json') {
     const catalogBase = publicBaseUrl() || `http://${CONFIG.HOST}:${CONFIG.PORT}`;
-    send(res, 200, closeCatalogForStaleTape(withTokenVerdictCatalog(wellKnownCatalog({
+    const baseCatalog = closeCatalogForStaleTape(withTokenVerdictCatalog(wellKnownCatalog({
       publicUrl: catalogBase,
       payTo: CONFIG.X402_RECEIVER,
       hasSetup: alphaShopReady(),
@@ -2546,7 +2685,8 @@ const server = http.createServer((req, res) => {
       passActive: shopPassActive(state.passes),
       limits: { decisions: state.decisions, soldUntil: state.soldUntil },
       allTiers: ALL_TIERS,
-    }), { publicUrl: catalogBase, payTo: CONFIG.X402_RECEIVER }), tapeStatus()));
+    }), { publicUrl: catalogBase, payTo: CONFIG.X402_RECEIVER }), tapeStatus());
+    send(res, 200, { ...baseCatalog, extensions: { ...(baseCatalog.extensions || {}), bazaar: { ...(baseCatalog.extensions?.bazaar || {}), discoverable: true } } }, DISCOVERY_CORS_HEADERS);
     return;
   }
   if (url.pathname === '/api/x402/pass-challenge') {
@@ -2595,6 +2735,17 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/x402/signal') {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, HEAD, OPTIONS',
+        'access-control-allow-headers': 'Content-Type, Accept, PAYMENT-SIGNATURE, X-PAYMENT, X-Payment-Tx, PAYMENT-PASS-PROOF',
+        'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE',
+        'access-control-max-age': '86400',
+      });
+      res.end();
+      return;
+    }
     const signalUrl = signalResourceUrl();
     handlePaid(req, res, url, 'signal', { coinbase: true, resourceUrl: signalUrl, payResource: signalUrl });
     return;
@@ -2789,7 +2940,9 @@ const server = http.createServer((req, res) => {
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(liveTerminalHtml(HTML, alphaShopReady(), { allTiers: ALL_TIERS, passSold: !passUnsold(state.revenue) }));
-});
+}
+
+const server = http.createServer(handleRequest);
 
 server.on('error', (error) => {
   const why = `${error.code || 'ERR'} ${error.message}`;

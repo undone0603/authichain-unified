@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2"
+PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f"
 BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 # keccak256("AuthorizationUsed(address,bytes32)"): EIP-3009 consumed a payer-signed

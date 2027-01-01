@@ -13,7 +13,7 @@ import { handleSalesInquiry } from './routes/sales';
 import { tryHandleDppRoute } from "./dpp-routes";
 import { tryHandleAgentPresentation } from "./agent-present-page";
 import { tryHandleBotIdentity } from "./bot-identity-routes";
-import { tryHandleAgentDiscovery } from "./discovery-routes";
+import { resolveRevokedKeyIds, tryHandleAgentDiscovery, tryHandleCogDepotLiveness } from "./discovery-routes";
 import { tryHandleApiCatalog } from "./api-catalog-routes";
 import { toProblemResponse } from "./agent-readiness";
 import { tryHandleAgentBeacon } from "./agent-beacon-routes";
@@ -42,6 +42,7 @@ import { tryHandleMcpFree } from "./mcp-free-routes";
 import { tryHandleApiV1 } from "./api-v1-routes";
 import { tryHandleProtocolExample } from "./protocol-example-route";
 import { tryHandleProtocolJwks } from "./protocol-jwks-route";
+import { tryHandleUcpProfile } from "./ucp-profile-route";
 import { isX402DocsPath, renderX402DocsPage } from "./x402-docs-page";
 import { isMcpInstallPath, renderMcpInstallPage } from "./mcp-install-page";
 import { docsRedirect, isDocsHub, isDocsPage } from "./docs-pages";
@@ -51,11 +52,15 @@ import {
   isAuthenticAgenticEconomyPath,
   renderAuthenticAgenticEconomyPage,
 } from "./authentic-agentic-economy-page";
+import { tryHandleTrainingRoutes } from "./training-routes";
+import { tryHandleGiftConciergeRoutes } from "./gift-concierge-routes";
+import { tryHandleGiftProofRoutes } from "./giftproof-routes";
 import { APP_PREFIXES } from "./app-prefixes";
 import { tryHandleFoundersApp } from "./founders-routes";
 import { tryHandleGeneticsRoutes } from "./genetics-routes";
 import { findVsPage, renderVsIndex, renderVsPage, vsUrls } from "./vs-pages.ts";
 import { renderContactPage } from "./contact-page.ts";
+import { isPilotPath, renderPilotPage } from "./pilot-page";
 import { legalRoute } from "./legal-pages.ts";
 import { seoPassportResponse } from "../../../src/lib/seo-pages";
 import {
@@ -81,6 +86,7 @@ import {
 } from "./llms-txt.ts";
 import { tryHandleOffersFeed } from "./offers-feed.ts";
 import { tryHandle402IndexVerify } from "./index402-verify.ts";
+import { tryHandleAgentValConOrigin } from "./agentvalcon-origin";
 import {
   isDppManufacturerArticlePath,
   renderDppManufacturerArticle,
@@ -3238,6 +3244,8 @@ interface Env {
   STRIPE_PRICE_ID?: string;
   /** Optional override of the live coffee Payment Link fallback. */
   COFFEE_PAYMENT_LINK_URL?: string;
+  /** Optional CogDepot domain verification token. Unset returns 503 placeholder. */
+  COGDEPOT_DOMAIN_CHALLENGE_TOKEN?: string;
   /** Optional live Proof-of-Coffee Ed25519 private JWK. Unset fails closed on JWS minting. */
   COFFEE_RECEIPT_PRIVATE_JWK?: string;
   /** PR2 readiness signing. Must be the string "true" together with FEATURE_ENABLED. */
@@ -3291,6 +3299,12 @@ interface Env {
   RECEIPT_PQ_SIGNING_KEY?: string;
   RECEIPT_PQ_KEYS_URL?: string;
   RECEIPT_PQ_ALGS?: string;
+  /** Optional FIPS 204 ML-DSA-87 receipt signing fields (MlDsa87Env). */
+  RECEIPT_MLDSA87_SIGNING_KEY?: string;
+  RECEIPT_MLDSA87_KID?: string;
+  RECEIPT_MLDSA87_PUBLIC_KEY?: string;
+  RECEIPT_REQUIRE_PQ?: string;
+  REVOKED_KEY_IDS?: string;
   /** CD-23 receipt kid (RFC 7638 thumbprint of the key). Zac picks it. */
   RECEIPT_SIGNING_KID?: string;
   /** CD-23 public JWKS URL that lists RECEIPT_SIGNING_KID. */
@@ -3303,6 +3317,8 @@ interface Env {
   RECEIPT_LOGS_RPC_URL?: string;
   /** CD-23 optional funding lookback in blocks (default 1,000,000, max 2,000,000). */
   RECEIPT_LOOKBACK_BLOCKS?: string;
+  /** Secret ES256 private JWK JSON for outbound UCP signing. Never commit. */
+  UCP_SIGNING_KEY_JWK?: string;
 }
 
 const APP_WORKER_TIMEOUT_MS_DEFAULT = 4000;
@@ -3497,6 +3513,9 @@ async function handleAuthichainCom(
     const appHost = tryHandleAppHost(request);
     if (appHost) return appHost;
     const p = url.pathname;
+    // Run before earlier route handlers so /api/a2a/_cogdepot/liveness is not intercepted.
+    const cogDepotLiveness = await tryHandleCogDepotLiveness(request);
+    if (cogDepotLiveness) return cogDepotLiveness;
     // Private sample passports: apex host only, answered before any other
     // route so nothing downstream (sitemap, analytics, OG, caching) touches it.
     if (p.startsWith('/x/') && url.hostname === 'authichain.com') {
@@ -3573,6 +3592,10 @@ async function handleAuthichainCom(
         { loc: 'https://authichain.com/blog/eu-dpp-manufacturer', freq: 'weekly', pri: '0.85' },
         ...icpSeoSitemapUrls().map((loc) => ({ loc, freq: 'weekly', pri: '0.82' })),
         { loc: 'https://authichain.com/authentic-agentic-economy', freq: 'weekly', pri: '0.85' },
+        { loc: 'https://authichain.com/training', freq: 'weekly', pri: '0.85' },
+        { loc: 'https://authichain.com/training/labs', freq: 'weekly', pri: '0.8' },
+        { loc: 'https://authichain.com/gift-concierge', freq: 'weekly', pri: '0.85' },
+        { loc: 'https://authichain.com/giftproof', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/llms.txt', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/mcp', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/mcp/install', freq: 'weekly', pri: '0.8' },
@@ -3580,6 +3603,7 @@ async function handleAuthichainCom(
         { loc: MINIAPP_CANONICAL, freq: 'weekly', pri: '0.8' },
         ...DESK_SITEMAP.map((path) => ({ loc: `https://authichain.com${path}`, freq: 'weekly' as const, pri: '0.8' })),
         { loc: 'https://authichain.com/contact', freq: 'monthly', pri: '0.7' },
+        { loc: 'https://authichain.com/pilot', freq: 'weekly', pri: '0.9' },
         { loc: 'https://authichain.com/privacy', freq: 'yearly', pri: '0.4' },
         { loc: 'https://authichain.com/terms', freq: 'yearly', pri: '0.4' },
       ];
@@ -3590,14 +3614,64 @@ async function handleAuthichainCom(
       return new Response(sitemap, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
     }
     if (p === '/robots.txt') {
-      return new Response('User-agent: *\nAllow: /\nSitemap: https://authichain.com/sitemap.xml\n# https://authichain.com/llms.txt\n# https://authichain.com/openapi.json\n# https://authichain.com/.well-known/x402\n', { headers: { 'Content-Type': 'text/plain' } });
+      return new Response('User-agent: *\nAllow: /\nAllow: /.well-known/\nAllow: /llms.txt\nAllow: /openapi.json\nSitemap: https://authichain.com/sitemap.xml\n# https://authichain.com/llms.txt\n# https://authichain.com/openapi.json\n# https://authichain.com/.well-known/x402\n', { headers: { 'Content-Type': 'text/plain' } });
+    }
+    if (p === '/.well-known/agent-discovery-board.txt') {
+      return new Response('adb-dac4a24630b48f2e8686ecf1bad485d254ce63d9', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=300',
+        },
+      });
     }
     const llms = tryHandleLlmsTxt(request);
     if (llms) return llms;
     const feed = tryHandleOffersFeed(request);
     if (feed) return feed;
+    if (p === '/.well-known/botsrated-verify.txt') {
+      return new Response('e1347ea791f12696e7bfd28486583419', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=300',
+        },
+      });
+    }
+    if (p === '/.well-known/a2a-marketplace-claim.txt' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(
+        request.method === 'HEAD' ? null : 'claim_b611a3ac2c1dc07fd6b801d629066887',
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'public, max-age=300',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        }
+      );
+    }
+    if (p === '/.well-known/agent-tools-verify.txt' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(
+        request.method === 'HEAD' ? null : 'atc_7XZ5wVu5gj6DbkhgJuBLYihc4XF0H2Jh',
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'public, max-age=300',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        }
+      );
+    }
     const index402Verify = tryHandle402IndexVerify(request);
     if (index402Verify) return index402Verify;
+    const agentValConOrigin = tryHandleAgentValConOrigin(request);
+    if (agentValConOrigin) return agentValConOrigin;
     const indexNow = tryHandleEstateIndexNow(request);
     if (indexNow) return indexNow;
     const pricing = tryHandleEstatePricing(request, "authichain");
@@ -3729,6 +3803,15 @@ async function handleAuthichainCom(
     if (isAuthenticAgenticEconomyPath(p)) {
       return new Response(renderAuthenticAgenticEconomyPage(), { headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' } });
     }
+    const revokedKeyIds = resolveRevokedKeyIds(env);
+    const trainingRoute = await tryHandleTrainingRoutes(request, env, revokedKeyIds);
+    if (trainingRoute) return trainingRoute;
+    const giftConcierge = await tryHandleGiftConciergeRoutes(request);
+    if (giftConcierge) return giftConcierge;
+    const giftProof = await tryHandleGiftProofRoutes(request, {
+      DB: env.DB as D1Database | undefined,
+    });
+    if (giftProof) return giftProof;
     // Stable gated checkout: GET /checkout (chooser) and /checkout/<plan>
     // (confirm page) never call Stripe; only the confirm form's POST does.
     const dppClick = await dppCheckoutClickEvent(request);
@@ -3751,7 +3834,7 @@ async function handleAuthichainCom(
     // Descriptor and the RFC 9457 problem-type catalog.
     const apiCatalog = tryHandleApiCatalog(request);
     if (apiCatalog) return apiCatalog;
-    const agentDiscovery = tryHandleAgentDiscovery(request);
+    const agentDiscovery = tryHandleAgentDiscovery(request, env, revokedKeyIds);
     if (agentDiscovery) return agentDiscovery;
     const agentBeacon = await tryHandleAgentBeacon(request);
     if (agentBeacon) return agentBeacon;
@@ -3784,7 +3867,8 @@ async function handleAuthichainCom(
     // EXPERIMENTAL PQ co-signature (src/pq/): undefined unless
     // RECEIPT_PQ_SIGNING_KEY is bound, so the receipt is unchanged by default.
     const x402Receipt = await tryHandleX402Receipt(request, env, {
-      pqCoSign: pqCoSignerFor(env),
+      pqCoSign: pqCoSignerFor(env, undefined, revokedKeyIds),
+      revokedKeyIds,
     });
     // Non-402 JSON errors become RFC 9457 problem+json (original members kept).
     if (x402Receipt) return toProblemResponse(x402Receipt);
@@ -3802,10 +3886,12 @@ async function handleAuthichainCom(
     // Before APP_PREFIXES. /protocol/* otherwise proxies, and the credential
     // subject URL 404s on the edge router. JWKS/issuer are served here because
     // the 8.8 MiB edge-router versions POST cannot complete from authichain-wsl.
-    const protocolJwks = tryHandleProtocolJwks(request);
+    const protocolJwks = tryHandleProtocolJwks(request, env, revokedKeyIds);
     if (protocolJwks) return protocolJwks;
+    const ucpProfile = tryHandleUcpProfile(request, revokedKeyIds);
+    if (ucpProfile) return ucpProfile;
     // EXPERIMENTAL: PQ public keys for receipt pq_signatures (additive).
-    const pqKeys = await tryHandlePqKeys(request, env);
+    const pqKeys = await tryHandlePqKeys(request, env, undefined, revokedKeyIds);
     if (pqKeys) return pqKeys;
     const publishedExample = tryHandleProtocolExample(request);
     if (publishedExample) return publishedExample;
@@ -3838,6 +3924,17 @@ async function handleAuthichainCom(
     // (e.g. '/api/' would make p.startsWith('/api/'+ '/') = p.startsWith('/api//') which never matches).
     if (p === '/contact') {
       return new Response(renderContactPage(), { headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' } });
+    }
+    if (isPilotPath(p)) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return new Response('method not allowed', {
+          status: 405,
+          headers: { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' },
+        });
+      }
+      return new Response(request.method === 'HEAD' ? null : renderPilotPage(), {
+        headers: { ...HTML_SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+      });
     }
     const legal = legalRoute(p);
     if (legal?.kind === 'redirect') {
