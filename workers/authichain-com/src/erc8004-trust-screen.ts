@@ -774,7 +774,7 @@ async function screenUncached(
         const tvAvg = trustedVs ? Number(decodeUint(trustedVs, 1)) : 0;
         if (reqs.length === 0) reasons.push("no_validations");
         else if (vCount === 0n) reasons.push("validation_pending");
-        else if (vAvg >= VALIDATION_PASS_THRESHOLD && vCount < BigInt(reqs.length))
+        else if (trustedValidators.length > 0 && tvCount > 0n && tvAvg >= VALIDATION_PASS_THRESHOLD && vCount < BigInt(reqs.length))
           reasons.push("validation_pending");
         else if (trustedValidators.length === 0 || tvCount === 0n) {
           // Fail closed: require a configured trusted validator before emitting validation_passed.
