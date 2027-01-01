@@ -86,7 +86,13 @@ test('free example completes three JSON-RPC requests and never attempts a paid o
 
 test('fails before POST if discovery includes a paid or unknown tool', async () => {
   const m = mock({ discoveryTools: [...FREE_TOOLS, 'verify'] });
-  await assert.rejects(run({ fetchImpl: m.fetchImpl, log: () => {} }), /allowlist/);
+  await assert.rejects(run({ fetchImpl: m.fetchImpl, log: () => {} }), /version-pinned catalog/);
+  assert.equal(m.calls.length, 1);
+});
+
+test('fails before POST if discovery omits an advertised tool', async () => {
+  const m = mock({ discoveryTools: FREE_TOOLS.slice(1) });
+  await assert.rejects(run({ fetchImpl: m.fetchImpl, log: () => {} }), /version-pinned catalog/);
   assert.equal(m.calls.length, 1);
 });
 
