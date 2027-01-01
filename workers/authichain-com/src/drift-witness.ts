@@ -880,7 +880,7 @@ export function memoryWitnessStore(): WitnessStore & {
 export type WitnessEnv = ReceiptEnv & {
   DB?: WitnessD1;
   /** "off" drops the additive ERC-8004 trust_screen block from receipts. */
-  ERC8004_TRUST_SCREEN?: string;
+  ERC8004_TRUST_SCREEN?: string; ERC8004_TRUSTED_VALIDATORS?: string;
 };
 
 /** Test seams for the witness path. */
@@ -1159,7 +1159,7 @@ export function paidWitnessHook(
           trustScreen = await receiptTrustScreen(
             runner,
             settlement.payer,
-            counterparty
+            counterparty, env
           );
         } catch {
           trustScreen = null;
