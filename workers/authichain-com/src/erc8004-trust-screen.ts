@@ -121,7 +121,7 @@ export const TRUST_SCREEN_REASONS = [
   "no_feedback",
   "feedback_positive",
   "feedback_neutral",
-  "negative_reputation",
+  "negative_reputation", "reputation_truncated",
   "no_validations",
   "validation_pending",
   "validation_passed",
@@ -208,7 +208,7 @@ export type TrustScreenOptions = {
 };
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
-const AGENT_ID_RE = /^(0|[1-9][0-9]{0,76})$/;
+const AGENT_ID_RE = /^(0|[1-9][0-9]{0,77})$/;
 const UINT256_MAX = (1n << 256n) - 1n;
 
 export type ParsedTrustInput =
@@ -581,7 +581,7 @@ export function decideStatus(reasons: TrustScreenReason[]): TrustScreenStatus {
   ) {
     return "HOLD";
   }
-  if (has("agent_id_unresolved") || has("validation_pending"))
+  if (has("agent_id_unresolved") || has("validation_pending") || has("reputation_truncated"))
     return "INCONCLUSIVE";
   // Feedback alone never passes: only a validator attestation does.
   return has("registered") && has("validation_passed")
@@ -737,7 +737,7 @@ async function screenUncached(
         };
         if (reqs.length === 0) reasons.push("no_validations");
         else if (vCount === 0n) reasons.push("validation_pending");
-        else if (vAvg >= VALIDATION_PASS_THRESHOLD)
+        else if (vAvg >= VALIDATION_PASS_THRESHOLD && vCount < BigInt(reqs.length)) reasons.push("validation_pending"); else if (vAvg >= VALIDATION_PASS_THRESHOLD)
           reasons.push("validation_passed");
         else reasons.push("validation_failed");
 
@@ -779,7 +779,7 @@ async function screenUncached(
           if (count === 0n) reasons.push("no_feedback");
           else if (value < 0n) reasons.push("negative_reputation");
           else if (value > 0n) reasons.push("feedback_positive");
-          else reasons.push("feedback_neutral");
+          else reasons.push("feedback_neutral"); if (used.length < clients.length) reasons.push("reputation_truncated");
         }
       }
     }
@@ -798,7 +798,7 @@ async function screenUncached(
   if (
     r.status === "INCONCLUSIVE" &&
     !reasons.includes("agent_id_unresolved") &&
-    !reasons.includes("validation_pending")
+    !reasons.includes("validation_pending") && !reasons.includes("reputation_truncated")
   ) {
     reasons.push("no_passed_validation");
   }
@@ -822,7 +822,7 @@ export function inconclusiveResult(
     {
       address: typeof input.address === "string" ? input.address : null,
       agentId:
-        input.agentId === undefined || input.agentId === null
+        !(typeof input.agentId === "string" || typeof input.agentId === "number" || typeof input.agentId === "bigint")
           ? null
           : String(input.agentId),
     },
