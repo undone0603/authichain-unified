@@ -140,7 +140,7 @@ export const TRUST_SCREEN_UNKNOWNS = [
 ] as const;
 
 export const TRUST_SCREEN_RULE =
-  "PASS needs a registered agent (bound to the address when one is given), a passed validation (Validation Registry average response >= 50 from at least one validator response), no pending validation and no negative signal. Reputation feedback is reported but never passes on its own: summaries mix tags and scales and are not Sybil-filtered. Unregistered, unknown agentId, unbound address, a negative feedback summary or a failed validation is HOLD. Anything else, including any RPC failure, is INCONCLUSIVE.";
+  "PASS needs a registered agent (bound to the address when one is given), a passed validation from the configured trustedValidators allowlist (trusted-validator summary average response >= 50 from at least one response), no pending validation and no negative signal. Unfiltered validation values are only used for pending-request checks, not PASS/HOLD verdicts, and an empty or omitted trustedValidators allowlist fails closed to INCONCLUSIVE. Reputation feedback is reported but never passes on its own: summaries mix tags and scales and are not Sybil-filtered. Unregistered, unknown agentId, unbound address, a negative feedback summary or a failed trusted-validator validation is HOLD. Anything else, including any RPC failure, is INCONCLUSIVE.";
 
 // ----------------------------------------------------------- input / types
 
