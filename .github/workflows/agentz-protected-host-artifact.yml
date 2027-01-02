@@ -79,7 +79,8 @@ jobs:
           python3 -c 'import json, sys; assert isinstance(json.load(open(sys.argv[1])), dict)' \
             "$RUNNER_TEMP/agentz-health.json"
           # /identity must match the published roster without claiming key possession.
-          curl --fail --silent --show-error --max-time 10 "http://$address/identity" > "$RUNNER_TEMP/agentz-identity.json"
+          curl --fail --silent --show-error --retry 15 --retry-all-errors \
+            --retry-delay 2 --max-time 5 "http://$address/identity" > "$RUNNER_TEMP/agentz-identity.json"
           python3 - "$context/workers/authichain-com/src/bot-identities.ts" "$RUNNER_TEMP/agentz-identity.json" <<'PY'
           import json, sys
           from pathlib import Path
