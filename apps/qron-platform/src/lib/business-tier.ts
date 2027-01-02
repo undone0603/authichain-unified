@@ -63,3 +63,41 @@ export async function deductCredit(
     remaining: profile.generations_limit - profile.generations_used - 1,
   };
 }
+
+
+/**
+ * Read-only credit check used by staged generation. The image is generated
+ * first, but no credit is consumed until the user accepts the local face
+ * preservation report and commits delivery.
+ */
+export async function checkCredit(
+  userId: string
+): Promise<{ ok: boolean; remaining?: number; error?: string }> {
+  const admin = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  );
+
+  const { data: profile, error } = await admin
+    .from('profiles')
+    .select('generations_used, generations_limit, tier')
+    .eq('id', userId)
+    .single();
+
+  if (error || !profile) {
+    return { ok: false, error: error?.message || 'Profile not found' };
+  }
+
+  if (profile.tier === 'enterprise' || profile.generations_limit >= 999999) {
+    return { ok: true, remaining: Infinity };
+  }
+
+  if (profile.generations_used >= profile.generations_limit) {
+    return { ok: false, error: 'Generation limit reached' };
+  }
+
+  return {
+    ok: true,
+    remaining: profile.generations_limit - profile.generations_used,
+  };
+}
