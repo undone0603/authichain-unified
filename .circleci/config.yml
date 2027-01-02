@@ -133,6 +133,9 @@ jobs:
           seconds: 1500
       - store_test_results:
           path: /tmp/pytest-results
+      - store_artifacts:
+          path: /tmp/agentz-public-record-review-sample
+          destination: agentz-public-record-review-sample
 
   # Fast, dependency-light feedback for AgentZ buyer-response changes.
   # Runs beside the complete AgentZ suite; it does not replace the full gate.
@@ -196,6 +199,7 @@ jobs:
             done
             timeout --signal=TERM --kill-after=10s 120s node scripts/ci/runtime-db-attestation-postgres-acceptance.mjs
             timeout --signal=TERM --kill-after=10s 120s node scripts/ci/dpp-activation-outbox-postgres-acceptance.mjs
+            timeout --signal=TERM --kill-after=10s 120s node scripts/ci/delivery-attestation-replay-postgres-acceptance.mjs
           no_output_timeout: 20m
 
   authichain-quality-gate:
