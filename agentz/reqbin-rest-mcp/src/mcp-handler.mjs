@@ -3,6 +3,12 @@ import {
   executeMcpProbe,
   executeBatchHealthCheck,
 } from "./rest-client.mjs";
+import {
+  AUTHICHAIN_NEGOTIATE_TOOL,
+  REMOTE_MCP_TOOL,
+  executeAuthichainNegotiate,
+  executeRemoteMcpCall,
+} from "./remote-mcp-client.mjs";
 
 export const SERVER_INFO = {
   name: "reqbin-rest",
@@ -56,6 +62,8 @@ export const TOOLS = [
       required: ["url"],
     },
   },
+  REMOTE_MCP_TOOL,
+  AUTHICHAIN_NEGOTIATE_TOOL,
   {
     name: "batch_health_check",
     description:
@@ -112,6 +120,12 @@ export async function dispatchToolCall(name, args, env = {}, fetchImpl = globalT
   }
   if (name === "mcp_probe") {
     return executeMcpProbe(args, env, fetchImpl);
+  }
+  if (name === "remote_mcp_call") {
+    return executeRemoteMcpCall(args, { env, fetchImpl });
+  }
+  if (name === "authichain_negotiate") {
+    return executeAuthichainNegotiate(args, { env, fetchImpl });
   }
   if (name === "batch_health_check") {
     return executeBatchHealthCheck(args, env, fetchImpl);
