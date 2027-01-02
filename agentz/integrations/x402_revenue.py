@@ -13,7 +13,10 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
+# Active X402_PAY_TO rotated by PR #3070 (7f96a7ba6, 2026-12-29).
 PAY_TO = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f"
+# Former X402_PAY_TO (still serving on signal.authichain.com until Signal syncs).
+LEGACY_PAY_TO = "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2"
 BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 # keccak256("AuthorizationUsed(address,bytes32)"): EIP-3009 consumed a payer-signed
@@ -162,9 +165,33 @@ def payments(days: float, rpc: Rpc, pay_to: str = PAY_TO,
     }
 
 
+def payments_all(days: float, rpc: Rpc,
+                 pay_tos: tuple[str, ...] = (PAY_TO, LEGACY_PAY_TO),
+                 pause: Callable[[float], None] = time.sleep,
+                 signers: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """Scan both active (PR #3070) and legacy/Signal payTo wallets without
+    double-counting, so revenue reports match every live endpoint."""
+    seen: list[str] = []
+    for addr in pay_tos:
+        norm = addr.lower()
+        if norm not in {s.lower() for s in seen}:
+            seen.append(addr)
+    by_wallet = [payments(days, rpc, pay_to=addr, pause=pause, signers=signers)
+                 for addr in seen]
+    return {
+        "days": days,
+        "wallets": by_wallet,
+        "total_incoming_transfers": sum(w["incoming_transfers"] for w in by_wallet),
+        "total_usdc_received": round(sum(w["usdc_received"] for w in by_wallet), 6),
+        "total_x402_settlements": sum(w["x402_settlements"] for w in by_wallet),
+        "total_x402_usdc": round(sum(w["x402_usdc"] for w in by_wallet), 6),
+        "source": "Base USDC Transfer logs via public RPC (read-only)",
+    }
+
+
 def cli_revenue(days: float) -> int:
     try:
-        print(json.dumps(payments(days, http_rpc(), signers=facilitator_signers()), indent=2))
+        print(json.dumps(payments_all(days, http_rpc(), signers=facilitator_signers()), indent=2))
         return 0
     except RevenueError as exc:
         print(json.dumps({"error": "revenue_unavailable", "message": str(exc)}))
