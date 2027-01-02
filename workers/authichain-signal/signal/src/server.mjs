@@ -1609,6 +1609,18 @@ function paymentRequired(res, resourceUrl, error, extra = {}) {
     };
   }
   if (extra.retryAfter) headers['Retry-After'] = String(extra.retryAfter);
+  if (kind === 'discovery' && doc && typeof doc === 'object') {
+    const {
+      till: _till,
+      live: _live,
+      tape: _tape,
+      portfolioId: _portfolioId,
+      usdcAccountId: _usdcAccountId,
+      action: _action,
+      ...publicDoc
+    } = doc;
+    doc = publicDoc;
+  }
   send(res, 402, doc, headers);
 }
 
