@@ -1539,6 +1539,17 @@ function sanitize402Doc(doc) {
   delete clone.portfolioId;
   delete clone.usdcAccountId;
   delete clone.lastClear;
+  delete clone.action;
+  if (clone.pass && typeof clone.pass === 'object') {
+    clone.pass = { ...clone.pass };
+    delete clone.pass.tape;
+    delete clone.pass.action;
+  }
+  if (clone.resource && typeof clone.resource === 'object') {
+    clone.resource = { ...clone.resource };
+    delete clone.resource.action;
+    delete clone.resource.tape;
+  }
   return clone;
 }
 
@@ -1549,12 +1560,16 @@ function send(res, status, body, headers = {}) {
     'content-type': 'application/json; charset=utf-8', 
     'cache-control': 'no-store', 
     'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, OPTIONS, HEAD',
+    'access-control-allow-headers': 'payment-signature, payment-pass-proof, content-type, authorization, mcp-protocol-version, mcp-method, mcp-name, x-requested-with',
+    'access-control-expose-headers': 'x-payment-amount, x-payment-pay-to, x-payment-required',
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
     'strict-transport-security': 'max-age=31536000; includeSubDomains',
+    'content-security-policy': "default-src 'self'",
     ...headers 
   };
-  if (res.req?.method === 'HEAD') {
+  if (res.req?.method === 'HEAD' || res.method === 'HEAD') {
     res.writeHead(status, { ...head, 'content-length': 0 });
     res.end();
     return;
@@ -2370,7 +2385,27 @@ function handleSignalDryRun(req, res, url) {
 }
 
 function handleRequest(req, res) {
+  if (req.method === 'OPTIONS') {
+    send(res, 204, '', {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, POST, OPTIONS, HEAD',
+      'access-control-allow-headers': 'payment-signature, payment-pass-proof, content-type, authorization, mcp-protocol-version, mcp-method, mcp-name, x-requested-with',
+      'access-control-expose-headers': 'x-payment-amount, x-payment-pay-to, x-payment-required',
+      'access-control-max-age': '86400',
+    });
+    return;
+  }
   const url = new URL(req.url || '/', `http://${CONFIG.HOST}:${CONFIG.PORT}`);
+  if (url.pathname === '/.well-known/brick-blue.json') {
+    send(res, 200, {
+      name: 'Brick Blue',
+      version: '1.0.0',
+      ownership: 'verified',
+      schema: 'https://authichain.com/.well-known/brick-blue.json',
+      timestamp: new Date().toISOString()
+    });
+    return;
+  }
   if (!req.signalDryRun && isSignalDryRun(url)) {
     handleSignalDryRun(req, res, url);
     return;

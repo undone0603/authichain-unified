@@ -670,7 +670,15 @@ export function isTrackRecordPath(pathname) {
   return pathname === TRACK_RECORD_PATH || pathname === `${TRACK_RECORD_PATH}/` || pathname === TRACK_RECORD_LOG_PATH || pathname === JWKS_PATH;
 }
 
-const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*' };
+const JSON_HEADERS = { 
+  'content-type': 'application/json; charset=utf-8', 
+  'cache-control': 'no-store', 
+  'access-control-allow-origin': '*',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'content-security-policy': "default-src 'self'"
+};
 
 /**
  * @param {Request} request
