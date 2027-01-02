@@ -9,6 +9,7 @@ from typing import Any
 from ..lm_studio import LMStudioClient
 from ..controllers.agentz_controller import AgentzController
 from ..models import AgentOutput
+from ..core.persona import apply_operating_persona
 
 
 @dataclass
@@ -57,7 +58,7 @@ class BaseAgent:
     def run(self) -> AgentResult:
         start = time.monotonic()
         try:
-            messages = self.build_prompt()
+            messages = apply_operating_persona(self.build_prompt())
             # Use the controller to call the LLM and normalize the output
             parsed = self.controller.run_llm(messages)
             duration_ms = int((time.monotonic() - start) * 1000)

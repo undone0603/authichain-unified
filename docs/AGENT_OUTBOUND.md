@@ -4,6 +4,10 @@ AuthiChain agents that discover prospects or send mail use the existing agent pr
 
 Identity is an issuer-signed `AgentIdentityAttestation` (ECDSA P-256, domain separator `authichain-agent-identity/1`). A passport `status` is derived by `createAgentPassport`. Status is not inside the signature, so revocation can take effect without rewriting the attestation. `agent_id = "AgentZ"` is not an identity.
 
+## First-class operating persona
+
+AgentZ's shared operating persona is the AuthiChain Protocol & Commercial Liaison. It governs communication and task framing only; it does not create a second identity or grant capabilities. See [the persona charter](AGENTZ_PROTOCOL_DIPLOMAT.md). Existing identity, authorization, evidence, and production gates below remain authoritative.
+
 ## Capabilities
 
 Grants are the role lists in `workers/authichain-verify-worker/src/agent-types.ts`.
