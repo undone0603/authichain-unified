@@ -52,7 +52,7 @@ commands:
           name: Prove exact main commit and full tree
           command: |
             set -euo pipefail
-            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_KEY CLOUDFLARE_EMAIL
             test "${CIRCLE_BRANCH:-}" = "main"
             test -z "${CIRCLE_PULL_REQUEST:-}${CIRCLE_PR_NUMBER:-}${CIRCLE_TAG:-}"
             [[ "${CIRCLE_SHA1:?missing exact SHA}" =~ ^[a-f0-9]{40}$ ]]
@@ -91,7 +91,7 @@ commands:
           name: Require cloudflare-production context credentials
           command: |
             set -euo pipefail
-            test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "CLOUDFLARE_API_TOKEN missing from cloudflare-production; no release performed" >&2; exit 1; }
+            if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]] && ! { [[ -n "${CLOUDFLARE_API_KEY:-}" ]] && [[ -n "${CLOUDFLARE_EMAIL:-}" ]]; }; then echo "Missing Cloudflare credentials in cloudflare-production (need CLOUDFLARE_API_TOKEN or both CLOUDFLARE_API_KEY and CLOUDFLARE_EMAIL); no release performed" >&2; exit 1; fi
             test "${CLOUDFLARE_ACCOUNT_ID:-}" = "4c1869b90f13f86940aa3747839bf420" || { echo "CLOUDFLARE_ACCOUNT_ID is not the AuthiChain account; no release performed" >&2; exit 1; }
   record-live-version:
     parameters:
