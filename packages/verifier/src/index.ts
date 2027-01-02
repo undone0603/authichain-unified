@@ -441,3 +441,7 @@ export {
   type RegistryDecision,
   type RegistryRecord,
 } from "./registry-decision";
+
+
+// Trust Envelope v1 is additive; existing attestation v0.1 exports remain stable.
+export * from "./trust-envelope-v1";
