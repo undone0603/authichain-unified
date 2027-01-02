@@ -45,9 +45,9 @@ export const BRANDS: Record<BrandId, Brand> = {
     displayName: "AuthiChain",
     domain: "authichain.com",
     aliases: ["www.authichain.com"],
-    tagline: "The authentic agentic economy",
+    tagline: "Trust infrastructure for the autonomous software economy",
     description:
-      "The authenticity layer for the agentic economy — blockchain-verified seals, AI image analysis, NFT certificates, MCP tools, and x402 pay-per-call verification.",
+      "The trust and economic coordination layer for autonomous software — verifiable identity, explicit authorization, evidence, interoperability, execution accountability, and bounded machine-to-machine commerce.",
     accentToken: "accent",
     accentHex: "#00FFD1",
     ctaLabel: "Start Authenticating",

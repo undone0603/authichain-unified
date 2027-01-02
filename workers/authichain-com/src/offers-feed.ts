@@ -56,6 +56,13 @@ const FREE_ITEMS: FeedItem[] = [
       "Remote MCP server at https://authichain.com/mcp (com.authichain/authichain in the MCP Registry). Seven free tools, including provenance lookup, signed-record checks and the DPP readiness check. A2A agent card at https://authichain.com/.well-known/agent-card.json.",
   },
   {
+    guid: "authichain-mcp-a2a-review",
+    title: "MCP/A2A interoperability and evidence review — $250",
+    link: "https://authichain.com/agent-store",
+    description:
+      "Bounded, human-reviewed $250 pilot for one agreed MCP/A2A workflow or endpoint: tool discovery and schema compatibility findings, protocol and failure-path tests, evidence-linked reproducible checks, and authorization-boundary review. Quote-only; requires written scope acceptance and independently confirmed settled payment before work begins. No automated order, certification, or payment authorization.",
+  },
+  {
     guid: "authichain-x402-verify",
     title: `Pay-per-call verification for agents ($${x402PriceUsd()} USDC on Base)`,
     link: "https://authichain.com/x402",
@@ -87,7 +94,7 @@ export function renderOffersFeed(): string {
     `<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>` +
     `<title>AuthiChain: offers and free tools</title>` +
     `<link>https://authichain.com</link>` +
-    `<description>EU Digital Product Passport and battery passport tools, an MCP server for agents, and x402 pay-per-call verification.</description>` +
+    `<description>Trust and economic coordination infrastructure for autonomous software, including MCP/A2A interoperability review, evidence verification, EU Digital Product Passport readiness, and x402 pay-per-call verification.</description>` +
     `<language>en</language>` +
     `<atom:link href="${FEED_URL}" rel="self" type="application/rss+xml"/>` +
     items +

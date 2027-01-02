@@ -2,11 +2,11 @@
 
 ## Positioning
 
-**AuthiChain is the authentic agentic economy.** The house brand was already
-"the Authentic Economy" (physical-product truth). The industry term is "the
-agentic economy" (agents as economic actors). The join is the product: agents
-can pay and call tools; they still need a machine-verifiable check that a
-physical product, passport, or claim is real.
+**AuthiChain is the trust and economic coordination layer for autonomous software.** Agents can discover services, negotiate bounded work, execute delegated tasks, and exchange value, but independent systems still need verifiable identity, explicit authority, evidence-backed execution, interoperability, and accountable settlement.
+
+Physical product identity, provenance, QRON, EU DPP, GovChain, and StrainChain remain important vertical applications of the shared trust model—not the whole category.
+
+> **Governing update:** The legacy product and payment-rail notes below remain reference material for existing capabilities. The current category, commercial wedge, AgentZ operating rules, and evidence gates are defined in [`docs/strategy/AUTONOMOUS_TRUST_ECONOMY.md`](../strategy/AUTONOMOUS_TRUST_ECONOMY.md). Do not interpret historical autonomous-payment language as authority for unattended purchases or work without written scope and settled payment.
 
 Canonical public brief: `https://authichain.com/authentic-agentic-economy`.
 Wallets, chains, tokens, rails: [`docs/strategy/WEB3_IDENTITY.md`](../strategy/WEB3_IDENTITY.md).

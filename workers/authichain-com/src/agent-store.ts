@@ -85,7 +85,7 @@ export function buildAgentStoreCatalog(
     version: AGENT_STORE_VERSION,
     name: "AuthiChain Agent Store",
     description:
-      "Machine-readable services for AI agents: free capabilities, live machine-payment terms, and non-binding quotes for human-reviewed work.",
+      "Trust and economic coordination services for autonomous software: discoverable capabilities, evidence verification, live machine-payment terms, and non-binding quotes for bounded human-reviewed work. This is a limited live catalog, not a general marketplace.",
     status: "limited_live_mvp",
     origin: "https://authichain.com",
     discovery: {

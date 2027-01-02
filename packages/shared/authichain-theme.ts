@@ -426,7 +426,7 @@ export function seoMetadata(brand: keyof typeof BRANDS) {
   <meta property="og:type" content="website">
   <meta property="og:url" content="${b.url}">
   <meta property="og:title" content="${b.name} — ${b.tagline}">
-  <meta property="og:description" content="${b.tagline}. The source of truth for the physical economy.">
+  <meta property="og:description" content="${b.tagline}. ${brand === "authichain" ? "Trust and economic coordination for autonomous software." : "The source of truth for the physical economy."}">
   <meta property="og:image" content="https://images.unsplash.com/photo-1639322537228-f710d846310a?w=1200&q=80&auto=format">
   <meta property="twitter:card" content="summary_large_image">
   <meta property="twitter:url" content="${b.url}">
@@ -436,14 +436,23 @@ export function seoMetadata(brand: keyof typeof BRANDS) {
 }
 
 export function growthBand(brand: keyof typeof BRANDS) {
+  const authichain = brand === "authichain";
+  const href = authichain
+    ? "https://authichain.com/authentic-agentic-economy"
+    : "https://authichain.com/x402";
+  const label = authichain
+    ? "DISCOVER AUTHICHAIN TRUST INFRASTRUCTURE"
+    : "AGENTS PAY $0.05 USDC ON BASE";
+  const heading = authichain
+    ? "TRUST INFRASTRUCTURE FOR AUTONOMOUS SOFTWARE:"
+    : "JOIN THE AUTHENTIC AGENTIC ECONOMY:";
   return `
 <section style="background: var(--primary); padding: 12px 24px; text-align: center; position: relative; z-index: 1001">
   <p style="color: #000; font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 1px; margin: 0">
-    JOIN THE AUTHENTIC AGENTIC ECONOMY: <a href="https://authichain.com/x402" style="color: #000; text-decoration: underline">AGENTS PAY $0.05 USDC ON BASE</a>
+    ${heading} <a href="${href}" style="color: #000; text-decoration: underline">${label}</a>
   </p>
 </section>`;
 }
-
 export function communityHub(brand: keyof typeof BRANDS) {
   return `
 <section class="web3-section" id="community">

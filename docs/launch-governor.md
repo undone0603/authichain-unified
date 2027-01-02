@@ -11,6 +11,17 @@ compromising protocol integrity.**
 AuthiChain remains the product. AgentZ becomes the operating system that launches
 and scales it.
 
+## Current owner operating constraints
+
+The current owner-authorized operating posture supersedes any illustrative budgets or older examples elsewhere in this document:
+
+- Discretionary spend is **$0** unless the owner explicitly changes that limit.
+- No paid credits, infrastructure upgrades, purchases, or new service costs.
+- External outreach remains approval-gated; preparing a draft is not permission to send it.
+- No paid work begins before written scope acceptance and independently confirmed settled payment.
+- AgentZ may not self-certify; independent acceptance and external custody require attributable evidence.
+- Preserve HOLD when required evidence is missing. Successful internal tests do not establish external acceptance.
+
 ## Architecture
 
 ```

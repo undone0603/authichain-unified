@@ -90,7 +90,8 @@ describe("public agent discovery routes", () => {
     expect(body.remotes[0].type).toBe("streamable-http");
     expect(body.remotes[0].url).toBe(ORIGIN + "/mcp");
     expect(body.remotes[0].supportedProtocolVersions).toContain("2026-07-28");
-    expect(body.description).toContain("$2.99");
+    expect(body.description).toContain("trust and economic coordination");
+    expect(body.description).toContain("does not authorize purchases");
     expect(body.tools).toBeUndefined();
   });
 
