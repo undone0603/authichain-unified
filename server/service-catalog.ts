@@ -17,6 +17,12 @@ export interface ServiceDefinition {
   deliveryTime: string;
   icon: string; // Lucide icon name
   featured?: boolean;
+  /** Hidden until explicitly approved for sale. Defaults to available. */
+  available?: boolean;
+  /** Use the product-attached Stripe Price and automatic tax calculation. */
+  automaticTax?: boolean;
+  /** Require URL intake and explicit read-only authorization before checkout. */
+  requiresReadOnlyAuthorization?: boolean;
 }
 
 export type ServiceType =
@@ -27,7 +33,8 @@ export type ServiceType =
   | "brand_story_pack"
   | "government_dossier"
   | "sba_disaster_loan"
-  | "contract_setup";
+  | "contract_setup"
+  | "public_mcp_x402_verification";
 
 export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
   authenticity_audit: {
@@ -249,7 +256,36 @@ export const SERVICE_CATALOG: Record<ServiceType, ServiceDefinition> = {
     deliveryTime: "5-10 business days",
     icon: "FileSignature",
   },
+  public_mcp_x402_verification: {
+    key: "public_mcp_x402_verification",
+    name: "Public MCP/x402 Listing Verification Pilot",
+    tagline: "Evidence-backed verification of up to 25 public agent endpoints",
+    description:
+      "A one-time, read-only technical verification of up to 25 public URLs. Includes HTTP reachability, status and latency; public MCP initialize/tools/list behavior where available; x402 challenge, payment-header and manifest checks; and comparison against supplied listing metadata. No admin credentials, payment transactions, paid RPC/API calls, production changes, penetration testing, fuzzing or load testing.",
+    price: 7500,
+    displayPrice: "$75",
+    stripeProductId: "prod_VoDNMuSwDcfUw9",
+    stripePriceId: "price_1UmaxyGqTruSqV8TbC5kqqyF",
+    deliverables: [
+      "CSV and JSONL endpoint findings",
+      "Markdown summary with exceptions and evidence references",
+      "SHA256SUMS manifest for delivered files",
+      "One correction pass",
+    ],
+    targetAudience: [
+      "MCP directory operators",
+      "Agent and API publishers",
+      "Protocol marketplace teams",
+    ],
+    deliveryTime: "2 business days after payment and complete inputs",
+    icon: "Globe",
+    available: false,
+    automaticTax: true,
+    requiresReadOnlyAuthorization: true,
+  },
 };
 
-export const SERVICE_LIST = Object.values(SERVICE_CATALOG);
+export const SERVICE_LIST = Object.values(SERVICE_CATALOG).filter(
+  service => service.available !== false
+);
 export const SERVICE_KEYS = Object.keys(SERVICE_CATALOG) as ServiceType[];

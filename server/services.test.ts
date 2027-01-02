@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 
-vi.mock("./db", async (importOriginal) => {
+vi.mock("./db", async importOriginal => {
   const actual = await importOriginal<typeof import("./db")>();
   return {
     ...actual,
@@ -15,10 +15,22 @@ import { appRouter } from "./routers";
 
 const publicCaller = appRouter.createCaller({ user: null } as any);
 const authedCaller = appRouter.createCaller({
-  user: { id: 1, name: "Test User", email: "test@example.com", role: "user", openId: "test-open-id" },
+  user: {
+    id: 1,
+    name: "Test User",
+    email: "test@example.com",
+    role: "user",
+    openId: "test-open-id",
+  },
 } as any);
 const adminCaller = appRouter.createCaller({
-  user: { id: 1, name: "Admin", email: "admin@example.com", role: "admin", openId: "admin-open-id" },
+  user: {
+    id: 1,
+    name: "Admin",
+    email: "admin@example.com",
+    role: "admin",
+    openId: "admin-open-id",
+  },
 } as any);
 
 describe("services router", () => {
@@ -35,6 +47,7 @@ describe("services router", () => {
       expect(keys).toContain("government_dossier");
       expect(keys).toContain("sba_disaster_loan");
       expect(keys).toContain("contract_setup");
+      expect(keys).not.toContain("public_mcp_x402_verification");
     });
 
     it("each service has required fields", async () => {
@@ -77,18 +90,21 @@ describe("services router", () => {
   describe("services.updateStatus (admin)", () => {
     it("rejects non-admin users", async () => {
       await expect(
-        authedCaller.services.updateStatus({ id: 1, status: "paid" }),
+        authedCaller.services.updateStatus({ id: 1, status: "paid" })
       ).rejects.toThrow();
     });
 
     it("rejects invalid status values (zod enum)", async () => {
       await expect(
-        adminCaller.services.updateStatus({ id: 1, status: "shipped" as any }),
+        adminCaller.services.updateStatus({ id: 1, status: "shipped" as any })
       ).rejects.toThrow();
     });
 
     it("succeeds for admin with a valid status value", async () => {
-      const result = await adminCaller.services.updateStatus({ id: 1, status: "paid" });
+      const result = await adminCaller.services.updateStatus({
+        id: 1,
+        status: "paid",
+      });
       expect(result).toEqual({ success: true });
     });
   });
@@ -96,13 +112,16 @@ describe("services router", () => {
   describe("services.checkout (protected)", () => {
     it("rejects unknown service keys (zod enum)", async () => {
       await expect(
-        authedCaller.services.checkout({ serviceKey: "made_up_service" as any, origin: "https://x" }),
+        authedCaller.services.checkout({
+          serviceKey: "made_up_service" as any,
+          origin: "https://x",
+        })
       ).rejects.toThrow();
     });
 
     it("rejects when neither serviceKey nor serviceType is provided", async () => {
       await expect(
-        authedCaller.services.checkout({ origin: "https://x" }),
+        authedCaller.services.checkout({ origin: "https://x" })
       ).rejects.toThrow(/required/);
     });
   });

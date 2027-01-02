@@ -13,7 +13,10 @@ export type OrderPaymentDecision =
       updates: {
         status: "paid";
         stripePaymentIntentId: string | null;
+        /** Product subtotal; tax is not service revenue. */
         paidAmountCents: number;
+        grossAmountCents: number;
+        taxAmountCents: number;
       };
     }
   | {
@@ -35,6 +38,8 @@ export type SessionShape = {
   mode?: string | null;
   subscription?: string | { id?: string } | null;
   amount_total?: number | null;
+  amount_subtotal?: number | null;
+  total_details?: { amount_tax?: number | null } | null;
   currency?: string | null;
 };
 
@@ -101,10 +106,22 @@ export function decideOrderPaymentAction(
   const expectedCents = expectedServiceOrderAmountCents(order.amount);
   const expectedCurrency = expectedServiceOrderCurrency(order.currency);
   const paidCurrency = session.currency?.trim().toLowerCase() ?? "";
+  const grossAmountCents = session.amount_total!;
+  const subtotalAmountCents = Number.isSafeInteger(session.amount_subtotal)
+    ? session.amount_subtotal!
+    : grossAmountCents;
+  const reportedTax = session.total_details?.amount_tax;
+  const taxAmountCents = Number.isSafeInteger(reportedTax)
+    ? reportedTax!
+    : grossAmountCents - subtotalAmountCents;
   if (
     expectedCents == null ||
     paidCurrency !== expectedCurrency ||
-    session.amount_total !== expectedCents
+    subtotalAmountCents <= 0 ||
+    subtotalAmountCents !== expectedCents ||
+    !Number.isSafeInteger(taxAmountCents) ||
+    taxAmountCents < 0 ||
+    grossAmountCents !== subtotalAmountCents + taxAmountCents
   ) {
     return { action: "ignore", reason: SERVICE_ORDER_AMOUNT_MISMATCH_REASON };
   }
@@ -115,6 +132,8 @@ export function decideOrderPaymentAction(
       status: "paid",
       stripePaymentIntentId: paymentIntentId,
       paidAmountCents: expectedCents,
+      grossAmountCents,
+      taxAmountCents,
     },
   };
 }

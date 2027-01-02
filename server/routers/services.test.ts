@@ -1,8 +1,8 @@
 /**
  * Services router unit tests — db and stripe-service are mocked.
  */
-  import { beforeEach,describe,expect,it,vi } from "vitest";
-  import { SERVICE_CATALOG,SERVICE_LIST } from "../service-catalog.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SERVICE_CATALOG, SERVICE_LIST } from "../service-catalog.js";
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -14,7 +14,12 @@ vi.mock("../db.js", () => ({
 }));
 
 vi.mock("../stripe-service.js", () => ({
-  createPaymentCheckout: vi.fn().mockResolvedValue({ url: "https://checkout.stripe.com/mock", sessionId: "cs_mock_123" }),
+  createPaymentCheckout: vi
+    .fn()
+    .mockResolvedValue({
+      url: "https://checkout.stripe.com/mock",
+      sessionId: "cs_mock_123",
+    }),
 }));
 
 vi.mock("../_core/trpc.js", () => {
@@ -56,6 +61,19 @@ describe("service catalog", () => {
 });
 
 describe("servicesRouter — catalog", () => {
+  it("keeps the pilot hidden until it is explicitly approved for sale", () => {
+    expect(
+      SERVICE_LIST.some(
+        service => service.key === "public_mcp_x402_verification"
+      )
+    ).toBe(false);
+    expect(SERVICE_CATALOG.public_mcp_x402_verification.available).toBe(false);
+    expect(SERVICE_CATALOG.public_mcp_x402_verification.price).toBe(7500);
+    expect(SERVICE_CATALOG.public_mcp_x402_verification.automaticTax).toBe(
+      true
+    );
+  });
+
   it("returns SERVICE_LIST", async () => {
     const { servicesRouter } = await import("../services/router.js");
     const result = (servicesRouter as any).catalog._fn();
@@ -82,8 +100,27 @@ describe("servicesRouter — checkout", () => {
     const { servicesRouter } = await import("../services/router.js");
     const ctx = { user: { id: 1, email: "a@b.com", name: "Test" } };
     await expect(
-      (servicesRouter as any).checkout._fn({ ctx, input: { origin: "https://example.com" } }),
+      (servicesRouter as any).checkout._fn({
+        ctx,
+        input: { origin: "https://example.com" },
+      })
     ).rejects.toThrow("serviceKey or serviceType is required");
+  });
+
+  it("rejects direct checkout for the hidden pilot before calling Stripe", async () => {
+    const { createPaymentCheckout } = await import("../stripe-service.js");
+    const { servicesRouter } = await import("../services/router.js");
+    const ctx = { user: { id: 1, email: "a@b.com", name: "Test" } };
+    await expect(
+      (servicesRouter as any).checkout._fn({
+        ctx,
+        input: {
+          serviceKey: "public_mcp_x402_verification",
+          origin: "https://example.com",
+        },
+      })
+    ).rejects.toThrow("This service is not currently available for purchase.");
+    expect(vi.mocked(createPaymentCheckout)).not.toHaveBeenCalled();
   });
 
   it("calls createPaymentCheckout and returns checkoutUrl", async () => {
@@ -92,7 +129,10 @@ describe("servicesRouter — checkout", () => {
     const ctx = { user: { id: 1, email: "a@b.com", name: "Test" } };
     const result = await (servicesRouter as any).checkout._fn({
       ctx,
-      input: { serviceKey: "authenticity_audit", origin: "https://example.com" },
+      input: {
+        serviceKey: "authenticity_audit",
+        origin: "https://example.com",
+      },
     });
     expect(vi.mocked(createPaymentCheckout)).toHaveBeenCalledOnce();
     expect(result.checkoutUrl).toBe("https://checkout.stripe.com/mock");
@@ -108,7 +148,10 @@ describe("servicesRouter — updateStatus", () => {
     const result = await (servicesRouter as any).updateStatus._fn({
       input: { id: 7, status: "completed" },
     });
-    expect(vi.mocked(updateServiceOrderStatus)).toHaveBeenCalledWith(7, "completed");
+    expect(vi.mocked(updateServiceOrderStatus)).toHaveBeenCalledWith(
+      7,
+      "completed"
+    );
     expect(result.success).toBe(true);
   });
 });
