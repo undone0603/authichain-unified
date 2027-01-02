@@ -122,20 +122,23 @@ describe("ML-DSA-87 (FIPS 204) runtime signer and verifier", () => {
     expect(envelope!.digest_alg).toBe(MLDSA87_DIGEST_ALG);
     expect(envelope!.kid).toBe(testEnvA.RECEIPT_MLDSA87_KID);
 
-    expect(verifyReceiptWithMlDsa87(payload, envelope!, kpA.publicKey)).toBe(
-      true
-    );
-    expect(verifyReceiptWithMlDsa87(payload, envelope!, kpB.publicKey)).toBe(
-      false
-    );
+    const trusted = { knownKeyIds: [testEnvA.RECEIPT_MLDSA87_KID] };
     expect(
-      verifyReceiptWithMlDsa87(`${payload} `, envelope!, kpA.publicKey)
+      verifyReceiptWithMlDsa87(payload, envelope!, kpA.publicKey, trusted)
+    ).toBe(true);
+    expect(
+      verifyReceiptWithMlDsa87(payload, envelope!, kpB.publicKey, trusted)
     ).toBe(false);
     expect(
-      verifyReceiptWithMlDsa87(payload, {
-        ...envelope!,
-        digest_alg: "SHA-256" as typeof MLDSA87_DIGEST_ALG,
-      })
+      verifyReceiptWithMlDsa87(`${payload} `, envelope!, kpA.publicKey, trusted)
+    ).toBe(false);
+    expect(
+      verifyReceiptWithMlDsa87(
+        payload,
+        { ...envelope!, digest_alg: "SHA-256" as typeof MLDSA87_DIGEST_ALG },
+        kpA.publicKey,
+        trusted
+      )
     ).toBe(false);
   });
 
@@ -183,40 +186,47 @@ describe("ML-DSA-87 (FIPS 204) runtime signer and verifier", () => {
       signReceiptWithMlDsa87(testEnvA, payload, [testEnvA.RECEIPT_MLDSA87_KID])
     ).toBeNull();
     const env = signReceiptWithMlDsa87(testEnvA, payload)!;
-    expect(enforceMlDsa87Envelope(payload, null)).toEqual({
+    const trusted = {
+      expectedPublicKey: kpA.publicKey,
+      knownKeyIds: [testEnvA.RECEIPT_MLDSA87_KID],
+    };
+    expect(enforceMlDsa87Envelope(payload, null, trusted)).toEqual({
       ok: false,
       reason: "pq_missing",
     });
-    expect(enforceMlDsa87Envelope(payload, { ...env, alg: "EdDSA" })).toEqual({
-      ok: false,
-      reason: "pq_malformed",
-    });
+    expect(
+      enforceMlDsa87Envelope(payload, { ...env, alg: "EdDSA" }, trusted)
+    ).toEqual({ ok: false, reason: "pq_malformed" });
     expect(
       enforceMlDsa87Envelope(payload, env, {
+        ...trusted,
         revokedKeyIds: [testEnvA.RECEIPT_MLDSA87_KID],
       })
-    ).toEqual({
-      ok: false,
-      reason: "pq_revoked_kid",
-    });
+    ).toEqual({ ok: false, reason: "pq_revoked_kid" });
     expect(
       enforceMlDsa87Envelope(payload, env, {
+        expectedPublicKey: kpA.publicKey,
         knownKeyIds: ["some-other-kid"],
       })
-    ).toEqual({
-      ok: false,
-      reason: "pq_unknown_kid",
-    });
-    expect(enforceMlDsa87Envelope(`${payload}!`, env)).toEqual({
+    ).toEqual({ ok: false, reason: "pq_unknown_kid" });
+    expect(enforceMlDsa87Envelope(`${payload}!`, env, trusted)).toEqual({
       ok: false,
       reason: "pq_invalid",
     });
-    expect(
-      enforceMlDsa87Envelope(payload, env, {
-        knownKeyIds: [testEnvA.RECEIPT_MLDSA87_KID],
-        revokedKeyIds: [],
-      })
-    ).toEqual({ ok: true });
+    expect(enforceMlDsa87Envelope(payload, env, trusted)).toEqual({ ok: true });
+
+    // An attacker cannot reuse a trusted kid while substituting their own key.
+    const spoofed = signReceiptWithMlDsa87(
+      {
+        RECEIPT_MLDSA87_SIGNING_KEY: toHex(seedB),
+        RECEIPT_MLDSA87_KID: testEnvA.RECEIPT_MLDSA87_KID,
+      },
+      payload
+    )!;
+    expect(enforceMlDsa87Envelope(payload, spoofed, trusted)).toEqual({
+      ok: false,
+      reason: "pq_invalid",
+    });
   });
 
   it("buildMlDsa87Jwk derives the keypair only once and suppresses revoked kids", () => {

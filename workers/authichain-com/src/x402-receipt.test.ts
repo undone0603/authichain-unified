@@ -2528,7 +2528,8 @@ describe("RECEIPT_REQUIRE_PQ and revocation enforcement", () => {
 
   it("attaches and verifies mldsa87_signature when RECEIPT_REQUIRE_PQ=true, and fails closed if pqCoSign fails", async () => {
     const { env, signing } = await configuredEnv();
-    const { enforceMlDsa87Envelope } = await import("./pq/mldsa87");
+    const { enforceMlDsa87Envelope, loadMlDsa87Signer } = await import("./pq/mldsa87");
+    const pqSigner = loadMlDsa87Signer(MLDSA_ENV)!;
     const me = owner();
     const chain = chainFetch(me.address);
     const okRes = (await tryHandleX402Receipt(
@@ -2548,19 +2549,22 @@ describe("RECEIPT_REQUIRE_PQ and revocation enforcement", () => {
     expect(
       enforceMlDsa87Envelope(body.receipt.jws, body.receipt.mldsa87_signature, {
         knownKeyIds: [MLDSA_ENV.RECEIPT_MLDSA87_KID],
+        expectedPublicKey: pqSigner.publicKey,
       })
     ).toEqual({ ok: true });
 
     const me2 = owner();
     const chain2 = chainFetch(me2.address);
+    const failSettle = okSettle();
+    const failedStore = kvStub();
     const failCoRes = (await tryHandleX402Receipt(
       post(signedBody(me2.sk, me2.address), { "X-PAYMENT": paymentHeader() }),
       { ...env, ...MLDSA_ENV, RECEIPT_REQUIRE_PQ: "true" },
       {
         fetchImpl: chain2.impl,
         now: NOW,
-        settle: okSettle(),
-        replayStore: kvStub(),
+        settle: failSettle,
+        replayStore: failedStore,
         pqCoSign: async () => {
           throw new Error("pq failed");
         },
@@ -2569,8 +2573,10 @@ describe("RECEIPT_REQUIRE_PQ and revocation enforcement", () => {
     expect(failCoRes.status).toBe(503);
     expect((await failCoRes.json()) as any).toMatchObject({
       error: "receipt_pq_cosign_failed",
-      settled: true,
+      settled: false,
     });
+    expect(failSettle).not.toHaveBeenCalled();
+    expect(failedStore.m.size).toBe(0);
   });
 });
 

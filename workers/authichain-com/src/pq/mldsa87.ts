@@ -287,9 +287,11 @@ export function signReceiptWithMlDsa87(
 }
 
 export type MlDsa87VerifyOptions = {
-  expectedPublicKey?: Uint8Array;
+  /** Public key resolved from a trusted JWKS/pin, never taken from the envelope. */
+  expectedPublicKey: Uint8Array;
+  /** The kid must be present in the same trusted key registry as expectedPublicKey. */
+  knownKeyIds: readonly string[];
   revokedKeyIds?: readonly string[];
-  knownKeyIds?: readonly string[];
 };
 
 export type MlDsa87EnforcementResult =
@@ -307,7 +309,7 @@ export type MlDsa87EnforcementResult =
 export function enforceMlDsa87Envelope(
   payload: Uint8Array | string,
   envelope: unknown,
-  opts: MlDsa87VerifyOptions = {}
+  opts: MlDsa87VerifyOptions
 ): MlDsa87EnforcementResult {
   if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
     return { ok: false, reason: "pq_missing" };
@@ -329,7 +331,9 @@ export function enforceMlDsa87Envelope(
   if (opts.revokedKeyIds?.includes(env.kid)) {
     return { ok: false, reason: "pq_revoked_kid" };
   }
-  if (opts.knownKeyIds && !opts.knownKeyIds.includes(env.kid)) {
+  // Both the key ID and public key must come from a trusted key registry.
+  // An envelope's own public_key is untrusted and cannot establish identity.
+  if (!opts.knownKeyIds.includes(env.kid)) {
     return { ok: false, reason: "pq_unknown_kid" };
   }
   const pubBytes = fromBase64url(env.public_key);
@@ -344,7 +348,7 @@ export function enforceMlDsa87Envelope(
   ) {
     return { ok: false, reason: "pq_malformed" };
   }
-  if (opts.expectedPublicKey && !bytesEqual(pubBytes, opts.expectedPublicKey)) {
+  if (!bytesEqual(pubBytes, opts.expectedPublicKey)) {
     return { ok: false, reason: "pq_invalid" };
   }
   const { digest, signingInput } = domainTaggedDigest(payload);
@@ -358,8 +362,8 @@ export function enforceMlDsa87Envelope(
 export function verifyReceiptWithMlDsa87(
   payload: Uint8Array | string,
   envelope: MlDsa87SignatureEnvelope,
-  expectedPublicKey?: Uint8Array,
-  opts?: Omit<MlDsa87VerifyOptions, "expectedPublicKey">
+  expectedPublicKey: Uint8Array,
+  opts: Omit<MlDsa87VerifyOptions, "expectedPublicKey">
 ): boolean {
   return enforceMlDsa87Envelope(payload, envelope, {
     ...opts,

@@ -411,13 +411,20 @@ export function verifyPqSignatures(
     const entry = (e || {}) as Partial<PqSignatureEntry>;
     const alg = String(entry.alg ?? "");
     const kid = String(entry.kid ?? "");
+    const keySet = typeof entry.key_set === "string" ? entry.key_set : "";
     if (alg !== PQ_ALG_MLDSA65 && alg !== PQ_ALG_SLHDSA) {
       return { alg, kid, status: "unsupported_alg" };
     }
-    if (revokedKeyIds.includes(kid)) {
+    if (!keySet) return { alg, kid, status: "malformed" };
+    if (revokedKeyIds.includes(kid) || revokedKeyIds.includes(keySet)) {
       return { alg, kid, status: "revoked_key" };
     }
-    const key = keys.keys.find(k => k.kid === kid && k.alg === alg);
+    if (!keys.key_set_id || keySet !== keys.key_set_id) {
+      return { alg, kid, status: "unknown_key" };
+    }
+    const key = keys.keys.find(
+      k => k.kid === kid && k.alg === alg && k.key_set === keySet
+    );
     if (!key) return { alg, kid, status: "unknown_key" };
     let sig: Uint8Array;
     let pk: Uint8Array;
