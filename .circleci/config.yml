@@ -219,6 +219,10 @@ jobs:
     working_directory: ~/project
     steps:
       - checkout
+      - restore_cache:
+          keys:
+            - pnpm-store-v1-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-store-v1-
       - run:
           name: Execute unchanged migration and verify actual PostgreSQL roles
           command: |
@@ -243,6 +247,10 @@ jobs:
             timeout --signal=TERM --kill-after=10s 120s node scripts/ci/runtime-db-attestation-postgres-acceptance.mjs
             timeout --signal=TERM --kill-after=10s 120s node scripts/ci/dpp-activation-outbox-postgres-acceptance.mjs
           no_output_timeout: 20m
+      - save_cache:
+          key: pnpm-store-v1-{{ checksum "pnpm-lock.yaml" }}
+          paths:
+            - ~/.pnpm-store
 
   authichain-quality-gate:
     docker:
@@ -279,6 +287,17 @@ jobs:
             timeout --signal=TERM --kill-after=10s 60s /bin/bash -eu -o pipefail -c 'echo "CircleCI main quality gate (AuthiChain + AgentZ) completed for ${CIRCLE_SHA1:?missing pipeline revision}"'
           no_output_timeout: 2m
 
+  live-edge-sentinel:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Read-only live edge sentinel probes
+          command: timeout --signal=TERM --kill-after=10s 60s python3 scripts/ci/live-edge-sentinel.py
+          no_output_timeout: 2m
+
 workflows:
   quality-gate:
     jobs:
@@ -289,16 +308,13 @@ workflows:
               # Include dependabot/* branches so they can satisfy required main-quality-gate.
               ignore: []
       - quality:
-          requires: [test-workers]
           filters: *quality-branches
       - typecheck-ratchet:
           requires: [test-workers]
           filters: *quality-branches
       - test-other:
-          requires: [test-workers]
           filters: *quality-branches
       - root-vitest:
-          requires: [test-workers]
           filters: *quality-branches
       - build:
           requires: [test-workers]
@@ -346,3 +362,7 @@ workflows:
             - authichain-quality-gate
             - agentz-quality-gate
           filters: *quality-branches
+      - live-edge-sentinel:
+          filters:
+            branches:
+              only: main

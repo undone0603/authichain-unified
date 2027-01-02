@@ -42,8 +42,8 @@ test("quality pipeline keeps its no-deploy, no-context header and has no context
 });
 
 test("a context in config.yml is rejected", () => {
-  const bad = replaceOnce(QUALITY, "      - quality:\n          requires: [test-workers]",
-    "      - quality:\n          context: cloudflare-production\n          requires: [test-workers]");
+  const bad = replaceOnce(QUALITY, "      - quality:\n          filters: *quality-branches",
+    "      - quality:\n          context: cloudflare-production\n          filters: *quality-branches");
   assert.match(check(DEPLOY, bad).join(" "), /config\.yml:\d+: the quality pipeline must stay credential-free/);
 });
 
