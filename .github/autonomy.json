@@ -179,7 +179,8 @@
         "cloudflare-estate-audit.yml": "on",
         "contract-tests.yml": "on",
         "federation-conformance.yml": "on",
-        "aha-1-conformance.yml": "on"
+        "aha-1-conformance.yml": "on",
+        "verification-runner-m1.yml": "on"
       }
     },
     "health": {

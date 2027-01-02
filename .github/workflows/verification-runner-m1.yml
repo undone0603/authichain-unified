@@ -1,0 +1,190 @@
+name: Verification runner M1 + M2a
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/verification-runner-m1.yml"
+      - ".github/autonomy.json"
+      - "packages/verification-runner/**"
+      - "scripts/autonomy/reconcile.mjs"
+      - "scripts/__tests__/autonomy.test.ts"
+      - "scripts/autonomy/reconcile-manifest.test.mjs"
+      - "tsconfig.json"
+      - "vitest.config.ts"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-runner-m1-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  m1:
+    name: Shared verification and autonomy manifest gate
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+      - name: Use the runner Node and pnpm
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci/use-runner-pnpm.sh
+      - name: Install pnpm
+        if: runner.environment != 'self-hosted'
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: "10.28.2"
+      - name: Setup Node.js
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      # This runner has no /etc/subuid or /etc/subgid entries. Use a
+      # temporary HOME with a job-private graphroot and Podman's documented
+      # single-ID fallback. Image owners are squashed to the invoking
+      # unprivileged UID; no system-wide or shared AgentZ storage changes.
+      - name: Configure isolated single-ID rootless Podman storage
+        if: runner.environment == 'self-hosted'
+        env:
+          HOME: ${{ runner.temp }}/authichain-m1-home
+        run: |
+          set -eu
+          storage_root="${RUNNER_TEMP:?}/authichain-m1-podman"
+          mkdir -p "$HOME/.config/containers" "$storage_root"
+          storage_conf="$HOME/.config/containers/storage.conf"
+          cat > "$storage_conf" <<EOF
+          [storage]
+          driver = "vfs"
+          runroot = "$storage_root/runroot"
+          graphroot = "$storage_root/graphroot"
+
+          [storage.options.vfs]
+          ignore_chown_errors = "true"
+          EOF
+          chmod 600 "$storage_conf"
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = "true"
+          test "$(podman info --format '{{.Store.GraphRoot}}')" = "$storage_root/graphroot"
+          test "$(podman info --format '{{.Store.RunRoot}}')" = "$storage_root/runroot"
+
+      # Dependency/image acquisition happens on the runner. The validation
+      # container itself has no network and receives no auth file or secrets.
+      - name: Pull versioned Node validation image (self-hosted)
+        if: runner.environment == 'self-hosted'
+        env:
+          HOME: ${{ runner.temp }}/authichain-m1-home
+          VALIDATION_IMAGE: docker.io/library/node:22.23.4-bookworm-slim
+        run: |
+          set -eu
+          auth_file="${RUNNER_TEMP:?}/authichain-m1-empty-auth.json"
+          printf '{}\n' > "$auth_file"
+          chmod 600 "$auth_file"
+          podman pull --authfile "$auth_file" "$VALIDATION_IMAGE"
+          podman image inspect "$VALIDATION_IMAGE" >/dev/null
+
+      - name: Rootless Podman M1 + M2a validation (network disabled)
+        if: runner.environment == 'self-hosted'
+        env:
+          HOME: ${{ runner.temp }}/authichain-m1-home
+          VALIDATION_IMAGE: docker.io/library/node:22.23.4-bookworm-slim
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in
+            /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1 ;;
+          esac
+          podman run --rm --pull=never \
+            --network=none \
+            --read-only \
+            --cap-drop=all \
+            --security-opt=no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=128m \
+            --volume "$ws:/workspace:rw" \
+            --workdir /workspace \
+            --env CI=true \
+            --env HOME=/tmp \
+            --env TMPDIR=/tmp \
+            "$VALIDATION_IMAGE" \
+            sh -eu -c '
+              node --version
+              node -e "if (Number(process.versions.node.split(\".\")[0]) !== 22) process.exit(1)"
+              node scripts/autonomy/reconcile.mjs --check
+              ./node_modules/.bin/vitest run scripts/__tests__/autonomy.test.ts
+              node --test scripts/autonomy/reconcile-manifest.test.mjs
+              ./node_modules/.bin/tsc --noEmit -p packages/verification-runner/tsconfig.json
+              ./node_modules/.bin/vitest run packages/verification-runner/tests
+              ./node_modules/.bin/eslint --no-ignore packages/verification-runner/src packages/verification-runner/tests
+              ./node_modules/.bin/prettier --check .github/workflows/verification-runner-m1.yml .github/autonomy.json packages/verification-runner tsconfig.json vitest.config.ts docs/architecture/shared-verification-runner-m1.md
+            '
+
+      # Fork PRs continue to use GitHub-hosted Node and pnpm.
+      - name: Validate autonomy workflow manifest (hosted forks)
+        if: runner.environment != 'self-hosted'
+        run: node scripts/autonomy/reconcile.mjs --check
+      - name: Autonomy manifest regression tests (hosted forks)
+        if: runner.environment != 'self-hosted'
+        run: |
+          pnpm exec vitest run scripts/__tests__/autonomy.test.ts
+          node --test scripts/autonomy/reconcile-manifest.test.mjs
+      - name: Strict package typecheck (hosted forks)
+        if: runner.environment != 'self-hosted'
+        run: pnpm exec tsc --noEmit -p packages/verification-runner/tsconfig.json
+      - name: Runner fixture and adversarial tests (hosted forks)
+        if: runner.environment != 'self-hosted'
+        run: pnpm exec vitest run packages/verification-runner/tests
+      - name: Runner ESLint (hosted forks)
+        if: runner.environment != 'self-hosted'
+        run: pnpm exec eslint --no-ignore packages/verification-runner/src packages/verification-runner/tests
+      - name: Runner formatting (hosted forks)
+        if: runner.environment != 'self-hosted'
+        run: pnpm exec prettier --check .github/workflows/verification-runner-m1.yml .github/autonomy.json packages/verification-runner tsconfig.json vitest.config.ts docs/architecture/shared-verification-runner-m1.md
+
+      - name: Verify Podman tests did not modify tracked source
+        if: runner.environment == 'self-hosted'
+        run: git diff --exit-code && git diff --cached --exit-code
+      - name: Clean workspace
+        if: always()
+        run: |
+          set -eu
+          ws="${GITHUB_WORKSPACE:?}"
+          case "$ws" in /|"") echo "::error::bad GITHUB_WORKSPACE"; exit 1;; esac
+          podman_root="${RUNNER_TEMP:?}/authichain-m1-podman"
+          podman_home="${RUNNER_TEMP:?}/authichain-m1-home"
+          if [ -f "$podman_home/.config/containers/storage.conf" ]; then
+            HOME="$podman_home" podman system reset --force || echo "::warning::Podman reset did not fully clear the temporary store"
+          fi
+          case "$podman_root" in
+            "${RUNNER_TEMP}"/authichain-m1-podman)
+              if [ -d "$podman_root" ]; then
+                find "$podman_root" -type d -exec chmod u+rwx {} +
+                rm -rf -- "$podman_root"
+              fi
+              ;;
+            *) echo "::error::refusing unexpected Podman graphroot path"; exit 1 ;;
+          esac
+          case "$podman_home" in
+            "${RUNNER_TEMP}"/authichain-m1-home)
+              if [ -d "$podman_home" ]; then
+                find "$podman_home" -type d -exec chmod u+rwx {} +
+                rm -rf -- "$podman_home"
+              fi
+              ;;
+            *) echo "::error::refusing unexpected Podman HOME path"; exit 1 ;;
+          esac
+          rm -f -- "$RUNNER_TEMP/authichain-m1-empty-auth.json"
+          cd "$ws"
+          find . -mindepth 1 -type d \( -name node_modules -o -name .venv -o -name .next -o -name .open-next -o -name .turbo -o -name dist -o -name test-results \) -prune -exec rm -rf -- {} +
