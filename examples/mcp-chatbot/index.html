@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MCP Chatbot Reference</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 820px; margin: 0 auto; padding: 24px 16px; }
+    header { margin-bottom: 20px; }
+    h1 { font-size: 1.6rem; margin: 0 0 6px; }
+    .muted { opacity: .72; font-size: .92rem; }
+    #tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 22px; }
+    .chip { border: 1px solid currentColor; border-radius: 999px; padding: 3px 9px; font-size: .78rem; }
+    #chat { display: grid; gap: 12px; min-height: 240px; margin-bottom: 18px; }
+    .message { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #8886; border-radius: 12px; padding: 12px 14px; }
+    .user { margin-left: 12%; }
+    .assistant { margin-right: 12%; }
+    form { display: grid; gap: 10px; }
+    textarea { width: 100%; box-sizing: border-box; min-height: 84px; padding: 12px; border-radius: 10px; font: inherit; }
+    button { justify-self: end; padding: 10px 18px; border: 0; border-radius: 9px; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; }
+    #status { min-height: 1.4em; }
+    .warning { border-left: 3px solid #c88; padding-left: 10px; margin-top: 18px; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>MCP-connected chatbot</h1>
+    <div class="muted">Reference implementation · model calls tools exposed by the configured MCP server</div>
+    <div id="tools" aria-label="Available MCP tools"><span class="muted">Loading allowed tools…</span></div>
+  </header>
+  <main>
+    <section id="chat" aria-live="polite"></section>
+    <form id="form">
+      <label for="prompt">Message</label>
+      <textarea id="prompt" required maxlength="8000" placeholder="Ask a question that one of the connected tools can help answer."></textarea>
+      <button id="send" type="submit">Send</button>
+      <div id="status" class="muted" role="status"></div>
+    </form>
+    <p class="warning">Only explicitly allowlisted tools marked read-only are exposed to the model. Server annotations are not proof of safety. This sample does not implement approval for write, payment, or destructive actions.</p>
+  </main>
+  <script>
+    const history = [];
+    const chat = document.querySelector("#chat");
+    const form = document.querySelector("#form");
+    const promptInput = document.querySelector("#prompt");
+    const sendButton = document.querySelector("#send");
+    const status = document.querySelector("#status");
+
+    function addMessage(role, content) {
+      const node = document.createElement("div");
+      node.className = "message " + role;
+      node.textContent = (role === "user" ? "You" : "Assistant") + "\n" + content;
+      chat.append(node);
+      node.scrollIntoView({ block: "nearest" });
+    }
+
+    async function loadTools() {
+      const response = await fetch("/api/tools");
+      if (!response.ok) throw new Error("Could not load MCP tools");
+      const data = await response.json();
+      const root = document.querySelector("#tools");
+      root.replaceChildren();
+      for (const item of data.tools) {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.textContent = item.name;
+        chip.title = item.description || "";
+        root.append(chip);
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = promptInput.value.trim();
+      if (!text) return;
+      history.push({ role: "user", content: text });
+      addMessage("user", text);
+      promptInput.value = "";
+      sendButton.disabled = true;
+      status.textContent = "Working…";
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ messages: history }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Chat request failed");
+        const answer = data.text || "(No text response)";
+        history.push({ role: "assistant", content: answer });
+        const toolNote = (data.toolCalls || []).map((call) => call.name);
+        addMessage("assistant", answer + (toolNote.length ? "\n\nTools used: " + toolNote.join(", ") : ""));
+        status.textContent = "Ready";
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : String(error);
+      } finally {
+        sendButton.disabled = false;
+        promptInput.focus();
+      }
+    });
+
+    loadTools().catch((error) => { status.textContent = error.message; });
+  </script>
+</body>
+</html>
