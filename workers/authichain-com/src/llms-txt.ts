@@ -125,6 +125,7 @@ export function renderLlmsTxt(): string {
     "- Errors are RFC 9457 application/problem+json (except the x402 402); types: https://authichain.com/problems",
     "- Paid POST accepts Idempotency-Key (a retry with the same key and proof is not charged twice) and ?dry_run=true (validates and quotes; never reads, uses a free call, or settles)",
     "- MCP: GET https://authichain.com/mcp (get_pricing free; tools/call verify is unpaid HTTP 402)",
+    "- Agent integration guide: https://authichain.com/agents.md",
     "- Docs: https://authichain.com/x402",
     "- Documentation: https://authichain.com/docs/gs1-digital-link",
     "- Verification: https://authichain.com/docs/verification",
@@ -262,10 +263,11 @@ export function tryHandleLlmsTxt(request: Request): Response | null {
       headers: {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version",
+        "Access-Control-Allow-Headers":
+          "Content-Type, Accept, MCP-Protocol-Version",
         "Access-Control-Max-Age": "86400",
-        },
-      });
+      },
+    });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const body = isFull ? renderLlmsFullTxt() : renderLlmsTxt();
@@ -275,7 +277,8 @@ export function tryHandleLlmsTxt(request: Request): Response | null {
       "Content-Type": "text/plain; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version",
+      "Access-Control-Allow-Headers":
+        "Content-Type, Accept, MCP-Protocol-Version",
       "Cache-Control": "public, max-age=3600",
     },
   });

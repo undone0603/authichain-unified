@@ -84,6 +84,7 @@ import {
   tryHandleHomepageMarkdown,
   tryHandleLlmsTxt,
 } from "./llms-txt.ts";
+import { tryHandleAgentsMd } from "./agents-md";
 import { tryHandleOffersFeed } from "./offers-feed.ts";
 import { tryHandle402IndexVerify } from "./index402-verify.ts";
 import { tryHandleAgentValConOrigin } from "./agentvalcon-origin";
@@ -3597,6 +3598,7 @@ async function handleAuthichainCom(
         { loc: 'https://authichain.com/gift-concierge', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/giftproof', freq: 'weekly', pri: '0.85' },
         { loc: 'https://authichain.com/llms.txt', freq: 'weekly', pri: '0.7' },
+        { loc: 'https://authichain.com/agents.md', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/mcp', freq: 'weekly', pri: '0.7' },
         { loc: 'https://authichain.com/mcp/install', freq: 'weekly', pri: '0.8' },
         { loc: 'https://authichain.com/openapi.json', freq: 'weekly', pri: '0.65' },
@@ -3614,7 +3616,7 @@ async function handleAuthichainCom(
       return new Response(sitemap, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
     }
     if (p === '/robots.txt') {
-      return new Response('User-agent: *\nAllow: /\nAllow: /.well-known/\nAllow: /llms.txt\nAllow: /openapi.json\nSitemap: https://authichain.com/sitemap.xml\n# https://authichain.com/llms.txt\n# https://authichain.com/openapi.json\n# https://authichain.com/.well-known/x402\n', { headers: { 'Content-Type': 'text/plain' } });
+      return new Response('User-agent: *\nAllow: /\nAllow: /.well-known/\nAllow: /llms.txt\nAllow: /agents.md\nAllow: /openapi.json\nSitemap: https://authichain.com/sitemap.xml\n# https://authichain.com/llms.txt\n# https://authichain.com/agents.md\n# https://authichain.com/openapi.json\n# https://authichain.com/.well-known/x402\n', { headers: { 'Content-Type': 'text/plain' } });
     }
     if (p === '/.well-known/agent-discovery-board.txt') {
       return new Response('adb-dac4a24630b48f2e8686ecf1bad485d254ce63d9', {
@@ -3628,6 +3630,8 @@ async function handleAuthichainCom(
     }
     const llms = tryHandleLlmsTxt(request);
     if (llms) return llms;
+    const agentsMd = tryHandleAgentsMd(request);
+    if (agentsMd) return agentsMd;
     const feed = tryHandleOffersFeed(request);
     if (feed) return feed;
     if (p === '/.well-known/botsrated-verify.txt') {

@@ -1209,6 +1209,42 @@ test("/llms.txt points agents at Payment Links and unpaid POST x402", async () =
   }
 });
 
+test("/agents.md serves M2M guide, Founder Stewardship, and GET-vs-POST disambiguation", async () => {
+  for (const path of ["/agents.md", "/agents.md/"]) {
+    const res = await get(path);
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get("content-type") ?? "", /text\/markdown/, path);
+    assert.equal(res.headers.get("access-control-allow-origin"), "*", path);
+    const text = await res.text();
+    assert.match(text, /Zachary Kietzman/);
+    assert.match(text, /GET \/api\/ucp\/mcp -> 404/);
+    assert.match(text, /POST \/api\/ucp\/mcp -> 200/);
+    assert.match(text, /VERIFIED/);
+    assert.match(text, /TAMPERED/);
+    assert.match(text, /UNVERIFIED/);
+  }
+
+  const head = await worker.fetch(
+    new Request("https://authichain.com/agents.md", { method: "HEAD" }),
+    ENV
+  );
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+
+  const post = await worker.fetch(
+    new Request("https://authichain.com/agents.md", { method: "POST" }),
+    ENV
+  );
+  assert.equal(post.status, 405);
+
+  const www = await worker.fetch(
+    new Request("https://www.authichain.com/agents.md"),
+    ENV
+  );
+  assert.equal(www.status, 301);
+  assert.equal(www.headers.get("location"), "https://authichain.com/agents.md");
+});
+
 test("/mcp and /api/mcp discovery lists live Stripe checkouts without a bound x402 path", async () => {
   for (const path of ["/mcp", "/api/mcp", "/.well-known/mcp.json"]) {
     const res = await get(path);
@@ -1916,6 +1952,7 @@ test("the sitemap no longer lists pages that do not exist", async () => {
     xml.includes("<loc>https://authichain.com/authentic-agentic-economy</loc>")
   );
   assert.ok(xml.includes("<loc>https://authichain.com/llms.txt</loc>"));
+  assert.ok(xml.includes("<loc>https://authichain.com/agents.md</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/mcp</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/openapi.json</loc>"));
   assert.ok(xml.includes("<loc>https://authichain.com/vs/everledger</loc>"));
@@ -1960,6 +1997,7 @@ test("robots and sitemap still answer after the IndexNow route", async () => {
   const robotsText = await robots.text();
   assert.match(robotsText, /Sitemap: https:\/\/authichain\.com\/sitemap.xml/);
   assert.ok(robotsText.includes("https://authichain.com/llms.txt"));
+  assert.ok(robotsText.includes("https://authichain.com/agents.md"));
   assert.ok(robotsText.includes("https://authichain.com/openapi.json"));
   assert.ok(robotsText.includes("https://authichain.com/.well-known/x402"));
   const sitemap = await get("/sitemap.xml");
