@@ -123,7 +123,7 @@ export function tryHandleProtocolJwks(
   const cache =
     path === "/protocol/jwks.json"
       ? "private, no-store"
-      : "public, max-age=300, stale-while-revalidate=86400";
+      : "public, max-age=300, stale-while-revalidate=300";
   const activeEdKeys = revokedKeyIds.length
     ? PROTOCOL_JWKS_KEYS.filter(k => !revokedKeyIds.includes(k.kid))
     : PROTOCOL_JWKS_KEYS;
