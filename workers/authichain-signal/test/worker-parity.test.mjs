@@ -113,6 +113,21 @@ for (const [label, seed, extraEnv] of [
         assert.equal(board.status, 200);
         const disc = JSON.parse((await worker.request('/api/x402/discovery')).body);
         assert.equal(disc.agentToolsVerify, 'agent-tools-verify-test-token');
+const discRes = await worker.request('/api/x402/discovery');
+const prohibited = new Set(['till', 'live', 'tape', 'portfolioId', 'usdcAccountId', 'action']);
+const findProhibited = (val, p = '$') => {
+if (Array.isArray(val)) return val.flatMap((v, i) => findProhibited(v, `${p}[${i}]`));
+if (!val || typeof val !== 'object') return [];
+return Object.entries(val).flatMap(([k, v]) => [
+...(prohibited.has(k) ? [`${p}.${k}`] : []),
+...findProhibited(v, `${p}.${k}`),
+]);
+};
+assert.equal(discRes.status, 402);
+assert.deepEqual(findProhibited(disc), []);
+const prHeader = JSON.parse(Buffer.from(discRes.headers['payment-required'], 'base64').toString('utf8'));
+assert.deepEqual(findProhibited(prHeader), []);
+assert.equal(disc.extensions?.bazaar?.info?.output?.example?.repeat?.pay, '/api/x402/discovery');
       }
       const va = JSON.parse((await node.request('/api/verify')).body);
       const vb = JSON.parse((await worker.request('/api/verify')).body);
