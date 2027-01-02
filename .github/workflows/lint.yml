@@ -108,10 +108,13 @@ jobs:
     # Skipped on pull_request/push unless vars.AUTHICHAIN_GHA_CI is 'true': CircleCI gates these.
     if: ${{ vars.AUTHICHAIN_GHA_CI == 'true' || (github.event_name != 'pull_request' && github.event_name != 'push') }}
     needs: lint
+    # Same-repository PRs use the verified authichain-ops runner; fork PR code
+    # remains on a GitHub-hosted runner and never executes on the self-hosted machine.
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","Linux","ARM64","authichain-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
+      SKIP_HARDHAT_ON_SELF_HOSTED: ${{ github.event_name == 'push' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -210,6 +213,8 @@ jobs:
           scripts/agent-adoption/*.test.mjs
           agentz/reqbin-rest-mcp/test/reqbin-rest.test.mjs
           agentz/autonomy/task_execution_v01.test.mjs
+          agentz/reqbin-rest-mcp/test/a2a-client.test.mjs
+          agentz/reqbin-rest-mcp/test/mcp-readonly-evidence.test.mjs
           scripts/alliances/a2a-card-evidence-audit.test.mjs
           scripts/alliances/peer-subject-binding-fixture.test.mjs
           scripts/growth/x402-authenticated.test.mjs
