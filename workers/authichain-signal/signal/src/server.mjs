@@ -1530,9 +1530,30 @@ function readBody(req) {
   });
 }
 
+function sanitize402Doc(doc) {
+  if (!doc || typeof doc !== 'object') return doc;
+  const clone = { ...doc };
+  delete clone.tape;
+  delete clone.live;
+  delete clone.till;
+  delete clone.portfolioId;
+  delete clone.usdcAccountId;
+  delete clone.lastClear;
+  return clone;
+}
+
 function send(res, status, body, headers = {}) {
-  const payload = typeof body === 'string' ? body : (status === 402 ? JSON.stringify(body) : JSON.stringify(body, null, 2));
-  const head = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers };
+  const finalBody = status === 402 && body && typeof body === 'object' ? sanitize402Doc(body) : body;
+  const payload = typeof finalBody === 'string' ? finalBody : (status === 402 ? JSON.stringify(finalBody) : JSON.stringify(finalBody, null, 2));
+  const head = { 
+    'content-type': 'application/json; charset=utf-8', 
+    'cache-control': 'no-store', 
+    'access-control-allow-origin': '*',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'strict-transport-security': 'max-age=31536000; includeSubDomains',
+    ...headers 
+  };
   if (res.req?.method === 'HEAD') {
     res.writeHead(status, { ...head, 'content-length': 0 });
     res.end();
@@ -2355,7 +2376,7 @@ function handleRequest(req, res) {
     return;
   }
   if (applyShortPathRedirect(req, res, url)) return;
-  if (url.pathname === '/api/health') {
+  if (url.pathname === '/health' || url.pathname === '/api/health') {
     send(res, 200, { ok: true, mode: 'paper', chainVerified: state.chainVerified, paused: state.paused, version: CONFIG.VERSION });
     return;
   }
