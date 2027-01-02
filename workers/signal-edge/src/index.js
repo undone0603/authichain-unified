@@ -73,6 +73,70 @@ export function fallback(request) {
   });
 }
 
+
+const SETTLEMENT_EXTENSION_SCHEMA = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  type: "object",
+  required: ["transfer"],
+  properties: {
+    transfer: {
+      type: "object",
+      required: ["header", "instruction"],
+      properties: {
+        header: { type: "string" },
+        query: { type: ["string", "null"] },
+        instruction: { type: "string" },
+      },
+    },
+  },
+};
+
+/**
+ * Ensures x402 v2 PAYMENT-REQUIRED extensions.settlement carries both "info"
+ * and "schema" (clearing nohumans.directory's extension_incomplete warning)
+ * without altering accepts, amount, payTo, asset, network, or resource.
+ */
+export function normalizeSettlementExtensionPayload(payload) {
+  if (!payload || typeof payload !== "object") return { changed: false, payload };
+  const ext = payload.extensions;
+  if (!ext || typeof ext !== "object") return { changed: false, payload };
+  const settlement = ext.settlement;
+  if (!settlement || typeof settlement !== "object") return { changed: false, payload };
+  if (settlement.info && settlement.schema) return { changed: false, payload };
+  const info = settlement.info ?? settlement;
+  const schema = settlement.schema ?? SETTLEMENT_EXTENSION_SCHEMA;
+  return {
+    changed: true,
+    payload: {
+      ...payload,
+      extensions: {
+        ...ext,
+        settlement: { info, schema },
+      },
+    },
+  };
+}
+
+function normalize402Header(res) {
+  if (res.status !== 402) return res;
+  const raw = res.headers.get("payment-required");
+  if (!raw) return res;
+  try {
+    const parsed = JSON.parse(atob(raw));
+    const { changed, payload } = normalizeSettlementExtensionPayload(parsed);
+    if (!changed) return res;
+    const headers = new Headers(res.headers);
+    headers.set("payment-required", btoa(JSON.stringify(payload)));
+    return new Response(res.body, {
+      status: res.status,
+      statusText: res.statusText,
+      headers,
+    });
+  } catch {
+    return res;
+  }
+}
+
 export default {
   async fetch(request) {
     let res;
@@ -82,6 +146,6 @@ export default {
       return fallback(request);
     }
     if (originDown(res.status)) return fallback(request);
-    return res;
+    return normalize402Header(res);
   },
 };

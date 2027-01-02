@@ -220,6 +220,14 @@ jobs:
             echo "export PROMOTED_VERSION_ID=${vid}" >> "$BASH_ENV"
             echo "authichain-com ${vid} promoted from ${CIRCLE_SHA1} (${CIRCLE_BUILD_URL})"
       - run:
+          name: Apply routes and triggers declared in wrangler.toml
+          working_directory: workers/authichain-com
+          command: |
+            set -euo pipefail
+            # `versions upload` + promotion do not apply route changes. Install
+            # the exact route table from this same protected release commit.
+            npx --yes wrangler@4.149.0 triggers deploy --config wrangler.toml --name authichain-com
+      - run:
           name: Verify the AuthiChain Qron sales redirect
           command: |
             set -euo pipefail

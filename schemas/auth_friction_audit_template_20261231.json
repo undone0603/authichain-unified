@@ -1,0 +1,151 @@
+{
+  "canonical_payload_sha256": "42b440cc53f98d491ba026c39d529804b8853748d26251427539bce86ed72e62",
+  "digest_algorithm": "SHA-256 over UTF-8 RFC-8785-style sorted-key compact JSON of payload",
+  "payload": {
+    "schema_version": "authichain.auth-friction-audit/v1.0",
+    "audit_type": "Auth-Friction & Disclosure Routing Audit",
+    "mode": "read_only_public_boundary",
+    "spend_usd": 0.0,
+    "pii_present": false,
+    "allegations": null,
+    "legal_advice_disclaimer": "Factual UX, DOM, and routing evidence only. Not legal advice, compliance certification, or an allegation of discrimination, fair-lending violations, or wrongdoing.",
+    "methodology": [
+      {
+        "step": 1,
+        "name": "PII-Stripped Route & DOM Trace",
+        "description": "Inspect public endpoints read-only with zero credentials, zero form submissions, and zero account mutations. Capture exact URLs, DOM handlers, redirects, UTC timestamps, and canonical SHA-256 digests."
+      },
+      {
+        "step": 2,
+        "name": "Fail-Closed 3-State Classification",
+        "description": "Classify each claim strictly as VERIFIED (observed reproducibly), TAMPERED (contradicts stated policy/control), or UNVERIFIED (not observable at the public boundary or missing telemetry)."
+      },
+      {
+        "step": 3,
+        "name": "Policy-vs-Runtime MFA & Accessibility Diff",
+        "description": "Compare publicly documented authentication and recovery options against live sign-in surface visibility, prerequisites, and dead ends for prospective customers without an SMS mobile phone number."
+      },
+      {
+        "step": 4,
+        "name": "Reproducible Remediation Items",
+        "description": "Document concrete, non-adversarial UX and documentation adjustments anchored to observed URLs and DOM states, ready for a 14-day post-remediation recheck."
+      }
+    ],
+    "commercial_pilot_scope": {
+      "offer": "Fixed-Scope Auth-Friction & Disclosure Routing Audit Pilot",
+      "price_usd": 250.0,
+      "discounting": false,
+      "sla_business_days": 3,
+      "recheck_window_days": 14,
+      "steward": {
+        "name": "Zachary Kietzman",
+        "title": "Founder & Principal",
+        "organization": "AuthiChain",
+        "email": "zachary@authichain.com"
+      },
+      "verified_endpoints": [
+        "https://authichain.com/mcp",
+        "https://authichain.com/.well-known/agent-card.json",
+        "https://authichain.com/.well-known/jwks.json",
+        "https://authichain.com/.well-known/agentvalcon-origin.json"
+      ]
+    },
+    "worked_examples": [
+      {
+        "example_id": "ref-001-bofa-public-20261231",
+        "subject": "Bank of America public website",
+        "captured_utc": "2026-12-31T19:26:59Z",
+        "scope_boundary": "Public unauthenticated boundary only. Post-login, Forgot ID/Password submission, and enrollment flows require manual user sign-in/takeover and were not accessed.",
+        "http_status_codes_note": "Unavailable from remote cloud browser / browse runner; omitted rather than inferred.",
+        "verdict": {
+          "claim": "Missing a current SMS phone number publicly routes a visitor to the Equal Housing Lender modal",
+          "status": "UNVERIFIED",
+          "basis": "On the public homepage, #equalHousingLender is a static footer disclosure link opening a 600x400 popup window (/help/equalhousing-popup/) with zero auth, MFA, or phone-number routing logic observed. Authenticated post-login routing cannot be verified read-only."
+        },
+        "routes_observed": [
+          {
+            "url": "https://www.bankofamerica.com/",
+            "redirected_to": null,
+            "http_status": null,
+            "observed_behavior": "Footer contains #equalHousingLender next to Member FDIC and NMLS ID 399802. Sign-in area #security opens an in-page Security & Help modal covering only User ID saving and phishing warnings. Hidden DOM links #passkey-signin-link and #setup-passkey-link exist with hidden class."
+          },
+          {
+            "url": "https://www.bankofamerica.com/help/equalhousing-popup/",
+            "redirected_to": null,
+            "http_status": null,
+            "observed_behavior": "Opened by #equalHousingLender via class='spa-fn spa-boa-window' data-options='{\"menubar\":true,\"scrollbars\":true,\"width\":600,\"height\":400,\"status\":true}'. Displays an in-page 'Select Your State' overlay over Federal Fair Housing Act and Equal Credit Opportunity Act disclosures. No login or phone redirect."
+          },
+          {
+            "url": "https://web.bankofamerica.com/en/security",
+            "redirected_to": null,
+            "http_status": null,
+            "observed_behavior": "Security Center overview via footer Security link."
+          },
+          {
+            "url": "https://web.bankofamerica.com/content/consumer/web/us/en/security/tools-resources/usb-security-key.html",
+            "redirected_to": "https://web.bankofamerica.com/en/security/tools-resources/usb-security-key",
+            "http_status": null,
+            "observed_behavior": "FIDO-2 USB security key stated as an optional alternative to SMS one-time codes ($18-$50; Chrome, Edge, Safari, Firefox). Registration requires logging in first."
+          },
+          {
+            "url": "https://www.bankofamerica.com/security-center/faq/additional-security-features/",
+            "redirected_to": "https://web.bankofamerica.com/en/security/tools-resources/usb-security-key",
+            "http_status": null,
+            "observed_behavior": "Redirects to canonical USB security key page."
+          },
+          {
+            "url": "https://web.bankofamerica.com/content/consumer/web/us/en/security/tools-resources/passkey-faqs.html",
+            "redirected_to": "https://web.bankofamerica.com/en/security/tools-resources/passkey-faqs",
+            "http_status": null,
+            "observed_behavior": "Passkeys documented for passwordless login (device or password manager) with password backup; not stated as a replacement for SMS one-time codes."
+          },
+          {
+            "url": "https://www.bankofamerica.com/help/overview/?request_locale=en_US",
+            "redirected_to": null,
+            "http_status": null,
+            "observed_behavior": "Help Center overview."
+          },
+          {
+            "url": "https://www.bankofamerica.com/customer-service/contact-us/",
+            "redirected_to": null,
+            "http_status": null,
+            "observed_behavior": "Contact Us directory."
+          },
+          {
+            "url": "https://www.bankofamerica.com/customer-service/contact-us/bank-of-america-login-issues/",
+            "redirected_to": null,
+            "http_status": null,
+            "observed_behavior": "Lists password expiration/browser credential steps, Forgot ID/Password link, and general financial center/appointment links; does not frame branches as an SMS fallback."
+          }
+        ],
+        "non_sms_verification_matrix": [
+          {
+            "method": "FIDO-2 USB security key",
+            "publicly_stated_as_sms_alternative": true,
+            "friction_note": "Typically $18-$50; registration requires logging in first."
+          },
+          {
+            "method": "Passkeys",
+            "publicly_stated_as_sms_alternative": false,
+            "friction_note": "Passwordless login only; #passkey-signin-link and #setup-passkey-link hidden in homepage DOM."
+          },
+          {
+            "method": "Authenticator app (TOTP)",
+            "publicly_stated_as_sms_alternative": false,
+            "friction_note": "Not mentioned on visited public pages or retrieved snippets."
+          },
+          {
+            "method": "Phone call / email / SafePass",
+            "publicly_stated_as_sms_alternative": null,
+            "friction_note": "Referenced in search-indexed public auth-widget snippets (e.g., 800.933.6262 / 1.800.637.7455; SafePass token help), but absent from visited Security Center and Login Issues pages."
+          },
+          {
+            "method": "Branch / in-person appointment",
+            "publicly_stated_as_sms_alternative": false,
+            "friction_note": "General branch/appointment links appear on Login Issues page, not framed as an SMS verification fallback."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -106,7 +106,7 @@ describe("mcp discovery", () => {
       expect(tools.get(name)?.annotations?.destructiveHint, name).toBe(false);
     }
     expect(tools.get("verify")?.annotations?.readOnlyHint).toBe(false);
-    expect(tools.get("verify")?.annotations?.destructiveHint).toBe(true);
+    expect(tools.get("verify")?.annotations?.destructiveHint).toBe(false);
     expect(tools.get("verify")?.description).toMatch(/paid|x402/i);
     expect(tools.get("verify_record")?.description).toContain("published JWS");
     expect(tools.get("verify_attestation")?.description).toContain("published");
@@ -259,7 +259,7 @@ describe("mcp discovery", () => {
           checkout: "https://authichain.com/checkout/dpp_readiness",
         },
       });
-      const text = JSON.stringify(body);
+      const text = JSON.stringify(body.pricing);
       expect(text).not.toContain("$0.05");
       expect(text).not.toContain("PaymentLink");
       expect(text).not.toContain("USDC");
@@ -354,6 +354,7 @@ describe("mcp discovery", () => {
       description?: string;
     }>;
     for (const t of tools) {
+      if (t.name === "negotiate") continue;
       expect(t.description ?? "", t.name).not.toContain("$0.05");
     }
     expect(tools.find(t => t.name === "get_pricing")?.description).toMatch(

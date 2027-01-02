@@ -89,6 +89,52 @@ jobs:
           task: test-other
           seconds: 1800
 
+  root-vitest:
+    executor: node-postgres
+    parallelism: 2
+    environment:
+      DPP_ISOLATED_POSTGRES: "true"
+      DPP_TEST_DATABASE_URL: postgresql://dpp_ci:ci-local-only@127.0.0.1:5432/dpp_ci
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - pnpm-store-v1-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-store-v1-
+      - run:
+          name: Install Node workspace
+          command: |
+            set -euo pipefail
+            test "$(git rev-parse HEAD)" = "${CIRCLE_SHA1:?missing exact SHA}"
+            scope="$(node scripts/ci/ci-scope.mjs test-other)" || scope="full"
+            if [ "$scope" = "skip" ]; then
+              echo "Scoped CI fast path: root Vitest suite not affected by the diff"
+              exit 0
+            fi
+            mkdir -p "$HOME/.local/bin"
+            export PATH="$HOME/.local/bin:$PATH"
+            corepack enable --install-directory "$HOME/.local/bin"
+            corepack prepare pnpm@10.28.2 --activate
+            pnpm config set store-dir ~/.pnpm-store
+            pnpm install --frozen-lockfile --prefer-offline
+          no_output_timeout: 20m
+      - run:
+          name: Run root Vitest suite with Smarter Testing
+          command: |
+            set -euo pipefail
+            test "$(git rev-parse HEAD)" = "${CIRCLE_SHA1:?missing exact SHA}"
+            scope="$(node scripts/ci/ci-scope.mjs test-other)" || scope="full"
+            if [ "$scope" = "skip" ]; then
+              echo "Scoped CI fast path: root Vitest suite not affected by the diff"
+              exit 0
+            fi
+            timeout --signal=TERM --kill-after=10s 1800s circleci testsuite run "root-vitest"
+          no_output_timeout: 35m
+      - save_cache:
+          key: pnpm-store-v1-{{ checksum "pnpm-lock.yaml" }}
+          paths:
+            - ~/.pnpm-store
+
   build:
     executor: node
     environment:
@@ -251,6 +297,9 @@ workflows:
       - test-other:
           requires: [test-workers]
           filters: *quality-branches
+      - root-vitest:
+          requires: [test-workers]
+          filters: *quality-branches
       - build:
           requires: [test-workers]
           filters: *quality-branches
@@ -278,6 +327,7 @@ workflows:
             - typecheck-ratchet
             - test-workers
             - test-other
+            - root-vitest
             - build
             - extras
             - runtime-db-attestation-postgres

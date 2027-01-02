@@ -117,6 +117,16 @@ zone_name = "authichain.com"
 # matching edge-router routes are deleted, authichain.com/* would also
 # reach these handlers; keep the exact routes so a future edge-router
 # deploy cannot steal JWKS back.
+# Pin the DID and HTTP Message Signatures key directory to the same
+# identity Worker that serves the canonical DID/agent key material.
+[[routes]]
+pattern = "authichain.com/.well-known/did.json"
+zone_name = "authichain.com"
+
+[[routes]]
+pattern = "authichain.com/.well-known/http-message-signatures-directory"
+zone_name = "authichain.com"
+
 [[routes]]
 pattern = "authichain.com/.well-known/jwks.json"
 zone_name = "authichain.com"
