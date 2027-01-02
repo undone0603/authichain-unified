@@ -1,14 +1,13 @@
 /**
  * Public JWKS and issuer.json on the landing worker.
  *
- * WSL cannot complete the 8.8 MiB authichain-edge-router versions POST
- * (41299746700 HTTP/2 0-byte timeout, 41297825503 part gzip eval'd as JS,
- * 41298894966 HTTP gzip NextPart EOF). These three paths have more-specific
- * Cloudflare routes on edge-router today; after those routes are deleted,
- * authichain.com/* lands here. Intercept before APP_PREFIXES so /protocol
- * is not proxied to the stale one-key edge-router. Public keys only. The
- * private signing key stays on edge-router. Omit the Oct 9 compromised
- * key (lue84wJN) from JWKS.
+ * Cloudflare binds /.well-known/jwks.json, /protocol/jwks.json, and
+ * /protocol/issuer.json directly to authichain-com; the apex wildcard is
+ * only the fallback. index.ts intercepts these paths before APP_PREFIXES,
+ * so the public verification documents are not proxied to APP_WORKER.
+ * This Worker publishes public verification material only. The attestation
+ * signing private key remains on authichain-edge-router. Omit the Oct 9
+ * compromised key (lue84wJN) from JWKS.
  */
 import { PRODUCTION_ISSUER_KID, RETIRED_OCT31_ISSUER_KID } from "./mcp-routes";
 import { buildMlDsa87Jwk, type MlDsa87Env } from "./pq/mldsa87";

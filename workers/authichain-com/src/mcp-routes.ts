@@ -113,7 +113,7 @@ const MODERN_HEADERS = { "MCP-Protocol-Version": MODERN_PROTOCOL_VERSION };
  * The server's own version, reported in serverInfo and in GET discovery.
  *
  * This MUST equal `version` in the repo-root server.json, which is what the
- * MCP registry publishes for io.github.undone0603/authichain. They had
+ * MCP registry publishes for com.authichain/authichain. They had
  * drifted: the registry advertised 1.2.0 while every live handshake
  * answered 1.0.0, so a client could not tell which build it had reached.
  * mcp-routes.test.ts asserts the two match, so the next bump has to touch

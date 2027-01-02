@@ -2,7 +2,7 @@
  * Public MCP install surface at /mcp/install (and /mcp/app).
  *
  * Why this exists: server.json registers this endpoint as
- * io.github.undone0603/authichain with a remote streamable-http URL, but
+ * com.authichain/authichain with a remote streamable-http URL, but
  * nothing on the site ever told a human how to connect it. A grep for
  * "cursor://", "vscode:mcp" or "mcpServers" across the repo returned only
  * internal config — there was no install path a reader could follow.

@@ -16,7 +16,7 @@ it, because the agent cannot tell the difference.
 
 **Live and real.** `workers/authichain-com/src/mcp-routes.ts` serves `/mcp`,
 `/api/mcp` and `/.well-known/mcp.json`. Five tools. Free, unauthenticated.
-Registered with the MCP registry as `io.github.undone0603/authichain`.
+Legacy registry namespace at the time of this roadmap: `io.github.undone0603/authichain`. Current canonical namespace (2026-12-31): `com.authichain/authichain`, authenticated by the apex DNS proof on authichain.com.
 
 | Tool                   | Backed by                                     | Honest?                                                 |
 | ---------------------- | --------------------------------------------- | ------------------------------------------------------- |

@@ -73,12 +73,17 @@ body gets a link to `/dpp-check`.
 Added to `workers/authichain-com/src/mcp-routes.ts` `tools/list` and
 `tools/call`. Free. Same module as A1.
 
-### B2. MCP registry listing
+### B2. MCP registry listing — current implementation supersedes this historical design
 
-`server.json` at repo root: `io.github.undone0603/authichain`, remote
-`streamable-http` `https://authichain.com/mcp`. Workflow
-`mcp-registry-publish.yml` uses `mcp-publisher login github-oidc` (no secret).
-Runs on push to `main` touching `server.json`, and on dispatch.
+`server.json` at repo root: `com.authichain/authichain`, remote
+`streamable-http` `https://authichain.com/mcp`. The current
+`.github/workflows/mcp-registry-publish.yml` uses
+`mcp-publisher login dns --domain authichain.com --private-key $MCP_REGISTRY_PRIVATE_KEY`.
+The Ed25519 public key is the apex DNS TXT proof on authichain.com; its private
+half is held only as the GitHub Actions secret `MCP_REGISTRY_PRIVATE_KEY`.
+GitHub OIDC publication applies to `io.github.*` names, not `com.authichain/*`.
+The workflow runs on push to `main` touching `server.json`, or
+`workflow_dispatch`, on the self-hosted Linux ARM64 runner `authichain-wsl`.
 
 ### B3. npm `authichain-verify`
 

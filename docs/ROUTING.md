@@ -1,13 +1,13 @@
 # Cloudflare routing contract
 
-Last updated 2026-09-20. Complements `docs/NETWORK.md`, `docs/ESTATE.md`, and `docs/ACCESS.md`.
+Last updated 2026-12-31. Complements `docs/NETWORK.md`, `docs/ESTATE.md`, and `docs/ACCESS.md`.
 
 **First:** if `curl -sI https://authichain.com/` 302s to `strainchainexecutiveteam.cloudflareaccess.com`, stop. Workers never see the request. Fix Access per `docs/ACCESS.md`.
 
 ## Rule
 
-Landing workers own **marketing HTML**. They must not own product paths.
-`zone/*` without a live `APP_WORKER` / `APP_ORIGIN` binding swallows `/onboard`, `/verify`, `/dapp`, `/api`.
+The authichain-com Worker owns the canonical public identity and protocol discovery paths before any APP_WORKER proxy. Product/application paths may proxy to authichain-edge-router; the public identity endpoints below must not.
+A zone wildcard without a live APP_WORKER / APP_ORIGIN binding can swallow application paths such as /onboard, /verify, /dapp, and /api.
 
 Never send customers to `*.vercel.app`.
 
@@ -19,7 +19,10 @@ Never send customers to `*.vercel.app`.
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/` (landing assets only)           | `authichain-com`                                                                                                                                                                                                                             |
 | `/pricing`                          | `authichain-com` (catalogue from `src/lib/plans.ts`; not the Next.js page)                                                                                                                                                                   |
-| `/.well-known/jwks.json`            | `authichain-edge-router` via landing `APP_WORKER` proxy                                                                                                                                                                                      |
+| `/.well-known/did.json`             | `authichain-com` (`tryHandleBotIdentity`; root did:web:authichain.com agent-issuer DID)                                                                                                                                                      |
+| `/.well-known/http-message-signatures-directory` | `authichain-com` (`tryHandleBotIdentity`; root issuer + bot Ed25519 HTTP-signature key directory)                                                                                                                        |
+| `/.well-known/jwks.json`            | `authichain-com` (`tryHandleProtocolJwks`; canonical attestation + receipt verification JWKS)                                                                                                                                               |
+| `/protocol/jwks.json`, `/protocol/issuer.json` | `authichain-com` (`tryHandleProtocolJwks`; same attestation issuer/JWKS contract)                                                                                                                                              |
 | `/.well-known/x402.json`            | `authichain-com` (`tryHandleX402` catalog; also mounted on edge-router)                                                                                                                                                                      |
 | `/verify*`, `/onboard*`, `/anchor*` | `authichain-edge-router` (or service-bind from landing)                                                                                                                                                                                      |
 | `/api/qron-register*`               | `authichain-qron-provenance`                                                                                                                                                                                                                 |
@@ -31,9 +34,9 @@ Never send customers to `*.vercel.app`.
 | `agentz.authichain.com/*`           | **$0 path:** Cloudflare Tunnel → `127.0.0.1:8000` (`scripts/agentz-tunnel/`). Do **not** attach a Worker route while Tunnel DNS owns the hostname — delete `agentz.authichain.com/*` on `authichain-agentz` or leave that worker undeployed. |
 | `claw-gateway.authichain.com/hooks/(wake\|agent)` | Same Cloudflare Tunnel → OpenClaw gateway on `127.0.0.1:18789`, behind Access with a service token. Only the hook paths are routed; the gateway UI and tools stay local. Called by `authichain-openclaw`. |
 
-`/dapp` 302s to `/dashboard` on the landing worker (edge-router also serves `/dapp` as the console). `/dashboard`, `/dapp`, `/generate`, `/onboard`, `/verify`, `/login`, `/authenticate`, and `/api/*` must reach `APP_WORKER` (`authichain-edge-router`). Money + agent routes: `GET /api/checkout/dpp` (303 Stripe), `GET /pricing` (landing HTML from `listedPlans`), `POST /api/stripe/webhook` (**Stripe Dashboard URL** — live account already points here; do not use retired `/api/webhooks/stripe`), `GET /api/generate` (200 health) + `POST /api/generate` (401 without session, then credit deduct + proxy to `qron-image-gen`; not the Next.js route and not `authichain-api-gateway`), `GET /api/x402` + `/api/x402/health` + `GET /api/x402/catalog` + `GET /.well-known/x402.json` + `GET /api/v1/agent-verify` (health/catalog 200 — answered on **landing** before the APP_WORKER proxy and mounted on the edge router), public docs `GET /x402` (200 HTML), unpaid `POST /api/x402` → 402, `POST /api/v1/attestation`. `/dapp*` may stay behind Access. `/verify*` and `/onboard*` must not.
+The identity paths /.well-known/did.json, /.well-known/http-message-signatures-directory, /.well-known/jwks.json, /protocol/jwks.json, and /protocol/issuer.json are intercepted by authichain-com before APP_WORKER. Do not proxy them to the app Worker. /dapp 302s to /dashboard on the landing worker (edge-router also serves /dapp as the console). /dashboard, /dapp, /generate, /onboard, /verify, /login, /authenticate, and remaining /api/* paths reach APP_WORKER (authichain-edge-router). Money + agent routes: `GET /api/checkout/dpp` (303 Stripe), `GET /pricing` (landing HTML from `listedPlans`), `POST /api/stripe/webhook` (**Stripe Dashboard URL** — live account already points here; do not use retired `/api/webhooks/stripe`), `GET /api/generate` (200 health) + `POST /api/generate` (401 without session, then credit deduct + proxy to `qron-image-gen`; not the Next.js route and not `authichain-api-gateway`), `GET /api/x402` + `/api/x402/health` + `GET /api/x402/catalog` + `GET /.well-known/x402.json` + `GET /api/v1/agent-verify` (health/catalog 200 — answered on **landing** before the APP_WORKER proxy and mounted on the edge router), public docs `GET /x402` (200 HTML), unpaid `POST /api/x402` → 402, `POST /api/v1/attestation`. `/dapp*` may stay behind Access. `/verify*` and `/onboard*` must not.
 
-Until `authichain-edge-router` is confirmed deployed (`CLOUDFLARE_DEPLOY_ENABLED`), do **not** cut `authichain.com/*` to a landing worker that cannot proxy. Prefer specific globs.
+The public identity/protocol endpoints are not dependent on APP_WORKER; they are handled directly by authichain-com. For application paths, do not cut authichain.com/* to a landing worker that cannot proxy until authichain-edge-router is confirmed deployed (CLOUDFLARE_DEPLOY_ENABLED). Prefer specific globs.
 
 ### app.* hosts (owner DNS)
 
