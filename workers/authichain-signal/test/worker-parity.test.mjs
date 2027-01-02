@@ -128,6 +128,12 @@ assert.deepEqual(findProhibited(disc), []);
 const prHeader = JSON.parse(Buffer.from(discRes.headers['payment-required'], 'base64').toString('utf8'));
 assert.deepEqual(findProhibited(prHeader), []);
 assert.equal(disc.extensions?.bazaar?.info?.output?.example?.repeat?.pay, '/api/x402/discovery');
+        const sigRes = await worker.request('/api/x402/signal');
+        const sig = JSON.parse(sigRes.body);
+        assert.equal(sigRes.status, 402);
+        assert.deepEqual(findProhibited(sig), []);
+        const sigPrHeader = JSON.parse(Buffer.from(sigRes.headers['payment-required'], 'base64').toString('utf8'));
+        assert.deepEqual(findProhibited(sigPrHeader), []);
       }
       const va = JSON.parse((await node.request('/api/verify')).body);
       const vb = JSON.parse((await worker.request('/api/verify')).body);
