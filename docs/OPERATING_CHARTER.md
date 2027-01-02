@@ -4,6 +4,10 @@ This file tells every agent, workflow and human what runs on its own and what
 waits for the owner. Where an older doc disagrees, this file and
 `.github/autonomy.json` win.
 
+## Independent review is mandatory for protected releases
+
+Every protected release requires a distinct human reviewer whose identity and separate administrative control have been established outside the pull-request workflow. The reviewer cannot be the PR author, repository owner, or an alternate account controlled by either. Approval must apply to the exact release commit. The mandatory controls and provisioning procedure are defined in [Independent Review Governance](INDEPENDENT_REVIEW_GOVERNANCE.md). An empty authorized-reviewer roster, missing identity attestation, stale approval, or unverified effective branch ruleset is a hard HOLD. No automation may waive this requirement.
+
 ## Principles
 
 - Nothing that charges, contacts, migrates or re-points runs without a written rule here.

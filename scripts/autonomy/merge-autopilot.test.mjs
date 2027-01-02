@@ -409,12 +409,18 @@ describe("merge-autopilot exact-head independent review", () => {
     user: { login, type: "User" }, state, commit_id, author_association: association,
   });
   const approve = (reviews, p = pr()) =>
-    independentApprovalForHead(p, reviews, "abc");
+    independentApprovalForHead(p, reviews, "abc", ["peer", "auditor"]);
 
   it("fails closed on no reviews, incomplete review history, and unknown identity", () => {
     for (const reviews of [null, undefined, [], {}, Array(100).fill(human("peer"))])
       assert.equal(approve(reviews).ok, false);
     assert.equal(approve([human("peer")], pr({ user: null })).ok, false);
+  });
+  it("rejects reviewers absent from the governance allowlist", () => {
+    assert.equal(independentApprovalForHead(pr(), [human("unlisted")], "abc", ["peer"]).ok, false);
+  });
+  it("fails closed when the independent reviewer roster is empty", () => {
+    assert.equal(independentApprovalForHead(pr(), [human("peer")], "abc", []).ok, false);
   });
   it("accepts exact-head approval from a human collaborator", () => {
     assert.equal(approve([human("peer")]).ok, true);
