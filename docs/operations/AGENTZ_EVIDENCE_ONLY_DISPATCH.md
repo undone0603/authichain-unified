@@ -10,8 +10,15 @@ AgentZ, opens a Cloudflare route, signs an attestation, or loads an image.
 
 1. Confirm the **public** repository still uses `main`, that the workflow is
    reviewed and SHA-256 evidence assets remain in an *unpublished draft release*,
-   and `ubuntu-24.04-arm` remains a standard GitHub-hosted runner. The workflow
-   is deliberately pinned to this runner; no larger or paid runner is permitted.
+   and `ubuntu-24.04-arm` remains a standard GitHub-hosted runner. The protected
+   build-evidence job uses this runner; no larger or paid runner is permitted.
+   Standard GitHub-hosted runners are free for public repositories.
+   
+   The separate `.github/workflows/agentz-host-runtime-preflight.yml` remains
+   on its existing `[self-hosted, Linux, ARM64, authichain-ops]` runner. It is
+   intentionally unchanged: it must inspect the actual AgentZ host's
+   `/proc`, Docker state and loopback health, and a GitHub-hosted build VM
+   cannot substitute for that production-host observation.
 2. Issue a **fine-grained GitHub PAT for this single repository only**, with
    Actions: **Read and write** (dispatch and read runs), Contents: **Read**
    (source and branch), Commit statuses: **Read** (CircleCI status), Metadata:
