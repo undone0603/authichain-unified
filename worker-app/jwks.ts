@@ -35,7 +35,7 @@ export type ResolvedAttestationKey = {
 };
 
 const JWKS_HEADERS = {
-  "Cache-Control": "public, max-age=300, stale-while-revalidate=86400",
+  "Cache-Control": "public, max-age=300, stale-while-revalidate=300",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET",
 };

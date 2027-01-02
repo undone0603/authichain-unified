@@ -83,7 +83,7 @@ describe("protocol JWKS on the landing worker", () => {
     );
     expect(govchain!.headers.get("strict-transport-security")).toBeNull();
     expect(govchain!.headers.get("cache-control")).toBe(
-      "public, max-age=300, stale-while-revalidate=86400"
+      "public, max-age=300, stale-while-revalidate=300"
     );
   });
 
