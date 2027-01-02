@@ -207,6 +207,20 @@ export function applyX402PricingAgentCard<T extends CardLike>(card: T): T {
   });
   return {
     ...card,
+    founderStewardship: {
+      steward: "Zachary Kietzman",
+      role: "Founder & Principal",
+      organization: "AuthiChain",
+      url: ORIGIN,
+    },
+    agentsMdUrl: `${ORIGIN}/agents.md`,
+    probeNotes: {
+      ucpMcpMethodRule:
+        "GET 404/405 vs POST 200: bare HTTP GET probes to /api/ucp/mcp or JSON-RPC MCP endpoints may return 404 or 405 while POST JSON-RPC (initialize / tools/list) returns 200.",
+      offlineVerifierStates: ["VERIFIED", "TAMPERED", "UNVERIFIED"],
+      jwksUrl: `${ORIGIN}/.well-known/jwks.json`,
+      postQuantumKid: "mldsa87-prod-1",
+    },
     skills,
     capabilities: { ...card.capabilities, extensions },
     x402: {

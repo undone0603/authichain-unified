@@ -1,0 +1,6 @@
+---
+name: root-vitest
+discover: node .circleci/discover-vitest-files.mjs
+run: pnpm exec vitest run --reporter=junit --outputFile="<< outputs.junit >>" --bail 0 << test.atoms >>
+options:
+  store-test-results: true
