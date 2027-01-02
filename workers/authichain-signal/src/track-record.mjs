@@ -674,10 +674,13 @@ const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8', 
   'cache-control': 'no-store', 
   'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, POST, OPTIONS, HEAD',
+  'access-control-allow-headers': 'payment-signature, x-payment, x-payment-tx, payment-pass-proof, x-pass-proof, content-type, authorization, mcp-protocol-version, mcp-method, mcp-name, x-requested-with',
+  'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE, x-payment-amount, x-payment-pay-to, x-payment-required',
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'strict-transport-security': 'max-age=31536000; includeSubDomains',
-  'content-security-policy': "default-src 'self'"
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'"
 };
 
 /**
