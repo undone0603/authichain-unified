@@ -16,9 +16,9 @@ import {
   tryHandleProtocolJwks,
 } from "./protocol-jwks-route";
 
-function call(path: string, method = "GET") {
+function call(path: string, method = "GET", host = "authichain.com") {
   return tryHandleProtocolJwks(
-    new Request(`https://authichain.com${path}`, { method })
+    new Request(`https://${host}${path}`, { method })
   );
 }
 
@@ -62,7 +62,29 @@ describe("protocol JWKS on the landing worker", () => {
     const wellKnown = call("/.well-known/jwks.json");
     const protocol = call("/protocol/jwks.json");
     expect(await wellKnown!.json()).toEqual(await protocol!.json());
-    expect(wellKnown!.headers.get("cache-control")).toMatch(/max-age=300/);
+    expect(wellKnown!.headers.get("cache-control")).toBe(
+      "public, max-age=300, stale-while-revalidate=300"
+    );
+    expect(wellKnown!.headers.get("strict-transport-security")).toBe(
+      "max-age=31536000; includeSubDomains"
+    );
+    expect(wellKnown!.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(wellKnown!.headers.get("x-frame-options")).toBe("DENY");
+    expect(wellKnown!.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; frame-ancestors 'none'"
+    );
+    expect(protocol!.headers.get("content-security-policy")).toBeNull();
+    expect(protocol!.headers.get("cache-control")).toBe("private, no-store");
+
+    const govchain = call(
+      "/.well-known/jwks.json",
+      "GET",
+      "authichain.govchain.us"
+    );
+    expect(govchain!.headers.get("strict-transport-security")).toBeNull();
+    expect(govchain!.headers.get("cache-control")).toBe(
+      "public, max-age=300, stale-while-revalidate=86400"
+    );
   });
 
   it("/.well-known/jwks.json lists the new receipt key with the exact kid and x, keeping the 2 existing keys", async () => {

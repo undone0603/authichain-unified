@@ -10,10 +10,7 @@
  * private signing key stays on edge-router. Omit the Oct 9 compromised
  * key (lue84wJN) from JWKS.
  */
-import {
-  PRODUCTION_ISSUER_KID,
-  RETIRED_OCT31_ISSUER_KID,
-} from "./mcp-routes";
+import { PRODUCTION_ISSUER_KID, RETIRED_OCT31_ISSUER_KID } from "./mcp-routes";
 import { buildMlDsa87Jwk, type MlDsa87Env } from "./pq/mldsa87";
 
 const CURRENT_X = "MCKE_tTFsmcYVr2PTJgo8X2F3gJTXXrwZev_1UtE5Nk";
@@ -28,11 +25,16 @@ const RETIRED_OCT31_X = "T36jnq2kRJRxGBhtyGG3PSboG_Vb6f-l8TixLr95vG0";
 export const RECEIPT_PUBLIC_KID = "1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI";
 export const RECEIPT_PUBLIC_X = "sPAYuvnPZ94k7XZfvXG4IOG8NvH8DC9Gxz37CG8X7vg";
 
-const JWKS_PATHS = new Set([
-  "/.well-known/jwks.json",
-  "/protocol/jwks.json",
-]);
+const JWKS_PATHS = new Set(["/.well-known/jwks.json", "/protocol/jwks.json"]);
+const WELL_KNOWN_JWKS_PATH = "/.well-known/jwks.json";
 const ISSUER_PATH = "/protocol/issuer.json";
+const WELL_KNOWN_JWKS_HEADERS = {
+  "Cache-Control": "public, max-age=300, stale-while-revalidate=300",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+};
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -91,8 +93,15 @@ function jsonResponse(
   return new Response(JSON.stringify(body), { status: 200, headers: h });
 }
 
-export function tryHandleProtocolJwks(request: Request, env?: MlDsa87Env, revokedKeyIds: readonly string[] = []): Response | null {
-  const path = normalizePath(new URL(request.url).pathname);
+export function tryHandleProtocolJwks(
+  request: Request,
+  env?: MlDsa87Env,
+  revokedKeyIds: readonly string[] = []
+): Response | null {
+  const url = new URL(request.url);
+  const path = normalizePath(url.pathname);
+  const isCanonicalWellKnownJwks =
+    url.hostname === "authichain.com" && path === WELL_KNOWN_JWKS_PATH;
   const isJwks = JWKS_PATHS.has(path);
   const isIssuer = path === ISSUER_PATH;
   if (!isJwks && !isIssuer) return null;
@@ -120,12 +129,12 @@ export function tryHandleProtocolJwks(request: Request, env?: MlDsa87Env, revoke
     ? PROTOCOL_JWKS_KEYS.filter(k => !revokedKeyIds.includes(k.kid))
     : PROTOCOL_JWKS_KEYS;
   const mlDsa87Jwk = buildMlDsa87Jwk(env, revokedKeyIds);
-  const keys = mlDsa87Jwk
-    ? [...activeEdKeys, mlDsa87Jwk]
-    : activeEdKeys;
+  const keys = mlDsa87Jwk ? [...activeEdKeys, mlDsa87Jwk] : activeEdKeys;
   return jsonResponse(
     { keys },
-    { "Cache-Control": cache },
+    isCanonicalWellKnownJwks
+      ? WELL_KNOWN_JWKS_HEADERS
+      : { "Cache-Control": cache },
     request.method
   );
 }
