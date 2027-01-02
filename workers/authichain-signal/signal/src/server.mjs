@@ -1609,7 +1609,19 @@ function paymentRequired(res, resourceUrl, error, extra = {}) {
     };
   }
   if (extra.retryAfter) headers['Retry-After'] = String(extra.retryAfter);
-  send(res, 402, doc, headers);
+const DISCOVERY_INTERNAL_KEYS = new Set(['till', 'live', 'tape', 'portfolioId', 'usdcAccountId', 'action']);
+  
+function stripDiscoveryInternalKeys(value) {
+  if (Array.isArray(value)) return value.map(stripDiscoveryInternalKeys);
+if (!value || typeof value !== 'object') return value;
+const out = {};
+for (const [key, entry] of Object.entries(value)) {
+if (DISCOVERY_INTERNAL_KEYS.has(key)) continue;
+out[key] = stripDiscoveryInternalKeys(entry);
+}
+return out;
+}
+  send(res, 402, stripDiscoveryInternalKeys(doc), headers);
 }
 
 function replayConflict(res, proof) {

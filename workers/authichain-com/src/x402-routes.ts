@@ -133,6 +133,7 @@ import {
   type WitnessEnv,
   type WitnessOptions,
 } from "./drift-witness";
+import { counterpartyFromBody } from "./erc8004-trust-screen";
 import {
   applyDriftWitnessAgentCard,
   applyDriftWitnessOpenApi,
@@ -1013,7 +1014,8 @@ async function agentVerify(
             witnessReq,
             env,
             opts?.witness,
-            WITNESS_ISSUER
+            WITNESS_ISSUER,
+            counterpartyFromBody(coerceSealBody(parseJsonObject(bodyText)))
           ),
         }),
     replayStore:
