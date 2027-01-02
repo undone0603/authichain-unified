@@ -1811,7 +1811,7 @@ export function paidResponseExample({ sku = 'discovery', symbol = '' } = {}) {
     passUntil: sku === 'pass' ? 0 : null,
     signal: { symbol: head, chain: 'base', mode: 'paper', status: sku === 'alpha' ? 'WATCH' : 'TAPE' },
     repeat: {
-      pay: '/api/x402/signal',
+      pay: sku === 'discovery' ? '/api/x402/discovery' : '/api/x402/signal',
       sku,
       interval: 'each call',
       note: 'Pay this URL again for a new settlement. Each call is one payment. There is no subscription.',
