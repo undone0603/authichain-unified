@@ -1,0 +1,57 @@
+{
+  "schema": "authichain.commercial-authority-policy.v1",
+  "policy_id": "AUTHICHAIN-SALES-SHADOW-TEMPLATE",
+  "version": 1,
+  "mode": "shadow",
+  "owner_authorization": {
+    "authorization_id": "REPLACE-WITH-OWNER-APPROVAL-REFERENCE",
+    "authorized_by": "REPLACE-WITH-OWNER-IDENTITY",
+    "approved_at": "REPLACE-WITH-UTC-TIMESTAMP",
+    "expires_at": "REPLACE-WITH-UTC-TIMESTAMP"
+  },
+  "decision_rights": {
+    "research_public_prospects": "autonomous",
+    "reject_unqualified_prospect": "autonomous",
+    "select_approved_offer": "autonomous",
+    "choose_message_content": "autonomous",
+    "choose_message_channel": "autonomous",
+    "choose_followup_timing": "autonomous",
+    "qualify_or_disqualify": "autonomous",
+    "prepare_negotiation_counteroffer": "autonomous",
+    "accept_terms_inside_preapproved_envelope": "autonomous",
+    "update_shadow_crm_projection": "autonomous",
+    "send_external_message": "restricted",
+    "create_calendar_booking": "restricted",
+    "issue_payment_request": "restricted",
+    "accept_binding_contract": "prohibited",
+    "spend_or_purchase": "prohibited",
+    "change_offer_catalog_or_price_floor": "prohibited",
+    "make_unverified_claim": "prohibited",
+    "mark_payment_settled_without_independent_receipt": "prohibited",
+    "mark_customer_acceptance_without_attributable_evidence": "prohibited"
+  },
+  "commercial_envelope": {
+    "approved_offer_ids": ["REPLACE-WITH-APPROVED-OFFER-ID"],
+    "currency": "USD",
+    "minimum_price": 250,
+    "maximum_price": 250,
+    "scope_reference": "REPLACE-WITH-APPROVED-SCOPE-REFERENCE",
+    "spend_limit": 0,
+    "new_paid_services_allowed": false
+  },
+  "escalation_triggers": [
+    "legal_or_contractual_change",
+    "price_outside_envelope",
+    "refund_or_dispute",
+    "privacy_or_security_incident",
+    "opt_out_or_complaint",
+    "unsupported_technical_claim",
+    "payment_reconciliation_mismatch",
+    "delivery_scope_change"
+  ],
+  "policy_notes": [
+    "This template is not active authorization until the owner fields and offer references are completed and approved.",
+    "This evaluator supports shadow mode only; it does not execute any action even when its decision right is autonomous.",
+    "Autonomous means the agent may decide within policy, not that the evaluator may perform external side effects."
+  ]
+}
