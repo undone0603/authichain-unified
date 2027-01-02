@@ -176,3 +176,39 @@ def test_http_rpc_does_not_retry_real_rpc_errors():
     call = r.http_rpc(sleep=lambda _s: None, opener=opener)
     with pytest.raises(r.RevenueError):
         call("eth_getLogs", [{}])
+
+
+def test_active_pay_to_matches_pr_3070_and_legacy_is_distinct():
+    assert r.PAY_TO == "0xC0D26735fd9e868eacc60400ef3171Fa4161177f"
+    assert r.LEGACY_PAY_TO == "0x5db511706FB6317cd23A7655F67450c5AC6e6AA2"
+    assert r.PAY_TO.lower() != r.LEGACY_PAY_TO.lower()
+
+
+def test_payments_all_scans_active_and_legacy_without_double_counting():
+    lg_active = log(50_000, PAYER_A)
+    lg_legacy = log(50_000, PAYER_B)
+
+    class RoutingRpc(FakeRpc):
+        def __call__(self, method, params):
+            if method == "eth_getLogs":
+                f = params[0]
+                self.filters.append(f)
+                to_topic = f["topics"][2].lower()
+                if int(f["toBlock"], 16) == self.head:
+                    if to_topic.endswith(r.PAY_TO.lower()[2:]):
+                        return [lg_active]
+                    if to_topic.endswith(r.LEGACY_PAY_TO.lower()[2:]):
+                        return [lg_legacy]
+                return []
+            return super().__call__(method, params)
+
+    rpc = RoutingRpc()
+    rpc.authorized = {
+        lg_active["transactionHash"]: PAYER_A,
+        lg_legacy["transactionHash"]: PAYER_B,
+    }
+    out = r.payments_all(0.1, rpc, pause=lambda _s: None)
+    assert len(out["wallets"]) == 2
+    assert out["total_incoming_transfers"] == 2
+    assert out["total_x402_settlements"] == 2
+    assert out["total_x402_usdc"] == 0.1
