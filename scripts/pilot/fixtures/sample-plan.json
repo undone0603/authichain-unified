@@ -1,0 +1,76 @@
+{
+  "pilot_id": "DEMO-LOCAL-001",
+  "target_origin": "https://staging.example.invalid",
+  "description": "Illustrative buyer-approved nonproduction interface plan. This fixture is dry-run only.",
+  "cases": [
+    {
+      "id": "valid-record",
+      "method": "POST",
+      "path": "/api/test/records",
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "demo-record-001"
+      },
+      "body": {
+        "records": [
+          {
+            "id": "synthetic-record-001",
+            "status": "sample"
+          }
+        ]
+      },
+      "expected": {
+        "statuses": [201, 202],
+        "json": [
+          {
+            "path": "accepted",
+            "equals": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate-replay",
+      "method": "POST",
+      "path": "/api/test/records",
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "demo-record-001"
+      },
+      "body": {
+        "records": [
+          {
+            "id": "synthetic-record-001",
+            "status": "sample"
+          }
+        ]
+      },
+      "repeat": 2,
+      "expected": {
+        "statuses": [200, 201, 409],
+        "json": []
+      }
+    },
+    {
+      "id": "invalid-record",
+      "method": "POST",
+      "path": "/api/test/records",
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "demo-invalid-001"
+      },
+      "body": {
+        "records": [
+          {
+            "id": "",
+            "status": "invalid-sample"
+          }
+        ]
+      },
+      "expected": {
+        "statuses": [400, 422],
+        "json": []
+      }
+    }
+  ]
+}
