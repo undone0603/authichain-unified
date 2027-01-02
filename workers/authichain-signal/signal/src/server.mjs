@@ -1621,7 +1621,7 @@ out[key] = stripDiscoveryInternalKeys(entry);
 }
 return out;
 }
-  send(res, 402, kind === 'discovery' ? stripDiscoveryInternalKeys(doc) : doc, headers);
+  send(res, 402, stripDiscoveryInternalKeys(doc), headers);
 }
 
 function replayConflict(res, proof) {
