@@ -12,11 +12,7 @@
 name: B2B Cold Outreach
 
 on:
-  schedule:
-    # Weekdays 10:00 ET (14:00 UTC). Scheduled runs are governed by
-    # .github/autonomy.json -> cold_outreach (switch, daily cap, segments,
-    # deliverability breaker). Live send also needs vars.OWNER_LIVE_SEND=true.
-    - cron: "0 14 * * 1-5"
+  # Schedule removed 2026-11-11 at the owner's request (cold outreach stays off per #2412; re-adding needs owner approval).
   workflow_dispatch:
     inputs:
       segment:
@@ -62,25 +58,65 @@ jobs:
     name: B2B Cold Outreach — ${{ github.event_name == 'schedule' && 'qron' || inputs.segment || 'all' }}
     # Enabling this workflow is not live send. Resolve-mode stays dry-run
     # unless vars.OWNER_LIVE_SEND=true (and dispatch also unchecks dry_run).
-    runs-on: ubuntu-latest
+    # GitHub-hosted runners are billing-locked, so the dry run uses the
+    # authichain-ops machine. It already has a persistent pnpm store.
+    runs-on: [self-hosted, Linux, ARM64, authichain-ops]
     timeout-minutes: 20
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Restore full tree after sparse checkout
+        if: runner.environment == 'self-hosted'
+        run: |
+          git sparse-checkout disable
+          git reset --hard HEAD
+          test -f package.json
+
+      # setup-node's self-installer hits the Windows npm shim on this WSL2
+      # host ("WSL 1 is not supported") and the run dies before any send
+      # decision. The ops machine already has Linux arm64 Node 22 and pnpm
+      # 10.28.2. GitHub-hosted runners still use the actions.
+      - name: Use the runner Node and pnpm
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          node_bin="${HOME}/.nvm/versions/node/v22.23.4/bin"
+          test -x "${node_bin}/node"
+          pnpm_bin=""
+          for candidate in \
+            "/home/zac/setup-pnpm-${RUNNER_NAME}/node_modules/.bin/pnpm" \
+            "/home/zac/setup-pnpm-LAPTOP-72MAGTL2/node_modules/.bin/pnpm"
+          do
+            if [ -x "$candidate" ]; then
+              pnpm_bin="$candidate"
+              break
+            fi
+          done
+          test -n "$pnpm_bin"
+          echo "${node_bin}" >> "$GITHUB_PATH"
+          echo "$(dirname "$pnpm_bin")" >> "$GITHUB_PATH"
+          "${node_bin}/node" -v | grep -q '^v22\.'
+          "$pnpm_bin" -v | grep -qx '10.28.2'
+
       - name: Setup pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
       - name: Setup Node.js
+        timeout-minutes: 15
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: "pnpm"
+          cache: pnpm
 
       - name: Install dependencies
+        timeout-minutes: 15
         run: pnpm install --no-frozen-lockfile --config.minimumReleaseAge=0
 
       - name: Launch mode
@@ -117,6 +153,11 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_API_KEY2: ${{ secrets.RESEND_API_KEY2 }}
           OUTREACH_SENDERS: ${{ vars.OUTREACH_SENDERS }}
+          # Fallback sender filter when OUTREACH_SENDERS is unset: the same
+          # per-segment from-addresses the send step uses. Never printed.
+          OUTREACH_FROM_GOVCHAIN: ${{ secrets.OUTREACH_FROM_GOVCHAIN }}
+          OUTREACH_FROM_STRAINCHAIN: ${{ secrets.OUTREACH_FROM_STRAINCHAIN }}
+          OUTREACH_FROM_QRON: ${{ secrets.OUTREACH_FROM_QRON }}
         run: node scripts/autonomy/deliverability-breaker.mjs
 
       - name: Breaker latch (owner approval to resume)
@@ -218,8 +259,16 @@ jobs:
           fi
           echo "segment=${{ inputs.segment || 'all' }}" >> "$GITHUB_OUTPUT"
 
+      - name: Check mailing address configured
+        id: addr
+        env:
+          MAILING_ADDRESS: ${{ secrets.MAILING_ADDRESS }}
+        run: |
+          trimmed="$(printf '%s' "$MAILING_ADDRESS" | tr -d '[:space:]')"
+          if [ -n "$trimmed" ]; then echo "configured=true" >> "$GITHUB_OUTPUT"; else echo "configured=false" >> "$GITHUB_OUTPUT"; echo "::warning::MAILING_ADDRESS secret not set; skipping send steps"; fi
+
       - name: Run B2B cold outreach
-        if: ${{ inputs.flush_queued != true }}
+        if: ${{ inputs.flush_queued != true && steps.addr.outputs.configured == 'true' }}
         run: pnpm exec tsx scripts/b2b-cold-outreach.ts --segment=${{ steps.segment.outputs.segment }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -250,7 +299,7 @@ jobs:
           ALLOW_PARTNER_SENDS: ${{ github.event_name == 'workflow_dispatch' && inputs.segment == 'partners' && steps.mode.outputs.dry_run == 'false' && 'true' || 'false' }}
           GUARDRAIL_API_URL: ${{ vars.GUARDRAIL_API_URL || 'https://app.authichain.com' }}
           INTERNAL_API_SECRET: ${{ secrets.INTERNAL_API_SECRET }}
-          MAILING_ADDRESS: ${{ secrets.MAILING_ADDRESS || '109 N 4th St, Roscommon, MI 48653-9090 USA' }}
+          MAILING_ADDRESS: ${{ secrets.MAILING_ADDRESS }}
           # No default: authichain.com/unsubscribe does not exist. Unset means
           # guardedSend uses a mailto: opt-out to the reply-to inbox.
           UNSUBSCRIBE_URL: ${{ secrets.UNSUBSCRIBE_URL }}
@@ -260,7 +309,7 @@ jobs:
           RESEND_REPLY_TO: ${{ secrets.RESEND_REPLY_TO || 'hello@authichain.com' }}
 
       - name: Flush queued leads (if RESEND_API_KEY available)
-        if: ${{ inputs.flush_queued == true && steps.mode.outputs.dry_run == 'false' }}
+        if: ${{ inputs.flush_queued == true && steps.mode.outputs.dry_run == 'false' && steps.addr.outputs.configured == 'true' }}
         run: pnpm exec tsx scripts/b2b-cold-outreach.ts --segment=${{ steps.segment.outputs.segment }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -277,7 +326,7 @@ jobs:
           MAX_LIVE_SENDS: "2"
           GUARDRAIL_API_URL: ${{ vars.GUARDRAIL_API_URL || 'https://app.authichain.com' }}
           INTERNAL_API_SECRET: ${{ secrets.INTERNAL_API_SECRET }}
-          MAILING_ADDRESS: ${{ secrets.MAILING_ADDRESS || '109 N 4th St, Roscommon, MI 48653-9090 USA' }}
+          MAILING_ADDRESS: ${{ secrets.MAILING_ADDRESS }}
           # No default: authichain.com/unsubscribe does not exist. Unset means
           # guardedSend uses a mailto: opt-out to the reply-to inbox.
           UNSUBSCRIBE_URL: ${{ secrets.UNSUBSCRIBE_URL }}

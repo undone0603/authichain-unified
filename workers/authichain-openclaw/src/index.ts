@@ -36,6 +36,10 @@ import {
   resolveAgentzMode,
   withModeQuery,
 } from "./agentz-mode";
+import { cloudflareAccessHeaders } from "./access-headers";
+import { checkAgentzDependency } from "./agentz-dependency-health";
+import { inboundDppOffer } from "./dpp-offer";
+import { gatewayHookRequest } from "./gateway-request";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -44,6 +48,9 @@ interface Bindings {
   OPENCLAW_API_KEY: string;
   AGENTZ_API_URL: string;
   AGENTZ_API_KEY: string;
+  /** Cloudflare Access service token. Both must be set or neither is sent. */
+  CF_ACCESS_CLIENT_ID?: string;
+  CF_ACCESS_CLIENT_SECRET?: string;
   SLACK_SIGNING_SECRET?: string;
   OPENCLAW_API_VERSION: string;
   AGENTZ_TIMEOUT_MS: string;
@@ -117,6 +124,15 @@ app.get("/health", c => {
   });
 });
 
+// The M2M probe is read-only, but remains bearer-protected to prevent
+// unauthenticated callers from amplifying requests into the private origin.
+app.get("/health/agentz", async c => {
+  if (!bearerOk(c)) return unauthorized(c);
+  const result = await checkAgentzDependency(c.env);
+  c.header("Cache-Control", "no-store");
+  return c.json(result, result.state === "healthy" ? 200 : 503);
+});
+
 app.get("/gateway/status", c => {
   if (!bearerOk(c)) return unauthorized(c);
   const gw = (c.env.OPENCLAW_GATEWAY_URL || "").trim();
@@ -159,6 +175,7 @@ async function agentzFetch(
         "Content-Type": "application/json",
         Authorization: `Bearer ${env.AGENTZ_API_KEY}`,
         ...(options.headers as Record<string, string> | undefined),
+        ...cloudflareAccessHeaders(env),
       },
       signal: controller.signal,
     });
@@ -204,30 +221,15 @@ async function openclawNotify(
     .replace(/^ws:/i, "http:")
     .replace(/\/$/, "");
 
-  const wakeMode = body.mode === "next-heartbeat" ? "next-heartbeat" : "now";
-  const payload: Record<string, unknown> = {
-    text: body.text,
-    mode: wakeMode,
-  };
-  const useAgent = Boolean(body.channel || body.to);
-  const path = useAgent ? "/hooks/agent" : "/hooks/wake";
-  if (useAgent) {
-    payload.message = body.text;
-    payload.deliver = true;
-    if (body.channel) payload.channel = body.channel;
-    if (body.to) payload.to = body.to;
-    payload.wakeMode = wakeMode;
-    if (body.idempotency_key)
-      payload.sessionKey = `hook:agentz:${body.idempotency_key}`;
-  }
+  const { path, headers, payload } = gatewayHookRequest(
+    env.OPENCLAW_API_KEY,
+    cloudflareAccessHeaders(env),
+    body
+  );
 
   const res = await fetch(`${httpBase}${path}`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${env.OPENCLAW_API_KEY}`,
-      "x-openclaw-token": env.OPENCLAW_API_KEY,
-    },
+    headers,
     body: JSON.stringify(payload),
   });
   const raw = await res.text();
@@ -252,6 +254,19 @@ app.post("/webhook/openclaw", async c => {
   const msg = await c.req.json<OpenClawMessage>().catch(() => null);
   if (!msg || !msg.text) {
     return c.json({ error: "invalid message payload" }, 400);
+  }
+
+  const dpp = inboundDppOffer(msg.text);
+  if (dpp) {
+    return c.json({
+      response: dpp.text,
+      session_id: msg.session_id,
+      channel: msg.channel,
+      plan_id: dpp.plan_id,
+      checkout_url: dpp.checkout_url,
+      sends_mail: dpp.sends_mail,
+      opens_checkout_session: dpp.opens_checkout_session,
+    });
   }
 
   // Parse the message to determine intent
@@ -477,6 +492,17 @@ app.post("/command", async c => {
 
   if (!command) return c.json({ error: "command required" }, 400);
 
+  const dpp = inboundDppOffer(`${command} ${args || ""}`);
+  if (dpp) {
+    return c.json({
+      response: dpp.text,
+      plan_id: dpp.plan_id,
+      checkout_url: dpp.checkout_url,
+      sends_mail: false,
+      opens_checkout_session: false,
+    });
+  }
+
   const intent = parseIntent(`${command} ${args || ""}`);
 
   switch (intent.type) {
@@ -587,6 +613,7 @@ function formatHelp(): string {
     "                    — Run a workflow. Default dry-run. Architect / *email*",
     "                      stay dry-run unless --live is explicit.",
     "  architect [--live] — Architect cycle (dry-run unless --live)",
+    "  dpp               — Public EU DPP confirm link. No email. No Checkout Session.",
     "",
     "Messages from any connected channel (WhatsApp, Telegram, Slack, etc.)",
     "are routed here by the OpenClaw gateway.",

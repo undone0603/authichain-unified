@@ -5,9 +5,11 @@
  * claimed POST /api/x402; live those hosts 404'd the path. Serve the same
  * unpaid 402 v2 + PAYMENT-REQUIRED + extensions.bazaar that authichain.com
  * does, with this host as resource.url so the listing is the sister origin.
+ * A body that names a non-UUID seal, or uses productId/serial as the key,
+ * is 400 before that challenge. An empty body stays 402.
  *
  * payTo / asset / price come from the published AuthiChain rail
- * (X402_PUBLISHED_PAY_TO = 0xaebf…e437, Base USDC, $0.05). Do not rebind
+ * (X402_PUBLISHED_PAY_TO = 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2, Base USDC, $0.05). Do not rebind
  * X402_FACILITATOR_URL. Do not invent a second wallet. Settle needs the
  * same secret bind as authichain-com (bind-x402-secrets.yml + Deploy
  * Workers). Without X402_FACILITATOR_URL, health is not_configured and a
@@ -19,22 +21,37 @@ import {
   parsePaymentHeader,
   readPaymentProofHeader,
   X402_REGISTRY_NOT_BOUND,
+  X402_RESOURCE_DESCRIPTION,
+  x402AgentCard,
   x402HealthReport,
+  x402PaidVerifyStatus,
   x402PriceUsd,
-  x402ScanFanout,
   X402_PUBLISHED_PAY_TO,
   type X402EnvVars,
   type X402HealthEnv,
+  type X402PaidVerifyStatus,
   type X402VerifyBinding,
 } from "../../src/lib/x402.ts";
+import {
+  coerceSealBody,
+  unpaidSealRefusal as refuseUnpaidSeal,
+} from "../../src/lib/agent-verify.ts";
 import { ESTATE_BRANDS } from "./estate-landing.ts";
+import {
+  guardedForward,
+  scopedReplayStore,
+  type ReplayStore,
+} from "../../src/lib/paid-seal-verify.ts";
 import type { SisterDiscoveryBrand } from "./estate-agent-discovery.ts";
 import {
   sisterBrandFromHost,
   sisterX402Catalog,
 } from "./estate-x402-catalog.ts";
 
-export type SisterX402Env = X402EnvVars;
+export type SisterX402Env = X402EnvVars & {
+  /** Optional KV for the x402 replay guard (CFA-343/356). Unbound = 503 replay_store_unavailable (CFA-363). */
+  X402_REPLAY_KV?: ReplayStore;
+};
 
 const JSON_HEADERS = {
   "Cache-Control": "private, no-store",
@@ -72,8 +89,44 @@ export function isSisterX402Path(pathname: string): boolean {
     p === "/api/x402/health" ||
     p === "/api/x402/catalog" ||
     p === "/.well-known/x402.json" ||
-    p === "/.well-known/x402"
+    p === "/.well-known/x402" ||
+    isAgentCardPath(p)
   );
+}
+
+function isAgentCardPath(pathname: string): boolean {
+  const p = normalizePath(pathname);
+  return (
+    p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json"
+  );
+}
+
+/**
+ * A2A Agent Card on a sister host. Same skills and live x402 terms as
+ * authichain.com; the A2A JSON-RPC endpoint and paid verify stay canonical on
+ * authichain.com, and this host's own /mcp is listed first so an agent that
+ * probed the brand can use its tools. No contact email, no ERC-8004.
+ */
+async function sisterAgentCardResponse(
+  request: Request,
+  env: SisterX402Env | undefined,
+  bound: boolean
+): Promise<Response> {
+  hydrateX402(env);
+  const url = new URL(request.url);
+  const brand = sisterBrandFromHost(url.hostname);
+  const base = await x402AgentCard(healthEnv(env, bound));
+  if (!brand) return json(200, base);
+  const site = ESTATE_BRANDS[brand];
+  return json(200, {
+    ...base,
+    name: `${site.name} by AuthiChain`,
+    provider: { organization: "AuthiChain", url: site.url },
+    additionalInterfaces: [
+      { url: `${site.url}/mcp`, transport: "HTTP+JSON" },
+      ...base.additionalInterfaces,
+    ],
+  });
 }
 
 function isHealthPath(pathname: string): boolean {
@@ -83,11 +136,11 @@ function isHealthPath(pathname: string): boolean {
 
 function isCatalogPath(pathname: string): boolean {
   const p = normalizePath(pathname);
-  return p === "/api/x402/catalog" || p === "/.well-known/x402.json";
-}
-
-function isFanoutPath(pathname: string): boolean {
-  return normalizePath(pathname) === "/.well-known/x402";
+  return (
+    p === "/api/x402/catalog" ||
+    p === "/.well-known/x402.json" ||
+    p === "/.well-known/x402"
+  );
 }
 
 function isPaidPath(pathname: string): boolean {
@@ -119,8 +172,24 @@ function hydrateX402(env?: SisterX402Env) {
   }
 }
 
-function healthEnv(env?: SisterX402Env): X402HealthEnv {
+/**
+ * Sister paid-verify status. Bound means this worker forwards to
+ * authichain.com's registry; sister-origin settlement is not claimed.
+ */
+export function sisterPaidVerifyStatus(bound: boolean): X402PaidVerifyStatus {
+  const status = x402PaidVerifyStatus(bound);
+  if (!status.bound) return status;
   return {
+    ...status,
+    detail:
+      "When bound, paid verification is forwarded to authichain.com's registry.",
+  };
+}
+
+function healthEnv(env?: SisterX402Env, bound = false): X402HealthEnv {
+  return {
+    // Bound only when a VERIFY_APP binding is present to forward paid calls.
+    X402_PAID_VERIFY_PATH: bound ? "verify_app" : undefined,
     X402_PAY_TO: publishedPayTo(env),
     X402_FACILITATOR_URL:
       env?.X402_FACILITATOR_URL || process.env.X402_FACILITATOR_URL,
@@ -138,30 +207,59 @@ function paidResourceUrl(request: Request): string {
   return `${url.protocol}//${url.host}${normalizePath(url.pathname)}`;
 }
 
-async function healthResponse(env?: SisterX402Env): Promise<Response> {
+async function healthResponse(
+  env?: SisterX402Env,
+  bound = false
+): Promise<Response> {
   hydrateX402(env);
-  return json(200, await x402HealthReport(healthEnv(env)));
+  const report = await x402HealthReport(healthEnv(env, bound));
+  // Sisters do not serve /api/v1/agent-verify (that path 404s here).
+  // Health must not advertise it; paid verify is POST /api/x402.
+  return json(200, {
+    ...report,
+    endpoint: "/api/x402",
+    aliases: report.aliases.filter(path => path !== "/api/v1/agent-verify"),
+    paidVerify: sisterPaidVerifyStatus(bound),
+  });
 }
 
 async function catalogResponse(
   request: Request,
-  env?: SisterX402Env
+  env?: SisterX402Env,
+  bound = false
 ): Promise<Response> {
   hydrateX402(env);
   const brand = sisterBrandFromHost(new URL(request.url).hostname);
-  return json(200, await sisterX402Catalog(brand, healthEnv(env)));
+  return json(200, await sisterX402Catalog(brand, healthEnv(env, bound)));
 }
 
-function fanoutResponse(request: Request): Response {
-  const url = new URL(request.url);
-  const origin = `${url.protocol}//${url.host}`;
-  return json(200, x402ScanFanout(origin));
+
+function parseJsonObject(text: string): Record<string, unknown> {
+  if (!text.trim()) return {};
+  try {
+    const value = JSON.parse(text) as unknown;
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 400 when the body cannot be a registry key. Null keeps the 402 challenge. */
+async function unpaidSealRefusal(
+  request: Request
+): Promise<{ status: number; body: unknown } | null> {
+  return refuseUnpaidSeal(
+    coerceSealBody(parseJsonObject(await request.clone().text()))
+  );
 }
 
 async function agentVerify(
   request: Request,
   env?: SisterX402Env,
-  verifyApp?: X402VerifyBinding
+  verifyApp?: X402VerifyBinding,
+  brand?: SisterDiscoveryBrand
 ): Promise<Response> {
   hydrateX402(env);
   const payTo = publishedPayTo(env);
@@ -171,35 +269,74 @@ async function agentVerify(
     resource,
     priceUsd,
     payTo,
-    description: "AuthiChain agent verification",
+    description: X402_RESOURCE_DESCRIPTION,
   });
   const proofHeader = readPaymentProofHeader(name => request.headers.get(name));
   const proof = parsePaymentHeader(proofHeader);
   if (!proof || !proofHeader) {
+    const refusal = await unpaidSealRefusal(request);
+    if (refusal) return json(refusal.status, refusal.body);
     return json(402, required.v2, required.headers);
   }
 
   if (verifyApp) {
-    return forwardPaidVerify(
-      verifyApp,
-      request,
+    const bodyText = await request.text();
+    let sealId: string | null = null;
+    try {
+      const b = JSON.parse(bodyText) as { sealId?: unknown };
+      sealId = typeof b?.sealId === "string" ? b.sealId : null;
+    } catch {
+      sealId = null;
+    }
+    return guardedForward({
       proofHeader,
-      await request.text()
-    );
+      replayStore: scopedReplayStore(
+        env?.X402_REPLAY_KV,
+        brand ?? sisterBrandFromHost(new URL(request.url).hostname) ?? "sister"
+      ),
+      sealId,
+      forward: () =>
+        forwardPaidVerify(verifyApp, request, proofHeader, bodyText),
+    });
   }
   // No registry lookup is bound here: refuse before settlePayment() so the
   // agent is never charged for an answer that cannot be real.
   return json(503, X402_REGISTRY_NOT_BOUND);
 }
 
+/**
+ * Sister paid verify settles on authichain.com. The VERIFY_APP binding on a
+ * sister worker points at the authichain-com Worker, which owns the bound seal
+ * lookup and the authenticated facilitator settle. That Worker routes by host
+ * (non-authichain hosts go to microsites first), so every forwarded request is
+ * rewritten to the canonical https://authichain.com origin. The buyer's
+ * EIP-3009 authorization binds amount, payTo, asset and nonce, not the URL, so
+ * a payment signed against a sister 402 settles there unchanged.
+ */
+export function canonicalVerifyBinding(
+  binding: X402VerifyBinding
+): X402VerifyBinding {
+  return {
+    fetch(request: Request): Promise<Response> {
+      const url = new URL(request.url);
+      url.protocol = "https:";
+      url.host = "authichain.com";
+      return binding.fetch(new Request(url.toString(), request));
+    },
+  };
+}
+
 /** Serve GET/HEAD health + catalog and unpaid POST 402 on a sister landing. */
 export async function tryHandleSisterX402(
   request: Request,
   env: SisterX402Env = {},
-  verifyApp?: X402VerifyBinding
+  verifyApp?: X402VerifyBinding,
+  /** Fixed per worker; scopes replay keys. Falls back to the host's brand. */
+  brand?: SisterDiscoveryBrand
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (!isSisterX402Path(url.pathname)) return null;
+  const canonical = verifyApp ? canonicalVerifyBinding(verifyApp) : undefined;
 
   if (request.method === "HEAD") {
     return new Response(null, {
@@ -212,19 +349,19 @@ export async function tryHandleSisterX402(
   }
 
   if (request.method === "GET" && isCatalogPath(url.pathname)) {
-    return catalogResponse(request, env);
+    return catalogResponse(request, env, !!canonical);
   }
 
-  if (request.method === "GET" && isFanoutPath(url.pathname)) {
-    return fanoutResponse(request);
+  if (request.method === "GET" && isAgentCardPath(url.pathname)) {
+    return sisterAgentCardResponse(request, env, !!canonical);
   }
 
   if (request.method === "GET" && isHealthPath(url.pathname)) {
-    return healthResponse(env);
+    return healthResponse(env, !!canonical);
   }
 
   if (request.method === "POST" && isPaidPath(url.pathname)) {
-    return agentVerify(request, env, verifyApp);
+    return agentVerify(request, env, canonical, brand);
   }
 
   return json(405, { error: "method not allowed" });

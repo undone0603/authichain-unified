@@ -7,6 +7,7 @@ import type { SisterDiscoveryBrand } from "./estate-agent-discovery.ts";
 import { sisterOrigin } from "./estate-x402.ts";
 import {
   isSisterMcpPath,
+  scanSisterLivingQr,
   sisterMcpPricingDiscovery,
   tryHandleSisterMcp,
 } from "./estate-mcp.ts";
@@ -45,7 +46,10 @@ test("recognizes sister MCP paths and ignores checkout", () => {
   assert.equal(isSisterMcpPath("/api/mcp"), true);
   assert.equal(isSisterMcpPath("/.well-known/mcp.json"), true);
   assert.equal(isSisterMcpPath("/api/x402"), false);
-  assert.equal(isSisterMcpPath("https://authichain.com/checkout/dpp_readiness"), false);
+  assert.equal(
+    isSisterMcpPath("https://authichain.com/checkout/dpp_readiness"),
+    false
+  );
   assert.equal(isSisterMcpPath("/pricing"), false);
 });
 
@@ -70,10 +74,10 @@ test("GET discovery lists Payment Links and unpaid POST x402, not GET checkout",
             source: string;
             passportUsd: number;
             dppUsd: number;
-            farmUsd: number;
+            farmUsd?: number;
             passportPaymentLink: string;
             dppPaymentLink: string;
-            farmPaymentLink: string;
+            farmPaymentLink?: string;
             starterPaymentLink?: string;
             creatorPaymentLink?: string;
           };
@@ -109,12 +113,21 @@ test("GET discovery lists Payment Links and unpaid POST x402, not GET checkout",
       );
       assert.equal(
         body.pricing.humanCheckout.farmUsd,
-        planUsd("strainchain_farm"),
+        undefined,
+        `${host} ${path}`
+      );
+      assert.equal(
+        JSON.stringify(body.pricing.humanCheckout).includes("farmUsd"),
+        false,
+        `${host} ${path}`
+      );
+      assert.equal(
+        JSON.stringify(body.pricing.humanCheckout).includes("strainchain_farm"),
+        false,
         `${host} ${path}`
       );
       stripeLink(body.pricing.humanCheckout.passportPaymentLink);
       stripeLink(body.pricing.humanCheckout.dppPaymentLink);
-      stripeLink(body.pricing.humanCheckout.farmPaymentLink);
       assert.equal(
         body.pricing.humanCheckout.passportPaymentLink,
         PASSPORT,
@@ -127,12 +140,24 @@ test("GET discovery lists Payment Links and unpaid POST x402, not GET checkout",
       );
       assert.equal(
         body.pricing.humanCheckout.farmPaymentLink,
-        FARM,
+        undefined,
         `${host} ${path}`
       );
       assert.equal(
         body.pricing.agentRail.publishedPayTo,
         X402_PUBLISHED_PAY_TO,
+        `${host} ${path}`
+      );
+      assert.ok(
+        String(body.pricing.agentRail.note).includes(
+          "An empty JSON body is the unpaid HTTP 402."
+        ),
+        `${host} ${path}`
+      );
+      assert.ok(
+        String(body.pricing.agentRail.note).includes(
+          "A non-UUID sealId is HTTP 400 before payment."
+        ),
         `${host} ${path}`
       );
       const blob = JSON.stringify(body);
@@ -142,7 +167,13 @@ test("GET discovery lists Payment Links and unpaid POST x402, not GET checkout",
         false,
         `${host} ${path}`
       );
-      assert.equal(blob.includes("theater"), false, `${host} ${path}`);
+      assert.equal(blob.includes("theater_1"), false, `${host} ${path}`);
+      assert.equal(blob.includes("theater_3"), false, `${host} ${path}`);
+      assert.equal(
+        blob.includes("gov_provenance_pilot"),
+        false,
+        `${host} ${path}`
+      );
       assert.equal(
         blob.includes("StrainChain Basic"),
         false,
@@ -171,11 +202,92 @@ test("QRON MCP lists Starter and Creator; sisters do not", async () => {
       starterPaymentLink?: string;
       creatorPaymentLink?: string;
     };
-    assert.equal(checkout.starterPaymentLink, undefined, brand);
-    assert.equal(checkout.creatorPaymentLink, undefined, brand);
     const blob = JSON.stringify(sisterMcpPricingDiscovery(brand));
-    assert.equal(blob.includes(STARTER), false, brand);
-    assert.equal(blob.includes(CREATOR), false, brand);
+    assert.equal(blob.includes(STARTER), true, brand);
+    assert.equal(blob.includes(CREATOR), true, brand);
+  }
+});
+
+test("MCP discovery paidVerify matches VERIFY_APP the way health does", async () => {
+  const binding = { fetch: async () => new Response("{}") };
+  for (const { brand, host } of BRANDS) {
+    const unbound = await tryHandleSisterMcp(req(host, "/mcp"), brand);
+    const bound = await tryHandleSisterMcp(
+      req(host, "/mcp"),
+      brand,
+      {},
+      binding
+    );
+    const a = (await unbound!.json()) as {
+      tools: Array<{ name: string; description?: string }>;
+      pricing: {
+        agentRail: {
+          note: string;
+          paidVerify: { bound: boolean; status: string; detail: string };
+        };
+      };
+    };
+    const b = (await bound!.json()) as {
+      tools: Array<{ name: string; description?: string }>;
+      pricing: {
+        agentRail: {
+          note: string;
+          paidVerify: { bound: boolean; status: string; detail: string };
+        };
+      };
+    };
+    assert.equal(a.pricing.agentRail.paidVerify.bound, false, host);
+    assert.equal(
+      a.pricing.agentRail.paidVerify.status,
+      "registry_not_bound",
+      host
+    );
+    assert.match(a.pricing.agentRail.note, /registry_not_bound/, host);
+    const unboundVerify = a.tools.find(t => t.name === "verify");
+    assert.match(unboundVerify?.description ?? "", /registry_not_bound/, host);
+
+    assert.equal(b.pricing.agentRail.paidVerify.bound, true, host);
+    assert.equal(b.pricing.agentRail.paidVerify.status, "bound", host);
+    assert.equal(
+      b.pricing.agentRail.note.includes("registry_not_bound"),
+      false,
+      host
+    );
+    assert.match(
+      b.pricing.agentRail.paidVerify.detail,
+      /forwarded to authichain\.com's registry/,
+      host
+    );
+    const boundVerify = b.tools.find(t => t.name === "verify");
+    assert.equal(
+      (boundVerify?.description ?? "").includes("registry_not_bound"),
+      false,
+      host
+    );
+
+    const priced = await tryHandleSisterMcp(
+      req(host, "/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "get_pricing" },
+        }),
+      }),
+      brand,
+      {},
+      binding
+    );
+    const pricedBody = (await priced!.json()) as {
+      result: { content: Array<{ text: string }> };
+    };
+    const discovery = JSON.parse(pricedBody.result.content[0].text) as {
+      agentRail: { paidVerify: { bound: boolean; status: string } };
+    };
+    assert.equal(discovery.agentRail.paidVerify.bound, true, host);
+    assert.equal(discovery.agentRail.paidVerify.status, "bound", host);
   }
 });
 
@@ -194,8 +306,23 @@ test("JSON-RPC tools/list and get_pricing are public", async () => {
   };
   assert.deepEqual(
     listed.result.tools.map(t => t.name).sort(),
-    ["get_pricing", "verify"].sort()
+    ["dpp_readiness_check", "get_pricing", "scan_living_qr", "verify"].sort()
   );
+  const scanTool = listed.result.tools.find(
+    t => t.name === "scan_living_qr"
+  ) as { description?: string };
+  assert.match(scanTool.description ?? "", /does not verify the signature/);
+  assert.equal(
+    (scanTool.description ?? "").includes("/api/v1/agent-verify"),
+    false
+  );
+  const verify = listed.result.tools.find(t => t.name === "verify") as {
+    inputSchema?: { properties?: Record<string, { format?: string }> };
+  };
+  assert.deepEqual(Object.keys(verify.inputSchema?.properties ?? {}), [
+    "sealId",
+  ]);
+  assert.equal(verify.inputSchema?.properties?.sealId.format, "uuid");
 
   const call = await tryHandleSisterMcp(
     req("strainchain.io", "/api/mcp", {
@@ -215,7 +342,8 @@ test("JSON-RPC tools/list and get_pricing are public", async () => {
   };
   assert.ok(priced.result.content[0].text.includes("POST /api/x402"));
   assert.ok(priced.result.content[0].text.includes(PASSPORT));
-  assert.ok(priced.result.content[0].text.includes(FARM));
+  assert.ok(priced.result.content[0].text.includes(DPP));
+  assert.equal(priced.result.content[0].text.includes(FARM), false);
   assert.equal(priced.result.content[0].text.includes("/api/checkout"), false);
 });
 
@@ -229,7 +357,7 @@ test("tools/call verify is unpaid HTTP 402 with published payTo", async () => {
           jsonrpc: "2.0",
           id: 3,
           method: "tools/call",
-          params: { name: "verify", arguments: { serial: "AC-1" } },
+          params: { name: "verify", arguments: {} },
         }),
       }),
       brand
@@ -262,6 +390,32 @@ test("tools/call verify is unpaid HTTP 402 with published payTo", async () => {
   }
 });
 
+test("tools/call verify with a non-key argument is 400 and does not ask for payment", async () => {
+  for (const args of [{ serial: "AC-1" }, { productId: "p-1" }]) {
+    const res = await tryHandleSisterMcp(
+      req("qron.space", "/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 31,
+          method: "tools/call",
+          params: { name: "verify", arguments: args },
+        }),
+      }),
+      "qron"
+    );
+    assert.ok(res);
+    assert.equal(res.status, 400);
+    assert.equal(res.headers.get("PAYMENT-REQUIRED"), null);
+    const body = (await res.json()) as { error: string; settled: boolean };
+    assert.equal(body.settled, false);
+    assert.ok(
+      body.error === "seal_id_required" || body.error === "seal_id_not_uuid"
+    );
+  }
+});
+
 test("tools/call verify with a payment proof is 503 and never settles", async () => {
   const orig = globalThis.fetch;
   const calls: string[] = [];
@@ -276,6 +430,7 @@ test("tools/call verify with a payment proof is 503 and never settles", async ()
         network: "base",
         payer: "0x1234567890abcdef1234567890abcdef12345678",
         amount: "50000",
+        validBefore: String(Math.floor(Date.now() / 1000) + 600),
         signature: "0xdead",
       })
     ).toString("base64");
@@ -318,7 +473,10 @@ test("HEAD /mcp is 204 and other paths are ignored", async () => {
     null
   );
   assert.equal(
-    await tryHandleSisterMcp(req("qron.space", "https://authichain.com/checkout/dpp_readiness"), "qron"),
+    await tryHandleSisterMcp(
+      req("qron.space", "https://authichain.com/checkout/dpp_readiness"),
+      "qron"
+    ),
     null
   );
   assert.equal(
@@ -356,6 +514,7 @@ test("paid MCP verify is forwarded and wrapped as JSON-RPC when VERIFY_APP is bo
       network: "base",
       payer: "0x1234567890abcdef1234567890abcdef12345678",
       amount: "50000",
+      validBefore: String(Math.floor(Date.now() / 1000) + 600),
       signature: "0xdead",
     })
   ).toString("base64");
@@ -372,7 +531,16 @@ test("paid MCP verify is forwarded and wrapped as JSON-RPC when VERIFY_APP is bo
       }),
     }),
     "qron",
-    {},
+    {
+      X402_REPLAY_KV: (() => {
+        const m = new Map<string, string>();
+        return {
+          get: async (k: string) => m.get(k) ?? null,
+          put: async (k: string, v: string) => void m.set(k, v),
+          delete: async (k: string) => void m.delete(k),
+        };
+      })(),
+    },
     {
       fetch: async (r: Request) => {
         seen.push(r);
@@ -393,6 +561,136 @@ test("paid MCP verify is forwarded and wrapped as JSON-RPC when VERIFY_APP is bo
   };
   assert.equal(body.id, 4);
   assert.equal(body.result.structuredContent.subject, "AC-1");
-  assert.equal(seen[0].url, "https://qron.space/api/v1/agent-verify");
+  assert.equal(seen[0].url, "https://authichain.com/api/v1/agent-verify");
   assert.deepEqual(await seen[0].json(), { serial: "AC-1" });
+});
+
+test("scan_living_qr rejects a bad id without fetching", async () => {
+  let called = false;
+  const result = await scanSisterLivingQr(
+    { object_id: "https://qron.space/qron/r/qron:url:deadbeef" },
+    async () => {
+      called = true;
+      throw new Error("should not fetch");
+    }
+  );
+  assert.equal(called, false);
+  assert.equal(result.isError, true);
+  assert.equal(result.body.error, "object_id_invalid");
+  assert.equal(result.body.verifies_signature, false);
+});
+
+test("scan_living_qr reads the apex scan and drops the JWS", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    assert.equal(url, "https://authichain.com/qron/r/qron%3Aurl%3Adeadbeef");
+    return new Response(
+      JSON.stringify({
+        valid: true,
+        decision: "verified",
+        decision_contract: "AuthiChain Verification Decision v1",
+        cryptographic_status: "valid",
+        status: "active",
+        jws: "header.payload.sig",
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  }) as typeof fetch;
+  try {
+    const res = await tryHandleSisterMcp(
+      req("qron.space", "/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 9,
+          method: "tools/call",
+          params: {
+            name: "scan_living_qr",
+            arguments: { object_id: "qron:url:deadbeef" },
+          },
+        }),
+      }),
+      "qron"
+    );
+    assert.equal(res?.status, 200);
+    const payload = (await res!.json()) as {
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    };
+    assert.equal(payload.result.isError, undefined);
+    const body = JSON.parse(payload.result.content[0].text) as {
+      decision: string;
+      scan: string;
+      verifies_signature: boolean;
+      note: string;
+      jws?: string;
+    };
+    assert.equal(body.decision, "verified");
+    assert.equal(
+      body.scan,
+      "https://authichain.com/qron/r/qron%3Aurl%3Adeadbeef"
+    );
+    assert.equal(body.verifies_signature, false);
+    assert.match(body.note, /does not verify the signature/);
+    assert.equal(body.jws, undefined);
+    assert.equal(
+      payload.result.content[0].text.includes("header.payload.sig"),
+      false
+    );
+    assert.equal(
+      payload.result.content[0].text.includes("qron.space/qron"),
+      false
+    );
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("MCP pricing discovery leaves out retired checkouts", () => {
+  for (const { brand } of BRANDS) {
+    const body = JSON.stringify(sisterMcpPricingDiscovery(brand));
+    assert.equal(body.includes("/checkout/qron_launch"), false, brand);
+    assert.equal(body.includes("/checkout/theater_1"), false, brand);
+    assert.equal(body.includes("/checkout/theater_3"), false, brand);
+    assert.equal(body.includes("/checkout/strainchain_farm"), false, brand);
+    assert.equal(body.includes("/checkout/gov_provenance_pilot"), false, brand);
+  }
+});
+
+test("dpp_readiness_check is free on every sister host and scores answers", async () => {
+  for (const [brand, host] of [
+    ["qron", "qron.space"],
+    ["strainchain", "strainchain.io"],
+    ["govchain", "govchain.us"],
+  ] as const) {
+    const call = async (args: Record<string, unknown>) =>
+      (await (await tryHandleSisterMcp(
+        req(host, "/mcp", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 7,
+            method: "tools/call",
+            params: { name: "dpp_readiness_check", arguments: args },
+          }),
+        }),
+        brand
+      ))!.json()) as {
+        result: { content: Array<{ text: string }>; isError?: boolean };
+      };
+    const ok = await call({
+      category: "battery_passport",
+      unique_id: true,
+      supplier_data: true,
+    });
+    assert.equal(ok.result.isError, undefined, host);
+    const r = JSON.parse(ok.result.content[0].text);
+    assert.equal(r.score, 40, host);
+    assert.equal(r.category.date, "2027-02-18", host);
+    assert.equal(r.web, "https://authichain.com/dpp-check", host);
+    assert.doesNotMatch(r.nextStep, /\$\d|audit/i, host);
+    const bad = await call({});
+    assert.equal(bad.result.isError, true, host);
+  }
 });

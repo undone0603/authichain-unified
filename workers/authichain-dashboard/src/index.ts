@@ -15,6 +15,8 @@
 // Auth: cookie session from a form POST against env.ACCESS_TOKEN, and the
 // hostname sits behind Cloudflare Access. Auto-refreshes every 60 seconds.
 
+import { isOwnerTestCharge } from "../../../src/lib/billing/owner-test-charges";
+
 interface Env {
   ACCESS_TOKEN: string;
   STRIPE_READ_KEY?: string;
@@ -160,8 +162,17 @@ export function summarizeMoney(
   const paid = charges.filter(
     c => c.status === "succeeded" && c.paid && !c.refunded
   );
+  const isOwnerTest = (c: any) =>
+    isOwnerTestCharge({
+      id: c.id,
+      payment_intent: c.payment_intent,
+      customer: c.customer,
+      metadata: c.metadata,
+    });
   // Founder entries are exact emails or "@domain" (covers smoke+x@ aliases).
+  // Owner self-tests are excluded by allowlisted id / metadata, not email.
   const isExternal = (c: any) => {
+    if (isOwnerTest(c)) return false;
     const e = String(
       c.billing_details?.email ?? c.receipt_email ?? ""
     ).toLowerCase();
@@ -331,6 +342,11 @@ interface Loops {
   ship: { conclusion: string | null; at: string | null };
 }
 
+/** Unfiltered Actions pages only. `?branch=main` is stale on this repo. */
+export function runsOnBranch(runs: any[] | undefined, branch = "main") {
+  return (runs ?? []).filter(run => run?.head_branch === branch);
+}
+
 export function joinLoops(
   manifest: any,
   workflows: any[],
@@ -385,7 +401,7 @@ async function loops(env: Env): Promise<Result<Loops>> {
             h
           ),
           getJson(
-            `https://api.github.com/repos/${repo}/actions/runs?branch=main&per_page=100`,
+            `https://api.github.com/repos/${repo}/actions/runs?per_page=100`,
             h
           ),
           getJson(
@@ -393,7 +409,7 @@ async function loops(env: Env): Promise<Result<Loops>> {
             h
           ),
         ]);
-        const allRuns = runs.workflow_runs ?? [];
+        const allRuns = runsOnBranch(runs.workflow_runs);
         const shipRun = allRuns.find(
           (r: any) =>
             String(r.path).endsWith("/main.yml") && r.status === "completed"

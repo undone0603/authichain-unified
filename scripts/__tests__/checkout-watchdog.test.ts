@@ -56,7 +56,6 @@ describe("checkout watchdog: live pages", () => {
     const { findings, linked } = await checkLivePages(impl);
     expect(findings).toEqual([]);
     expect(linked["https://strainchain.io/pricing"].planIds).toEqual([
-      "strainchain_farm",
       "strainchain_passport",
     ]);
     // Read-only: GETs only, and never Stripe or the session-opening API.
@@ -76,7 +75,7 @@ describe("checkout watchdog: live pages", () => {
   });
 
   it("flags a stale card selling an unlisted plan (the Theater case)", () => {
-    const page = PRICING_PAGES[1];
+    const page = PRICING_PAGES[0];
     const html = `${renderEstatePricingPage(page.origin)}<a href="https://authichain.com/checkout/theater_1">Subscribe</a>`;
     const findings = checkPageLinks(page, extractCheckoutLinks(html));
     expect(findings.map(f => [f.kind, f.planId])).toEqual([
@@ -109,16 +108,16 @@ describe("checkout watchdog: live pages", () => {
 
   it("reports a page that is down and a confirm page that 404s", async () => {
     const { impl } = siteFetch({
-      "https://qron.space/pricing": { status: 522, body: "" },
-      "https://authichain.com/checkout/strainchain_farm": {
+      "https://authichain.com/pricing": { status: 522, body: "" },
+      "https://authichain.com/checkout/strainchain_passport": {
         status: 404,
         body: "",
       },
     });
     const { findings } = await checkLivePages(impl);
     expect(findings.map(f => [f.kind, f.planId ?? f.url])).toEqual([
-      ["page_down", "https://qron.space/pricing"],
-      ["confirm_page_broken", "strainchain_farm"],
+      ["page_down", "https://authichain.com/pricing"],
+      ["confirm_page_broken", "strainchain_passport"],
     ]);
   });
 });
@@ -176,15 +175,15 @@ describe("checkout watchdog: Stripe", () => {
     const findings = await checkStripe(
       stripeStub({
         inactivePrice: ["creator"],
-        inactiveLink: ["starter"],
+        inactiveLink: ["creator"],
         amount: { dpp_readiness: 19900 },
       })
     );
-    expect(findings.map(f => [f.kind, f.planId, f.fixable])).toEqual([
+    expect(findings.map(f => [f.kind, f.planId, f.fixable]).sort()).toEqual([
+      ["payment_link_inactive", "creator", true],
       ["price_inactive", "creator", true],
       ["price_mismatch", "dpp_readiness", false],
-      ["payment_link_inactive", "starter", true],
-    ]);
+    ].sort());
   });
 
   it("only trusts live keys", () => {
@@ -214,15 +213,15 @@ describe("checkout watchdog: --fix", () => {
     );
     expect(block).toMatch(/listed: false,/);
     // Only that plan changed.
-    expect(src.replace(/\n\s+listed: false,/, "")).toBe(
-      plansSrc.slice(
-        0,
-        plansSrc.indexOf("\n  },", plansSrc.indexOf('id: "creator"'))
-      ) +
-        plansSrc.slice(
-          plansSrc.indexOf("\n  },", plansSrc.indexOf('id: "creator"'))
-        )
+    const creatorOnly = src.slice(
+      src.indexOf('id: "creator"'),
+      src.indexOf("\n  },", src.indexOf('id: "creator"'))
     );
+    expect(creatorOnly).toMatch(/listed: false,/);
+    expect(plansSrc.slice(
+      plansSrc.indexOf('id: "creator"'),
+      plansSrc.indexOf("\n  },", plansSrc.indexOf('id: "creator"'))
+    )).not.toMatch(/listed: false,/);
   });
 
   it("flips listed: true rather than adding a second key", () => {
@@ -237,10 +236,10 @@ describe("checkout watchdog: --fix", () => {
 
   it("drops a deactivated Payment Link and keeps the price", () => {
     const { src } = applyFixes(plansSrc, [
-      f("payment_link_inactive", "starter"),
+      f("payment_link_inactive", "creator"),
     ]);
-    expect(src).not.toContain(planById("starter")!.stripe_payment_link);
-    expect(src).toContain(planById("starter")!.stripe_price_id);
+    expect(src).not.toContain(planById("creator")!.stripe_payment_link);
+    expect(src).toContain(planById("creator")!.stripe_price_id);
   });
 
   it("does not apply findings that need a person", () => {

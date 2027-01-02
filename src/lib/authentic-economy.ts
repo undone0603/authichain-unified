@@ -8,7 +8,7 @@
  *
  * The 0.05 QRON figure coinciding with x402's $0.05 USDC is not the same rail.
  * Do not add $QRON to x402 accepts[]. Do not rebind X402_PAY_TO away from the
- * owner-authorized treasury 0xaebf…e437.
+ * owner-authorized treasury 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2.
  * Runtime x402 still reads env X402_PAY_TO — published payTo here is identity,
  * not a 503/402 fallback.
  */
@@ -24,6 +24,7 @@ import {
 } from "../../scripts/lib/evm-chains";
 import { BASE_USDC_ASSET, X402_PUBLISHED_PAY_TO } from "./x402";
 import { planPaymentLink, planUsd } from "./plans";
+import { openCatalogOffers } from "./retired-plans";
 import {
   FIRST_SCAN_GIFT_URL,
   FIRST_SCAN_REWARD_QRON,
@@ -60,7 +61,6 @@ export const MONEY_RAILS = {
     skus: {
       passportUsd: planUsd("strainchain_passport"),
       dppUsd: planUsd("dpp_readiness"),
-      farmUsd: planUsd("strainchain_farm"),
     },
     isSettlement: true,
   },
@@ -135,18 +135,21 @@ export function agentPricingDiscovery() {
       docs: "https://authichain.com/x402",
       tokenomics: AGENT_TOKENOMICS_DOC,
       identity: WEB3_IDENTITY_DOC,
-      note: "Prefer GET catalog/health for live payTo and price. Runtime payTo is env X402_PAY_TO. Unpaid POST returns HTTP 402; pay Base USDC and retry with X-PAYMENT. Do not use Polygon or $QRON on this rail.",
+      note: "Prefer GET catalog/health for live payTo and price. Runtime payTo is env X402_PAY_TO. An empty JSON body is the unpaid HTTP 402. A non-UUID sealId is HTTP 400 before payment. After settlement, retry with X-PAYMENT and a seal UUID. Do not use Polygon or $QRON on this rail.",
     },
     humanCheckout: {
       rail: MONEY_RAILS.stripe.rail,
       source: MONEY_RAILS.stripe.source,
       strainchain_passport: `$${MONEY_RAILS.stripe.skus.passportUsd} one-time`,
       dpp_readiness: `$${MONEY_RAILS.stripe.skus.dppUsd} one-time`,
-      strainchain_farm: `$${MONEY_RAILS.stripe.skus.farmUsd}/month`,
+      starter: `$${planUsd("starter")} one-time`,
+      creator: `$${planUsd("creator")} one-time`,
+      offers: openCatalogOffers(),
       checkout: {
         passport: planPaymentLink("strainchain_passport"),
         dpp: planPaymentLink("dpp_readiness"),
-        farm: planPaymentLink("strainchain_farm"),
+        starter: planPaymentLink("starter"),
+        creator: planPaymentLink("creator"),
         emailCapture: {
           passport: "https://authichain.com/passport",
           dpp: "https://authichain.com/dpp",

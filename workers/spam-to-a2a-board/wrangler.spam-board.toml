@@ -1,0 +1,7 @@
+name = "spam-to-a2a-board-draft"
+main = "spam-to-a2a-worker.js"
+compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "BOARD_KV"
+id = "a2d36bd3b17f45769b61ac33af4447af"

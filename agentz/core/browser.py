@@ -93,6 +93,10 @@ async def run_browser_task(task: str, ctx: ExecutionContext) -> Any:
     """
     High-level helper to run a browser-use agent with AgentZ defaults.
     """
+    from agentz.core.execution_boundary import require_isolated_capability_broker
+
+    # Refuse before importing or constructing browser automation components.
+    require_isolated_capability_broker("run_browser_task")
     from browser_use import Agent, Controller
     from agentz.core.llm import get_llm
 
@@ -127,6 +131,10 @@ async def run_with_healing(
     """
     Runs a browser-use agent and attempts self-healing on failure.
     """
+    from agentz.core.execution_boundary import require_isolated_capability_broker
+
+    # This function is public and may be called without run_browser_task.
+    require_isolated_capability_broker("run_with_healing")
     try:
         history = await agent.run()
     except Exception as e:

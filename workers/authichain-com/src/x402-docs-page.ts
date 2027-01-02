@@ -6,8 +6,8 @@
  * No facilitator URL, no private keys, no settle steps.
  *
  * payTo is the owner-authorized treasury / tokenomics EOA
- * (X402_PUBLISHED_PAY_TO = 0xaebf…e437), not the $QRON holder EOA
- * (0x5db5…), not the NFT deployer, and not the Coinbase Smart Wallet.
+ * (X402_PUBLISHED_PAY_TO = 0x5db511706FB6317cd23A7655F67450c5AC6e6AA2), never the $QRON
+ * contract (0xAebf…E437), not the NFT deployer, and not the Coinbase Smart Wallet.
  * Asset is Circle USDC on Base — not $QRON. Map:
  * docs/strategy/WEB3_IDENTITY.md. Do not rebind away from that treasury.
  *
@@ -190,7 +190,7 @@ export function renderX402DocsPage(): string {
       mono: true,
     },
     {
-      label: "Fan-out",
+      label: "Well-known (no extension)",
       value: p.fanoutUrl,
       href: p.fanoutUrl,
       mono: true,
@@ -206,6 +206,11 @@ export function renderX402DocsPage(): string {
     {
       label: "Facilitator",
       value: "PayAI, reachable (URL is not republished here)",
+    },
+    {
+      label: "Free allowance",
+      value:
+        "health.freeCalls — a free answer has free: true, verified: false, settlement: null",
     },
     { label: "Daily cap", value: `${p.dailyCapUsd} per payer` },
   ];
@@ -256,7 +261,7 @@ export function renderX402DocsPage(): string {
           legalName: p.legalEntity,
         },
         url: p.canonicalUrl,
-        termsOfService: p.tokenomicsUrl,
+        termsOfService: "https://authichain.com/terms",
         offers: {
           "@type": "Offer",
           name: "x402 verification call",
@@ -299,7 +304,7 @@ ${CHECKOUT_EMAIL_FORM_CSS}
       <p class="kicker"><i aria-hidden="true"></i> Live · x402 · ${esc(p.priceUsd)} USDC</p>
       <h1 id="x402-title">Agent verification, paid per call.</h1>
       <p class="lede">AuthiChain exposes an <strong>x402</strong> micropayment rail so a funded agent can verify a product without a contract, an API key, or a human in the runtime loop.</p>
-      <p>An unpaid <code>POST</code> receives <code>HTTP 402 Payment Required</code> with the exact scheme, asset, and receiving address. The agent settles ${esc(p.priceUsd)} ${esc(p.assetName)} on ${esc(p.network)}, retries with an <code>X-PAYMENT</code> proof, and the edge verifies settlement before answering.</p>
+      <p>An empty unpaid <code>POST</code> receives <code>HTTP 402 Payment Required</code> with the exact scheme, asset, and receiving address. While <code>freeCalls</code> on <a href="${esc(p.healthUrl)}"><code>GET /api/x402/health</code></a> is armed, a seal UUID can be answered without payment. That JSON has <code>free: true</code>, <code>verified: false</code>, and <code>settlement: null</code>. It is not a paid receipt. After the allowance, the agent settles ${esc(p.priceUsd)} ${esc(p.assetName)} on ${esc(p.network)}, retries with an <code>X-PAYMENT</code> proof, and the edge verifies settlement before answering.</p>
       <div class="cta">
         <a class="btn btn-primary" href="${esc(p.healthUrl)}">GET /api/x402/health</a>
         <a class="btn" href="${esc(p.catalogUrl)}">GET /api/x402/catalog</a>
@@ -318,11 +323,11 @@ ${CHECKOUT_EMAIL_FORM_CSS}
       <h2 id="flow-title">Unpaid POST → 402</h2>
       <ol>
         <li>Agent <code>POST</code>s ${esc(p.payUrl)} (or the agent-verify alias) with a JSON body and no payment header.</li>
-        <li>The edge answers <code>402</code> with <code>x402Version: 2</code> JSON (<code>resource</code> object, <code>accepts[].amount</code>, CAIP-2 <code>eip155:8453</code>, plus EIP-712 extra for Circle USDC) and the same envelope in the <code>PAYMENT-REQUIRED</code> header. Both declare <code>extensions.bazaar</code> and <code>accepts[0].outputSchema.input</code> (<code>type</code> + <code>method</code>) so discovery clients can catalog the skill. PayAI settle still uses the v1 requirement internally.</li>
+        <li>When the call is not inside the free allowance, the edge answers <code>402</code> with <code>x402Version: 2</code> JSON (<code>resource</code> object, <code>accepts[].amount</code>, CAIP-2 <code>eip155:8453</code>, plus EIP-712 extra for Circle USDC) and the same envelope in the <code>PAYMENT-REQUIRED</code> header. Both declare <code>extensions.bazaar</code> and <code>accepts[0].outputSchema.input</code> (<code>type</code> + <code>method</code>) so discovery clients can catalog the skill. <code>accepts[0].outputSchema.output</code> is the unwrapped HTTP 200 body sample (not the bazaar <code>{type, example}</code> wrapper). PayAI settle still uses the v1 requirement internally.</li>
         <li>The agent settles through a compatible x402 client, then retries the same POST with <code>X-PAYMENT</code> (v1) or <code>PAYMENT-SIGNATURE</code> (v2).</li>
         <li>A valid settlement returns <code>200</code> JSON. A missing or invalid proof returns another <code>402</code>.</li>
       </ol>
-      <p>Do not send private keys to AuthiChain. Settlement happens in the agent’s wallet. This page only shows the unpaid challenge.</p>
+      <p>An empty body is always the 402 challenge. A seal UUID uses the health <code>freeCalls</code> allowance first. The free answer is not a paid receipt. Do not send private keys to AuthiChain. Settlement happens in the agent’s wallet.</p>
     </section>
   </div>
 
@@ -339,21 +344,21 @@ ${CHECKOUT_EMAIL_FORM_CSS}
           <figcaption>curl — unpaid challenge</figcaption>
           <pre><code>curl -sS -i -X POST https://authichain.com/api/x402 \\
   -H 'content-type: application/json' \\
-  -d '{"sealId":"demo"}'</code></pre>
-          <p>Expect HTTP 402. The body lists the asset, payTo, and EIP-712 extra. No wallet, key, or <code>X-PAYMENT</code> header is required for this probe.</p>
+  -d '{}'</code></pre>
+          <p>An empty body is the unpaid HTTP 402. The 402 response lists the asset, payTo, and EIP-712 extra. A non-UUID sealId is HTTP 400 before payment. The all-zero discovery example is HTTP 400 before payment. No wallet, key, or <code>X-PAYMENT</code> header is required for this probe.</p>
         </figure>
         <figure>
           <figcaption>curl — catalog</figcaption>
           <pre><code>curl -sS https://authichain.com/api/x402/catalog</code></pre>
-          <p>Machine-readable paid endpoints, price, payTo, and health URL. Same numbers as health — not a second price list. Catalog also at <a href="${esc(p.wellKnownUrl)}"><code>/.well-known/x402.json</code></a>. x402scan fan-out is <a href="${esc(p.fanoutUrl)}"><code>/.well-known/x402</code></a>. OpenAPI with <code>x-payment-info</code> is <a href="${esc(p.openApiUrl)}"><code>/openapi.json</code></a>.</p>
+          <p>Machine-readable paid endpoints, price, payTo, and health URL. Same numbers as health — not a second price list. Catalog also at <a href="${esc(p.wellKnownUrl)}"><code>/.well-known/x402.json</code></a> and <a href="${esc(p.fanoutUrl)}"><code>/.well-known/x402</code></a> (same body). OpenAPI with <code>x-payment-info</code> is <a href="${esc(p.openApiUrl)}"><code>/openapi.json</code></a>.</p>
         </figure>
         <figure>
           <figcaption>curl — settle retry (Agent A → AuthiChain)</figcaption>
           <pre><code>curl -sS -i -X POST https://authichain.com/api/x402 \\
   -H 'content-type: application/json' \\
   -H 'X-PAYMENT: &lt;base64-x402-payload&gt;' \\
-  -d '{"sealId":"demo"}'</code></pre>
-          <p>After an x402 client pays the 402 <code>accepts[]</code> requirement to the published payTo, retry the same POST with <code>X-PAYMENT</code>. Do not send private keys here. Facilitator URL is not republished on this page.</p>
+  -d '{"sealId":"&lt;seal-uuid&gt;"}'</code></pre>
+          <p>After an x402 client pays the 402 <code>accepts[]</code> requirement to the published payTo, retry the same POST with <code>X-PAYMENT</code> and a seal UUID. A non-UUID body is HTTP 400 before payment. The all-zero discovery example is HTTP 400 before payment. Do not send private keys here. Facilitator URL is not republished on this page.</p>
         </figure>
       </div>
     </div>
@@ -366,11 +371,11 @@ ${CHECKOUT_EMAIL_FORM_CSS}
       <dl class="spec">
         <dt>Catalog</dt><dd class="mono"><a href="${esc(p.catalogUrl)}">${esc(p.catalogUrl)}</a></dd>
         <dt>Well-known</dt><dd class="mono"><a href="${esc(p.wellKnownUrl)}">${esc(p.wellKnownUrl)}</a></dd>
-        <dt>Fan-out</dt><dd class="mono"><a href="${esc(p.fanoutUrl)}">${esc(p.fanoutUrl)}</a></dd>
+        <dt>Well-known (no extension)</dt><dd class="mono"><a href="${esc(p.fanoutUrl)}">${esc(p.fanoutUrl)}</a></dd>
         <dt>OpenAPI</dt><dd class="mono"><a href="${esc(p.openApiUrl)}">${esc(p.openApiUrl)}</a></dd>
         <dt>Health</dt><dd class="mono"><a href="${esc(p.healthUrl)}">${esc(p.healthUrl)}</a></dd>
-        <dt>Tokenomics</dt><dd class="mono"><a href="${esc(p.tokenomicsUrl)}">AGENT_TOKENOMICS_x402.md</a></dd>
-        <dt>Wallets</dt><dd class="mono"><a href="${esc(p.identityUrl)}">WEB3_IDENTITY.md</a></dd>
+        <dt>Pricing</dt><dd class="mono"><a href="https://authichain.com/pricing">Pricing</a></dd>
+        <dt>Wallets</dt><dd class="mono"><a href="${esc(p.wellKnownUrl)}">.well-known/x402.json</a></dd>
       </dl>
     </section>
     <section class="card" aria-labelledby="human-title">
@@ -378,7 +383,6 @@ ${CHECKOUT_EMAIL_FORM_CSS}
       <p>Stripe is for people. x402 is for machines. They do not share a wallet, a SKU, or a receipt.</p>
       <ul>
         <li>StrainChain Passport — <strong>$${planUsd("strainchain_passport")}</strong> one-time. Enter a work email so Stripe can recover the cart.</li>
-        <li>StrainChain Farm — <strong>$${planUsd("strainchain_farm")}</strong>/month. Unlimited cultivars; same Payment Link as /pricing.</li>
         <li>EU DPP Readiness — <strong>$${planUsd("dpp_readiness")}</strong> one-time. Same recovery path.</li>
         <li>Agent verification — <strong>${esc(p.priceUsd)} USDC</strong> per call on this rail, daily cap ${esc(p.dailyCapUsd)}. <strong>$QRON is not this rail.</strong></li>
       </ul>
@@ -391,16 +395,6 @@ ${CHECKOUT_EMAIL_FORM_CSS}
       ${catalogPaymentLinkHtml({
         planId: "strainchain_passport",
         label: `Pay $${planUsd("strainchain_passport")} on Stripe`,
-      })}
-      ${catalogPaymentLinkHtml({
-        planId: "strainchain_farm",
-        label: `Pay $${planUsd("strainchain_farm")} on Stripe`,
-      })}
-      ${checkoutEmailFormHtml({
-        action: "https://authichain.com/checkout/strainchain_farm",
-        label: `Farm checkout — $${planUsd("strainchain_farm")}/mo`,
-        inputId: "x402-farm-email",
-        formId: "x402-farm-checkout",
       })}
       ${checkoutEmailFormHtml({
         action: "https://authichain.com/checkout/dpp_readiness",

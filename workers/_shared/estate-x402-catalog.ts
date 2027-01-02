@@ -4,10 +4,12 @@
  *
  * Same class of payload authichain.com already serves: unpaid x402 price +
  * payTo from health, plus humanCheckout Payment Links from plans.ts
- * (Passport, DPP, Farm; QRON also Starter + Creator). Do not invent Stripe
+ * (Passport and DPP; QRON also Starter + Creator). Farm, Theater, and the
+ * federal provenance pilot are not public offers. Do not invent Stripe
  * URLs. Do not add GET /api/checkout. Do not publish a facilitator URL.
  */
 import { planPaymentLink, planUsd } from "../../src/lib/plans.ts";
+import { openCatalogOffers } from "../../src/lib/retired-plans.ts";
 import {
   x402Caip2Network,
   x402HealthReport,
@@ -22,14 +24,13 @@ export type SisterHumanCheckout = {
   rail: "stripe";
   passportUsd: number;
   dppUsd: number;
-  farmUsd: number;
   passportPaymentLink?: string;
   dppPaymentLink?: string;
-  farmPaymentLink?: string;
   starterUsd?: number;
   creatorUsd?: number;
   starterPaymentLink?: string;
   creatorPaymentLink?: string;
+  offers: ReturnType<typeof openCatalogOffers>;
   source: "src/lib/plans.ts";
 };
 
@@ -78,10 +79,9 @@ function humanCheckout(
     rail: "stripe",
     passportUsd: planUsd("strainchain_passport"),
     dppUsd: planUsd("dpp_readiness"),
-    farmUsd: planUsd("strainchain_farm"),
     passportPaymentLink: planPaymentLink("strainchain_passport"),
     dppPaymentLink: planPaymentLink("dpp_readiness"),
-    farmPaymentLink: planPaymentLink("strainchain_farm"),
+    offers: openCatalogOffers(),
     source: "src/lib/plans.ts",
   };
   if (brand === "qron") {
@@ -148,13 +148,13 @@ export async function sisterX402Catalog(
       free("/api/x402", "Health alias"),
       free("/api/x402/catalog", "Paid-endpoint catalog for agents"),
       free("/.well-known/x402.json", "Well-known catalog document"),
-      free("/.well-known/x402", "x402scan fan-out (version + resources)"),
+      free("/.well-known/x402", "Well-known catalog document (same body as /.well-known/x402.json)"),
       free("/openapi.json", "OpenAPI 3.1 with x-payment-info for x402scan"),
       free(
         "/llms.txt",
         "Agent-readable discovery (Payment Links + unpaid POST)"
       ),
-      paid("/api/x402", "AuthiChain agent verification (seal / product)"),
+      paid("/api/x402", "AuthiChain agent verification (seal UUID)"),
     ],
     humanCheckout: humanCheckout(brand),
     discovery: {

@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Coinbase personal_sign</title></head>
+<body style="font-family:system-ui;max-width:720px;margin:2rem auto">
+  <h3>AuthiChain Smart Wallet — personal_sign</h3>
+  <p>Account required: <code>0xC0D26735fd9e868eacc60400ef3171Fa4161177f</code></p>
+  <p>Message:</p>
+  <pre id="msg">authichain:owner-control:2026-12-28T13:16:45Z:nonce-1</pre>
+  <p>EIP-191 hash the check will use: <code>0x7b520e44fa045b6f8e905affa2d699d81594712ae771082a240f80f750ce7bd8</code></p>
+  <button id="go">Sign in Coinbase Wallet</button>
+  <pre id="out" style="background:#f4f4f4;padding:1rem;overflow:auto"></pre>
+  <script>
+    const message = document.getElementById("msg").textContent;
+    const wallet = "0xC0D26735fd9e868eacc60400ef3171Fa4161177f";
+    const out = document.getElementById("out");
+
+    function provider() {
+      const eth = window.ethereum;
+      if (!eth) return null;
+      if (eth.isCoinbaseWallet) return eth;
+      const list = eth.providers || [];
+      return list.find((p) => p && p.isCoinbaseWallet) || null;
+    }
+
+    function hexMessage(text) {
+      const bytes = new TextEncoder().encode(text);
+      return "0x" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    document.getElementById("go").onclick = async () => {
+      const coinbase = provider();
+      if (!coinbase) {
+        out.textContent = "Coinbase Wallet is not the injected provider in this browser. Open this page in the browser where that extension is installed, and do not use MetaMask for this signature.";
+        return;
+      }
+      try {
+        const accounts = await coinbase.request({ method: "eth_requestAccounts" });
+        const account = (accounts && accounts[0]) || "";
+        if (account.toLowerCase() !== wallet.toLowerCase()) {
+          out.textContent = "Connected account is " + account + ". Switch Coinbase Wallet to " + wallet + " and click again.";
+          return;
+        }
+        const signature = await coinbase.request({
+          method: "personal_sign",
+          params: [hexMessage(message), account]
+        });
+        out.textContent = JSON.stringify({
+          ownerIndex: 0,
+          account,
+          message,
+          eip191Hash: "0x7b520e44fa045b6f8e905affa2d699d81594712ae771082a240f80f750ce7bd8",
+          signature
+        }, null, 2);
+      } catch (e) {
+        out.textContent = "Error: " + (e && e.message ? e.message : String(e));
+      }
+    };
+  </script>
+</body>
+</html>

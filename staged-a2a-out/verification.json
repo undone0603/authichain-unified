@@ -1,0 +1,32 @@
+{
+  "schema": "authichain.a2a.agent_card_staged_verification.v2",
+  "scope": "protocol_exchange_verification_only",
+  "note": "Protocol exchange verification only — NOT independent third-party acceptance, production enablement, or a sale.",
+  "verified_at": "2026-12-26T13:59:39.375Z",
+  "status": "PASS",
+  "checks": {
+    "no_duplicate_json_keys": true,
+    "kid_trimmed_and_non_empty": true,
+    "kid_not_receipt_only_key": true,
+    "kid_matches_rfc7638_thumbprint": true,
+    "alg_eddsa_ed25519": true,
+    "typ_jose": true,
+    "header_kid_matches_jwk": true,
+    "signatures_excluded": true,
+    "ed25519_signature_verified": true,
+    "tampered_payload_rejected": true
+  },
+  "canonicalization_mode": "a2a-1.0",
+  "custom_x402_mode": "preserve",
+  "digests": {
+    "raw_card_bytes": 11903,
+    "raw_card_sha256": "e0852627f384904728a3d93203ed2f2c7298e08d70b03cff84996d1a019a35d2",
+    "canonical_jcs_only_sha256": "7a52e9eacdf78a29d50f3a6dbf85ed8ee61c56509853ebc3b7b3e823fdad7e96",
+    "canonical_a2a_1_0_sha256": "a316796e384b34e3c84da44b9ed46c413959965c8aa5f3b32d69ecdb9eb4b8ae",
+    "selected_canonical_bytes": 11869,
+    "selected_canonical_sha256": "a316796e384b34e3c84da44b9ed46c413959965c8aa5f3b32d69ecdb9eb4b8ae"
+  },
+  "preserved_optional_bools_count": 3,
+  "omitted_default_fields_count": 2,
+  "non_standard_fields_count": 1
+}

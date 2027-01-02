@@ -10,7 +10,7 @@ The signer for deploy + mint is the **NFT deployer EOA** (`0xbad4…`), not the 
 
 | Account | Base 8453 ETH | nonce | notes |
 |---|---|---|---|
-| Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` | ~0.00170 (2026-09-17) | 1 | recipient / optional `verifyManufacturer` only; cannot sign with `ethers.Wallet` |
+| Coinbase Smart Wallet `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` | `0.0000018989` (2026-12-30; was `~0.00170` on 2026-09-17) | 1 | recipient / optional `verifyManufacturer` only; cannot sign with `ethers.Wallet` |
 | NFT deployer EOA `0xbad4e580ce467a4b22237ed4ad9746e718ed2b0d` | **0.002** | **0** | signer for deploy + mint (`WALLET_PRIVATE_KEY`) |
 
 Fund tx: [`0x4c9ce401…b2145`](https://basescan.org/tx/0x4c9ce401ae191aa48a2703dc21a33638fe2e08a0922344638bcc0febeb2b2145).
@@ -19,6 +19,10 @@ Reconfirmed 2026-09-19 against `https://mainnet.base.org`:
 
 - NFT deployer EOA `eth_getBalance` = `0x71afd498d0000` (0.002 ETH), `eth_getTransactionCount` = `0x0`.
 - Polygon AuthiChainNFT `0x4da4D2675e52374639C9c954f4f653887A9972BE` has **`eth_getCode = 0x` on Base 8453**. That address is live on Polygon 137 only.
+
+Update (2026-12-30):
+- `0xC0D26735fd9e868eacc60400ef3171Fa4161177f` Base ETH balance is now `0.0000018989 ETH` (`1,898,898,350,216` wei, block `69884685`) after `2026-10-04` ERC-4337 swaps (`0.00055597 ETH` → `USDC` → `12,321.1705 REVO`). See [`SMART_WALLET_ONCHAIN_AUDIT_2026-12-30.md`](./SMART_WALLET_ONCHAIN_AUDIT_2026-12-30.md).
+- **Existing Base ACPT contract verified live:** `AuthiChainProduct (ACPT)` is **already deployed on Base 8453** at [`0x34370EDA96e0C7e47f46F18e2D3a7298C241E16F`](https://base.blockscout.com/address/0x34370EDA96e0C7e47f46F18e2D3a7298C241E16F) (deployed `2026-09-19T19:55:35Z` at block `51529194`, tx `0x36a4caef…f70d46`, by **`0x5db511706FB6317cd23A7655F67450c5AC6e6AA2`** — not `0xbad4…2b0d` — with `totalSupply = 5` founder-held DoD seals served by `workers/govchain-us/src/nft-metadata.ts`; source unverified on Blockscout). Do **not** deploy a duplicate Base `AuthiChainNFT` from `0xbad4…2b0d` before deciding whether `0x3437…E16F` is the canonical Base contract or a separate founder-demo deployment.
 
 `GOVCHAIN_NFT_CONTRACT` is **not set to a Base address**. `gov-mint.yml` (id `304825951`) stays **disabled** until a Base getCode proof exists.
 

@@ -1,0 +1,66 @@
+{
+  "schema": "authichain.a2a.agent_card_staged_manifest.v2",
+  "scope": "protocol_exchange_verification_only",
+  "generated_at": "2026-12-26T13:59:39.375Z",
+  "key_mode": "ephemeral_in_memory_self_test",
+  "private_key_format": null,
+  "kid": "TIwjBaGqIKQaiZvopnNaaZ3a3ZkP3XijduAaYmWZu6E",
+  "rfc7638_thumbprint": "TIwjBaGqIKQaiZvopnNaaZ3a3ZkP3XijduAaYmWZu6E",
+  "kid_matches_rfc7638": true,
+  "alg": "EdDSA",
+  "crv": "Ed25519",
+  "receipt_key_rejected_kid": "1nFo24ne7oUuuK50fGyd2avdwtTFu8VosLpZ7-2aoDI",
+  "canonicalization_mode": "a2a-1.0",
+  "custom_x402_mode": "preserve",
+  "signatures_field_excluded": true,
+  "input_card_had_signatures_field": false,
+  "digests": {
+    "raw_card_bytes": 11903,
+    "raw_card_sha256": "e0852627f384904728a3d93203ed2f2c7298e08d70b03cff84996d1a019a35d2",
+    "canonical_jcs_only_sha256": "7a52e9eacdf78a29d50f3a6dbf85ed8ee61c56509853ebc3b7b3e823fdad7e96",
+    "canonical_a2a_1_0_sha256": "a316796e384b34e3c84da44b9ed46c413959965c8aa5f3b32d69ecdb9eb4b8ae",
+    "selected_canonical_bytes": 11869,
+    "selected_canonical_sha256": "a316796e384b34e3c84da44b9ed46c413959965c8aa5f3b32d69ecdb9eb4b8ae"
+  },
+  "preserved_optional_bools": [
+    {
+      "path": "capabilities.streaming",
+      "value": false,
+      "reason": "a2a_1_0_optional_bool_preserved"
+    },
+    {
+      "path": "capabilities.pushNotifications",
+      "value": false,
+      "reason": "a2a_1_0_optional_bool_preserved"
+    },
+    {
+      "path": "capabilities.extendedAgentCard",
+      "value": false,
+      "reason": "a2a_1_0_optional_bool_preserved"
+    }
+  ],
+  "omitted_default_fields": [
+    {
+      "path": "capabilities.extensions[0].required",
+      "value": false,
+      "reason": "a2a_1_0_non_optional_bool_default_omitted"
+    },
+    {
+      "path": "capabilities.extensions[1].required",
+      "value": false,
+      "reason": "a2a_1_0_non_optional_bool_default_omitted"
+    }
+  ],
+  "non_standard_fields_detected": [
+    {
+      "path": "securityRequirements[0].x402",
+      "value": [],
+      "action": "preserve",
+      "reason": "non_standard_security_requirement_field_expected_schemes"
+    }
+  ],
+  "flattened_jws_signature": {
+    "protected": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpPU0UiLCJraWQiOiJUSXdqQmFHcUlLUWFpWnZvcG5OYWFaM2EzWmtQM1hpamR1QWFZbVdadTZFIn0",
+    "signature": "CZj_30gJqQdQnjR5IwMn4m_UXKyM_Oi7_Was7DPob8VYRKjcET7XJsB1bvUdkdyDGmu3Twl3UOFmH_l01O9TBg"
+  }
+}

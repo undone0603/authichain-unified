@@ -1,0 +1,7 @@
+{
+  "status": "PENDING ZAC CONFIRMATION",
+  "note": "Owner test payments excluded from revenue. Stripe charge, payment_intent, customer, and visit ids only. No emails or names.",
+  "ids": ["ch_3UHcQfGqTruSqV8T1j4hdD7l", "pi_3UHcQfGqTruSqV8T18dYFwd3"],
+  "customer_ids": [],
+  "visit_ids": ["paid_smoke_10_20260920", "dpp_smoke_1789591727"]
+}

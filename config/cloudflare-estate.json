@@ -1,0 +1,302 @@
+{
+  "$schema": "./cloudflare-estate.schema.json",
+  "version": 1,
+  "authority": "GitHub source plus explicit Cloudflare exceptions",
+  "rule": "Every production Worker must have exactly one canonical source, one declared identity, and one authorized deployment path unless explicitly marked external or transitional.",
+  "workers": {
+    "authichain-revenue-worker": {
+      "status": "active",
+      "canonical_path": "api",
+      "deployment_workflow": ".github/workflows/deploy-edge-worker.yml",
+      "consolidated": "2026-10-02: removed the services/api/worker.ts + wrangler.toml duplicate (an older copy without Stripe webhook signature verification), then services/api/server.js (a stale bundle of the old Express server). api/ is the deployed source and carries the tests.",
+      "note": "Move api/ under workers/ only in the same change as deploy-edge-worker.yml (carried over from #1471)."
+    },
+    "ai-classification": {
+      "status": "duplicate-transitional",
+      "canonical_path": "workers/ai-classification",
+      "duplicate_sources": [
+        "apps/qron-platform/workers/ai-classification",
+        "workers/ai-classification"
+      ],
+      "action": "compare-and-consolidate-after-deployment-consumer-audit",
+      "repository_evidence": "Both Wrangler files declare the same Worker name, entrypoint, compatibility date, flags, and observability settings; deploy-workers.yml explicitly deploys workers/*."
+    },
+    "analytics": {
+      "status": "duplicate-transitional",
+      "canonical_path": "workers/analytics",
+      "duplicate_sources": [
+        "apps/qron-platform/workers/analytics",
+        "workers/analytics"
+      ],
+      "action": "compare-and-consolidate-after-deployment-consumer-audit",
+      "repository_evidence": "Both Wrangler files declare the same Worker name, entrypoint, compatibility date, flags, and observability settings; deploy-workers.yml explicitly deploys workers/*."
+    },
+    "auth": {
+      "status": "duplicate-transitional",
+      "canonical_path": "workers/auth",
+      "duplicate_sources": ["apps/qron-platform/workers/auth", "workers/auth"],
+      "action": "compare-and-consolidate-after-deployment-consumer-audit",
+      "repository_evidence": "Both Wrangler files declare the same Worker name, entrypoint, compatibility date, flags, and observability settings; deploy-workers.yml explicitly deploys workers/*."
+    },
+    "blockchain": {
+      "status": "duplicate-transitional",
+      "canonical_path": "workers/blockchain",
+      "duplicate_sources": [
+        "apps/qron-platform/workers/blockchain",
+        "workers/blockchain"
+      ],
+      "action": "compare-and-consolidate-after-deployment-consumer-audit",
+      "repository_evidence": "Both Wrangler files declare the same Worker name, entrypoint, compatibility date, flags, and observability settings; deploy-workers.yml explicitly deploys workers/*."
+    },
+    "agentz-reqbin-rest-mcp": {
+      "status": "active",
+      "canonical_path": "agentz/reqbin-rest-mcp"
+    },
+    "authichain-api": {
+      "status": "active",
+      "canonical_path": "workers/authichain-api"
+    },
+    "authichain-api-gateway": {
+      "status": "active",
+      "canonical_path": "workers/authichain-api-gateway"
+    },
+    "authichain-automation": {
+      "status": "active",
+      "canonical_path": "workers/authichain-automation"
+    },
+    "authichain-autopilot": {
+      "status": "active",
+      "canonical_path": "workers/authichain-autopilot"
+    },
+    "authichain-bridge": {
+      "status": "active",
+      "canonical_path": "workers/authichain-bridge"
+    },
+    "authichain-chain-data": {
+      "status": "active",
+      "canonical_path": "workers/authichain-chain-data"
+    },
+    "authichain-cogdepot-liveness": {
+      "status": "active",
+      "canonical_path": "workers/authichain-cogdepot-liveness"
+    },
+    "authichain-com": {
+      "status": "active",
+      "canonical_path": "workers/authichain-com"
+    },
+    "authichain-dashboard": {
+      "status": "active",
+      "canonical_path": "workers/authichain-dashboard"
+    },
+    "authichain-gateway": {
+      "status": "active",
+      "canonical_path": "workers/authichain-gateway"
+    },
+    "authichain-infra": {
+      "status": "active",
+      "canonical_path": "workers/authichain-infra"
+    },
+    "authichain-license-issuer": {
+      "status": "active",
+      "canonical_path": "workers/authichain-license-issuer"
+    },
+    "authichain-openclaw": {
+      "status": "active",
+      "canonical_path": "workers/authichain-openclaw"
+    },
+    "authichain-qfs-adapter": {
+      "status": "active",
+      "canonical_path": "workers/qfs-adapter"
+    },
+    "authichain-qron-provenance": {
+      "status": "active",
+      "canonical_path": "workers/authichain-qron-provenance"
+    },
+    "authichain-scan-validate": {
+      "status": "active",
+      "canonical_path": "workers/authichain-scan-validate"
+    },
+    "authichain-signal": {
+      "status": "active",
+      "canonical_path": "workers/authichain-signal"
+    },
+    "authichain-telegram": {
+      "status": "active",
+      "canonical_path": "workers/authichain-telegram"
+    },
+    "bitcoin-auth": {
+      "status": "active",
+      "canonical_path": "workers/bitcoin-auth"
+    },
+    "chipchain-io": {
+      "status": "active",
+      "canonical_path": "workers/chipchain-io"
+    },
+    "dpp-fulfillment": {
+      "status": "active",
+      "canonical_path": "workers/dpp-fulfillment"
+    },
+    "fanchain-io": {
+      "status": "active",
+      "canonical_path": "workers/fanchain-io"
+    },
+    "glowchain-io": {
+      "status": "active",
+      "canonical_path": "workers/glowchain-io"
+    },
+    "govchain-us": {
+      "status": "active",
+      "canonical_path": "workers/govchain-us"
+    },
+    "gs1-resolver": {
+      "status": "active",
+      "canonical_path": "workers/gs1-resolver"
+    },
+    "harvestchain-io": {
+      "status": "active",
+      "canonical_path": "workers/harvestchain-io"
+    },
+    "luxechain-io": {
+      "status": "active",
+      "canonical_path": "workers/luxechain-io"
+    },
+    "manufacturer-status": {
+      "status": "active",
+      "canonical_path": "workers/manufacturer-status"
+    },
+    "partchain-io": {
+      "status": "active",
+      "canonical_path": "workers/partchain-io"
+    },
+    "passport-demo": {
+      "status": "active",
+      "canonical_path": "workers/passport-demo"
+    },
+    "provenchain-io": {
+      "status": "active",
+      "canonical_path": "workers/provenchain-io"
+    },
+    "qron-automation": {
+      "status": "active",
+      "canonical_path": "workers/qron-automation"
+    },
+    "qron-edge-fleet": {
+      "status": "explicitly-external",
+      "canonical_path": "apps/qron-platform",
+      "action": "archived-app-surface-not-a-canonical-production-source"
+    },
+    "qron-image-gen": {
+      "status": "active",
+      "canonical_path": "workers/qron-image-gen"
+    },
+    "qron-outreach": {
+      "status": "active",
+      "canonical_path": "workers/qron-outreach"
+    },
+    "qron-space": {
+      "status": "active",
+      "canonical_path": "workers/qron-space"
+    },
+    "resend-relay": {
+      "status": "active",
+      "canonical_path": "workers/resend-relay"
+    },
+    "rxchain-io": {
+      "status": "active",
+      "canonical_path": "workers/rxchain-io"
+    },
+    "signal-edge": {
+      "status": "active",
+      "canonical_path": "workers/signal-edge"
+    },
+    "strainchain-io": {
+      "status": "active",
+      "canonical_path": "workers/strainchain-io"
+    },
+    "stripe-reconcile": {
+      "status": "active",
+      "canonical_path": "workers/stripe-reconcile"
+    },
+    "threadchain-io": {
+      "status": "active",
+      "canonical_path": "workers/threadchain-io"
+    },
+    "verifier-web": {
+      "status": "explicitly-external",
+      "canonical_path": "apps/verifier-web",
+      "action": "archived-app-surface-not-a-canonical-production-source"
+    },
+    "watchchain-io-vertical": {
+      "status": "active",
+      "canonical_path": "workers/watchchain-io"
+    },
+    "stripe-webhook": {
+      "status": "duplicate-transitional",
+      "canonical_path": "workers/stripe-webhook",
+      "duplicate_sources": [
+        "apps/qron-platform/workers/stripe-webhook",
+        "workers/stripe-webhook"
+      ],
+      "action": "compare-and-consolidate-after-route-consumer-secret-audit",
+      "repository_evidence": "Both Wrangler files declare the same Worker name, entrypoint, compatibility date, flags, and observability settings; deploy-workers.yml explicitly deploys workers/*."
+    },
+    "authichain-edge-router": {
+      "status": "active",
+      "canonical_path": "worker-app",
+      "deployment_workflow": ".github/workflows/deploy-cloudflare.yml",
+      "consolidated": "2026-10-02: removed services/worker-app. No workflow deployed it (deploy-cloudflare.yml uses working-directory: worker-app). Its wrangler.toml declared the same Worker name with fewer routes and vars, and its code was older than worker-app/ (it still carried the /verify page that #950 removed), so a manual wrangler deploy from it would have rolled production back."
+    },
+    "authichain-outreach-engine": {
+      "status": "explicitly-external",
+      "action": "import-after-route-consumer-secret-audit"
+    },
+    "outreach-queue": {
+      "status": "explicitly-external",
+      "action": "import-after-consumer-audit"
+    },
+    "qron-daily-ops": {
+      "status": "explicitly-external",
+      "action": "verify-live-then-retire-in-favor-of-owner-digest"
+    },
+    "qron-self-heal": {
+      "status": "explicitly-external",
+      "action": "consolidate-into-worker-app-live-systems-check"
+    },
+    "qron-ai-api": {
+      "status": "explicitly-external",
+      "action": "compare-with-qron-image-gen-before-retirement"
+    },
+    "qron-portfolio": {
+      "status": "explicitly-external",
+      "action": "verify-gallery-consumers-then-retire-if-unused"
+    },
+    "gmail-relay-z": {
+      "status": "explicitly-external",
+      "action": "consolidate-into-canonical-inbound-email-worker"
+    },
+    "qron-edge": {
+      "status": "explicitly-external",
+      "action": "import-after-route-consumer-audit",
+      "repository_evidence": "config/estate.json marks unknown; repo deploys qron-edge-fleet under apps/qron-platform."
+    },
+    "authichain-verify-worker": {
+      "status": "explicitly-external",
+      "risk": "critical",
+      "action": "reconcile-against-canonical-verification-path-before-change",
+      "repository_evidence": "Repo-managed worker and deploy matrix; CAPABILITIES external claim conflicts with repository evidence."
+    },
+    "authichain-consensus-engine": {
+      "status": "explicitly-external",
+      "risk": "critical",
+      "action": "resolve-repo-vs-live-identity-before-change",
+      "repository_evidence": "config/estate.json marks retire; CAPABILITIES also reports live external; verify Cloudflare state before retirement."
+    }
+  },
+  "snapshot": {
+    "taken": "2026-09-26",
+    "workers": 66,
+    "d1": 7,
+    "kv": 20,
+    "r2": 10
+  }
+}

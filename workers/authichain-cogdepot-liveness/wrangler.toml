@@ -1,0 +1,14 @@
+name = "authichain-cogdepot-liveness"
+main = "src/index.ts"
+compatibility_date = "2026-08-01"
+workers_dev = false
+
+# More specific than authichain-com's authichain.com/*, so this path answers
+# even when that worker's unpublished tree is not what is deployed.
+[[routes]]
+pattern = "authichain.com/api/a2a/_cogdepot/liveness"
+zone_name = "authichain.com"
+
+[[routes]]
+pattern = "authichain.com/.well-known/cogdepot-liveness.json"
+zone_name = "authichain.com"

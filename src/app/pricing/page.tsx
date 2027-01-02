@@ -34,7 +34,7 @@ export default function PricingPage() {
         description: p.description,
         price: p.price,
         priceCurrency: "USD",
-        url: "https://qron.space/pricing",
+        url: "https://authichain.com/pricing",
       })),
   });
   const fromUsd = Math.min(
@@ -43,8 +43,8 @@ export default function PricingPage() {
       .map(p => p.price)
   );
   const breadcrumbLd = breadcrumbSchema([
-    { name: "Home", url: "https://qron.space" },
-    { name: "Pricing", url: "https://qron.space/pricing" },
+    { name: "Home", url: "https://authichain.com" },
+    { name: "Pricing", url: "https://authichain.com/pricing" },
   ]);
 
   return (
@@ -96,6 +96,11 @@ export default function PricingPage() {
                 <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-tighter leading-relaxed">
                   {plan.description}
                 </p>
+                {plan.id === "qron_launch" && (
+                  <p className="mt-2 text-[10px] font-bold text-gold uppercase tracking-tight">
+                    Save 2 months — switch to annual $190/yr
+                  </p>
+                )}
               </div>
 
               <div className="flex-1 space-y-4 mb-10">

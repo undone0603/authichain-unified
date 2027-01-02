@@ -6,7 +6,8 @@
  * attributed_visit → … → retained without a schema migration.
  */
 
-import { DPP_OFFER_KEY } from "./plans";
+import { isOwnerTestCharge } from "./billing/owner-test-charges";
+import { DPP_INTRO_PRICE_ID, DPP_OFFER_KEY } from "./plans";
 
 export type DppLoopStage =
   | "attributed_visit"
@@ -79,13 +80,21 @@ function normalizeSource(
   return "direct";
 }
 
-/** Persist one observable loop stage. Never throws — logging only on failure. */
+/**
+ * Persist one observable loop stage. Best-effort by default for analytics.
+ * Merchant activation opts into required=true; it must never report success
+ * when the durable activation record failed to write.
+ */
 export async function recordDppLoopEvent(
   supabase: SupabaseLike,
-  input: RecordDppLoopEventInput
+  input: RecordDppLoopEventInput,
+  opts: { required?: boolean } = {}
 ): Promise<void> {
   const visitId = input.visitId?.trim();
-  if (!visitId) return;
+  if (!visitId) {
+    if (opts.required) throw new Error("dpp_loop_visit_id_required");
+    return;
+  }
 
   try {
     const { error } = await supabase.from("funnel_events").insert({
@@ -107,9 +116,11 @@ export async function recordDppLoopEvent(
     });
     if (error) {
       console.error("[dpp-loop] record failed:", input.stage, error);
+      if (opts.required) throw new Error("dpp_loop_record_failed");
     }
   } catch (err) {
     console.error("[dpp-loop] record failed:", input.stage, err);
+    if (opts.required) throw err;
   }
 }
 
@@ -261,8 +272,22 @@ export function stallOf(
 
 export function isDemoVisit(rows: LoopEventRow[]): boolean {
   return rows.some(row => {
-    const meta = row.metadata;
-    return meta?.is_demo === true || meta?.demo === true;
+    if (
+      isOwnerTestCharge({
+        id: row.prospect_id,
+        prospect_id: row.prospect_id,
+        metadata: row.metadata,
+      })
+    ) {
+      return true;
+    }
+
+    // Stripe marks $0 completed checkouts "paid" even without collecting money.
+    // Only the payment stage is authoritative for this amount classification.
+    const total = row.metadata?.amount_total;
+    return (
+      stageOf(row) === "payment_succeeded" && (total === 0 || total === "0")
+    );
   });
 }
 
@@ -389,6 +414,120 @@ export function reconstructLoop(rows: LoopEventRow[]): LoopReconstruction {
     complete: missing.length === 0,
     firstSeen,
   };
+}
+
+/**
+ * Economic states that a DPP loop event can evidence.
+ *
+ * PROSPECT, QUALIFIED, EXPANDED, and CHURNED are not in this list. No loop
+ * event distinguishes them from a visit or from silence, so they are not
+ * inferred.
+ */
+export const ECONOMIC_STATES = [
+  "VISITOR",
+  "CHECKOUT_STARTED",
+  "PAID",
+  "PROVISIONED",
+  "ACTIVATED",
+  "FIRST_VALUE",
+  "RETAINED",
+] as const;
+
+export type EconomicState = (typeof ECONOMIC_STATES)[number];
+
+const STATE_FOR_STAGE: Record<DppLoopStage, EconomicState> = {
+  attributed_visit: "VISITOR",
+  checkout_started: "CHECKOUT_STARTED",
+  payment_succeeded: "PAID",
+  provisioned: "PROVISIONED",
+  merchant_activated: "ACTIVATED",
+  dpp_published: "FIRST_VALUE",
+  verification: "FIRST_VALUE",
+  retained: "RETAINED",
+};
+
+/** Highest state the events actually reached. A later stage does not fill gaps. */
+export function economicStateOf(
+  loop: LoopReconstruction
+): EconomicState | null {
+  let best: EconomicState | null = null;
+  let rank = -1;
+  for (const stage of loop.reached) {
+    const state = STATE_FOR_STAGE[stage];
+    const next = ECONOMIC_STATES.indexOf(state);
+    if (next > rank) {
+      best = state;
+      rank = next;
+    }
+  }
+  return best;
+}
+
+export type FunnelLeak = {
+  from: EconomicState;
+  to: EconomicState;
+  entered: number;
+  continued: number;
+  drop: number;
+};
+
+/**
+ * Largest drop between adjacent evidenced states.
+ *
+ * Counts are "reached at least this state", not furthest-bucket counts.
+ * A later state without the earlier one is a hole, not a negative leak.
+ */
+export function largestFunnelLeak(
+  counts: Partial<Record<EconomicState, number>>
+): FunnelLeak | null {
+  let best: FunnelLeak | null = null;
+  for (let i = 0; i < ECONOMIC_STATES.length - 1; i++) {
+    const from = ECONOMIC_STATES[i]!;
+    const to = ECONOMIC_STATES[i + 1]!;
+    const entered = counts[from] ?? 0;
+    const continued = counts[to] ?? 0;
+    if (entered <= 0 || continued > entered) continue;
+    const drop = entered - continued;
+    // Equal drops keep the later state. One unpaid provision is worth more
+    // than one visitor who never reached checkout.
+    if (!best || drop >= best.drop) {
+      best = { from, to, entered, continued, drop };
+    }
+  }
+  return best && best.drop > 0 ? best : null;
+}
+
+export function countEconomicStates(rows: LoopEventRow[]): {
+  visits: number;
+  demoVisits: number;
+  reached: Record<EconomicState, number>;
+  leak: FunnelLeak | null;
+} {
+  const reached = Object.fromEntries(
+    ECONOMIC_STATES.map(state => [state, 0])
+  ) as Record<EconomicState, number>;
+  const byVisit = new Map<string, LoopEventRow[]>();
+  for (const row of rows || []) {
+    const id = row.prospect_id?.trim();
+    if (!id) continue;
+    const list = byVisit.get(id) || [];
+    list.push(row);
+    byVisit.set(id, list);
+  }
+  let visits = 0;
+  let demoVisits = 0;
+  for (const visitRows of byVisit.values()) {
+    if (isDemoVisit(visitRows)) {
+      demoVisits += 1;
+      continue;
+    }
+    visits += 1;
+    const loop = reconstructLoop(visitRows);
+    const seen = new Set<EconomicState>();
+    for (const stage of loop.reached) seen.add(STATE_FOR_STAGE[stage]);
+    for (const state of seen) reached[state] += 1;
+  }
+  return { visits, demoVisits, reached, leak: largestFunnelLeak(reached) };
 }
 
 /**
@@ -703,7 +842,7 @@ export function findStalledLoops(
     .sort((a, b) => b.hoursStalled - a.hoursStalled);
 }
 
-/** Live Stripe price for EU DPP Readiness Audit ($299). */
+/** Standard live Stripe price for the EU DPP Workspace ($299). */
 export const DPP_PRICE_ID = "price_1TwmD8GqTruSqV8TpAF8dfyA";
 
 /** Query/promo code that creates a $0 Checkout session (no live charge). */
@@ -711,6 +850,31 @@ export const DPP_SMOKE_PROMO = "DPP-SMOKE-E2E";
 
 export function isDppSmokePromo(value: string | null | undefined): boolean {
   return (value || "").trim().toUpperCase() === DPP_SMOKE_PROMO;
+}
+
+const DPP_SMOKE_SECRET_MIN = 16;
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const len = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+/**
+ * True only when `configured` is a real secret and `provided` matches it.
+ * Fail closed when the secret is missing or shorter than 16 characters.
+ * Callers pass the `x-dpp-smoke-secret` header, never a query parameter.
+ */
+export function dppSmokeRequestAuthorized(
+  provided: string | null | undefined,
+  configured: string | null | undefined
+): boolean {
+  const secret = (configured ?? "").trim();
+  if (secret.length < DPP_SMOKE_SECRET_MIN) return false;
+  return timingSafeEqual((provided ?? "").trim(), secret);
 }
 
 /**
@@ -733,7 +897,7 @@ export function isDppOffer(
   const offer = String(metadata?.offer || metadata?.offer_key || "");
   const plan = String(metadata?.plan || "");
   if (offer === DPP_OFFER_KEY || plan === "dpp_readiness") return true;
-  if (priceId && priceId === DPP_PRICE_ID) return true;
+  if (priceId && (priceId === DPP_PRICE_ID || priceId === DPP_INTRO_PRICE_ID)) return true;
   return false;
 }
 
@@ -741,7 +905,7 @@ export function dppActivateUrl(
   sessionId: string,
   visitId?: string | null
 ): string {
-  const base = "https://authichain.govchain.us/dpp/activate";
+  const base = "https://authichain.com/dpp/activate";
   const params = new URLSearchParams({ session_id: sessionId });
   if (visitId) params.set("visit_id", visitId);
   return `${base}?${params.toString()}`;

@@ -1,0 +1,12 @@
+name = "signal-edge"
+main = "src/index.js"
+compatibility_date = "2026-08-01"
+workers_dev = false
+
+# The public route is owned by authichain-signal. This Worker remains
+# unrouted so it cannot collide with the stateful shop Worker.
+
+[[rules]]
+type = "Text"
+globs = ["**/*.txt"]
+fallthrough = true

@@ -1,0 +1,10 @@
+{
+  "name": "authichain-agentz-mcp-edge",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true
+  // Intentionally NO AGENTZ_DB binding until a dedicated AgentZ D1 is provisioned.
+  // Do not attach authichain-staging-db or a production verification database.
+  // Deployment is blocked by the offline binding preflight until a reviewed
+  // dedicated database UUID, initial migration and rollback plan exist.
+}

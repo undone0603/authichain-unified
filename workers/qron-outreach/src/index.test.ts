@@ -17,6 +17,8 @@ const env = {
   RESEND_API_KEY: 'resend-test-key',
   INTERNAL_API_SECRET: 'test-secret',
   AUTH_TOKEN: 'webhook-token',
+  // Fail-closed recipient guard: test recipients must be explicitly allowlisted.
+  OUTREACH_ALLOWLIST: 'prospect@example.com,a@example.com',
 };
 
 beforeEach(() => {

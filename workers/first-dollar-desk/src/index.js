@@ -1,3 +1,7 @@
+import Stripe from "stripe";
+import { matchPendingFacilitatorReceipt, reservedFacilitatorTxHashes } from "./facilitator-match.mjs";
+import { upsertLedgerReceipt } from "./receipt-merge.mjs";
+import { nextOnchainScanFrom } from "./onchain-cursor.mjs";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
@@ -226,6 +230,7 @@ async function fetchTransfersFromRpc(asset, rpcs, network, scanFromBlock = null,
       const rows = [];
       let chunks = 0;
       let chunkSize = RPC_CHUNK_BLOCKS;
+      let scannedThrough = null;
       for (let start = from; start <= latest && chunks < RPC_CATCHUP_CHUNKS; ) {
         const end = start + chunkSize - 1n > latest ? latest : start + chunkSize - 1n;
         let logs;
@@ -240,6 +245,7 @@ async function fetchTransfersFromRpc(asset, rpcs, network, scanFromBlock = null,
           throw error;
         }
         chunks += 1;
+        scannedThrough = end;
         for (const log of logs) {
           rows.push({
             hash: log.transactionHash,
@@ -258,7 +264,13 @@ async function fetchTransfersFromRpc(asset, rpcs, network, scanFromBlock = null,
       if (env?.LEDGER && network === "eip155:8453") {
         await env.LEDGER.put(BASE_RPC_PREFERRED_KV, url);
       }
-      return { rows, errors, source: url, latestBlock: latest.toString() };
+      return {
+        rows,
+        errors,
+        source: url,
+        latestBlock: latest.toString(),
+        scannedThrough: scannedThrough === null ? null : scannedThrough.toString()
+      };
     } catch (error) {
       errors.push(`${new URL(url).host}:${String(error?.message ?? error)}`);
     }
@@ -331,6 +343,7 @@ async function fetchTransfers(scanFromBlock = null, env = null) {
     rows: [...byHash.values()],
     errors: [...errors, ...rpc.errors ?? [], ...sepolia.errors ?? []],
     latestBlock: rpc.latestBlock ?? null,
+    scannedThrough: rpc.scannedThrough ?? null,
     rpcSource: rpc.source ?? null
   };
 }
@@ -473,7 +486,7 @@ async function syncOnchain(env, options = {}) {
     return { skipped: true };
   }
   const scanFrom = await env.LEDGER.get("onchain_scan_from");
-  const { rows, errors, latestBlock, rpcSource } = await fetchTransfers(scanFrom, env);
+  const { rows, errors, latestBlock, scannedThrough, rpcSource } = await fetchTransfers(scanFrom, env);
   let written = 0;
   for (const tx of rows) {
     await writeReceipt(env, classifyOnchain(tx, env));
@@ -481,9 +494,15 @@ async function syncOnchain(env, options = {}) {
   }
   const now = (/* @__PURE__ */ new Date()).toISOString();
   await env.LEDGER.put("onchain_sync_at", now);
-  if (latestBlock) {
-    const nextFrom = BigInt(latestBlock) > RPC_CHUNK_BLOCKS ? BigInt(latestBlock) - RPC_CHUNK_BLOCKS : 0n;
-    await env.LEDGER.put("onchain_scan_from", nextFrom.toString());
+  if (latestBlock && scannedThrough !== null) {
+    const nextFrom = nextOnchainScanFrom(
+      latestBlock,
+      scannedThrough,
+      RPC_CHUNK_BLOCKS
+    );
+    if (nextFrom !== null) {
+      await env.LEDGER.put("onchain_scan_from", nextFrom);
+    }
   }
   await reconcilePendingFacilitatorReceipts(env);
   return {
@@ -501,19 +520,15 @@ async function reconcilePendingFacilitatorReceipts(env) {
   const chainCandidates = (ledger.receipts ?? []).filter(
     (row) => row.rail === "agent" && row.txHash && row.wallet && row.status !== "rejected_self_pay" && !row.metadata?.x402
   );
+  // A single onchain transfer cannot independently qualify multiple x402
+  // receipts, including ones linked on an earlier reconciliation pass.
+  const reservedTxHashes = reservedFacilitatorTxHashes(ledger.receipts);
   for (let index = 0; index < (ledger.receipts ?? []).length; index += 1) {
     const item = ledger.receipts[index];
     if (item.status !== "pending" || !item.metadata?.x402 || item.txHash) continue;
-    const created = Date.parse(item.createdAt ?? "");
-    const matchByTx = chainCandidates.find(
-      (row) => item.metadata?.facilitatorTxHint && row.txHash && String(row.txHash).toLowerCase() === String(item.metadata.facilitatorTxHint).toLowerCase()
-    );
-    const match = matchByTx ?? chainCandidates.find((row) => {
-      if (row.amountCents !== item.amountCents) return false;
-      const seen = Date.parse(row.createdAt ?? "");
-      if (!Number.isFinite(created) || !Number.isFinite(seen)) return true;
-      return seen >= created - 12e4 && seen <= created + 36e5;
-    });
+    // A same-amount transfer near the same time is not proof that the
+    // facilitator settled this particular HTTP verification request.
+    const match = matchPendingFacilitatorReceipt(item, chainCandidates, reservedTxHashes);
     if (!match) continue;
     const merged = classify(
       {
@@ -593,19 +608,60 @@ async function readLedger(env) {
 __name(readLedger, "readLedger");
 async function writeReceipt(env, receipt) {
   const ledger = await readLedger(env);
-  const index = ledger.receipts.findIndex(
-    (item) => receipt.stripeChargeId && item.stripeChargeId === receipt.stripeChargeId || receipt.stripePaymentIntentId && item.stripePaymentIntentId === receipt.stripePaymentIntentId || receipt.stripeCheckoutSessionId && item.stripeCheckoutSessionId === receipt.stripeCheckoutSessionId || receipt.txHash && item.txHash === receipt.txHash || item.id === receipt.id
-  );
-  if (index >= 0) {
-    ledger.receipts[index] = { ...ledger.receipts[index], ...receipt };
-  } else {
-    ledger.receipts.unshift(receipt);
-  }
+  // The chain scanner must not overwrite or demote an x402 facilitator
+  // receipt for the same USDC transfer. Preserve its evidence on rescan.
+  ledger.receipts = upsertLedgerReceipt(ledger.receipts, receipt);
   ledger.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
   await env.LEDGER.put("ledger", JSON.stringify(ledger));
   return ledger;
 }
 __name(writeReceipt, "writeReceipt");
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+__name(sha256Hex, "sha256Hex");
+var LEDGER_PUBLIC_NOTICE = "Paid receipts appear on a public ledger with the amount, time, payment rail and status. On-chain payments also show the transaction hash, which is already public on Base. Your email and name are not shown on the ledger.";
+var ONCHAIN_TX_HASH = /^0x[0-9a-fA-F]{64}$/;
+// RES-78: built fresh on every read, so receipts stored before this change are
+// redacted too. No buyer field at all (even a hash of an email or wallet can be
+// matched). txHash only for on-chain receipts with a real Base tx hash, so no
+// Stripe session/charge/payment-intent id can ever land in it. ref is a one-way
+// 16-hex SHA-256 prefix of the internal id; the raw id is never published.
+async function publicReceipt(receipt) {
+  const onchain = Boolean(receipt.network) && receipt.rail !== "human" && ONCHAIN_TX_HASH.test(String(receipt.txHash ?? "")) && !receipt.stripeCheckoutSessionId && !String(receipt.id ?? "").startsWith("cs_");
+  return {
+    ref: receipt.id ? (await sha256Hex(receipt.id)).slice(0, 16) : null,
+    rail: receipt.rail ?? null,
+    status: receipt.status ?? null,
+    reason: receipt.reason ?? null,
+    amountCents: receipt.amountCents ?? 0,
+    currency: receipt.currency ?? null,
+    createdAt: receipt.createdAt ?? null,
+    network: onchain ? receipt.network : null,
+    txHash: onchain ? receipt.txHash : null
+  };
+}
+__name(publicReceipt, "publicReceipt");
+async function publicLedger(ledger) {
+  return {
+    updatedAt: ledger.updatedAt ?? null,
+    receipts: await Promise.all((ledger.receipts ?? []).map((receipt) => publicReceipt(receipt)))
+  };
+}
+__name(publicLedger, "publicLedger");
+// C1: never publish raw Stripe sync errors (they carry payment-link ids and
+// Stripe error text). Only the shape below goes out on /api/ledger.
+function publicStripeSync(sync) {
+  const s = sync && typeof sync === "object" ? sync : {};
+  return {
+    skipped: Boolean(s.skipped),
+    webhook: typeof s.webhook === "boolean" ? s.webhook : null,
+    written: typeof s.written === "number" ? s.written : 0,
+    errorCount: Array.isArray(s.errors) ? s.errors.length : 0
+  };
+}
+__name(publicStripeSync, "publicStripeSync");
 function goalState(ledger) {
   const human = ledger.receipts.find(
     (receipt) => receipt.rail === "human" && receipt.status === "qualified" && receipt.amountCents >= 100
@@ -648,7 +704,7 @@ async function refreshAgent402DispatchCache(env, origin) {
       routerDispatchDetail: body.routerDispatchByChain?.base?.detail ?? null,
       routeSearchUrl: "https://agent402.tools/api/route?q=first%20dollar%20verify&include=external",
       indexUrl,
-      note: body.routerDispatchEligible === false ? "Agent402 Smart Order Router will not pay this seller yet. Autonomous agents must settle x402 directly (MCP verify or POST /api/agent/verify) with a non-owner wallet." : "Agent402 router may pay this seller on your behalf."
+      note: body.routerDispatchEligible === false ? "Agent402 currently reports routerDispatchEligible: false for this seller; pay x402 directly. Autonomous agents must settle x402 directly (MCP verify or POST /api/agent/verify) with a non-owner wallet." : "Agent402 router may pay this seller on your behalf."
     };
     await env.LEDGER.put("agent402_dispatch", JSON.stringify(snapshot));
     return snapshot;
@@ -726,6 +782,20 @@ async function goalExtras(env, thanksQueue = null) {
   };
 }
 __name(goalExtras, "goalExtras");
+// RES-78: /api/goal and MCP get_goal never publish Stripe session, receipt or
+// payment-link ids. Queue is a count only (thanksQueueDepth); the last webhook
+// keeps time, type, amount and outcome.
+function publicWebhookSummary(last) {
+  if (!last || typeof last !== "object") return null;
+  return {
+    at: last.at ?? null,
+    type: last.type ?? null,
+    ignored: Boolean(last.ignored),
+    amountCents: typeof last.amountCents === "number" ? last.amountCents : null,
+    receiptStatus: last.receiptStatus ?? null
+  };
+}
+__name(publicWebhookSummary, "publicWebhookSummary");
 function goalPayload(ledger, origin, env = {}, extras = {}) {
   const goal = goalState(ledger);
   const stripeWebhook = Boolean(String(env.STRIPE_WEBHOOK_SECRET ?? "").trim());
@@ -744,9 +814,8 @@ function goalPayload(ledger, origin, env = {}, extras = {}) {
       polling: stripePolling,
       thanksQueue: true,
       thanksQueueDepth: typeof extras.thanksQueueDepth === "number" ? extras.thanksQueueDepth : null,
-      thanksQueueSessionIds: Array.isArray(extras.thanksQueueSessionIds) ? extras.thanksQueueSessionIds : null,
       pushSessionUrl: `${origin}/api/stripe/push-session`,
-      lastWebhook: extras.lastStripeWebhook ?? null,
+      lastWebhook: publicWebhookSummary(extras.lastStripeWebhook),
       onchainSyncAt: extras.onchainSyncAt ?? null
     },
     humanCheckout: HUMAN_PAY,
@@ -784,7 +853,7 @@ function goalPayload(ledger, origin, env = {}, extras = {}) {
       nextActions: {
         human: "A non-operator completes Stripe Checkout \u2265$1 at humanShortUrl or humanCheckout; webhook ingests without manual steps.",
         agent: "A non-owner wallet settles x402 on agentVerifyUrl or MCP tool verify ($0.05+ USDC Base). Agent Stripe card does not count.",
-        discovery: "Listed on agent402.tools and x402scan; submit PayAPI form at discovery.payapiListing for marketplace canary traffic.",
+        discovery: "Listed on agent402.tools; submit PayAPI form at discovery.payapiListing for marketplace canary traffic.",
         optionalWorkerSecrets: [
           "STRIPE_SECRET_KEY \u2014 poll payment links + drain /thanks",
           "FIATDOCK_GATEWAY_SECRET \u2014 FiatDock marketplace gateway"
@@ -914,7 +983,20 @@ function serviceManifest(origin) {
   };
 }
 __name(serviceManifest, "serviceManifest");
-function htmlThanksPage({ sessionId, recorded, goal, note }) {
+// RES-81-XSS: session_id comes from the query string. Only a well-formed Stripe
+// Checkout id is ever rendered, always HTML-escaped, and the inline script gets
+// it via JSON with <, > and & as \u003c/\u003e/\u0026 so it can't close the tag.
+var STRIPE_SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]+$/;
+function escapeHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+__name(escapeHtml, "escapeHtml");
+function scriptJson(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+__name(scriptJson, "scriptJson");
+function htmlThanksPage({ sessionId: rawSessionId, recorded, goal, note }) {
+  const sessionId = STRIPE_SESSION_ID_RE.test(String(rawSessionId ?? "")) ? String(rawSessionId) : "";
   const status = goal?.complete ? "Both First Dollar rails are satisfied." : goal?.firstHumanDollar ? "Human dollar recorded. Waiting for a qualifying agent sale." : goal?.firstAgenticSale ? "Agent sale recorded. Waiting for a qualifying human dollar." : "Payment received. Qualifying third-party receipts still pending on the ledger.";
   return `<!doctype html>
 <html lang="en">
@@ -935,26 +1017,23 @@ function htmlThanksPage({ sessionId, recorded, goal, note }) {
     <p class="note">CHECKOUT COMPLETE</p>
     <h1>Thank you.</h1>
     <p>${status}</p>
-    ${sessionId ? `<p class="note">Session <code>${sessionId}</code> ${recorded ? "was written to" : "is queued for"} the public ledger.</p>
+    ${sessionId ? `<p class="note">${recorded ? "Your receipt was written to the public ledger." : "Your receipt is queued for the public ledger."}</p>
     <p class="note" id="ledger-live">Checking ledger for your receipt\u2026</p>` : ""}
-    ${note ? `<p class="note">${note}</p>` : ""}
+    ${note ? `<p class="note">${escapeHtml(note)}</p>` : ""}
     <a class="btn" href="/api/ledger">View ledger JSON</a>
     <p class="note"><a href="/">Back to desk</a></p>
     ${sessionId ? `<script>
       (function () {
-        const sessionId = ${JSON.stringify(sessionId)};
+        const sessionId = ${scriptJson(sessionId)};
         const el = document.getElementById("ledger-live");
         let tries = 0;
         const tick = async () => {
           tries += 1;
           try {
             const body = await fetch("/api/ledger").then((r) => r.json());
-            const hit = (body.receipts || []).find(
-              (row) =>
-                row.stripeCheckoutSessionId === sessionId ||
-                row.id === "cs_" + sessionId ||
-                row.id === sessionId,
-            );
+            const refOf = async (v) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v))), (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+            const refs = [await refOf("cs_" + sessionId), await refOf(sessionId)];
+            const hit = (body.receipts || []).find((row) => refs.includes(row.ref));
             if (hit) {
               el.textContent =
                 "Ledger receipt: " +
@@ -980,7 +1059,8 @@ function htmlThanksPage({ sessionId, recorded, goal, note }) {
 }
 __name(htmlThanksPage, "htmlThanksPage");
 async function handleThanks(request, env, url) {
-  const sessionId = url.searchParams.get("session_id")?.trim() ?? "";
+  const rawSessionId = url.searchParams.get("session_id")?.trim() ?? "";
+  const sessionId = STRIPE_SESSION_ID_RE.test(rawSessionId) ? rawSessionId : "";
   const secret = (env.STRIPE_SECRET_KEY ?? "").trim();
   let recorded = false;
   let note = "";
@@ -1046,7 +1126,8 @@ function htmlAgentCheckout(origin) {
       <li>Min: $0.05 (50000 atomic) \xB7 payTo <code>${PAY_TO}</code></li>
     </ul>
     <a class="btn" href="${origin}/api/agent/verify">Fetch 402 challenge</a>
-    <p class="note">Agent402 router pays sellers only after third-party settlement history \u2014 pay x402 directly here until then. Bounty: <a href="${origin}/.well-known/first-dollar-goal.json">first-dollar-goal.json</a></p>
+    <p class="note ledger-notice">${LEDGER_PUBLIC_NOTICE}</p>
+    <p class="note">Bounty: <a href="${origin}/.well-known/first-dollar-goal.json">first-dollar-goal.json</a></p>
     <p class="note"><button type="button" id="copy-agent" style="margin-top:8px;padding:8px 12px;cursor:pointer;">Copy agent page link</button> <span id="copy-agent-ok" hidden>Copied.</span></p>
     <script>
       document.getElementById("copy-agent")?.addEventListener("click", () => {
@@ -1094,6 +1175,7 @@ function htmlHumanCheckout(goal, origin) {
     ${done ? `<p class="done">A qualifying third-party human payment is already on the ledger.</p>` : `<p>One-time Stripe Checkout. After payment you return here automatically; the desk records a receipt via webhook.</p>
     <p class="note">Operator cards, smoke tests, and founder emails are rejected and do not count.</p>
     <a class="btn" href="${HUMAN_PAY}">Continue to Stripe \u2014 pay $1.00</a>
+    <p class="note ledger-notice">${LEDGER_PUBLIC_NOTICE}</p>
     <p class="note"><button type="button" id="copy-human" style="margin-top:12px;padding:8px 12px;cursor:pointer;">Copy share link</button> <span id="copy-human-ok" hidden>Copied.</span></p>
     <script>
       document.getElementById("copy-human")?.addEventListener("click", () => {
@@ -1165,6 +1247,7 @@ function htmlPage(goal, origin = "https://first-dollar-desk.undone-k.workers.dev
         <p class="note"><a href="/mcp">MCP</a> \xB7 <a href="/api/goal">Goal JSON</a> \xB7 Card checkout does not count as agent goal \u2014 use 402.</p>
       </article>
     </div>
+    <p class="note ledger-notice">${LEDGER_PUBLIC_NOTICE}</p>
     <article style="margin-top:16px">
       <p class="note">SHARE \xB7 third parties only (operator self-pay rejected)</p>
       <p class="note">Human $1: <a href="${origin}/human">${origin}/human</a></p>
@@ -1967,33 +2050,114 @@ async function acceptFiatDockGateway(request, env, rawBody, resourceUrl) {
   };
 }
 __name(acceptFiatDockGateway, "acceptFiatDockGateway");
-async function verifyStripeSignature(payload, header, secret) {
-  if (!header || !secret) return false;
-  const parts = Object.fromEntries(
-    header.split(",").map((piece) => {
-      const [key2, ...rest] = piece.split("=");
-      return [key2.trim(), rest.join("=")];
-    })
+// PM-330: official Stripe library instead of the hand-rolled HMAC. The old
+// check had no timestamp window (a captured delivery verified forever), only
+// compared the first v1 entry, and used a non-constant-time compare.
+// constructEventAsync + the SubtleCrypto provider is the Workers-safe path;
+// 300s is Stripe's default tolerance, pinned here.
+var STRIPE_TOLERANCE_SECONDS = 300;
+var stripeCryptoProvider = Stripe.createSubtleCryptoProvider();
+async function constructStripeEvent(payload, header, secret) {
+  if (!header || !secret || !String(secret).trim()) {
+    throw new Error("missing signature or secret");
+  }
+  return Stripe.webhooks.constructEventAsync(
+    payload,
+    header,
+    String(secret).trim(),
+    STRIPE_TOLERANCE_SECONDS,
+    stripeCryptoProvider
   );
-  const timestamp = parts.t;
-  const expected = parts.v1;
-  if (!timestamp || !expected) return false;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`${timestamp}.${payload}`)
-  );
-  const digest = [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  return digest === expected;
 }
-__name(verifyStripeSignature, "verifyStripeSignature");
+__name(constructStripeEvent, "constructStripeEvent");
+// Once-only claim on the LEDGER KV (the only store this Worker has). KV is
+// eventually consistent, so two deliveries landing within ~1s on different
+// edges could both pass; Stripe retries are minutes apart, and writeReceipt()
+// also dedupes by checkout session id, so a double receipt still can't land.
+var STRIPE_EVENT_CLAIM_TTL = 60 * 60 * 24 * 30;
+async function claimStripeEvent(env, eventId) {
+  const key = `stripe_evt:${eventId}`;
+  if (await env.LEDGER.get(key)) return false;
+  await env.LEDGER.put(key, (/* @__PURE__ */ new Date()).toISOString(), {
+    expirationTtl: STRIPE_EVENT_CLAIM_TTL
+  });
+  return true;
+}
+__name(claimStripeEvent, "claimStripeEvent");
+async function releaseStripeEvent(env, eventId) {
+  try {
+    await env.LEDGER.delete(`stripe_evt:${eventId}`);
+  } catch {
+  }
+}
+__name(releaseStripeEvent, "releaseStripeEvent");
+function isDppReportCheckout(env, event) {
+  // CFA-633: checkout.session.completed carries no line_items unless the
+  // session is fetched with expand, so detect DPP by session metadata only.
+  if (!String(event?.type ?? "").startsWith("checkout.session.")) return false;
+  const s = event.data?.object ?? {};
+  return s.metadata?.product_line === "dpp_report";
+}
+__name(isDppReportCheckout, "isDppReportCheckout");
+async function handleStripeWebhook(request, env) {
+  const header = request.headers.get("stripe-signature");
+  if (!header) {
+    return Response.json({ error: "missing_signature" }, { status: 400 });
+  }
+  const payload = await request.text();
+  let event;
+  try {
+    event = await constructStripeEvent(payload, header, env.STRIPE_WEBHOOK_SECRET);
+  } catch {
+    return Response.json({ error: "invalid_signature" }, { status: 400 });
+  }
+  // Advisor ruling 2026-10-24: only authichain.com/api/stripe/webhook unlocks
+  // the DPP report. Ack a DPP session with 200: no claim, no receipt, no write.
+  if (isDppReportCheckout(env, event)) {
+    return Response.json({ received: true, skipped: "dpp_report" });
+  }
+  if (!await claimStripeEvent(env, event.id)) {
+    return Response.json({ received: true, duplicate: true });
+  }
+  // CFA-121: if processing fails, release the claim (same as
+  // authichain-automation) and answer 500 so Stripe's retry can run it again.
+  try {
+    if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+      const session = event.data.object;
+      if (session.payment_status === "paid") {
+        const classified = classify(receiptFromSession(session), env);
+        const ledger = await writeReceipt(env, classified);
+        await env.LEDGER.put(
+          "stripe_webhook_last",
+          JSON.stringify({
+            at: (/* @__PURE__ */ new Date()).toISOString(),
+            type: event.type,
+            sessionId: session.id,
+            amountCents: session.amount_total ?? 0,
+            paymentLink: session.payment_link ?? null,
+            receiptStatus: classified.status,
+            receiptId: classified.id
+          })
+        );
+        return Response.json({ received: true, receipt: classified, goal: goalState(ledger) });
+      }
+    }
+    await env.LEDGER.put(
+      "stripe_webhook_last",
+      JSON.stringify({
+        at: (/* @__PURE__ */ new Date()).toISOString(),
+        type: event.type,
+        ignored: true
+      })
+    );
+    return Response.json({ received: true, ignored: event.type });
+  } catch (err) {
+    await releaseStripeEvent(env, event.id);
+    console.error("[first-dollar-desk] stripe webhook processing failed", err instanceof Error ? err.message : String(err));
+    return Response.json({ error: "processing_failed" }, { status: 500 });
+  }
+}
+__name(handleStripeWebhook, "handleStripeWebhook");
 function authorizeStripeSessionPush(request, env) {
   const auth = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   if (!auth) return false;
@@ -2175,10 +2339,9 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
         `- Catalog: ${url.origin}${url.pathname.includes("/first-dollar") ? "/first-dollar" : ""}/.well-known/x402.json`,
         `- MCP: ${url.origin}${url.pathname.includes("/first-dollar") ? "/first-dollar" : ""}/mcp`,
         `- Smithery card: ${url.origin}/.well-known/mcp/server-card.json`,
-        "- Indexed on x402scan and listed on agent402.tools; PayAPI Market listing is queued for a third-party canary",
         `- Bounty manifest: ${url.origin}/.well-known/first-dollar-goal.json`,
         "- Facilitators: PayAI (https://facilitator.payai.network) and CDP x402",
-        "- Agent402 Smart Order Router requires seller settlement history; pay x402 directly until routerDispatchEligible is true",
+        "- Agent402 currently reports routerDispatchEligible: false for this seller; pay x402 directly.",
         "",
         "## Ledger",
         "- GET /api/ledger",
@@ -2501,10 +2664,10 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
       return maybeHead(
         request,
         Response.json({
-          ...ledger,
+          ...await publicLedger(ledger),
           goal: goalState(ledger),
           onchain,
-          stripe,
+          stripe: publicStripeSync(stripe),
           rule: "Founder, smoke, owner wallets, and self-pay receipts are recorded then rejected. Unproven on-chain inbound stays pending."
         })
       );
@@ -2591,45 +2754,7 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
       return Response.json({ received: true, receipt: classified, goal: goalState(ledger) });
     }
     if (path === "/api/stripe/webhook" && request.method === "POST") {
-      const payload = await request.text();
-      const ok = await verifyStripeSignature(
-        payload,
-        request.headers.get("stripe-signature"),
-        env.STRIPE_WEBHOOK_SECRET
-      );
-      if (!ok) {
-        return Response.json({ error: "invalid_signature" }, { status: 400 });
-      }
-      const event = JSON.parse(payload);
-      if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-        const session = event.data.object;
-        if (session.payment_status === "paid") {
-          const classified = classify(receiptFromSession(session), env);
-          const ledger = await writeReceipt(env, classified);
-          await env.LEDGER.put(
-            "stripe_webhook_last",
-            JSON.stringify({
-              at: (/* @__PURE__ */ new Date()).toISOString(),
-              type: event.type,
-              sessionId: session.id,
-              amountCents: session.amount_total ?? 0,
-              paymentLink: session.payment_link ?? null,
-              receiptStatus: classified.status,
-              receiptId: classified.id
-            })
-          );
-          return Response.json({ received: true, receipt: classified, goal: goalState(ledger) });
-        }
-      }
-      await env.LEDGER.put(
-        "stripe_webhook_last",
-        JSON.stringify({
-          at: (/* @__PURE__ */ new Date()).toISOString(),
-          type: event.type,
-          ignored: true
-        })
-      );
-      return Response.json({ received: true, ignored: event.type });
+      return handleStripeWebhook(request, env);
     }
     return new Response("Not found", { status: 404 });
   }
@@ -2637,4 +2762,3 @@ ${urls.map((href) => `  <url><loc>${href}</loc></url>`).join("\n")}
 export {
   index_default as default
 };
-//# sourceMappingURL=index.js.map

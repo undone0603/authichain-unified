@@ -65,6 +65,34 @@ test("a 404 is answered without reaching the network", async () => {
   assert.equal(res.status, 404);
 });
 
+test("the homepage names the one stored scan", async () => {
+  const f = stubFetch();
+  try {
+    const html = await (await get("/")).text();
+    assert.match(html, /\/qron\/r\/qron%3Aurl%3A71cead6b/);
+    assert.match(html, /does not verify the signature/);
+    assert.match(html, /This page does not itself read that scan/);
+    assert.match(html, /presentation_not_found/);
+    assert.match(html, /not a physical inspection/);
+    assert.match(html, /Opening \/generate does not store a signed scan/);
+    assert.match(html, /One stored scan is signed/);
+    assert.match(html, /An anonymous generate is not a stored signed scan/);
+    assert.doesNotMatch(html, /Scan-to-verify is in development/);
+    assert.doesNotMatch(html, /Signed payload \(in development\)/);
+    assert.doesNotMatch(html, /In development: Ed25519-signed codes/);
+    assert.doesNotMatch(html, /Turn a URL into a signed Living QR/);
+    assert.doesNotMatch(html, /Create a signed QR/);
+    assert.doesNotMatch(html, /Generate signed Living QR/);
+    assert.doesNotMatch(html, /polygonscan\.com/i);
+    assert.doesNotMatch(
+      html,
+      /live on Polygon|anchored on Polygon|Polygon mainnet|certificate contract on Polygon/i
+    );
+  } finally {
+    f.restore();
+  }
+});
+
 test("the apex still renders the marketing page", async () => {
   const f = stubFetch();
   try {
@@ -79,6 +107,14 @@ test("the apex still renders the marketing page", async () => {
     assert.match(html, /\$299/);
     assert.doesNotMatch(html, /\$2,990/);
     assert.match(html, /--bg: #ffffff/);
+    assert.match(html, /id="lead-capture"/);
+    assert.match(html, /Request follow-up/);
+    assert.match(html, /1-to-1 follow-up/);
+    assert.match(html, /consent:"yes"/);
+    assert.match(html, /novalidate/);
+    assert.match(html, /lead_captures/);
+    assert.match(html, /https:\/\/authichain\.com\/api\/leads\/capture/);
+    assert.match(html, /https:\/\/authichain\.com\/privacy/);
   } finally {
     f.restore();
   }
@@ -152,6 +188,62 @@ test("/llms.txt and /openapi.json point agents at Payment Links and unpaid POST 
   assert.equal(JSON.stringify(spec).includes("/api/checkout"), false);
 });
 
+test("POST /api/verify fails closed with the canonical decision contract", async () => {
+  const res = await worker.fetch(
+    new Request("https://qron.space/api/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    })
+  );
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(body.valid, false);
+  assert.equal(body.decision, "indeterminate");
+  assert.equal(body.decision_contract, "AuthiChain Verification Decision v1");
+  assert.equal(body.error, "jws is required");
+  // Must not be the HTML 404 page.
+  assert.equal(res.headers.get("content-type"), "application/json");
+});
+
+test("POST /api/verify forwards a blocked canonical decision as non-success", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    assert.match(url, /attestation\/verify/);
+    return new Response(
+      JSON.stringify({
+        valid: false,
+        decision: "blocked",
+        decision_contract: "AuthiChain Verification Decision v1",
+        reasons: ["decision_blocked"],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  }) as typeof fetch;
+  try {
+    const res = await worker.fetch(
+      new Request("https://qron.space/api/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jws: "signed-attestation" }),
+      })
+    );
+    assert.equal(res.status, 409);
+    const body = (await res.json()) as {
+      valid: boolean;
+      decision: string;
+      reasons: string[];
+    };
+    assert.equal(body.valid, false);
+    assert.equal(body.decision, "blocked");
+    assert.ok(body.reasons.includes("canonical_response_not_positive"));
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test("unpaid POST /api/x402 is 402 v2 with published payTo; GET health is 200", async () => {
   const unpaid = await worker.fetch(
     new Request("https://qron.space/api/x402", { method: "POST" })
@@ -210,11 +302,7 @@ test("/mcp and /api/mcp discover Payment Links instead of 404", async () => {
       planPaymentLink("strainchain_passport"),
       path
     );
-    assert.equal(
-      body.pricing.humanCheckout.farmPaymentLink,
-      planPaymentLink("strainchain_farm"),
-      path
-    );
+    assert.equal(body.pricing.humanCheckout.farmPaymentLink, undefined, path);
     assert.equal(
       body.pricing.humanCheckout.starterPaymentLink,
       planPaymentLink("starter"),
@@ -248,7 +336,7 @@ test("/mcp and /api/mcp discover Payment Links instead of 404", async () => {
   assert.equal(required.accepts[0].payTo, X402_PUBLISHED_PAY_TO);
 });
 
-test("GET /api/x402/catalog is 200 with Farm+Passport+DPP+QRON Payment Links", async () => {
+test("GET /api/x402/catalog publishes Passport, DPP, and QRON links, not Farm", async () => {
   const res = await get("/api/x402/catalog");
   assert.equal(res.status, 200);
   const body = (await res.json()) as {
@@ -262,10 +350,7 @@ test("GET /api/x402/catalog is 200 with Farm+Passport+DPP+QRON Payment Links", a
     };
   };
   assert.equal(body.catalog, "/api/x402/catalog");
-  assert.equal(
-    new URL(body.humanCheckout.farmPaymentLink ?? "").hostname,
-    "authichain.com"
-  );
+  assert.equal(body.humanCheckout.farmPaymentLink, undefined);
   assert.equal(
     new URL(body.humanCheckout.passportPaymentLink ?? "").hostname,
     "authichain.com"
@@ -298,14 +383,19 @@ test("/pricing is a real catalogue page, not a 404", async () => {
   assert.match(html, /\$299/);
   assert.match(html, /href="\/generate"/);
   assert.match(html, /name="email"/);
-  assert.match(html, /action="https:\/\/authichain\.com\/checkout\/dpp_readiness"/);
-  assert.doesNotMatch(
+  assert.match(
     html,
-    /href="(?:https:\/\/[^"]*)?\/api\/checkout\//
+    /action="https:\/\/authichain\.com\/checkout\/dpp_readiness"/
   );
+  assert.doesNotMatch(html, /href="(?:https:\/\/[^"]*)?\/api\/checkout\//);
   // Theater is unlisted since the #1234 catalog freeze.
   assert.equal(html.includes("checkout/theater_1"), false);
   assert.equal(html.includes("checkout/theater_3"), false);
+  assert.equal(html.toLowerCase().includes("never expire"), false);
+  assert.match(
+    html,
+    /100 AI QR generations for \$29, paid once\. No subscription\./
+  );
 });
 
 test("IndexNow key file is served as short-cache plain text", async () => {
@@ -331,6 +421,39 @@ test("robots and sitemap still answer after the IndexNow route", async () => {
   const sitemap = await get("/sitemap.xml");
   assert.equal(sitemap.status, 200);
   assert.match(await sitemap.text(), /<urlset/);
+});
+
+test("POST /generate sends an anonymous submit to the $29 Starter checkout", async () => {
+  const real = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = (async () => {
+    called = true;
+    return new Response("should not proxy", { status: 500 });
+  }) as typeof fetch;
+  try {
+    const res = await worker.fetch(
+      new Request("https://qron.space/generate", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "targetUrl=https%3A%2F%2Fexample.com%2Fsku&prompt=neon",
+      }),
+      { APP_ORIGIN: "https://app.example.com" }
+    );
+    assert.equal(res.status, 303);
+    assert.equal(called, false);
+    const location = new URL(res.headers.get("location") || "");
+    assert.equal(
+      location.origin + location.pathname,
+      "https://authichain.com/checkout/starter"
+    );
+    assert.equal(
+      location.searchParams.get("targetUrl"),
+      "https://example.com/sku"
+    );
+    assert.equal(location.searchParams.get("prompt"), "neon");
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test("/generate is proxied to the app, not answered with a 404", async () => {
@@ -434,6 +557,23 @@ test("the 404 escapes the path, so a hostile URL cannot inject markup", async ()
   );
 });
 
+test("Nightstamp Digital /order?preset=starmap&sku=digital redirects to /starmap", async () => {
+  const res = await get("/order?preset=starmap&sku=digital");
+  assert.equal(res.status, 302);
+  assert.equal(
+    res.headers.get("location"),
+    "https://qron.space/starmap?preset=starmap&sku=digital"
+  );
+});
+
+test("trailing-slash /order/ also redirects to /starmap and keeps the query", async () => {
+  const res = await get("/order/?preset=starmap&sku=digital");
+  assert.equal(res.status, 302);
+  assert.equal(
+    res.headers.get("location"),
+    "https://qron.space/starmap?preset=starmap&sku=digital"
+  );
+});
 
 test("Nightstamp pages and APIs are proxied to the app worker", async () => {
   const real = globalThis.fetch;
@@ -462,11 +602,87 @@ test("Nightstamp pages and APIs are proxied to the app worker", async () => {
         { APP_ORIGIN: "https://app.example.com" }
       );
       assert.equal(res.status, 200, pathname);
-      assert.equal(res.headers.get("x-served-by"), "qron-space-proxy", pathname);
+      assert.equal(
+        res.headers.get("x-served-by"),
+        "qron-space-proxy",
+        pathname
+      );
       assert.equal(calls.length, 1, pathname);
       assert.equal(new URL(calls[0].url).pathname, pathname);
       assert.equal(calls[0].method, method);
     }
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("qron.space carries no $QRON token, staking, or governance copy (PM-375)", async () => {
+  const real = globalThis.fetch;
+  const feed =
+    "<feed>" +
+    "<entry><yt:videoId>70KG5d2fFUo</yt:videoId><title>The $QRON Token Economy Incentivizing Truth</title><published>2026-01-01T00:00:00Z</published></entry>" +
+    "<entry><yt:videoId>PdCibPadCxE</yt:videoId><title>Validating Origin with QRON</title><published>2026-01-02T00:00:00Z</published></entry>" +
+    "</feed>";
+  globalThis.fetch = (async () =>
+    new Response(feed, {
+      status: 200,
+      headers: { "content-type": "application/xml" },
+    })) as typeof fetch;
+  try {
+    const html = await (await get("/")).text();
+    assert.doesNotMatch(
+      html,
+      /\$QRON|[Ss]taking|[Gg]overnance|0xAebfA6b08fb25b59748c93273aB8880e20FfE437/
+    );
+    assert.doesNotMatch(html, /70KG5d2fFUo/);
+    assert.match(html, /PdCibPadCxE/);
+  } finally {
+    globalThis.fetch = real;
+  }
+  const notFound = await (await get("/nope-xyz123")).text();
+  assert.match(notFound, /<title>404 — Not Found<\/title>/);
+  const og = await (await get("/og-image.svg")).text();
+  assert.doesNotMatch(og, /\$QRON|Stake|Govern|ERC-20/);
+  assert.match(og, />QRON<\/text>/);
+});
+
+test("qron.space home excludes unlisted Launch and still links Starter", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response("<feed></feed>", {
+      status: 200,
+      headers: { "content-type": "application/xml" },
+    })) as typeof fetch;
+  try {
+    const html = await (await get("/")).text();
+    assert.doesNotMatch(
+      html,
+      /https:\/\/authichain\.com\/checkout\/qron_launch/
+    );
+    assert.doesNotMatch(html, /QRON Launch \$19\/mo/);
+    assert.doesNotMatch(
+      html,
+      /https:\/\/authichain\.com\/checkout\/qron_launch_annual/
+    );
+    assert.doesNotMatch(html, /QRON Launch \$190\/yr/);
+    assert.match(html, /https:\/\/authichain.com\/checkout\/starter/);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("qron.space home meta no longer claims a Polygon certificate contract (PM-437, CFA-164)", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response("<feed></feed>", {
+      status: 200,
+      headers: { "content-type": "application/xml" },
+    })) as typeof fetch;
+  try {
+    const html = await (await get("/")).text();
+    assert.doesNotMatch(html, /certificate contract on Polygon/i);
+    assert.doesNotMatch(html, /anchored to AuthiChain/i);
+    assert.match(html, /<meta name="description" content="[^"]+">/);
   } finally {
     globalThis.fetch = real;
   }

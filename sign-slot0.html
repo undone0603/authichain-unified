@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Slot 0 Owner Proof</title></head>
+<body style="font-family:system-ui;max-width:720px;margin:2rem auto">
+  <h3>AuthiChain Smart Wallet — Slot 0 Proof</h3>
+  <p>Replay-safe hash: <code>0xe28d9f96a4eb353943a4b71d54e7a7056c4e2d7db7070108318dc20605f8a831</code></p>
+  <button id="go">Sign with Passkey</button>
+  <pre id="out" style="background:#f4f4f4;padding:1rem;overflow:auto"></pre>
+  <script>
+    const hashHex = "e28d9f96a4eb353943a4b71d54e7a7056c4e2d7db7070108318dc20605f8a831";
+    const challenge = Uint8Array.from(hashHex.match(/../g).map(h => parseInt(h, 16)));
+    const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+    document.getElementById("go").onclick = async () => {
+      const out = document.getElementById("out");
+      try {
+        const cred = await navigator.credentials.get({
+          publicKey: { challenge, userVerification: "required" }
+        });
+        out.textContent = JSON.stringify({
+          ownerIndex: 0,
+          challenge: "0xba3bd3a6889fa4e8959c3faadb13caa68d1cd9977700daa77d4782ed89e12fb5",
+          replaySafeHash: "0x" + hashHex,
+          authenticatorData: b64u(cred.response.authenticatorData),
+          clientDataJSON: b64u(cred.response.clientDataJSON),
+          signature: b64u(cred.response.signature)
+        }, null, 2);
+      } catch (e) {
+        out.textContent = "Error: " + e.message;
+      }
+    };
+  </script>
+</body>
+</html>

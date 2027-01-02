@@ -1,0 +1,19 @@
+{
+  "name": "agentz-dex-terminal",
+  "version": "2.2.8",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test",
+    "check": "node --check src/server.mjs && node --check src/ledger.mjs && node --check src/mcp-hybrid-tool.mjs && node --check src/atomic-file.mjs && node --check src/pass-proof.mjs && node --check src/signal-short-paths.mjs && node --check src/signal-agent-card.mjs && node --check src/signal-mcp.mjs && node --check src/token-verdict.mjs && node --check src/paid-ledger.mjs && node --check src/chain-cache.mjs && node --check src/settle-loop.mjs && node --check src/read-path-steps.mjs && node --test",
+    "x402:buy": "node scripts/x402-buy.mjs",
+    "x402:named-tunnel": "node scripts/named-tunnel.mjs",
+    "x402:bazaar-index": "node scripts/x402-bazaar-index.mjs",
+    "x402:listing-keep": "node scripts/x402-listing-keep.mjs",
+    "x402:rail-pin": "node scripts/x402-rail-pin.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,20 +1,9 @@
 import type { Metadata } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { ReferralTracker } from '@/components/ReferralTracker';
 import { ThemeManager } from '@/components/ThemeManager';
 import React, { Suspense } from 'react';
 import { ThirdwebProvider } from 'thirdweb/react';
-
-const geistSans = Geist({
-  variable: '--font-geist-sans',
-  subsets: ['latin'],
-});
-
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
-  subsets: ['latin'],
-});
 
 export const metadata: Metadata = {
   title: {
@@ -28,7 +17,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: 'QRON | Verified AI QR Art',
-    description: 'Transform your brand with cryptographically-signed AI QR codes. Ed25519 secure, Polygon anchored.',
+    description: 'Transform your brand with AI QR codes.',
     url: 'https://qron.space',
     siteName: 'QRON Space',
     images: [
@@ -62,7 +51,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className="h-full antialiased"
     >
       <body className="min-h-full flex flex-col">
         <ThemeManager />

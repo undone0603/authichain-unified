@@ -98,17 +98,29 @@ export async function upsertSubscriptionRest(
     fetchImpl
   );
   if (existing) {
-    await rest(
+    const updated = await rest(
       bySub(data.stripeSubscriptionId),
-      { method: "PATCH", body: JSON.stringify(fields) },
+      {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: JSON.stringify(fields),
+      },
       fetchImpl
     );
+    if (
+      !Array.isArray(updated) ||
+      updated.length !== 1 ||
+      typeof updated[0] !== "object" ||
+      updated[0] === null
+    ) {
+      throw new Error("Subscription update did not return exactly one row");
+    }
   } else {
-    await rest(
+    const inserted = await rest(
       "subscriptions",
       {
         method: "POST",
-        prefer: "return=minimal",
+        prefer: "return=representation",
         body: JSON.stringify({
           ...fields,
           userId: data.userId,
@@ -117,6 +129,14 @@ export async function upsertSubscriptionRest(
       },
       fetchImpl
     );
+    if (
+      !Array.isArray(inserted) ||
+      inserted.length !== 1 ||
+      typeof inserted[0] !== "object" ||
+      inserted[0] === null
+    ) {
+      throw new Error("Subscription insert did not return exactly one row");
+    }
   }
 }
 
@@ -125,11 +145,12 @@ export async function setSubscriptionStatusRest(
   status: Status,
   cancelledAt?: Date,
   fetchImpl?: typeof fetch
-): Promise<void> {
-  await rest(
+): Promise<boolean> {
+  const rows = await rest(
     bySub(stripeSubscriptionId),
     {
       method: "PATCH",
+      prefer: "return=representation",
       body: JSON.stringify({
         status,
         ...(cancelledAt ? { cancelledAt: iso(cancelledAt) } : {}),
@@ -137,5 +158,11 @@ export async function setSubscriptionStatusRest(
       }),
     },
     fetchImpl
+  );
+  return (
+    Array.isArray(rows) &&
+    rows.length === 1 &&
+    typeof rows[0] === "object" &&
+    rows[0] !== null
   );
 }
