@@ -222,7 +222,7 @@ jobs:
           worker-app/cron-dispatch.test.ts
           workers/authichain-verify-worker/src/protocol-verify.test.mjs
           workers/authichain-verify-worker/src/published-record.test.mjs
-          workers/signal-edge/test/signal-edge.test.mjs sing-security-mcp-fixture/test/determinism.test.mjs
+          workers/signal-edge/test/signal-edge.test.mjs
           workers/authichain-signal/test/*.test.mjs
           workers/first-dollar-desk/src/facilitator-match.test.mjs
           workers/first-dollar-desk/src/onchain-cursor.test.mjs
