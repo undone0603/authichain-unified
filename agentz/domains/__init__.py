@@ -1,0 +1,1 @@
+"""Shared AuthiChain domain adapters."""\n

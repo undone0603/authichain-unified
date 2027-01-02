@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authichain.com/schemas/si-task-envelope.v1.schema.json",
+  "title": "AuthiChain SI Task Envelope",
+  "description": "A versioned request and policy-input contract. This envelope is not itself an authorization decision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task_id",
+    "objective",
+    "domain",
+    "requesting_principal",
+    "executing_agent",
+    "issued_at",
+    "expires_at",
+    "permitted_actions",
+    "spend_limit_usd",
+    "payment_authorized",
+    "human_approval",
+    "evidence_requirements",
+    "output_contract"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]+$"
+    },
+    "objective": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    },
+    "domain": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "requesting_principal": {
+      "$ref": "#/$defs/identity"
+    },
+    "executing_agent": {
+      "$ref": "#/$defs/identity"
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "permitted_actions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/action"
+      }
+    },
+    "spend_limit_usd": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000,
+      "default": 0
+    },
+    "payment_authorized": {
+      "type": "boolean",
+      "default": false
+    },
+    "human_approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "approval_scope"],
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "approval_scope": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "external_message",
+              "public_post",
+              "form_submission",
+              "purchase",
+              "payment",
+              "contract",
+              "production_deployment",
+              "data_mutation",
+              "rights_affecting_decision",
+              "other"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "approval_reference": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "delegation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["redelegation_allowed", "chain"],
+      "properties": {
+        "redelegation_allowed": {
+          "type": "boolean",
+          "default": false
+        },
+        "chain": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["delegator", "delegate", "scope", "expires_at", "jti"],
+            "properties": {
+              "delegator": {
+                "$ref": "#/$defs/identity"
+              },
+              "delegate": {
+                "$ref": "#/$defs/identity"
+              },
+              "scope": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "uniqueItems": true
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "jti": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              },
+              "revocation_status_ref": {
+                "type": "string",
+                "maxLength": 1024
+              }
+            }
+          }
+        }
+      }
+    },
+    "replay_guard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jti", "single_use"],
+      "properties": {
+        "jti": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "nonce": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 256
+        },
+        "single_use": {
+          "type": "boolean",
+          "default": true
+        },
+        "request_digest": {
+          "type": "string",
+          "pattern": "^sha256:[a-fA-F0-9]{64}$"
+        }
+      }
+    },
+    "evidence_requirements": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["claim", "evidence_type", "minimum_sources"],
+        "properties": {
+          "claim": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "evidence_type": {
+            "type": "string",
+            "enum": [
+              "source_record",
+              "signed_attestation",
+              "execution_receipt",
+              "independent_reproduction",
+              "external_acceptance",
+              "payment_settlement",
+              "fulfillment",
+              "geospatial_dataset",
+              "professional_review",
+              "other"
+            ]
+          },
+          "minimum_sources": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "freshness_max_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "independent_source_required": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    },
+    "output_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "required_fields"],
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["json", "markdown", "geojson", "document", "artifact_bundle"]
+        },
+        "required_fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "uniqueItems": true
+        },
+        "max_artifact_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Non-authoritative extension metadata. Do not put secrets or unnecessary personal data here.",
+      "additionalProperties": {
+        "type": ["string", "number", "boolean", "null"]
+      }
+    }
+  },
+  "$defs": {
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issuer", "subject", "audience"],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "audience": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "key_id": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation", "target", "mode"],
+      "properties": {
+        "operation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["read", "analyze", "write", "execute"]
+        },
+        "request_digest": {
+          "type": "string",
+          "pattern": "^sha256:[a-fA-F0-9]{64}$"
+        }
+      }
+    }
+  }
+}
